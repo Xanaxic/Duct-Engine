@@ -1486,6 +1486,52 @@ TEST_F(ForwardRayLightmaps, MaskHolesAndDoubleSidedEmissionReachTheReceiver) {
     }
 }
 
+TEST_F(ForwardRayLightmaps, DenoisePreservesAnEqualLuminanceColorEdgeWithinOneChart) {
+    using namespace duct;
+    constexpr float grayRadiance = .25F;
+    constexpr float redRadiance = grayRadiance / .2126F; // Rec.709 red weight
+    constexpr float expectedGray = grayRadiance * math::kPi;
+    constexpr float expectedRed = redRadiance * math::kPi;
+    constexpr float tolerance = .05F;
+    ASSERT_TRUE(Sky(0.F).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.5F), white).IsOk());
+
+    const auto addEmitter = [&](unsigned id, const char* path, MeshResource mesh, float3 emission) {
+        const AssetId material{0x73c7, id};
+        ASSERT_TRUE(
+            scene.assets
+                .RegisterAsset(material, path, resource::Traits<MaterialResource>::GetTypeHash())
+                .IsOk());
+        // Fully covered MASK lets these surfaces emit without becoming lightmap receivers.
+        ASSERT_TRUE(
+            scene.resources
+                .RegisterLoaded(
+                    path,
+                    MaterialResource{
+                        {0, 0, 0, 1}, 0, .5F, 1, emission, {}, MaterialAlphaMode::Mask, .5F, true})
+                .IsOk());
+        ASSERT_TRUE(AddMesh(id, std::move(mesh), material, {0, 0, .002F}).IsOk());
+    };
+    ASSERT_NO_FATAL_FAILURE(addEmitter(2, "/ray/gray-emitter", MakeQuadMesh(-3, 0, -3, 3),
+                                       {grayRadiance, grayRadiance, grayRadiance}));
+    ASSERT_NO_FATAL_FAILURE(
+        addEmitter(3, "/ray/red-emitter", MakeQuadMesh(0, 3, -3, 3), {redRadiance, 0, 0}));
+
+    const auto result = Bake(true);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    ASSERT_EQ(scene.scene.GetLightmaps()->surfaces.size(), 1U);
+    const auto gray = SampleLightmap(1, {.375F, .5F});
+    const auto red = SampleLightmap(1, {.625F, .5F});
+    std::printf("[LIGHTMAP_CHROMA_EDGE] gray=(%.6f,%.6f,%.6f) red=(%.6f,%.6f,%.6f)\n", gray.x,
+                gray.y, gray.z, red.x, red.y, red.z);
+    EXPECT_NEAR(gray.x, expectedGray, tolerance);
+    EXPECT_NEAR(gray.y, expectedGray, tolerance);
+    EXPECT_NEAR(gray.z, expectedGray, tolerance);
+    EXPECT_NEAR(red.x, expectedRed, tolerance);
+    EXPECT_LT(red.y, tolerance);
+    EXPECT_LT(red.z, tolerance);
+}
+
 TEST_F(ForwardRayLightmaps, PublishedBistroFoliageCastsCutoutShadow) {
     using namespace duct;
     const auto manifestRoot =

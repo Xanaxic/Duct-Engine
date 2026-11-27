@@ -716,7 +716,10 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
     const auto probe = scene.scene.CreateEntity().Unwrap();
     ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
     const auto lamp = scene.scene.CreateEntity().Unwrap();
-    auto& light = scene.world.AddComponent<scene::PointLight>(lamp).Unwrap().get();
+    auto& light =
+        scene.world.AddComponent<scene::PointLight>(lamp, scene::PointLight{.intensity = 3})
+            .Unwrap()
+            .get();
     ASSERT_NO_FATAL_FAILURE(UseProjectSource());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     auto& world = scene.world;
@@ -736,17 +739,17 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
                 }
             }
             ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-            const auto stage = bake->Status().stage;
-            if (bake->Capture()) {
-                if (stage == editor::LightingBakeStage::Reflections) {
-                    EXPECT_EQ(lightmap, expectLightmap);
-                    ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
-                    EXPECT_FALSE(scene.scene.GetLightmaps()->artifactId.IsNull());
-                    reflection = true;
-                } else {
-                    EXPECT_FALSE(lightmap);
-                    gi = true;
-                }
+            const auto status = bake->Status();
+            const auto stage = status.stage;
+            if (stage == editor::LightingBakeStage::Reflections && bake->Capture()) {
+                EXPECT_EQ(lightmap, expectLightmap);
+                ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+                EXPECT_FALSE(scene.scene.GetLightmaps()->artifactId.IsNull());
+                reflection = true;
+            } else if (stage == editor::LightingBakeStage::IrradianceFinal &&
+                       status.completedProbes > 0) {
+                EXPECT_FALSE(lightmap);
+                gi = true;
             }
             if (stage == editor::LightingBakeStage::Lightmaps) {
                 EXPECT_EQ(bake->Capture(), nullptr);
@@ -797,7 +800,7 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
               irradiance);
     EXPECT_EQ(world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.assetId, reflection);
 
-    light.intensity = 3;
+    light.baked = true;
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_EQ(bake->StatusText(), "Lightmaps, Reflections out of date");
     EXPECT_EQ(scene.scene.GetLightmaps(), atlas);

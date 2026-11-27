@@ -1211,11 +1211,12 @@ auto ForwardRayLightmaps::Box(float3 lo, float3 hi) -> MeshResource {
     std::vector<StaticMeshVertex> vertices;
     std::vector<std::uint32_t> indices;
     ForwardIrradianceIsolation::AddSlab(vertices, indices, lo, hi);
+    // The 14-texel thin-wall receiver needs more than one texel between face charts.
     for (std::uint32_t i = 0; i < vertices.size(); ++i) {
         const auto face = i / 4;
-        const float x = (face % 3) / 3.F + .025F;
-        const float y = (face / 3) / 2.F + .025F;
-        constexpr std::array<float2, 4> corners{{{0, 0}, {.28F, 0}, {.28F, .45F}, {0, .45F}}};
+        const float x = (face % 3) / 3.F + .046F;
+        const float y = (face / 3) / 2.F + .06F;
+        constexpr std::array<float2, 4> corners{{{0, 0}, {.24F, 0}, {.24F, .38F}, {0, .38F}}};
         vertices[i].texCoord1 = corners[i % 4] + float2{x, y};
     }
     return MeshResource{std::move(vertices), std::move(indices)};

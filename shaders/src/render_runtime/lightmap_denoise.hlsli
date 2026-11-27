@@ -26,6 +26,15 @@ float Residual(float2 y) {
     const float e=(y.x-y.y)*.5;
     return e*e;
 }
+float3 MeanChroma(Estimate v, float2 y) {
+    return .5*((v.a.energy-y.x)+(v.b.energy-y.y));
+}
+
+float3 ChromaVariance(Estimate v, float2 y) {
+    const float3 e=.5*((v.a.energy-v.b.energy)-(y.x-y.y));
+    return e*e;
+}
+
 uint GuideBase() { return parameters.items+12u*WorkCount(); }
 
 void BuildGuide(uint2 pixel, uint i) {
@@ -101,6 +110,8 @@ void Denoise(uint2 pixel,uint i) {
     const float y0=stepSize==1 ? gy.x : MeanLuma(sy);
     const float decay=stepSize==1 ? 1 : stepSize==2 ? .25 : .0625;
     const float ui=Uncertainty(sy,gy,decay);
+    const float3 chroma=MeanChroma(origin,sy);
+    const float3 chromaVariance=ChromaVariance(origin,sy);
     float sumW=36;
     Estimate sum;
     sum.a.energy=36*origin.a.energy; sum.a.moment=36*origin.a.moment;
@@ -119,8 +130,14 @@ void Denoise(uint2 pixel,uint i) {
             const float delta=(stepSize==1 ? tj.x : MeanLuma(tapY))-y0;
             const float f=lerp(.02,.002,max(gy.z,tj.z))*(gy.x+tj.x);
             const float d=2.25*(ui+Uncertainty(tapY,tj,decay))+f*f;
-            const float w=(1-gy.z)*(DenoiseKernel[dx+2]*DenoiseKernel[dy+2]*g)*
-                          (d/(d+delta*delta));
+            // Equal-luminance colors can still form a sharp edge. Estimate chroma noise
+            // from the paired samples, not from spatial variation across the edge.
+            const float3 dc=MeanChroma(tap,tapY)-chroma;
+            const float3 vc=2.25*(chromaVariance+ChromaVariance(tap,tapY))+
+                            f*f+LightmapEpsilon*LightmapEpsilon;
+            const float3 wc=vc/(vc+dc*dc);
+            const float edge=min(d/(d+delta*delta),min(wc.x,min(wc.y,wc.z)));
+            const float w=(1-gy.z)*(DenoiseKernel[dx+2]*DenoiseKernel[dy+2]*g)*edge;
             sumW+=w;
             sum.a.energy+=w*tap.a.energy; sum.a.moment+=w*tap.a.moment;
             sum.b.energy+=w*tap.b.energy; sum.b.moment+=w*tap.b.moment;
