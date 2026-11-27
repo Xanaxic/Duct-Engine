@@ -63,8 +63,8 @@ Missing package/layout data remains an explicit error.
 | 文件 | 职责 |
 |---|---|
 | `render_runtime_instance.h/.cpp` | Product scene runtime composition. Owns `RenderSceneSource`, creates the selected pipeline with a readonly source borrow and `desc.capabilities`, drives Begin/Extract/Build/End, and owns the per-frame input state machine. |
-| `lighting_bake_gpu_processor.h/.cpp` | Bounded GPU capture pool, existing GI/reflection math, packed tile output and small probe-statistics readback. |
-| `irradiance_bake_gpu_volume.h/.cpp` | Owned complete-round GPU atlases/mirror, round cloning and complete-tier streaming export. |
+| `lighting_bake_gpu_processor.h/.cpp` | Bounded GPU reflection capture and filtering work, packed reflection tiles and batch-statistics readback. |
+| `ray_bake_gpu_scene.h/.cpp` | Owns the shared uploaded ray scene and, for hardware tracing, its acceleration structures. Editor `LightingBake` owns one instance per bake session; the Editor-side `IrradianceBakeProcessor` and runtime `LightmapBakeGpuProcessor` borrow it and own their respective bake workspaces. |
 | `reflection_bake_gpu_images.h/.cpp` | Complete filtered reflection tiers, FP16 preview export and borrowed encoder inputs. |
 | `render_view_request.h` | Named this-frame view input: output id, camera variant, Lit/Wireframe shading variant, extent, clear, environment fallback, `ObjectMaskRequest` and `hiddenSceneEntityIds`. Grid configuration remains owned by its overlay pass. |
 | `render_pipeline_device_services.h` | GPU/device services passed to pipeline create. No World/Window. |

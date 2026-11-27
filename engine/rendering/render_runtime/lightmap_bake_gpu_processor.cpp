@@ -120,7 +120,8 @@ struct LightmapBakeGpuProcessor::Impl {
         DUCT_TRY_ASSIGN(const auto maximum, Layout(maxSize, maxSize, core, core,
                                                    std::uint64_t{maxSize} * maxSize, limits));
         workBytes = maximum.bytes;
-        readbackBytes = std::min(2ULL * maximum.pitch * core, gpu.ReadbackQueueCapacityBytes());
+        readbackBytes = std::min<std::uint64_t>(std::uint64_t{2} * maximum.pitch * core,
+                                                gpu.ReadbackQueueCapacityBytes());
         if (readbackBytes < 2ULL * maximum.pitch)
             return Result<void>::Err(Invalid("Lightmap readback queue cannot hold one output row"));
         if (workBytes > limits.maxStorageBufferRange)
