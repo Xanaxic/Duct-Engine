@@ -372,7 +372,9 @@ Show、Reset、Close 与 Recovery 使用显式容器身份，不复用屏幕位�
 | `editor_workspace_layout_ops.*` | Tab/Group 抽取、合并、Split、Normalize |
 | `editor_workspace_geometry.*` | 固定 Workspace 外壳、Pane tree、Target、Preview 与 Resize |
 | `editor_workspace_recovery.*` | Close/Show/关闭浮窗的纯规划：返回候选，不提交、不分配浮窗 ID |
-| `editor_workspace_session.*` | 手势、Candidate、Prepared Proposal、Intent 穷尽分发与原子提交 |
+| `editor_workspace_session.cpp` | Intent 分发、接受状态提交与持久化确认；批量 Intent 遇错即停 |
+| `editor_workspace_docking.cpp` | 停靠目标、候选布局与释放时的 Prepared Proposal 匹配 |
+| `editor_workspace_gestures.cpp` | 同一 Session 内的拖动、Resize、Bottom Strip 长按与浮窗脱离手势 |
 | `editor_workspace_composition.*` | DGUI 绘制与 typed intent 收集 |
 | `editor_workspace_codec.*` | schema v5 精确编解码与原子 IO |
 | `editor_scene_workspace_layout_defaults.*` | deterministic Scene 默认布局 |

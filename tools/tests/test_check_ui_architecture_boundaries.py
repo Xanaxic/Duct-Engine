@@ -748,10 +748,20 @@ def test_audit_findings_do_not_change_cli_exit_code(tmp_path: Path, monkeypatch)
     assert module.main() == 0
 
 
-def test_workspace_layout_boundary_reports_cross_boundary_types(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "filename",
+    (
+        "editor_workspace_state.h",
+        "editor_workspace_session.cpp",
+        "editor_workspace_session_internal.h",
+        "editor_workspace_docking.cpp",
+        "editor_workspace_gestures.cpp",
+    ),
+)
+def test_workspace_layout_boundary_reports_cross_boundary_types(tmp_path: Path, filename: str) -> None:
     module = _load_module()
     _write(
-        tmp_path / "editor-app/app/workspace/editor_workspace_state.h",
+        tmp_path / "editor-app/app/workspace" / filename,
         "struct InvalidWorkspaceState {\n"
         "    EditorDockRegion region;\n"
         "    EditorWorkspaceKind workspaceKind;\n"

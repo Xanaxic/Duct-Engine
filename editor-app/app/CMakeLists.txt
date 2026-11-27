@@ -199,6 +199,9 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_workspace_composition.cpp
     workspace/editor_workspace_session.h
     workspace/editor_workspace_session.cpp
+    workspace/editor_workspace_session_internal.h
+    workspace/editor_workspace_docking.cpp
+    workspace/editor_workspace_gestures.cpp
     workspace/editor_workspace_codec.h
     workspace/editor_workspace_codec.cpp
     workbench/editor_workbench.h

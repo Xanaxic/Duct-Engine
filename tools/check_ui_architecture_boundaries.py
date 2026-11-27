@@ -413,6 +413,9 @@ WORKSPACE_LAYOUT_BOUNDARY_PATHS = {
     "editor-app/app/workspace/editor_workspace_feedback.h",
     "editor-app/app/workspace/editor_workspace_session.h",
     "editor-app/app/workspace/editor_workspace_session.cpp",
+    "editor-app/app/workspace/editor_workspace_session_internal.h",
+    "editor-app/app/workspace/editor_workspace_docking.cpp",
+    "editor-app/app/workspace/editor_workspace_gestures.cpp",
     "editor-app/app/workspace/editor_workspace_intent.h",
 }
 WORKSPACE_LAYOUT_BOUNDARY_RULES = (
