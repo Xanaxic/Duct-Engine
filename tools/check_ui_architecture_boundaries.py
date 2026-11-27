@@ -352,6 +352,9 @@ APP_OWNED_PM_MOCK_TOKENS = (
 RENDER_PATH_IMPLEMENTATION_PATHS = {
     "editor-app/app/render/editor_render_path.cpp",
     "editor-app/app/render/editor_render_path.h",
+    "editor-app/app/render/editor_render_path_frame.cpp",
+    "editor-app/app/render/editor_render_path_internal.h",
+    "editor-app/app/render/editor_render_path_tick.cpp",
     "editor-app/app/manager/project_manager_render_path.cpp",
     "editor-app/app/manager/project_manager_render_path.h",
 }

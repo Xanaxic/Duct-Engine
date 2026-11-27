@@ -58,6 +58,9 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_ui_runtime_assets.cpp
     render/editor_render_path.h
     render/editor_render_path.cpp
+    render/editor_render_path_frame.cpp
+    render/editor_render_path_internal.h
+    render/editor_render_path_tick.cpp
     render/editor_asset_thumbnails.h
     render/editor_asset_thumbnails.cpp
     render/editor_thumbnail_render_pass.h

@@ -4,6 +4,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODULE_PATH = REPO_ROOT / "tools" / "check_ui_architecture_boundaries.py"
@@ -556,6 +558,30 @@ def test_render_paths_cannot_reclaim_backend_or_surface_ownership(tmp_path: Path
 
     assert sum("finalized-frame ownership" in violation.description for violation in violations) == 2
     assert any("formal surface route" in violation.description for violation in violations)
+
+
+@pytest.mark.parametrize(
+    "filename",
+    (
+        "editor_render_path.cpp",
+        "editor_render_path_frame.cpp",
+        "editor_render_path_internal.h",
+        "editor_render_path_tick.cpp",
+    ),
+)
+def test_editor_render_path_units_delegate_backend_ownership(tmp_path: Path, filename: str) -> None:
+    module = _load_module()
+    render_path = f"editor-app/app/render/{filename}"
+    _write(
+        tmp_path / render_path,
+        "ImGuiBackend backend;\nUiBackendFinalizedFrameToken finalized;\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum(
+        v.file == render_path and "finalized-frame ownership" in v.description for v in violations
+    ) == 2
 
 
 def test_project_manager_surface_symbols_are_confined_to_formal_route(tmp_path: Path) -> None:

@@ -70,6 +70,9 @@ Application / platform / RHI
 - `editor-app/app/product/editor_product_floating_tool_windows.*`：accepted root 对照、Chrome 登记/注销、运行态映射、placement 过滤、辅窗/标题栏/内容组合；
 - `editor-app/app/product/editor_product_surface.cpp`：主窗组合、当帧意图累加器、调用浮窗 Compose；
 - `editor-app/app/workspace/editor_workspace_session.*`：detach、redock、close、placement 与持久化 dirty；
+- `editor-app/app/render/editor_render_path.cpp`：创建、关闭和辅助 presentation target 报告与退休；
+- `editor-app/app/render/editor_render_path_tick.cpp`：先处理 UI 缩放、布局和状态，再按布局启动场景帧；
+- `editor-app/app/render/editor_render_path_frame.cpp`：构建产品帧图，处理提交、呈现、取消和帧退休；
 - `engine/ui/dgui/dgui_auxiliary_host_window.*`：Duct-owned auxiliary host scope；
 - `editor-app/app/render/editor_product_ui_host.*`：managed viewport query、Chrome 配置、maximize/restore；
 - `engine/ui/imgui_backend/imgui_viewport_owner_internal.*`：aux Window/target 生命周期与首帧显示；
@@ -232,6 +235,7 @@ X、Primary/浮窗/浮窗之间 redock、任务栏与 owner 遮挡、窗口移�
 - `editor-app/app/workspace/editor_workspace_session.h/.cpp`
 - `engine/ui/dgui/dgui_auxiliary_host_window.h/.cpp`
 - `editor-app/app/render/editor_product_ui_host.h/.cpp`
+- `editor-app/app/render/editor_render_path_internal.h`（帧生命周期与借用者的析构顺序）
 - `engine/ui/editor_widgets/duct_tool_window_chrome.h/.cpp`
 - `engine/ui/imgui_backend/imgui_viewport_owner_internal.h/.cpp`
 - `engine/platform/sdl3/platform_sdl3.cpp`
