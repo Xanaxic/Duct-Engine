@@ -549,6 +549,68 @@ class ForwardLightmaps : public ForwardLocalReflections {
     }
 };
 
+TEST_F(ForwardLightmaps, LargeAtlasBindsOnlyAfterFourUploadFrames) {
+    using namespace duct;
+    const auto prepared = PrepareReceivers();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    Receiver(0).mobility = Receiver(1).mobility = scene::MeshMobility::Static;
+    const auto unlightmapped = Draw("before-large-atlas", 1, {});
+    ASSERT_TRUE(unlightmapped.IsOk()) << FormatError(unlightmapped.GetError());
+    const auto reference = Draw("small-reference-atlas", 1, 0);
+    ASSERT_TRUE(reference.IsOk()) << FormatError(reference.GetError());
+    ASSERT_GT(Sample(reference.Unwrap(), 28, 49, 0),
+              Sample(unlightmapped.Unwrap(), 28, 49, 0) + .03F);
+
+    constexpr std::uint32_t edge = 1024;
+    constexpr std::size_t pixelsPerLayer = std::size_t{edge} * edge;
+    std::vector<std::uint16_t> image(4 * pixelsPerLayer * 4);
+    constexpr std::array<float3, 2> irradiance{{{1, .25F, .125F}, {.125F, .75F, .375F}}};
+    auto set = std::make_shared<scene::LightmapSet>(input_);
+    resource::LightmapResourceDesc desc{.pageWidth = edge, .pageHeight = edge, .pageCount = 2};
+    for (std::uint32_t page = 0; page < 2; ++page) {
+        const core::SceneEntityId id{0x7e00, page + 1};
+        auto& surface = set->surfaces.at(id);
+        surface.pageIndex = page;
+        surface.uvScaleBias = {1, 1, 0, 0};
+        desc.surfaces.push_back({.entity = id,
+                                 .mesh = surface.mesh,
+                                 .artifact = surface.artifact,
+                                 .uvScaleBias = surface.uvScaleBias,
+                                 .pageIndex = page});
+        const auto e = irradiance[page];
+        const std::array rgba{math::FloatToHalfBits(e.x), math::FloatToHalfBits(e.y),
+                              math::FloatToHalfBits(e.z), math::FloatToHalfBits(1.F)};
+        for (std::size_t px = 0; px < pixelsPerLayer; ++px)
+            std::ranges::copy(rgba, image.begin() + (2 * page * pixelsPerLayer + px) * 4);
+    }
+    const auto bytes = std::as_bytes(std::span{image});
+    desc.planes = resource::LightmapPlaneSource::FromMemory({bytes.begin(), bytes.end()});
+    const auto atlas = scene_->resources.RegisterLoaded(
+        "/lightmaps/large-atlas", resource::LightmapResource{std::move(desc)});
+    ASSERT_TRUE(atlas.IsOk()) << FormatError(atlas.GetError());
+    set->atlas = atlas.Unwrap();
+    ASSERT_TRUE(scene_->scene.SetLightmaps(set).IsOk());
+
+    const auto uploaded = [&] {
+        return setup_->context.gpuRuntime->CaptureUploadSubmissionDiagnostics().stagingCopyBytes;
+    };
+    for (std::size_t frame = 1; frame <= 4; ++frame) {
+        SCOPED_TRACE(frame);
+        const auto before = uploaded();
+        const auto current = CaptureLinear(2, probes_[1]);
+        ASSERT_TRUE(current.IsOk()) << FormatError(current.GetError());
+        const auto copyBytes = uploaded() - before;
+        EXPECT_EQ(copyBytes, 8U * 1024 * 1024 + (frame == 4 ? 48U : 0U));
+        const auto& expected = frame == 4 ? reference.Unwrap() : unlightmapped.Unwrap();
+        const auto& drawn = current.Unwrap();
+        for (const auto x : {28U, 99U})
+            for (const auto channel : {0U, 1U, 2U})
+                EXPECT_NEAR(Sample(drawn, x, 49, channel), Sample(expected, x, 49, channel), .002F);
+        std::printf("[LIGHTMAP_STREAM] frame=%zu bytes=%llu resident=%d\n", frame,
+                    static_cast<unsigned long long>(copyBytes), frame == 4 ? 1 : 0);
+    }
+}
+
 TEST_F(ForwardLightmaps, DirectionalPageModulatesForPerturbedNormalOnly) {
     using namespace duct;
     auto setup = PrepareReceivers();

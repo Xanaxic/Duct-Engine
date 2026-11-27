@@ -126,6 +126,11 @@ struct LightingBake::Impl {
     math::double3 rayOrigin{};
     bool rayReady = false, rayBuildRecorded = false, rayBuildPending = false;
     std::unique_ptr<LightmapBakeStream> lightmapWork;
+    struct PendingLightmapMount {
+        std::shared_ptr<const scene::LightmapSet> set;
+        std::uint64_t startedNs;
+    };
+    std::optional<PendingLightmapMount> pendingLightmapMount;
     scene::LightmapBakeSettings lightmapSettings;
     std::uint32_t lightmapFixedPairs = 0;
     struct ProvisionalLightmapMount {

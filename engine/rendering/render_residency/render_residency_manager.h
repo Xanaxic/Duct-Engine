@@ -393,9 +393,15 @@ class Manager {
         -> Result<std::reference_wrapper<const IrradianceVolumeRecord>>;
     [[nodiscard]] auto GetLightmapFallback(UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const LightmapAtlasRecord>>;
-    [[nodiscard]] auto GetOrUploadLightmap(resource::Handle<resource::LightmapResource> handle,
-                                           const resource::LightmapResource& lightmap)
-        -> Result<std::reference_wrapper<const LightmapAtlasRecord>>;
+    using LightmapHandle = resource::Handle<resource::LightmapResource>;
+    // Returns a bindable record only when the atlas is resident or will be complete
+    // upon submission of the supplied transaction.
+    [[nodiscard]] auto
+    AdvanceLightmapUpload(LightmapHandle handle, const resource::LightmapResource& lightmap,
+                          UploadTransaction* transaction = nullptr,
+                          std::uint64_t budgetBytes = kLightmapUploadFrameBudgetBytes)
+        -> Result<const LightmapAtlasRecord*>;
+    [[nodiscard]] auto GetLightmap(LightmapHandle handle) const -> const LightmapAtlasRecord*;
     [[nodiscard]] auto GetIrradianceFallbackTexture(bool distance,
                                                     UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const TextureRecord>>;
@@ -518,9 +524,9 @@ class Manager {
     const void* activeUploadTransactionIdentity_ = nullptr;
 
     std::unordered_map<MeshKey, MeshRecord, MeshKeyHash> meshes_;
-    using LightmapHandle = resource::Handle<resource::LightmapResource>;
     std::unordered_map<LightmapHandle, LightmapAtlasRecord, LightmapHandle::Hash> lightmaps_;
     std::optional<LightmapAtlasRecord> lightmapFallback_;
+    void AbandonLightmapsForDeviceLost() noexcept;
     void DestroyLightmapRecord(LightmapAtlasRecord& record) noexcept;
     std::unordered_map<TextureKey, TextureRecord, TextureKeyHash> textures_;
     std::unordered_map<std::string, TextureRecord> explicitTextures_;

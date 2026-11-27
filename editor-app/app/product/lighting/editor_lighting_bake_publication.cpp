@@ -184,8 +184,9 @@ auto LightingBake::Impl::Current(bool irradianceOnly) -> bool {
             return false;
     }
     const bool checkingLightmap =
-        !irradianceOnly && (bakeReflections || lightmapPreparation || lightmapInput ||
-                            lightmapWork || pendingLightmapPublication || PublishingLightmap());
+        !irradianceOnly &&
+        (bakeReflections || lightmapPreparation || lightmapInput || lightmapWork ||
+         pendingLightmapMount || pendingLightmapPublication || PublishingLightmap());
     if (checkingLightmap) {
         const auto selection =
             ReflectionLightmapInput::From(request->world->GetLightmaps(), requestInputs.lightmaps);
@@ -575,12 +576,14 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
             (!impl_->Current() ||
              (impl_->lightmapSettings != next.world->GetLightmapBakeSettings() &&
               (impl_->lightmapPreparation || impl_->lightmapInput || impl_->lightmapWork ||
-               impl_->pendingLightmapPublication || impl_->PublishingLightmap())) ||
+               impl_->pendingLightmapMount || impl_->pendingLightmapPublication ||
+               impl_->PublishingLightmap())) ||
              (giChanged && (impl_->bakeIrradiance || impl_->bakeReflections)) ||
              (reflectionsChanged && impl_->bakeReflections) ||
              (lightmapsChanged &&
               (impl_->lightmapPreparation || impl_->lightmapInput || impl_->lightmapWork ||
-               impl_->pendingLightmapPublication || impl_->PublishingLightmap())));
+               impl_->pendingLightmapMount || impl_->pendingLightmapPublication ||
+               impl_->PublishingLightmap())));
         impl_->observed = next;
         impl_->observedGeneration = generation;
         impl_->observedSourceScene = sourceScene;
@@ -870,8 +873,8 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         DUCT_TRY(impl_->Poll());
     } else if (impl_->status.phase == LightingBakePhase::Complete && !impl_->publishProbes &&
                !impl_->lightmapPreparation && !impl_->lightmapInput &&
-               !impl_->pendingLightmapPublication && !impl_->publication &&
-               impl_->timing.Active()) {
+               !impl_->pendingLightmapMount && !impl_->pendingLightmapPublication &&
+               !impl_->publication && impl_->timing.Active()) {
         DUCT_TRY(impl_->CompleteTiming());
     }
     return Result<void>::Ok();

@@ -82,8 +82,9 @@ void LightingBake::Impl::Queue(LightingBakeMode mode) noexcept {
 }
 
 auto LightingBake::Impl::InFlight() const noexcept -> bool {
-    return capture || irradianceWork || lightmapPreparation || lightmapWork || rayBuildPending ||
-           (cancelled && rayBakeGpu) || uploading || publication ||
+    return capture || irradianceWork || lightmapPreparation || lightmapWork ||
+           pendingLightmapMount || rayBuildPending || (cancelled && rayBakeGpu) || uploading ||
+           publication ||
            (reflectionWork &&
             (cancelled || !reflectionWork->captured || reflectionWork->exporting)) ||
            (encoder && !encoder->IsRetired());
@@ -170,6 +171,7 @@ void LightingBake::Impl::Stop(LightingBakePhase phase) noexcept {
         DUCT_ASSERT(restored.IsOk(), "Previous lightmap mount became invalid");
     }
     provisionalLightmap.reset();
+    pendingLightmapMount.reset();
     lightmapInput.reset();
     pendingLightmapPublication.reset();
     status.phase = phase;
@@ -205,8 +207,8 @@ auto LightingBake::Impl::DiscardPreview() -> Result<void> {
 }
 
 auto LightingBake::Impl::ContinueAfterIrradiance() -> Result<void> {
-    if (lightmapPreparation || lightmapInput || lightmapWork || pendingLightmapPublication ||
-        PublishingLightmap()) {
+    if (lightmapPreparation || lightmapInput || lightmapWork || pendingLightmapMount ||
+        pendingLightmapPublication || PublishingLightmap()) {
         status.stage = LightingBakeStage::Lightmaps;
         return Result<void>::Ok();
     }
@@ -528,7 +530,7 @@ auto LightingBake::Impl::Poll() -> Result<void> {
             DUCT_TRY(StartFilter());
     }
     if (cancelled && !capture && !reflectionWork && !irradianceWork && !lightmapWork &&
-        !lightmapPreparation && !rayBuildPending && !rayBuildRecorded &&
+        !lightmapPreparation && !pendingLightmapMount && !rayBuildPending && !rayBuildRecorded &&
         (!encoder || encoder->IsRetired())) {
         DUCT_TRY(ReleaseLightmapWork());
         lightmapInput.reset();

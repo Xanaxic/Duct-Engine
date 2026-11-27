@@ -87,7 +87,7 @@ TEST_F(LightmapMultipage, IdenticalUvsUseIndependentPlanesAndFourPageJunctionIsC
     gpu_.emplace(std::move(runtime).Unwrap());
     auto resident = render_residency::UploadLightmapAtlas(*device_, *gpu_, desc);
     ASSERT_TRUE(resident.IsOk()) << FormatError(resident.GetError());
-    atlas_ = resident.Unwrap();
+    atlas_ = std::move(resident).Unwrap();
     EXPECT_EQ(atlas_->defaultSlot, 67U);
     const auto sampler = device_->CreateSampler({.minFilter = FilterMode::Linear,
                                                  .magFilter = FilterMode::Linear,

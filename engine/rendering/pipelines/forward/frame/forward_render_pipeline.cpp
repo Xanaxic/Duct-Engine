@@ -759,8 +759,9 @@ auto PipelineInstance::GetPublishedDisplayColor(const render::OutputId& outputId
 }
 
 auto PipelineInstance::PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
-    -> Result<void> {
-    return PrepareLightmapBinding(*residency_, *device_.resourceRegistry, handle).Map([](auto) {});
+    -> Result<bool> {
+    return PrepareLightmapBinding(*residency_, *device_.resourceRegistry, handle)
+        .Map([](auto binding) { return binding.hasBake; });
 }
 
 auto PipelineInstance::AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)

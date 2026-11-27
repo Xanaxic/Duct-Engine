@@ -208,6 +208,8 @@ auto LightingBake::StatusText() const -> std::string {
                         phase == LightingBakePhase::Uploading;
     if (impl_->status.stage == LightingBakeStage::Lightmaps && impl_->lightmapPreparation)
         return "Preparing lightmaps\xE2\x80\xA6";
+    if (impl_->pendingLightmapMount)
+        return "Uploading lightmaps\xE2\x80\xA6";
     if (impl_->pendingLightmapPublication || impl_->PublishingLightmap())
         return "Saving";
     if (baking) {

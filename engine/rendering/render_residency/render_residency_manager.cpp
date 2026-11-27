@@ -204,15 +204,15 @@ auto Manager::SubmitUploadTransaction(UploadTransaction& transaction)
 
     auto submit = gpuRuntime_->SubmitUploadBatch(transaction.impl_->batch);
     if (submit.IsErr()) {
-        rollback();
         transaction.impl_->state = UploadTransactionState::Failed;
+        rollback();
         activeUploadTransactionIdentity_ = nullptr;
         return Result<gpu_runtime::UploadBatchCompletion>::Err(std::move(submit).TakeError());
     }
     auto consume = gpuRuntime_->ConsumeUploadBatch(transaction.impl_->batch);
     if (consume.IsErr()) {
-        rollback();
         transaction.impl_->state = UploadTransactionState::Failed;
+        rollback();
         activeUploadTransactionIdentity_ = nullptr;
         return Result<gpu_runtime::UploadBatchCompletion>::Err(std::move(consume).TakeError());
     }
@@ -291,10 +291,10 @@ void Manager::InvalidateForDeviceLost() noexcept {
     }
     deviceLost_ = true;
     ++metrics_.cumulative.deviceLostInvalidationCount;
-    std::size_t abandonedRecordCount = meshes_.size() + textures_.size() +
-                                       explicitTextures_.size() + materials_.size() +
-                                       explicitMaterials_.size() + environments_.size() +
-                                       reflectionProbes_.size() + irradianceVolumes_.size();
+    std::size_t abandonedRecordCount =
+        meshes_.size() + textures_.size() + explicitTextures_.size() + materials_.size() +
+        explicitMaterials_.size() + environments_.size() + reflectionProbes_.size() +
+        irradianceVolumes_.size() + lightmaps_.size();
     if (inertEnvironmentCreated_) {
         ++abandonedRecordCount;
     }
@@ -328,6 +328,7 @@ void Manager::InvalidateForDeviceLost() noexcept {
         record.state = State::DeviceLost;
     for (auto& [key, record] : irradianceVolumes_)
         record.state = State::DeviceLost;
+    AbandonLightmapsForDeviceLost();
     if (inertEnvironmentCreated_) {
         inertEnvironment_.state = State::DeviceLost;
     }
@@ -413,8 +414,10 @@ void Manager::RecomputeMetrics() noexcept {
     }
     for (const auto& [key, record] : lightmaps_) {
         (void)key;
-        ++metrics_.current.textureCount;
-        metrics_.current.textureBytes += record.bytes;
+        if (record.state == State::Resident) {
+            ++metrics_.current.textureCount;
+            metrics_.current.textureBytes += record.bytes;
+        }
     }
     for (const auto& [key, record] : textures_) {
         (void)key;

@@ -368,6 +368,13 @@ local lights marked baked. Invalid or unmatched texels and backfaces use the
 regular lighting path. A zero direction vector, or equal geometric and shading
 normals, gives unit directional gain.
 
+On first use, residency queues at most 8 MiB of pixel rows per atlas per frame
+(at least one row), plus the rectangle buffer on the final slice. Views in the
+same frame transaction share that slice. Until the final slice, Forward uses
+the unlightmapped variant without sampling the partial atlas. A failed upload
+submission discards the partial atlas; aborting an unsubmitted frame preserves
+the previously committed rows of an existing upload.
+
 The editor bakes visible static opaque receivers even without probes. When a
 request also contains probes, their capture/filter work completes before
 surface tracing begins.
@@ -535,7 +542,10 @@ editor-app LightingBake attaches the real probe/source metadata and owns frozen
 inputs, whole-stage previews, cancellation and publication through ProjectAssets/WriteSession.
 `Scene → Lighting → Bake` runs stale stages in dependency order: Irradiance, Surface Lightmap,
 then Reflection. Reflection uses the selected GI and shares the final, current Lightmap mount
-with the author world. When the scene is registered, the surface atlas appears first in memory;
+with the author world. The editor keeps the old mount during upload and publishes
+the new mount only after every layer and rectangle is resident. Cancelling an
+upload drops the pending candidate without replacing the old mount. When the
+scene is registered, the surface atlas appears first in memory;
 reflection capture waits for the `.ductlightmap` artifact to be adopted so that the published
 reflection recipe names the same inputs after reopening. Save persists the scene-level reference;
 baking does not rewrite the scene. Unregistered scenes keep an in-memory atlas only.

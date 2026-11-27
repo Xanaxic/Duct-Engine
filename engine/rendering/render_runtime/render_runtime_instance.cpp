@@ -507,9 +507,9 @@ auto Instance::AcquireRayBuildMesh(resource::Handle<resource::MeshResource> hand
 }
 
 auto Instance::PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
-    -> Result<void> {
+    -> Result<bool> {
     if (!controls_)
-        return Result<void>::Err(ErrorCode::NotInitialized,
+        return Result<bool>::Err(ErrorCode::NotInitialized,
                                  "Render runtime has no active pipeline controls",
                                  ErrorSubsystem::Rendering);
     return controls_->PrepareLightmap(handle);

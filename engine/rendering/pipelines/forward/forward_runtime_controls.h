@@ -59,7 +59,7 @@ class RuntimeControls {
     [[nodiscard]] virtual auto AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
         -> Result<render::RayBuildMeshLease> = 0;
     [[nodiscard]] virtual auto PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
-        -> Result<void> = 0;
+        -> Result<bool> = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics = 0;
     [[nodiscard]] virtual auto GetOutputContent(const render::OutputId& outputId) const
         -> std::optional<render::OutputContent> = 0;

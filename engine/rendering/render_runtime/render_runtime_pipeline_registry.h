@@ -153,9 +153,10 @@ class PipelineControls {
                                                       ErrorSubsystem::Rendering);
     }
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics = 0;
+    // Advances one upload slice; true only when the handle is fully resident.
     [[nodiscard]] virtual auto PrepareLightmap(resource::Handle<resource::LightmapResource>)
-        -> Result<void> {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        -> Result<bool> {
+        return Result<bool>::Err(ErrorCode::InvalidData,
                                  "Pipeline does not support surface lightmap residency",
                                  ErrorSubsystem::Rendering);
     }

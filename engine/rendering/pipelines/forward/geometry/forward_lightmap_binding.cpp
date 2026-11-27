@@ -22,11 +22,13 @@ auto PrepareLightmapBinding(render_residency::Manager& residency, resource::Regi
             {.image = {.texture = fallback.get().atlas}, .rectangles = fallback.get().rectangles});
     }
     DUCT_TRY_ASSIGN(const auto resource, resources.Get(atlas));
-    DUCT_TRY_ASSIGN(const auto resident, residency.GetOrUploadLightmap(atlas, resource.get()));
-    const auto& record = resident.get();
-    return Result<ForwardLightmapBinding>::Ok({.image = {.texture = record.atlas},
-                                               .rectangles = record.rectangles,
-                                               .defaultSlot = record.defaultSlot,
+    DUCT_TRY_ASSIGN(const auto* record,
+                    residency.AdvanceLightmapUpload(atlas, resource.get(), upload));
+    if (!record)
+        return Result<ForwardLightmapBinding>::Ok({});
+    return Result<ForwardLightmapBinding>::Ok({.image = {.texture = record->atlas},
+                                               .rectangles = record->rectangles,
+                                               .defaultSlot = record->defaultSlot,
                                                .hasBake = true});
 }
 

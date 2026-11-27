@@ -1166,7 +1166,9 @@ TEST_F(ForwardRayLightmaps, ReflectionsWaitForThePublishedAtlasAndStayFreshAcros
 TEST_F(ForwardRayLightmaps, LastTraceTileOf1024ReceiverRetainsConstantSky) {
     using namespace duct;
     ASSERT_TRUE(Sky(.5F).IsOk());
-    auto quad = Quad(.2F);
+    // At 16 texels/metre and a 1% UV1 span, 0.8 m requests 1280 interior
+    // texels. The receiver must outgrow a 1024-texel page to test the last tile.
+    auto quad = Quad(.4F);
     std::vector<StaticMeshVertex> vertices(quad.GetVertices().begin(), quad.GetVertices().end());
     for (auto& v : vertices)
         v.texCoord1 = float2{.98F, .98F} + v.texCoord0 * .01F;
@@ -1252,6 +1254,51 @@ TEST_F(ForwardRayLightmaps, CancelBetweenHardwarePreparationStepsAndRetry) {
     ASSERT_TRUE(retry.IsOk()) << FormatError(retry.GetError());
     EXPECT_NE(scene.scene.GetLightmaps()->atlas, oldAtlas);
     EXPECT_NEAR(SampleLightmap(9).x, .25F * math::kPi, .001F);
+}
+
+TEST_F(ForwardRayLightmaps, CancellingAtlasUploadKeepsThePreviouslyMountedBake) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(.25F).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.2F), white).IsOk());
+    editorRequest.quality.lightmapPairs = 1;
+    const auto initial = Bake(true);
+    ASSERT_TRUE(initial.IsOk()) << FormatError(initial.GetError());
+    const auto previous = scene.scene.ShareLightmaps();
+    const auto& device = Device();
+    const auto liveLightmapTextures = [&] {
+        return std::ranges::count_if(
+            device.CaptureResourceLeakReport().committedResources,
+            [](const auto& r) { return r.debugName == "lightmap_atlas_array"; });
+    };
+    const auto before = liveLightmapTextures();
+    ASSERT_TRUE(scene.scene.SetLightmapBakeSettings({16.F, 1024}).IsOk());
+    auto request = editorRequest;
+    request.mode = editor::LightingBakeMode::LightmapsOnly;
+    ASSERT_TRUE(bake->Request(request).IsOk());
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(3);
+    while (bake->Status().phase != editor::LightingBakePhase::Uploading &&
+           std::chrono::steady_clock::now() < deadline) {
+        const auto tick = bake->Observe(request, false, projectAssets);
+        ASSERT_TRUE(tick.IsOk()) << FormatError(tick.GetError());
+        const auto frame = Draw();
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+    }
+    ASSERT_EQ(bake->Status().phase, editor::LightingBakePhase::Uploading)
+        << bake->Status().diagnostic;
+    const auto upload = bake->Poll();
+    ASSERT_TRUE(upload.IsOk()) << FormatError(upload.GetError());
+    EXPECT_EQ(bake->Status().phase, editor::LightingBakePhase::Uploading);
+    EXPECT_EQ(scene.scene.GetLightmaps(), previous.get());
+    EXPECT_EQ(liveLightmapTextures(), before + 1);
+    bake->Cancel();
+    ASSERT_TRUE(bake->Poll().IsOk());
+    const auto frame = Draw(); // Release the now-unloaded candidate through Forward residency.
+    ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+    Device().WaitIdle();
+    setup.context.gpuRuntime->CollectRetired();
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(scene.scene.GetLightmaps(), previous.get());
+    EXPECT_EQ(liveLightmapTextures(), before);
 }
 
 TEST_F(ForwardRayLightmaps, CancelAndRetryAcrossHardwareBuildTraceAndReadback) {

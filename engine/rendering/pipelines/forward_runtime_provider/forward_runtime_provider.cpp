@@ -107,7 +107,7 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
     }
 
     [[nodiscard]] auto PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
-        -> Result<void> override {
+        -> Result<bool> override {
         return controls_->PrepareLightmap(handle);
     }
 

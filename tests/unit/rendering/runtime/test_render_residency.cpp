@@ -1,6 +1,7 @@
 #include "engine/rendering/render_residency/render_residency_manager.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/atomic_file.h"
 #include "engine/core/io/vfs.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_assets/environment/irradiance_volume_layout.h"
@@ -8,11 +9,13 @@
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "tests/shared/irradiance_volume_fixture.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
+#include "tests/shared/temp_dir.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -119,6 +122,216 @@ struct ResidencyHarness {
                                             environmentLayout.Unwrap());
     }
 };
+
+auto MakeLightmap(const std::shared_ptr<std::vector<std::byte>>& pixels)
+    -> duct::resource::LightmapResource {
+    using namespace duct::resource;
+    return LightmapResource{LightmapResourceDesc{
+        .pageWidth = 16,
+        .pageHeight = 4,
+        .pageCount = 2,
+        .surfaces =
+            {{.entity = {1, 1}, .mesh = {1, 2}, .artifact = {1, 3}, .uvScaleBias = {1, 1, 0, 0}}},
+        .planes = LightmapPlaneSource::FromView(*pixels, pixels)}};
+}
+
+TEST(RenderResidencyLightmap, DistinctRowBandsCommitOnceAndKeepTheirSourceUntilResident) {
+    using namespace duct;
+    ResidencyHarness h;
+    auto pixels = std::make_shared<std::vector<std::byte>>(2048);
+    constexpr std::size_t bandBytes = 256;
+    for (std::size_t i = 0; i < pixels->size(); ++i)
+        (*pixels)[i] = std::byte{static_cast<unsigned char>(1 + i / bandBytes)};
+    auto lightmap = MakeLightmap(pixels);
+    const auto refs = pixels.use_count();
+    const Handle<resource::LightmapResource> handle{1, 1};
+    auto abortFirst = h.manager->BeginUploadTransaction();
+    ASSERT_TRUE(abortFirst.IsOk());
+    auto abortedNew =
+        h.manager->AdvanceLightmapUpload(handle, lightmap, &abortFirst.Unwrap(), bandBytes);
+    ASSERT_TRUE(abortedNew.IsOk());
+    EXPECT_EQ(abortedNew.Unwrap(), nullptr);
+    ASSERT_TRUE(h.manager->AbortUploadTransaction(abortFirst.Unwrap()).IsOk());
+    EXPECT_EQ(h.manager->GetLightmap(handle), nullptr);
+    EXPECT_EQ(pixels.use_count(), refs);
+
+    for (std::size_t step = 0; step < 8; ++step) {
+        SCOPED_TRACE(step);
+        auto started = h.manager->BeginUploadTransaction();
+        ASSERT_TRUE(started.IsOk());
+        auto transaction = std::move(started).Unwrap();
+        const auto advance = [&] {
+            return h.manager->AdvanceLightmapUpload(handle, lightmap, &transaction, bandBytes);
+        };
+        const auto next = advance(), duplicate = advance();
+        ASSERT_TRUE(next.IsOk()) << next.GetError().Message();
+        ASSERT_TRUE(duplicate.IsOk()) << duplicate.GetError().Message();
+        EXPECT_EQ(next.Unwrap(), duplicate.Unwrap());
+        EXPECT_EQ(next.Unwrap() != nullptr, step == 7);
+        const auto* record = h.manager->GetLightmap(handle);
+        ASSERT_NE(record, nullptr);
+        EXPECT_EQ(record->state, State::Uploading);
+        EXPECT_EQ(h.manager->Metrics().current.textureCount, 0U);
+        EXPECT_EQ(h.manager->Metrics().current.textureBytes, 0U);
+        EXPECT_EQ(pixels.use_count(), refs + 1);
+
+        if (step == 1) {
+            ASSERT_TRUE(h.manager->AbortUploadTransaction(transaction).IsOk());
+            EXPECT_EQ(h.manager->GetLightmap(handle), record);
+            started = h.manager->BeginUploadTransaction();
+            ASSERT_TRUE(started.IsOk());
+            transaction = std::move(started).Unwrap();
+            const auto resumed = advance();
+            ASSERT_TRUE(resumed.IsOk()) << resumed.GetError().Message();
+        }
+        const auto before = h.gpuRuntime->CaptureUploadSubmissionDiagnostics();
+        const auto committed = h.manager->SubmitUploadTransaction(transaction);
+        ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
+        EXPECT_EQ(committed.Unwrap().uploadedBytes, bandBytes + (step == 7 ? 32U : 0U));
+        const auto after = h.gpuRuntime->CaptureUploadSubmissionDiagnostics();
+        EXPECT_EQ(after.blockingSubmissionCount - before.blockingSubmissionCount, 1U);
+    }
+    const auto* ready = h.manager->GetLightmap(handle);
+    ASSERT_NE(ready, nullptr);
+    EXPECT_EQ(ready->state, State::Resident);
+    EXPECT_EQ(pixels.use_count(), refs);
+    EXPECT_EQ(h.manager->Metrics().current.textureCount, 1U);
+    EXPECT_EQ(h.manager->Metrics().current.textureBytes, ready->bytes);
+    EXPECT_TRUE(std::ranges::equal(h.device.GetTextureStorage(ready->atlas), *pixels));
+}
+
+TEST(RenderResidencyLightmap, FailedSubmissionDiscardsPartiallyUploadedAtlas) {
+    using namespace duct;
+    ResidencyHarness h;
+    auto pixels = std::make_shared<std::vector<std::byte>>(2048);
+    auto lightmap = MakeLightmap(pixels);
+    const auto refs = pixels.use_count();
+    const Handle<resource::LightmapResource> handle{1, 1};
+    const auto partial = h.manager->AdvanceLightmapUpload(handle, lightmap, nullptr, 1);
+    ASSERT_TRUE(partial.IsOk()) << partial.GetError().Message();
+    EXPECT_EQ(partial.Unwrap(), nullptr);
+    const auto* record = h.manager->GetLightmap(handle);
+    ASSERT_NE(record, nullptr);
+    const auto image = record->atlas;
+    const auto rects = record->rectangles;
+    auto started = h.manager->BeginUploadTransaction();
+    ASSERT_TRUE(started.IsOk());
+    ASSERT_TRUE(h.manager->AdvanceLightmapUpload(handle, lightmap, &started.Unwrap(), 128).IsOk());
+    h.device.SetFailNextCopyBatch(true);
+    const auto failed = h.manager->SubmitUploadTransaction(started.Unwrap());
+    ASSERT_TRUE(failed.IsErr());
+    EXPECT_EQ(h.manager->GetLightmap(handle), nullptr);
+    EXPECT_EQ(pixels.use_count(), refs);
+    h.gpuRuntime->CollectRetired();
+    EXPECT_TRUE(h.device.GetTextureDestroyed(image.index));
+    EXPECT_TRUE(h.device.GetBufferDestroyed(rects.index));
+    const auto retry = h.manager->AdvanceLightmapUpload(handle, lightmap);
+    ASSERT_TRUE(retry.IsOk()) << retry.GetError().Message();
+    ASSERT_NE(retry.Unwrap(), nullptr);
+    EXPECT_NE(retry.Unwrap()->atlas, image);
+}
+
+TEST(RenderResidencyLightmap, FailedSourceReadReleasesLeaseAndDiscardsPartialAtlas) {
+    using namespace duct;
+    ResidencyHarness h;
+    const auto directory = tests::TempDir::Create("lightmap_upload");
+    ASSERT_TRUE(directory.IsOk()) << directory.GetError().Message();
+    const auto path = directory.Unwrap().Subpath("one-row");
+    const std::array<std::byte, 128> firstRow{};
+    const auto written = io::WriteBinaryFileAtomic(path, firstRow);
+    ASSERT_TRUE(written.IsOk()) << written.GetError().Message();
+    auto lease = std::make_shared<std::vector<std::byte>>(2048);
+    auto desc = MakeLightmap(lease).GetDesc();
+    desc.planes = resource::LightmapPlaneSource::FromFile(path, 0, 2048, lease);
+    const resource::LightmapResource lightmap{std::move(desc)};
+    const auto refs = lease.use_count();
+
+    const Handle<resource::LightmapResource> handle{1, 1};
+    const auto partial = h.manager->AdvanceLightmapUpload(handle, lightmap, nullptr, 128);
+    ASSERT_TRUE(partial.IsOk()) << partial.GetError().Message();
+    ASSERT_EQ(partial.Unwrap(), nullptr);
+    EXPECT_EQ(lease.use_count(), refs + 1);
+    auto transaction = h.manager->BeginUploadTransaction();
+    ASSERT_TRUE(transaction.IsOk()) << transaction.GetError().Message();
+    const auto broken =
+        h.manager->AdvanceLightmapUpload(handle, lightmap, &transaction.Unwrap(), 128);
+    ASSERT_TRUE(broken.IsErr());
+    EXPECT_NE(broken.GetError().Message().find("DLM0"), std::string_view::npos);
+    EXPECT_EQ(lease.use_count(), refs);
+    ASSERT_TRUE(h.manager->AbortUploadTransaction(transaction.Unwrap()).IsOk());
+    EXPECT_EQ(h.manager->GetLightmap(handle), nullptr);
+    EXPECT_EQ(h.manager->Metrics().current.textureCount, 0U);
+}
+
+TEST(RenderResidencyLightmap, UnloadedOrShutdownRetiresAgainstLastSubmission) {
+    using namespace duct;
+    for (bool shutdown : {false, true}) {
+        SCOPED_TRACE(shutdown);
+        ResidencyHarness h;
+        io::VFS vfs;
+        resource::Registry resources(vfs);
+        auto pixels = std::make_shared<std::vector<std::byte>>(2048);
+        auto registered = resources.RegisterLoaded("/residency/partial.dlm", MakeLightmap(pixels));
+        ASSERT_TRUE(registered.IsOk());
+        const auto handle = registered.Unwrap();
+        const auto resource = resources.Get(handle);
+        ASSERT_TRUE(resource.IsOk());
+        const auto partial =
+            h.manager->AdvanceLightmapUpload(handle, resource.Unwrap().get(), nullptr, 128);
+        ASSERT_TRUE(partial.IsOk()) << partial.GetError().Message();
+        ASSERT_EQ(partial.Unwrap(), nullptr);
+        const auto* record = h.manager->GetLightmap(handle);
+        ASSERT_NE(record, nullptr);
+        const auto image = record->atlas;
+        const auto rects = record->rectangles;
+        const rhi::GpuProgressValue progress{42};
+        h.device.MarkSubmittedGpuProgressForTest(progress);
+        ASSERT_TRUE(resources.Unload(handle).IsOk());
+        if (shutdown)
+            h.manager->Shutdown();
+        else
+            EXPECT_EQ(h.manager->ReleaseUnloadedResources(resources), 1U);
+        EXPECT_EQ(h.manager->GetLightmap(handle), nullptr);
+        EXPECT_EQ(pixels.use_count(), 1);
+        h.gpuRuntime->CollectRetired();
+        EXPECT_FALSE(h.device.GetTextureDestroyed(image.index));
+        EXPECT_FALSE(h.device.GetBufferDestroyed(rects.index));
+        h.device.MarkCompletedGpuProgressForTest(progress);
+        h.gpuRuntime->CollectRetired();
+        EXPECT_TRUE(h.device.GetTextureDestroyed(image.index));
+        EXPECT_TRUE(h.device.GetBufferDestroyed(rects.index));
+    }
+}
+
+TEST(RenderResidencyLightmap, DeviceLostAbandonsPartialAtlasAndDropsSourceLease) {
+    using namespace duct;
+    ResidencyHarness h;
+    auto pixels = std::make_shared<std::vector<std::byte>>(2048);
+    auto lightmap = MakeLightmap(pixels);
+    const auto refs = pixels.use_count();
+    const Handle<resource::LightmapResource> handle{1, 1};
+    const auto partial = h.manager->AdvanceLightmapUpload(handle, lightmap, nullptr, 128);
+    ASSERT_TRUE(partial.IsOk()) << partial.GetError().Message();
+    ASSERT_EQ(partial.Unwrap(), nullptr);
+    const auto* record = h.manager->GetLightmap(handle);
+    ASSERT_NE(record, nullptr);
+    const auto image = record->atlas;
+    const auto rectangles = record->rectangles;
+    const auto progress = h.device.GetLastSubmittedGpuProgress();
+    h.device.NotifyDeviceLost();
+    h.device.SetFailNextCompletedToken(true);
+    h.manager->InvalidateForDeviceLost();
+    EXPECT_EQ(record->state, State::DeviceLost);
+    EXPECT_EQ(pixels.use_count(), refs);
+    h.manager->Shutdown();
+    EXPECT_FALSE(h.device.GetTextureDestroyed(image.index));
+    EXPECT_FALSE(h.device.GetBufferDestroyed(rectangles.index));
+    EXPECT_EQ(h.device.GetLastSubmittedGpuProgress(), progress);
+    const auto probe = h.device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "test");
+    ASSERT_TRUE(probe.IsErr());
+    EXPECT_NE(probe.GetError().Message().find("mock completed token creation failed"),
+              std::string::npos);
+}
 
 struct SlottedFallbackTextures {
     duct::render_residency::TextureRecord albedo;

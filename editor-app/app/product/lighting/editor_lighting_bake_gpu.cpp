@@ -348,6 +348,30 @@ auto LightingBake::Impl::AppendRayBuild(frame_graph::Graph& graph) -> Result<voi
 }
 
 auto LightingBake::Impl::PollLightmaps() -> Result<void> {
+    if (pendingLightmapMount && !cancelled) {
+        const auto& pending = *pendingLightmapMount;
+        const auto& mounted = pending.set;
+        DUCT_TRY_ASSIGN(const bool ready, renderer.PrepareLightmap(mounted->atlas));
+        if (!ready)
+            return Result<void>::Ok();
+        if (publishLightmaps) {
+            DUCT_TRY_ASSIGN(const auto resource, resources.Get(mounted->atlas));
+            pendingLightmapPublication = resource.get().GetDesc();
+            provisionalLightmap =
+                ProvisionalLightmapMount{request->world->ShareLightmaps(), mounted.get()};
+        }
+        DUCT_TRY(request->world->SetLightmaps(mounted));
+        DUCT_TRY(AdoptMountedLightmap());
+        if (observed)
+            feedback = "Lightmap atlas ready";
+        DUCT_LOG_INFO(
+            log::Category{"LightingBake"}, "Lightmap atlas ready: %zu receivers, mount_ms=%.3f",
+            mounted->surfaces.size(), (platform::ReadMonotonicTimeNs() - pending.startedNs) / 1e6);
+        pendingLightmapMount.reset();
+        status.phase = LightingBakePhase::Capturing;
+        return Result<void>::Ok();
+    }
+
     if (!lightmapWork && lightmapInput && rayReady &&
         status.stage == LightingBakeStage::Lightmaps &&
         status.phase == LightingBakePhase::Capturing) {
@@ -389,26 +413,12 @@ auto LightingBake::Impl::PollLightmaps() -> Result<void> {
                     hardware.tlasNs / 1e6, progress.traceNs / 1e6, progress.denoiseExportNs / 1e6,
                     progress.filterGpuNs / 1e6, progress.readbackNs / 1e6);
                 const auto publishStarted = platform::ReadMonotonicTimeNs();
-                auto atlas = lightmapWork->TakeResult();
-                const auto receiverCount = atlas.surfaces.size();
-                if (publishLightmaps)
-                    pendingLightmapPublication = atlas;
                 DUCT_TRY_ASSIGN(auto mounted,
-                                RegisterLightmapAtlas(resources, serial, std::move(atlas),
+                                RegisterLightmapAtlas(resources, serial, lightmapWork->TakeResult(),
                                                       lightmapWork->TakeReceiverMeshes(),
                                                       lightmapSettings, lightmapFixedPairs));
-                DUCT_TRY(renderer.PrepareLightmap(mounted->atlas));
-                if (publishLightmaps)
-                    provisionalLightmap =
-                        ProvisionalLightmapMount{request->world->ShareLightmaps(), mounted.get()};
-                DUCT_TRY(request->world->SetLightmaps(std::move(mounted)));
-                DUCT_TRY(AdoptMountedLightmap());
-                if (observed)
-                    feedback = "Lightmap atlas ready";
-                DUCT_LOG_INFO(log::Category{"LightingBake"},
-                              "Lightmap atlas ready: %zu receivers, mount_ms=%.3f", receiverCount,
-                              (platform::ReadMonotonicTimeNs() - publishStarted) / 1e6);
-                status.phase = LightingBakePhase::Capturing;
+                pendingLightmapMount = PendingLightmapMount{std::move(mounted), publishStarted};
+                status.phase = LightingBakePhase::Uploading;
             }
             DUCT_TRY(ReleaseLightmapWork());
             lightmapInput.reset();

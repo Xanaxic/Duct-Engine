@@ -119,7 +119,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     [[nodiscard]] auto AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
         -> Result<render::RayBuildMeshLease> override;
     [[nodiscard]] auto PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
-        -> Result<void> override;
+        -> Result<bool> override;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics override;
     [[nodiscard]] auto GetOutputContent(const render::OutputId& outputId) const
         -> std::optional<render::OutputContent> override;
