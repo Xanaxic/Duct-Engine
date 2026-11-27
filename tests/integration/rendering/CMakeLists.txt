@@ -1,5 +1,27 @@
 find_package(SDL3 CONFIG REQUIRED)
 
+set(duct_forward_test_sources
+    test_forward_transparency.cpp
+    test_forward_mesh_uploads.cpp
+    test_forward_depth_occlusion.cpp
+    test_forward_motion_taa.cpp
+    test_forward_shadow_depth_pcss.cpp
+    test_forward_sky_medium.cpp
+    test_forward_exposure_bloom.cpp
+    test_forward_local_lights.cpp
+    test_forward_indirect_lightmaps.cpp
+    test_forward_reflection_capture.cpp
+    test_forward_irradiance_isolation.cpp
+    test_forward_ray_lightmaps.cpp
+    test_forward_irradiance_publication.cpp
+    test_forward_sponza_lighting.cpp
+    test_forward_reflection_bake.cpp
+    test_forward_local_reflections.cpp
+    forward_frame_fixture.cpp
+    forward_surface_fixture.cpp
+    forward_bake_fixture.cpp
+)
+
 if(DUCT_ENABLE_GPU_TESTS)
     set(DUCT_GPU_TEST_DISABLED 0)
 else()
@@ -121,7 +143,7 @@ if(DUCT_RHI_ENABLE_D3D12)
     )
 
     duct_add_gtest(duct_test_d3d12_forward_pipeline
-        SOURCES test_forward_transparency.cpp test_irradiance_ray_bake.cpp
+        SOURCES ${duct_forward_test_sources} test_irradiance_ray_bake.cpp
         LIBS
         duct_asset_importer_core
         duct_core
@@ -341,7 +363,7 @@ duct_add_gtest(duct_test_scene_renderer_e2e
 )
 
 duct_add_gtest(duct_test_forward_transparency
-    SOURCES test_forward_transparency.cpp test_irradiance_ray_bake.cpp
+    SOURCES ${duct_forward_test_sources} test_irradiance_ray_bake.cpp
     LIBS
         duct_asset_importer_core
     duct_core
@@ -389,7 +411,7 @@ duct_add_gtest(duct_test_textured_material_draw
 # assets are optional (DUCT_FETCH_TEST_ASSETS); the test skips cleanly at runtime
 # when the model file is absent, so the path is defined unconditionally.
 duct_add_gtest(duct_test_gpu_real_model_e2e
-    SOURCES test_gpu_real_model_e2e.cpp
+    SOURCES ${duct_real_model_test_sources}
     LIBS
     duct_core
     duct_platform
@@ -417,7 +439,7 @@ target_compile_definitions(duct_test_gpu_real_model_e2e PRIVATE
     DUCT_GLTF_SAMPLE_ASSETS_DIR="${CMAKE_BINARY_DIR}/test_data/gltf_samples"
 )
 duct_add_gtest(duct_test_forward_real_model_golden
-    SOURCES test_gpu_real_model_e2e.cpp
+    SOURCES ${duct_real_model_test_sources}
     LIBS
     duct_core
     duct_platform
@@ -448,7 +470,7 @@ target_compile_definitions(duct_test_forward_real_model_golden PRIVATE
 
 if(DUCT_RHI_ENABLE_D3D12)
     duct_add_gtest(duct_test_d3d12_real_model_e2e
-        SOURCES test_gpu_real_model_e2e.cpp
+        SOURCES ${duct_real_model_test_sources}
         LIBS
         duct_core
         duct_platform
@@ -483,7 +505,6 @@ foreach(target IN ITEMS duct_test_gpu_real_model_e2e duct_test_forward_real_mode
                         duct_test_d3d12_real_model_e2e)
     if(TARGET ${target})
         target_link_libraries(${target} PRIVATE duct_editor_app)
-        target_compile_options(${target} PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
         target_compile_definitions(${target} PRIVATE
             DUCT_REAL_MODEL_BASELINE_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden/real_model"
             DUCT_REAL_MODEL_ACTUAL_DIR="${CMAKE_BINARY_DIR}/verification/real_model_golden")
@@ -492,7 +513,6 @@ endforeach()
 
 foreach(target duct_test_forward_transparency duct_test_d3d12_forward_pipeline)
     if(TARGET ${target})
-        target_compile_options(${target} PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
         target_sources(${target} PRIVATE test_irradiance_product.cpp test_lightmap_product.cpp
             ${PROJECT_SOURCE_DIR}/runtime-app/runtime_project_scene.cpp)
         target_link_libraries(${target} PRIVATE duct_editor_app duct_asset_manifest_io)

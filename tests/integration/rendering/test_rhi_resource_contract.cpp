@@ -990,7 +990,6 @@ TEST_F(RhiResourceContract, RejectedBarrierBatchKeepsPendingTextureLayoutsUnchan
     auto destination = device_->CreateTexture(desc);
     ASSERT_TRUE(destination.IsOk()) << destination.GetError().Message();
     textures_.push_back(destination.Unwrap());
-    const auto buffer = Buffer({.size = 256, .usage = BufferUsage::TransferDst});
     auto* commands = BeginCommands();
     ASSERT_NE(commands, nullptr);
     const RenderingAttachmentTarget sourceTarget{.kind = RenderingAttachmentTargetKind::Texture,
@@ -1006,13 +1005,15 @@ TEST_F(RhiResourceContract, RejectedBarrierBatchKeepsPendingTextureLayoutsUnchan
         ResourceBarrierDesc{.texture = sourceTarget, .after = ResourceState::CopyDst},
         ResourceBarrierDesc{.texture = sourceTarget, .after = ResourceState::CopySrc}};
     ASSERT_TRUE(commands->TransitionResources(roundTrip).IsOk());
-    const std::array barriers{ResourceBarrierDesc{.texture = sourceTarget,
-                                                  .before = ResourceState::CopySrc,
-                                                  .after = ResourceState::CopyDst},
-                              ResourceBarrierDesc{.kind = ResourceBarrierKind::Buffer,
-                                                  .buffer = buffer,
-                                                  .before = ResourceState::Undefined,
-                                                  .after = ResourceState::CopyDst}};
+    const std::array barriers{
+        ResourceBarrierDesc{.texture = sourceTarget,
+                            .before = ResourceState::CopySrc,
+                            .after = ResourceState::CopyDst},
+        ResourceBarrierDesc{.texture = {.kind = RenderingAttachmentTargetKind::Texture,
+                                        .texture = destination.Unwrap()},
+                            .textureRange = {.baseMipLevel = 1, .mipLevelCount = 1},
+                            .before = ResourceState::CopyDst,
+                            .after = ResourceState::CopySrc}};
     ExpectInvalid(commands->TransitionResources(barriers));
     // Copy requires the original CopySrc/CopyDst states. A published half-batch rejects it.
     auto copy =
@@ -1506,9 +1507,11 @@ TEST_F(RhiResourceContract, FrameGraphCopiesStagingAndComputeStorageFeedsFragmen
     auto computeBuffer = bind(compute.Unwrap().reflection.resources[0]);
     ASSERT_TRUE(computeBuffer.IsOk()) << computeBuffer.GetError().Message();
 
-    const BindGroupLayoutEntry wrongStage{
-        .binding = 0, .type = reflectedSrv.type, .stages = ShaderStageMask::Compute};
-    ExpectInvalid(device_->CreateBindGroupLayout({.bindings = std::span{&wrongStage, 1}}));
+    const BindGroupLayoutEntry multipleStages{.binding = 0,
+                                              .type = reflectedSrv.type,
+                                              .stages = ShaderStageMask::Fragment |
+                                                        ShaderStageMask::Compute};
+    ExpectInvalid(device_->CreateBindGroupLayout({.bindings = std::span{&multipleStages, 1}}));
     const std::array overlap{BindGroupLayoutEntry{.binding = 0,
                                                   .type = BindingType::CombinedImageSampler,
                                                   .stages = ShaderStageMask::Fragment,

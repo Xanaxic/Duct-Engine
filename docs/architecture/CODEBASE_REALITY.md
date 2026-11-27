@@ -532,7 +532,7 @@ Inspector 旋转输入显示 XYZ 度数并写回 Quaternion，编辑期间缓存
 预览、确认的一次 Undo 与取消回滚由现有属性编辑会话持有。
 Vulkan/D3D12 均支持 depth-only、OPAQUE vertex-only、MASK discard 和固定 descriptor array；数组
 逐元素写入、越界拒绝，D3D12 连续分配并追踪全部元素。数学与整条双后端投影图像回归见
-`test_csm_split_calculation.cpp`、`test_shadow_matrix_texel_snap.cpp`、`test_forward_transparency.cpp`。
+`test_csm_split_calculation.cpp`、`test_shadow_matrix_texel_snap.cpp`、`test_forward_shadow_depth_pcss.cpp`。
 性能和 Sponza 视觉验收与实现分开记录于 `docs/reference/rendering/sponza-gpu-baseline.md`，不由构建成功推断。
 
 ### Local light shadow implementation

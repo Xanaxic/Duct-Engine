@@ -13,13 +13,12 @@ if(DUCT_ENABLE_GPU_TESTS)
         endif()
         set(comparison_target duct_bench_real_model_comparison_${backend})
         duct_add_gtest(${comparison_target}
-            SOURCES ../../integration/rendering/test_gpu_real_model_e2e.cpp
+            SOURCES ${duct_real_model_test_sources}
             LIBS duct_editor_app duct_asset_importer_core duct_asset_database
                  duct_scene_renderer duct_render_residency duct_gpu_upload duct_camera
                  SDL3::SDL3 duct_rhi_dispatch
             LABELS "benchmark;gpu;window;${backend};real-content;comparison")
         target_include_directories(${comparison_target} SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
-        target_compile_options(${comparison_target} PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
         target_compile_definitions(${comparison_target} PRIVATE
             DUCT_FORWARD_REAL_MODEL_GOLDEN=1
             DUCT_REAL_MODEL_COMPARISON=1
