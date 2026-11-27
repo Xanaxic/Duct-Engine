@@ -264,9 +264,12 @@ complete reflection mip chains. The render runtime does not load shader packages
 or perform CPU fallback processing.
 
 The editor owns one ray scene for irradiance and surface lightmaps. It freezes the authoring
-world, prepares closed-shell projection indices on the worker, then records hardware builds before
-either consumer binds the scene. A batch uses at most 32 probes and a 32 MiB probe workspace
-limit. Placement extends the same 64-ray prefix to 256 or 1024 on near or ambiguous geometry.
+world and prepares closed-shell projection indices on the worker. Hardware setup deduplicates
+geometry and creates the TLAS handle up front; mesh uploads and BLAS allocations yield after eight
+unique builds or 8 MiB of newly uploaded mesh data (a mesh is indivisible). Build passes begin only
+after preparation, and neither consumer traces until the TLAS is built. A batch uses at most 32
+probes and a 32 MiB probe workspace. Placement extends the same 64-ray prefix to 256 or 1024 on
+near or ambiguous geometry.
 A hit with exactly coincident opposite windings contributes backface evidence only when the
 reverse ray in the same pair hits an unambiguous backface. Only unambiguous backfaces can
 supply an escape direction for relocation. Unchanged quantized positions reuse their original

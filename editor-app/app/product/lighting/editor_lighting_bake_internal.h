@@ -121,6 +121,7 @@ struct LightingBake::Impl {
     };
     std::unique_ptr<LightmapPreparation> lightmapPreparation;
     std::optional<PackedLightmapScene> lightmapInput;
+    ResourceLease rayPreparationMeshes;
     std::unique_ptr<render_runtime::RayBakeGpuScene> rayBakeGpu;
     math::double3 rayOrigin{};
     bool rayReady = false, rayBuildRecorded = false, rayBuildPending = false;

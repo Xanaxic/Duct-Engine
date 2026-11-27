@@ -20,6 +20,7 @@
 #include "engine/rendering/render_core/render_graph_semantics.h"
 #include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_core/render_setup.h"
+#include "engine/rendering/render_runtime/ray_bake_gpu_scene.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 #include "tests/shared/irradiance_volume_fixture.h"
 
@@ -70,6 +71,87 @@
 #include "render_runtime_fixture.h"
 
 namespace duct::tests::rendering::runtime_fixture {
+
+TEST(RenderRuntimeInstance, HardwareRayPreparationBoundsUploadsAndReleasesPartialScene) {
+    using namespace render_runtime;
+    SceneRuntimeHarness harness;
+    harness.device.SetAccelerationStructureSupport(true);
+    harness.device.SetInlineRayQuerySupport(true);
+    auto limits = harness.device.GetFeatureProfile().limits;
+    limits.maxStorageBufferRange = 1U << 20U;
+    limits.maxAccelerationStructureInstanceCount = 32;
+    limits.maxAccelerationStructureGeometryCount = 32;
+    limits.maxAccelerationStructurePrimitiveCount = 32;
+    harness.device.SetDeviceLimits(limits);
+    ASSERT_TRUE(harness.CreateRuntime(false));
+    auto& gpu = *harness.gpuRuntime;
+    using Mesh = resource::MeshResource;
+    const auto registerMesh = [&](const char* path) {
+        return harness.resources.RegisterLoaded(
+            path, Mesh{std::vector<resource::StaticMeshVertex>(4), {0, 1, 2, 0, 2, 3}});
+    };
+    const auto a = registerMesh("/a.mesh"), b = registerMesh("/b.mesh"),
+               c = registerMesh("/c.mesh");
+    ASSERT_TRUE(a.IsOk() && b.IsOk() && c.IsOk());
+    const RayBakeHardwareInstance first{
+        .mesh = a.Unwrap(), .geometryKey = {1, 1}, .ranges = {{0, 3}}};
+    auto secondRange = first;
+    secondRange.ranges[0].indexOffset = 3;
+    const std::array instances{
+        first, first, secondRange,
+        RayBakeHardwareInstance{.mesh = b.Unwrap(), .geometryKey = {1, 2}, .ranges = {{0, 3}}},
+        RayBakeHardwareInstance{.mesh = c.Unwrap(), .geometryKey = {1, 3}, .ranges = {{0, 3}}}};
+    const std::array<BakeUint4, sizeof(SceneHeader) / sizeof(BakeUint4)> metadata{};
+    const auto uploaded = [&] { return gpu.CaptureUploadSubmissionDiagnostics().stagingCopyBytes; };
+    const auto countAs = [&] {
+        return std::ranges::count_if(
+            harness.device.CaptureResourceLeakReport().committedResources,
+            [](const auto& r) { return r.handleKind == "AccelerationStructure"; });
+    };
+    const auto before = uploaded();
+    auto created = RayBakeGpuScene::CreateHardware(gpu, *harness.runtime, metadata, instances, 0);
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto ray = std::move(created).Unwrap();
+    EXPECT_EQ(uploaded() - before, sizeof(metadata) + sizeof(std::uint32_t));
+    EXPECT_EQ(countAs(), 1); // TLAS only
+    EXPECT_EQ(ray->HardwareBuildStats().uniqueBlas, 4U);
+    EXPECT_EQ(ray->HardwareBuildStats().instances, 5U);
+    frame_graph::Builder graph;
+    auto early = ray->AppendHardwareBuild(graph);
+    ASSERT_TRUE(early.IsErr());
+    EXPECT_EQ(early.GetError().Code(), ErrorCode::InvalidState);
+    const auto firstStep = ray->PrepareHardwareStep(1);
+    ASSERT_TRUE(firstStep.IsOk()) << firstStep.GetError().Message();
+    EXPECT_FALSE(firstStep.Unwrap());
+    EXPECT_EQ(countAs(), 2);
+    const auto afterFirst = uploaded();
+    EXPECT_GT(afterFirst, before + sizeof(metadata) + sizeof(std::uint32_t));
+
+    // The first partition shares the resident mesh and spends no upload budget;
+    // the next mesh exceeds the one-byte test budget and yields before the last BLAS.
+    const auto secondStep = ray->PrepareHardwareStep(8, 1);
+    ASSERT_TRUE(secondStep.IsOk()) << secondStep.GetError().Message();
+    EXPECT_FALSE(secondStep.Unwrap());
+    EXPECT_GT(uploaded(), afterFirst);
+    EXPECT_EQ(countAs(), 4);
+    ASSERT_TRUE(ray->Shutdown().IsOk());
+    gpu.CollectRetired();
+    EXPECT_EQ(countAs(), 0);
+    EXPECT_TRUE(
+        std::ranges::none_of(harness.device.CaptureResourceLeakReport().committedResources,
+                             [](const auto& r) { return r.debugName.starts_with("ray_bake_"); }));
+
+    auto retry = RayBakeGpuScene::CreateHardware(gpu, *harness.runtime, metadata, instances, 0);
+    ASSERT_TRUE(retry.IsOk()) << retry.GetError().Message();
+    ray = std::move(retry).Unwrap();
+    const auto completed = ray->PrepareHardwareStep();
+    ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
+    EXPECT_TRUE(completed.Unwrap());
+    EXPECT_TRUE(ray->IsHardwarePrepared());
+    EXPECT_EQ(countAs(), 5);
+    ASSERT_TRUE(ray->Shutdown().IsOk());
+    harness.Shutdown();
+}
 
 static_assert(std::is_same_v<
               decltype(std::declval<const duct::render_runtime::Instance&>().GetFrameDiagnostics()),

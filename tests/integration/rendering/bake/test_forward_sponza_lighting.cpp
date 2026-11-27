@@ -889,6 +889,10 @@ TEST_F(ForwardRayLightmaps, PublishedRayGeometryBuildBudget) {
                                                                  data.hardware, 0, data.maskAlpha);
     ASSERT_TRUE(owner.IsOk()) << FormatError(owner.GetError());
     auto& ray = *owner.Unwrap();
+    while (!ray.IsHardwarePrepared()) {
+        const auto prepared = ray.PrepareHardwareStep();
+        ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    }
     const auto uploaded = time();
     const auto initial = ray.HardwareBuildStats();
     for (std::size_t i = 0; i <= initial.uniqueBlas; ++i) {

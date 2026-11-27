@@ -743,6 +743,16 @@ MockDevice::IsGpuProgressRetired(duct::rhi::GpuProgressValue value) const noexce
 
 [[nodiscard]] auto MockDevice::CaptureResourceLeakReport() const -> duct::rhi::ResourceLeakReport {
     duct::rhi::ResourceLeakReport report;
+    for (std::uint32_t index = 1; index < accelerationStructures_.size(); ++index) {
+        const auto& record = accelerationStructures_[index];
+        if (!record.destroyed) {
+            report.committedResources.push_back({.owner = "RHI",
+                                                 .handleKind = "AccelerationStructure",
+                                                 .bytes = record.desc.sizeBytes,
+                                                 .handleIndex = index,
+                                                 .handleGeneration = 1});
+        }
+    }
     for (std::uint32_t index = 1; index < buffers_.size(); ++index) {
         const auto& buffer = buffers_[index];
         if (buffer.destroyed || buffer.backingBlock.IsValid()) {
@@ -1816,6 +1826,40 @@ void MockDevice::DestroyGraphicsPipeline(duct::rhi::PipelineHandle handle) noexc
 
 void MockDevice::DestroyComputePipeline(duct::rhi::PipelineHandle handle) noexcept {
     DestroyPipelineLayout(handle);
+}
+
+auto MockDevice::QueryAccelerationStructureBuildSizes(
+    const duct::rhi::AccelerationStructureBuildInputs& inputs) const
+    -> duct::Result<duct::rhi::AccelerationStructureBuildSizes> {
+    using namespace duct;
+    using R = Result<rhi::AccelerationStructureBuildSizes>;
+    if (!featureProfile_.supportsAccelerationStructures)
+        return R::Err(ErrorCode::InvalidData, "Mock device has no acceleration structures",
+                      ErrorSubsystem::Rendering);
+    auto valid = rhi::ValidateAccelerationStructureBuildInputs(
+        inputs, featureProfile_.limits, [this](auto buffer) { return GetBufferInfo(buffer); },
+        true);
+    if (valid.IsErr())
+        return R::Err(std::move(valid).TakeError());
+    return R::Ok({.resultBytes = 1024, .scratchBytes = 512});
+}
+
+auto MockDevice::WriteAccelerationStructureInstances(
+    duct::rhi::BufferHandle buffer, std::uint64_t offset,
+    std::span<const duct::rhi::AccelerationStructureInstance> instances) -> duct::Result<void> {
+    using namespace duct;
+    for (const auto& instance : instances) {
+        auto info = GetAccelerationStructureInfo(instance.blas);
+        if (info.IsErr())
+            return Result<void>::Err(std::move(info).TakeError());
+        if (info.Unwrap().kind != rhi::AccelerationStructureKind::BottomLevel)
+            return Result<void>::Err(ErrorCode::InvalidData, "Instance must reference a BLAS",
+                                     ErrorSubsystem::Rendering);
+    }
+    // Mock commands do not execute an AS build; exercise the native input buffer extent.
+    return WriteBuffer(
+        buffer, offset,
+        std::vector<std::byte>(instances.size() * rhi::kAccelerationStructureInstanceBytes));
 }
 
 [[nodiscard]] auto

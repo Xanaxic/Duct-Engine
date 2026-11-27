@@ -13,6 +13,9 @@ namespace duct::render_runtime {
 
 class Instance;
 
+inline constexpr std::size_t kHardwarePrepareBottomsPerStep = 8;
+inline constexpr std::uint64_t kHardwarePrepareUploadBytesPerStep = 8ULL * 1024 * 1024;
+
 struct RayBakeHardwareBuildStats {
     std::uint64_t blasBytes = 0, tlasBytes = 0, scratchBytes = 0;
     std::size_t uniqueBlas = 0, instances = 0;
@@ -34,6 +37,11 @@ class RayBakeGpuScene final {
                    std::span<const RayBakeHardwareInstance> instances, std::uint64_t workBytes,
                    std::span<const std::uint32_t> maskAlpha = {})
         -> Result<std::unique_ptr<RayBakeGpuScene>>;
+    [[nodiscard]] auto
+    PrepareHardwareStep(std::size_t maxBottoms = kHardwarePrepareBottomsPerStep,
+                        std::uint64_t maxUploadBytes = kHardwarePrepareUploadBytesPerStep)
+        -> Result<bool>;
+    [[nodiscard]] auto IsHardwarePrepared() const noexcept -> bool;
     [[nodiscard]] auto AppendHardwareBuild(frame_graph::Builder& graph) -> Result<bool>;
     void RecordBuildSubmission(rhi::GpuRetirementToken submitted) noexcept;
     [[nodiscard]] auto PollHardwareBuild() -> Result<bool>;

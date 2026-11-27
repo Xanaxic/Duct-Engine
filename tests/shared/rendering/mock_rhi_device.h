@@ -434,6 +434,13 @@ class MockDevice final : public duct::rhi::Device {
         -> duct::Result<duct::rhi::PipelineHandle> override;
     void DestroyComputePipeline(duct::rhi::PipelineHandle handle) noexcept override;
 
+    [[nodiscard]] auto
+    QueryAccelerationStructureBuildSizes(const duct::rhi::AccelerationStructureBuildInputs&) const
+        -> duct::Result<duct::rhi::AccelerationStructureBuildSizes> override;
+    [[nodiscard]] auto
+    WriteAccelerationStructureInstances(duct::rhi::BufferHandle, std::uint64_t,
+                                        std::span<const duct::rhi::AccelerationStructureInstance>)
+        -> duct::Result<void> override;
     [[nodiscard]] auto CreateAccelerationStructure(const duct::rhi::AccelerationStructureDesc& desc)
         -> duct::Result<duct::rhi::AccelerationStructureHandle> override;
 

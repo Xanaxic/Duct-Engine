@@ -1199,6 +1199,61 @@ TEST_F(ForwardRayLightmaps, LastTraceTileOf1024ReceiverRetainsConstantSky) {
     EXPECT_FLOAT_EQ(direction.z, 0.F);
 }
 
+TEST_F(ForwardRayLightmaps, CancelBetweenHardwarePreparationStepsAndRetry) {
+    using namespace duct;
+    ASSERT_TRUE(Device().GetFeatureProfile().supportsInlineRayQuery);
+    editorRequest.rayBakeBackend = editor::RayBakeBackendPreference::Hardware;
+    editorRequest.quality.lightmapPairs = 1;
+    ASSERT_TRUE(Sky(.25F).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.2F), white, {-.5F, -.4F, 0}).IsOk());
+    const auto initial = Bake(true);
+    ASSERT_TRUE(initial.IsOk()) << FormatError(initial.GetError());
+    const auto oldAtlas = scene.scene.GetLightmaps()->atlas;
+    for (std::uint64_t i = 0; i < 8; ++i)
+        ASSERT_TRUE(AddMesh(i + 2, Quad(.04F), white, {-.7F + float(i) * .2F, .4F, 0}).IsOk());
+
+    auto request = editorRequest;
+    request.mode = editor::LightingBakeMode::LightmapsOnly;
+    ASSERT_TRUE(bake->Request(request).IsOk());
+    const auto countBlas = [&] {
+        return std::ranges::count_if(Device().CaptureResourceLeakReport().committedResources,
+                                     [](const auto& r) { return r.debugName == "ray_bake_blas"; });
+    };
+    const auto countTlas = [&] {
+        return std::ranges::count_if(Device().CaptureResourceLeakReport().committedResources,
+                                     [](const auto& r) { return r.debugName == "ray_bake_tlas"; });
+    };
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(90);
+    while (countTlas() == 0 && std::chrono::steady_clock::now() < deadline) {
+        const auto observed = bake->Observe(request, false, projectAssets);
+        ASSERT_TRUE(observed.IsOk()) << FormatError(observed.GetError());
+        if (countTlas() == 0) {
+            const auto frame = Draw();
+            ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        }
+    }
+    ASSERT_EQ(countTlas(), 1);
+    EXPECT_EQ(countBlas(), 0);
+    const auto stepped = bake->Poll();
+    ASSERT_TRUE(stepped.IsOk()) << FormatError(stepped.GetError());
+    EXPECT_EQ(countBlas(), 8); // One preparation step; the ninth BLAS is not allocated.
+
+    bake->Cancel();
+    ASSERT_TRUE(bake->Poll().IsOk());
+    ASSERT_FALSE(bake->HasWork());
+    Device().WaitIdle();
+    setup.context.gpuRuntime->CollectRetired();
+    EXPECT_EQ(countBlas(), 0);
+    EXPECT_EQ(countTlas(), 0);
+    ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_EQ(scene.scene.GetLightmaps()->atlas, oldAtlas);
+
+    const auto retry = Bake(true);
+    ASSERT_TRUE(retry.IsOk()) << FormatError(retry.GetError());
+    EXPECT_NE(scene.scene.GetLightmaps()->atlas, oldAtlas);
+    EXPECT_NEAR(SampleLightmap(9).x, .25F * math::kPi, .001F);
+}
+
 TEST_F(ForwardRayLightmaps, CancelAndRetryAcrossHardwareBuildTraceAndReadback) {
     using namespace duct;
     if (!Device().GetFeatureProfile().supportsInlineRayQuery)

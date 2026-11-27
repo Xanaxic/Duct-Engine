@@ -73,6 +73,7 @@ auto LightingBake::Impl::ReleaseLightmapWork() -> Result<void> {
         rayBakeGpu.reset();
         rayReady = rayBuildPending = rayBuildRecorded = false;
     }
+    rayPreparationMeshes.Release();
     return Result<void>::Ok();
 }
 
@@ -282,6 +283,11 @@ auto LightingBake::Impl::StartFilter() -> Result<void> {
 }
 
 auto LightingBake::Impl::PollRayScene() -> Result<void> {
+    if (!cancelled && rayBakeGpu && !rayBakeGpu->IsHardwarePrepared()) {
+        DUCT_TRY_ASSIGN(const bool prepared, rayBakeGpu->PrepareHardwareStep());
+        if (prepared)
+            rayPreparationMeshes.Release();
+    }
     if (rayBuildPending) {
         DUCT_TRY_ASSIGN(const bool complete, rayBakeGpu->PollHardwareBuild());
         rayBuildPending = !complete;
@@ -318,6 +324,8 @@ auto LightingBake::Impl::PollRayScene() -> Result<void> {
         DUCT_TRY_ASSIGN(rayBakeGpu,
                         render_runtime::RayBakeGpuScene::CreateHardware(
                             gpu, renderer, input.scene, input.hardware, bytes, input.maskAlpha));
+        if (probes)
+            rayPreparationMeshes = std::move(preparation->source.meshes);
         rayReady = false;
     }
     ++status.raySceneBuilds;
@@ -331,7 +339,8 @@ auto LightingBake::Impl::PollRayScene() -> Result<void> {
 }
 
 auto LightingBake::Impl::AppendRayBuild(frame_graph::Graph& graph) -> Result<void> {
-    if (!rayBakeGpu || rayReady || cancelled || rayBuildRecorded || rayBuildPending)
+    if (!rayBakeGpu || !rayBakeGpu->IsHardwarePrepared() || rayReady || cancelled ||
+        rayBuildRecorded || rayBuildPending)
         return Result<void>::Ok();
     DUCT_TRY_ASSIGN(rayBuildRecorded, rayBakeGpu->AppendHardwareBuild(graph.GetBuilder()));
     rayReady = !rayBuildRecorded;

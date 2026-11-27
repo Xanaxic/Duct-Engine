@@ -207,6 +207,10 @@ TEST_F(ForwardRayLightmaps, IrradianceKernelsDistinguishEmptySkyFromDistantClose
                                                          runtime, *scene.runtime, input.scene,
                                                          input.hardware, bytes.size())
                                                    : RayBakeGpuScene::Create(runtime, input.scene));
+                while (!ray->IsHardwarePrepared()) {
+                    DUCT_TRY_ASSIGN([[maybe_unused]] const bool prepared,
+                                    ray->PrepareHardwareStep());
+                }
                 constexpr auto usage =
                     BufferUsage::Storage | BufferUsage::TransferDst | BufferUsage::TransferSrc;
                 DUCT_TRY_ASSIGN(const auto work,
