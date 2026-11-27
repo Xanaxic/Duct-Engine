@@ -100,7 +100,7 @@ def test_project_manager_surface_named_tests_are_allowed(tmp_path: Path) -> None
     )
 
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        tmp_path / "engine/ui/editor_surfaces/project_manager/project_manager_surface.cpp",
         "auto DrawSurface() -> int { return 0; }\n",
     )
 
@@ -118,11 +118,11 @@ def test_product_and_lab_include_of_project_manager_internal_actions_is_rejected
         ),
         (
             "labs/native_chrome_lab/project_manager_internal_actions_window.cpp",
-            "project_manager_surface_internal.h",
+            "project_manager/project_manager_surface_internal.h",
         ),
         (
-            "editor-app/app/manager/project_manager_internal_controls.cpp",
-            "project_manager_surface_controls_internal.h",
+            "runtime-app/project_manager_internal_controls.cpp",
+            "project_manager/project_manager_surface_controls_internal.h",
         ),
     )
     for rel, header in includes:
@@ -147,12 +147,16 @@ def test_project_manager_internal_actions_tests_are_allowed(tmp_path: Path) -> N
     assert module.check_root(tmp_path) == []
 
 
-def test_shared_surface_product_logic_is_rejected(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "path",
+    (
+        "engine/ui/editor_surfaces/project_manager_surface.h",
+        "engine/ui/editor_surfaces/project_manager/project_manager_surface.cpp",
+    ),
+)
+def test_shared_surface_product_logic_is_rejected(tmp_path: Path, path: str) -> None:
     module = _load_module()
-    _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
-        "void Draw() { ProjectManagerController controller; RequestQuit(); }\n",
-    )
+    _write(tmp_path / path, "void Draw() { ProjectManagerController controller; RequestQuit(); }\n")
 
     violations = module.check_root(tmp_path)
 
@@ -163,11 +167,11 @@ def test_shared_surface_product_logic_is_rejected(tmp_path: Path) -> None:
 def test_feature_split_surface_product_logic_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        tmp_path / "engine/ui/editor_surfaces/project_manager/project_manager_surface.cpp",
         "auto DrawSurface() -> int { return 0; }\n",
     )
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface_projects.cpp",
+        tmp_path / "engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_projects.cpp",
         "void DrawProjects() { ProjectManagerController controller; }\n",
     )
 
@@ -176,14 +180,26 @@ def test_feature_split_surface_product_logic_is_rejected(tmp_path: Path) -> None
     assert any("controller logic" in violation.description for violation in violations)
 
 
+def test_missing_public_surface_renderer_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_projects.cpp",
+        "void DrawProjects() {}\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("exactly one public renderer" in violation.description for violation in violations)
+
+
 def test_second_public_surface_renderer_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        tmp_path / "engine/ui/editor_surfaces/project_manager/project_manager_surface.cpp",
         "auto DrawSurface() -> int { return 0; }\n",
     )
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface_projects.cpp",
+        tmp_path / "engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_projects.cpp",
         "auto DrawSurface() -> int { return 0; }\n",
     )
 
@@ -199,16 +215,16 @@ def test_clean_expected_split_has_no_violations(tmp_path: Path) -> None:
         '#include "editor-app/app/manager/project_manager_surface_route.h"\n',
     )
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        tmp_path / "engine/ui/editor_surfaces/project_manager/project_manager_surface.cpp",
         "auto DrawSurface() -> int { return 0; }\n",
     )
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface_projects.cpp",
+        tmp_path / "engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_projects.cpp",
         "void DrawProjects() {}\n",
     )
     _write(
         tmp_path
-        / "engine/ui/editor_surfaces/project_manager_surface_actions_internal.cpp",
+        / "engine/ui/editor_surfaces/project_manager/project_manager_surface_actions_internal.cpp",
         "void ApplyProjectManagerIntent() {}\n",
     )
 

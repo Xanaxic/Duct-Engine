@@ -396,15 +396,15 @@ Tab 禁止 Mega Tab。共享视觉核心，拖拽 / close / overflow / dirty 分
 | Hierarchy `DrawHeader`（Scene/Prefabs + more） | `editor_scene_hierarchy_surface.cpp` | **Tab** | PanelHeader |
 | Console `DrawHeader`（toolbar 底板 fill） | `editor_console_surface.cpp` | **Toolbar** chrome | PanelHeader |
 | Inspector `DrawPanelChrome`（标题 + more） | `editor_inspector_surface.cpp` | **PanelHeader**（`PanelHeader` Inspector kind） | Toolbar / Tab |
-| Asset Browser 29px 条（Add/Import/Filter/Sort） | [editor_asset_browser_surface_toolbar.cpp](../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L161) | **Toolbar**（目录已有 Asset toolbar 视觉族） | PanelHeader |
+| Asset Browser 29px 条（Add/Import/Filter/Sort） | [editor_asset_browser_surface_toolbar.cpp](../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L187) | **Toolbar**（目录已有 Asset toolbar 视觉族） | PanelHeader |
 | Work Tray `DrawHeaderSurface` + tab strip | `editor_work_tray_surface.cpp`（已删除，历史条目） | Tab + 可选 PanelHeader 底板 | 万能 Header |
 | Hierarchy / Asset Browser / PM `DrawSearch` | 各 surface | **SearchField**（`SearchField`） | Console 命令行 |
-| PM project row / template card | `project_manager_surface_controls_*.cpp` | **Row / Card**（区域 recipe） | PM surface 自绘标准 hit/chrome；万能 selectable item |
+| PM project row / template card | `engine/ui/editor_surfaces/project_manager/project_manager_surface_controls_*.cpp` | **Row / Card**（区域 recipe） | PM surface 自绘标准 hit/chrome；万能 selectable item |
 | Console 工具条搜索 / Output Log 搜索 | `editor_console_surface.cpp` / `editor_output_log_surface.cpp` | **SearchField**（WorkTray kind） | Console 命令行 |
 | Console 命令输入 | `editor_console_surface.cpp` | TextField primitive | SearchField |
 | `Select` 已迁调用 | PM / Asset Sort / Console Context / Output Channel / Inspector enum / Context Toolbar·Deck | **Select** | — |
 | Settings 齿轮 / UI Scale popup | 同上 | 目录临时入口 | 普通 Select |
-| Asset Filter | [editor_asset_browser_surface_menus.cpp](../../engine/ui/editor_surfaces/editor_asset_browser_surface_menus.cpp#L289) | 目录 **命令型 Filter** | Select |
+| Asset Filter | [Filter popup](../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L383) | 目录 **命令型 Filter** | Select |
 | Editor `Window` 菜单 | 产品 chrome | **Command Menu**（`CommandMenu`） | Select |
 | Asset Add 菜单 | Asset Browser | **Command Menu**（`CommandMenu`） | Select / Filter |
 | 资产右键菜单 | Asset Browser | **Command Menu**（`CommandMenu`） | Select / Filter |

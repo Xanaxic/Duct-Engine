@@ -1,4 +1,4 @@
-#include "engine/ui/editor_surfaces/project_manager_surface_internal.h"
+#include "project_manager_surface_internal.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"

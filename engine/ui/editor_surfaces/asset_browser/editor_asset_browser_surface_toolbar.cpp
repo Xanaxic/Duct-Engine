@@ -1,4 +1,4 @@
-#include "engine/ui/editor_surfaces/editor_asset_browser_surface_internal.h"
+#include "editor_asset_browser_surface_internal.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"

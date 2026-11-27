@@ -91,8 +91,8 @@ ALLOWED_IMGUI_CMAKE_PATHS = {
 }
 PROJECT_MANAGER_SURFACE_INTERNAL_HEADERS = {
     "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h",
-    "engine/ui/editor_surfaces/project_manager_surface_controls_internal.h",
-    "engine/ui/editor_surfaces/project_manager_surface_internal.h",
+    "engine/ui/editor_surfaces/project_manager/project_manager_surface_controls_internal.h",
+    "engine/ui/editor_surfaces/project_manager/project_manager_surface_internal.h",
 }
 
 DGUI_INTERNAL_INCLUDE_RE = re.compile(
@@ -273,14 +273,20 @@ PROJECT_MANAGER_SURFACE_FORBIDDEN_PRODUCT_PATTERNS = (
 )
 
 
+PROJECT_MANAGER_SURFACE_IMPLEMENTATION_PREFIXES = (
+    "engine/ui/editor_surfaces/project_manager_surface",
+    "engine/ui/editor_surfaces/project_manager/project_manager_surface",
+    "engine/ui/editor_surfaces/project_manager/pages/project_manager_surface",
+)
+
 DIRECTORY_PATTERN_RULES = (
     DirectoryPatternRule(
         "editor-app/app/manager/",
         PROJECT_MANAGER_SURFACE_PATTERNS,
     ),
-    DirectoryPatternRule(
-        "engine/ui/editor_surfaces/project_manager_surface",
-        PROJECT_MANAGER_SURFACE_FORBIDDEN_PRODUCT_PATTERNS,
+    *(
+        DirectoryPatternRule(prefix, PROJECT_MANAGER_SURFACE_FORBIDDEN_PRODUCT_PATTERNS)
+        for prefix in PROJECT_MANAGER_SURFACE_IMPLEMENTATION_PREFIXES
     ),
 )
 
@@ -300,20 +306,20 @@ FILE_PATTERN_RULES = (
 
 ALLOWED_PROJECT_MANAGER_SURFACE_PATHS = {
     "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h",
-    "engine/ui/editor_surfaces/project_manager_surface_actions_internal.cpp",
+    "engine/ui/editor_surfaces/project_manager/project_manager_surface_actions_internal.cpp",
     "engine/ui/editor_surfaces/project_manager_surface_controls.h",
-    "engine/ui/editor_surfaces/project_manager_surface_controls.cpp",
+    "engine/ui/editor_surfaces/project_manager/project_manager_surface_controls.cpp",
     "engine/ui/editor_surfaces/project_manager_surface_intent.h",
     "engine/ui/editor_surfaces/project_manager_surface_layout.h",
-    "engine/ui/editor_surfaces/project_manager_surface_layout.cpp",
+    "engine/ui/editor_surfaces/project_manager/project_manager_surface_layout.cpp",
     "engine/ui/editor_surfaces/project_manager_surface_model.h",
-    "engine/ui/editor_surfaces/project_manager_surface_model.cpp",
+    "engine/ui/editor_surfaces/project_manager/project_manager_surface_model.cpp",
     "engine/ui/editor_surfaces/project_manager_surface_runtime.h",
-    "engine/ui/editor_surfaces/project_manager_surface_runtime.cpp",
+    "engine/ui/editor_surfaces/project_manager/project_manager_surface_runtime.cpp",
     "engine/ui/editor_surfaces/project_manager_surface_style.h",
-    "engine/ui/editor_surfaces/project_manager_surface_style.cpp",
+    "engine/ui/editor_surfaces/project_manager/project_manager_surface_style.cpp",
     "engine/ui/editor_surfaces/project_manager_surface.h",
-    "engine/ui/editor_surfaces/project_manager_surface.cpp",
+    "engine/ui/editor_surfaces/project_manager/project_manager_surface.cpp",
     "editor-app/app/manager/project_manager_surface_route.h",
     "editor-app/app/manager/project_manager_surface_route.cpp",
 }
@@ -327,15 +333,13 @@ PROJECT_MANAGER_SURFACE_ALLOWED_PATHS = {
     "editor-app/app/manager/project_manager_surface_route.h",
     "editor-app/app/manager/project_manager_surface_route.cpp",
 }
-PROJECT_MANAGER_SURFACE_ALLOWED_PREFIXES = (
-    "engine/ui/editor_surfaces/project_manager_surface_",
-    "engine/ui/editor_surfaces/project_manager_surface.",
-)
-PROJECT_MANAGER_SURFACE_IMPLEMENTATION_PREFIX = (
-    "engine/ui/editor_surfaces/project_manager_surface"
+PROJECT_MANAGER_SURFACE_ALLOWED_PREFIXES = tuple(
+    prefix + separator
+    for prefix in PROJECT_MANAGER_SURFACE_IMPLEMENTATION_PREFIXES
+    for separator in ("_", ".")
 )
 PROJECT_MANAGER_SURFACE_PUBLIC_IMPLEMENTATION_PATH = (
-    "engine/ui/editor_surfaces/project_manager_surface.cpp"
+    "engine/ui/editor_surfaces/project_manager/project_manager_surface.cpp"
 )
 PROJECT_MANAGER_SURFACE_DEFINITION_RE = re.compile(
     r"\bauto\s+DrawSurface\s*\([^;{]*\)[^;{]*\{", re.DOTALL
@@ -800,7 +804,7 @@ def _check_duplicate_project_manager_surface_files(path: Path, root: Path) -> li
         return []
     if rel in ALLOWED_PROJECT_MANAGER_SURFACE_PATHS:
         return []
-    if rel.startswith(PROJECT_MANAGER_SURFACE_IMPLEMENTATION_PREFIX):
+    if rel.startswith(PROJECT_MANAGER_SURFACE_IMPLEMENTATION_PREFIXES):
         return []
     if not path.stem.startswith("project_manager_surface"):
         return []
@@ -819,7 +823,7 @@ def _check_project_manager_surface_public_renderer(root: Path) -> list[Violation
     has_shared_surface_implementation = False
     for path in _repo_files(root):
         rel = path.relative_to(root).as_posix()
-        if not rel.startswith(PROJECT_MANAGER_SURFACE_IMPLEMENTATION_PREFIX):
+        if not rel.startswith(PROJECT_MANAGER_SURFACE_IMPLEMENTATION_PREFIXES):
             continue
         has_shared_surface_implementation = True
         if path.suffix not in {".cc", ".cpp"}:

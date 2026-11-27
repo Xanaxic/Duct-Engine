@@ -1,12 +1,12 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_controls.h"
 
-#include "engine/ui/editor_surfaces/project_manager_surface_controls_internal.h"
+#include "project_manager_surface_controls_internal.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
-#include "engine/ui/editor_surfaces/project_manager_surface_internal.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 #include "engine/ui/editor_widgets/duct_card.h"
+#include "project_manager_surface_internal.h"
 
 #include <algorithm>
 #include <array>

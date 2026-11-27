@@ -28,7 +28,7 @@ Material / Animation / Profiler 的早期 workspace surface 原型已删除，�
 [dgui_style.cpp](../../../engine/ui/dgui/dgui_style.cpp#L65)，Editor 产品 palette 映射见
 [BuildProductPalette](../../../editor-app/app/product/composition/editor_product_chrome.cpp#L59)，
 Project Manager palette 映射见
-[project_manager_surface_style.cpp](../../../engine/ui/editor_surfaces/project_manager_surface_style.cpp#L26)。
+[project_manager_surface_style.cpp](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_style.cpp#L26)。
 
 ## 2. 生产控件清单
 
@@ -38,12 +38,12 @@ Project Manager palette 映射见
 |---|---|---|---|---|---|---|
 | 定义 | dgui | [SelectOption](../../../engine/ui/dgui/dgui_controls.cpp#L1348) | ImGui selectable 行；尺寸由 popup 内容决定；DGUI popup preset | token | 单击返回 selected | 只有选项行，没有完整 select trigger 封装 |
 | 定义 | editor_widgets | [DuctSelect](../../../engine/ui/editor_widgets/duct_select.cpp#L184) / [公开契约](../../../engine/ui/editor_widgets/duct_select.h#L14) | 普通紧凑 trigger、chevron、统一 popup 与 option row | token | 打开/取消不提交；选择后只返回一次稳定 option identity | 不持有产品当前值；调用方持有 model 并生成 typed intent |
-| 适配 | Project Manager | [DrawProjectManagerSelect](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L384) | PM 尺寸与布局适配到 DuctSelect | token | 将稳定 identity 映射回 PM index | 不再拥有独立 popup/option 绘制路径 |
-| 调用 | Project Manager | [项目排序](../../../engine/ui/editor_surfaces/project_manager_surface_controls_projects.cpp#L212) / [Settings 选择项](../../../engine/ui/editor_surfaces/project_manager_surface_shared.cpp#L376) | 消费 PM 的 DuctSelect 适配层 | token | 打开浮层并提交选择 | 两处共享普通 select 语言 |
+| 适配 | Project Manager | [DrawProjectManagerSelect](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls.cpp#L254) | PM 尺寸与布局适配到 DuctSelect | token | 将稳定 identity 映射回 PM index | 不再拥有独立 popup/option 绘制路径 |
+| 调用 | Project Manager | [项目排序](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls_projects.cpp#L215) / [Settings 选择项](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_shared.cpp#L345) | 消费 PM 的 DuctSelect 适配层 | token | 打开浮层并提交选择 | 两处共享普通 select 语言 |
 | 调用 | Editor global toolbar | [Debug 配置 trigger](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L441) / [popup](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L506) | 137×26 级别 toolbar trigger；popup 内手绘 row、选中底色与左侧 rail | token + 内联 | 打开浮层；选择 Debug / Development / Release | 局部手绘，不调用 SelectOption |
 | 调用 | Editor global toolbar | [Settings](settings.md) | 齿轮图标打开统一模态，打开时保持选中 | Button · Utility + Normal | UI Scale 在 Editor / General 与 Project Manager 共享 | 见控件目录的 Editor Settings 模态 |
-| 调用 | Editor Asset Browser | [Filter trigger](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L161) / [Filter menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_menus.cpp#L289) | filter 图标表达 active；canvas 菜单绘制选中/hover 行 | token + 内联透明度 | 选择过滤项；All assets 清除过滤 | catalog 登记的命令型特例，不是普通 select |
-| 调用 | Editor Asset Browser | [Sort](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L161) | DuctSelect 普通 trigger 与 popup | token | 按稳定 identity 提交 Name / Type | 已从 Asset Browser 内联菜单体系移出 |
+| 调用 | Editor Asset Browser | [Filter trigger](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L362) / [Filter menu](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L383) | filter 图标表达 active；共享 SelectPopup 绘制选中/hover 行 | token + 内联透明度 | 选择过滤项；All assets 清除过滤 | catalog 登记的命令型特例，不是普通 select |
+| 调用 | Editor Asset Browser | [Sort](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L402) | DuctSelect 普通 trigger 与 popup | token | 按稳定 identity 提交 Name / Type | 已从 Asset Browser 内联菜单体系移出 |
 | 调用 | Editor Console | [Context](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L290) | 126×26 DuctSelect | token | 打开 popup 后按稳定 context id 提交 | 不再点击循环 |
 | 调用 | Editor Output Log | [Channel](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L394) | 118×26 DuctSelect | token | 打开 popup 后按稳定 channel id 提交 | 不再点击循环 |
 | 定义 | Editor Inspector | [DrawDropdownField](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L245) | inset field、线绘 chevron | token + 内联透明度 | 只绘制，无命中 | surface 局部 helper |
@@ -65,10 +65,10 @@ Project Manager palette 映射见
 | 定义/调用 | editor_widgets | [DuctSelect popup](../../../engine/ui/editor_widgets/duct_select.cpp#L184) | DguiPopupScope + SelectOption；普通 select 统一入口 | token | 选择一次稳定 identity 后关闭 | PM、Asset Sort、Console、Output、Inspector、Context Toolbar/Deck 共同消费 |
 | 定义 | editor_widgets | [DuctCommandMenu](../../../engine/ui/editor_widgets/duct_command_menu.cpp) | canvas 命令菜单 recipe：`DguiPopupScope` overlay + `SurfaceChrome` 壳、内缩行高亮、可选勾选槽、group 子菜单 | token | 返回 visible / activatedId；不拥有产品状态 | Editor `Window`、Asset Add、资产右键、Workspace Tab 右键 |
 | 调用 | Workspace tabs | [tab context popup](../../../engine/ui/editor_widgets/duct_workspace_tab_strip.cpp) | `DuctCommandMenu`；action 列表仍由 `BuildDuctWorkspaceTabContextActions` 产出 | token | Move / Return / Close 等 context action | 生产调用在 workspace host |
-| 调用 | Asset Browser | [Add menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_menus.cpp#L79) | DuctButton toolbar trigger + `DuctCommandMenu` | token | 提交一次 typed action intent 后由 popup 自身关闭；trigger toggle 走 popup 外点关闭 | 无当前选中值；不是 select；开合状态由 native popup 拥有 |
-| 调用 | Asset Browser | [asset context menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_menus.cpp#L218) | `DuctCommandMenu` | token | Reimport / Rename / Move / Delete / Restore | 不是 Filter；不是 Select |
+| 调用 | Asset Browser | [Add menu](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_menus.cpp#L79) | DuctButton toolbar trigger + `DuctCommandMenu` | token | 提交一次 typed action intent 后由 popup 自身关闭；trigger toggle 走 popup 外点关闭 | 无当前选中值；不是 select；开合状态由 native popup 拥有 |
+| 调用 | Asset Browser | [asset context menu](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_menus.cpp#L218) | `DuctCommandMenu` | token | Reimport / Rename / Move / Delete / Restore | 不是 Filter；不是 Select |
 | 调用 | Editor 主 chrome | [Window menu](../../../editor-app/app/product/composition/editor_product_main_menu.cpp) | 24px `Window` 芯片 + `DuctCommandMenu`（Panels / Utilities group，Reset command） | token | Show/Hide pane 与 Reset Workspace Layout | File/Edit 等是非交互标签 |
-| 调用 | Asset Browser | [Filter menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_menus.cpp#L289) | canvas 直接在 pane 内绘制 popup-like surface | token + 内联透明度 | 开合由原生 popup 持有；选择 Filter 后关闭；点击外部只关闭菜单，不触发下层动作 | Sort 已迁至 DuctSelect；Filter 是目录独立“命令型 Filter”条目，使用原生 PopupScope 管理开合，surface 手绘菜单行 |
+| 调用 | Asset Browser | [Filter menu](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L383) | 调用共享 SelectPopup | token + 内联透明度 | 开合由原生 popup 持有；选择 Filter 后关闭；点击外部只关闭菜单，不触发下层动作 | Sort 已迁至 DuctSelect；Filter 是目录独立“命令型 Filter”条目，使用原生 PopupScope 管理开合，选择项由共享 popup 绘制 |
 
 ### 2.3 模态对话框
 
@@ -78,11 +78,11 @@ Project Manager palette 映射见
 | 定义 | editor_widgets | [DuctStructuredModal](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L132) | header/body/footer 与可选 sidebar/inset；header 小型安静关闭钮 | token | 返回 Utility + Normal 关闭 intent；popup 生命周期、Esc/Enter 与事务由产品持有 | PM 与 Editor dirty-document / Reset 结构化 modal 复合 shell |
 | 调用 | Editor | [Unsaved Changes](../../../editor-app/app/workbench/document/editor_dirty_document_dialog.cpp) | BeginModal + DuctStructuredModal + 产品 body | token | Save / Discard / Cancel | 生产关闭保护；footer 为 canvas Dialog `DuctButton` |
 | 调用 | Editor | [DrawResetConfirmation](../../../editor-app/app/product/composition/editor_product_dialogs.cpp#L173) | BeginModal + DuctStructuredModal + 产品 body | token | Reset / Cancel | 与 Unsaved 共用区域几何 helper |
-| 调用 | Project Manager | [Settings](../../../engine/ui/editor_surfaces/project_manager_surface_settings.cpp#L73) | BeginModal + DuctStructuredModal + PM 设置内容 | token | 设置选择、toggle、关闭 | 结构 shell 已提升；产品状态与事务不变 |
-| 调用 | Project Manager | [New Project](../../../engine/ui/editor_surfaces/project_manager_surface_new_project.cpp#L93) | BeginModal + DuctStructuredModal + PM 表单 | token | 输入、创建、取消；Enter/Esc 保持 | 消费统一结构 shell |
-| 调用 | Project Manager | [Save Template](../../../engine/ui/editor_surfaces/project_manager_surface_save_template.cpp#L78) | BeginModal + DuctStructuredModal + PM 表单/checkbox | token | 保存、取消；Enter/Esc 保持 | 消费统一结构 shell |
-| 调用 | Project Manager | [Confirmation](../../../engine/ui/editor_surfaces/project_manager_surface_confirmation.cpp#L156) | BeginModal + DuctStructuredModal + Destructive Commit 最终动作 | token | 确认、取消；关闭事务保持 | 消费统一结构 shell；footer 保留原实心红视觉 |
-| 调用 | Project Manager | [Feedback / startup error](../../../engine/ui/editor_surfaces/project_manager_surface_feedback.cpp#L78) | BeginModal + DuctStructuredModal + 可滚动详情 | token | Dismiss / recovery / 关闭 | 消费统一结构 shell |
+| 调用 | Project Manager | [Settings](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_settings.cpp#L22) | BeginModal + DuctStructuredModal + PM 设置内容 | token | 设置选择、toggle、关闭 | 结构 shell 已提升；产品状态与事务不变 |
+| 调用 | Project Manager | [New Project](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_new_project.cpp#L21) | BeginModal + DuctStructuredModal + PM 表单 | token | 输入、创建、取消；Enter/Esc 保持 | 消费统一结构 shell |
+| 调用 | Project Manager | [Save Template](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_save_template.cpp#L21) | BeginModal + DuctStructuredModal + PM 表单/checkbox | token | 保存、取消；Enter/Esc 保持 | 消费统一结构 shell |
+| 调用 | Project Manager | [Confirmation](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_confirmation.cpp#L21) | BeginModal + DuctStructuredModal + Destructive Commit 最终动作 | token | 确认、取消；关闭事务保持 | 消费统一结构 shell；footer 保留原实心红视觉 |
+| 调用 | Project Manager | [Feedback / startup error](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_feedback.cpp#L21) | BeginModal + DuctStructuredModal + 可滚动详情 | token | Dismiss / recovery / 关闭 | 消费统一结构 shell |
 
 ### 2.4 关闭按钮 / 窗口 chrome 操作钮
 
@@ -110,8 +110,8 @@ Project Manager palette 映射见
 | 定义 | Context toolbar | [scene / page context toolbar](../../../engine/ui/editor_surfaces/editor_context_toolbar_surface.cpp) | text mode、icon toggle、icon+text 与 segmented group 经 `DuctToolbar` family；divider、Select、状态文字保留 surface 语义 | token + 已登记白 tint | 发出 scene/page intent | 两个 public surface 函数；Grid/Angle 仍是 Select |
 | 调用 | Scene workspace | [scene context call](../../../editor-app/app/product/editor_product_surface.cpp#L698)（原 `editor_scene_workspace_surface.cpp` 已删除，历史条目） | Scene workspace 顶部 context bar | token + 内联透明度 | 发 scene intent | 产品后端当前拒绝非空 scene context intents |
 | 调用 | Scene Viewport | [view controls](../../../engine/ui/editor_surfaces/editor_scene_viewport_surface.cpp#L129) / [layout controls](../../../engine/ui/editor_surfaces/editor_scene_viewport_surface.cpp#L194) | viewport overlay 内 Perspective/Lit/Show/Camera 与 layout/play 控制 | token + 内联透明度 | 发出 camera mode、view mode、overlay 与 layout intent | viewport-specific toolbar |
-| 调用 | Asset Browser | [toolbar](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L161) | Add/Import、导航、breadcrumb、search、filter/sort/view、slider | token + 内联透明度 | 命令、导航、菜单、view toggle | surface 内联 |
-| 调用 | Project Manager | [projects toolbar](../../../engine/ui/editor_surfaces/project_manager_surface_controls_projects.cpp#L118) / [templates toolbar](../../../engine/ui/editor_surfaces/project_manager_surface_controls_templates.cpp#L70) | 大型 icon+text action 已消费 DuctButton；search/sort 保持各自已裁定入口 | token / 产品 style sheet | New/Import/Scan、search/sort | 本批只收敛动作按钮 |
+| 调用 | Asset Browser | [toolbar](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L187) | Add/Import、导航、breadcrumb、search、filter/sort/view、slider | token + 内联透明度 | 命令、导航、菜单、view toggle | surface 内联 |
+| 调用 | Project Manager | [projects toolbar](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls_projects.cpp#L122) / [templates toolbar](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls_templates.cpp#L71) | 大型 icon+text action 已消费 DuctButton；search/sort 保持各自已裁定入口 | token / 产品 style sheet | New/Import/Scan、search/sort | 本批只收敛动作按钮 |
 
 ### 2.6 Tab（workspace / dock pane tag / 内容内 tab）
 
@@ -123,7 +123,7 @@ Project Manager palette 映射见
 | 调用 | Global toolbar | [Scene / Materials / Animation / Profiler](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L300) | raised rectangular tabs、selected 下边 accent rail | token + 内联色 | 单击选择 workspace page | DrawEditorGlobalToolbar 内固定四项实例 |
 | 调用 | Hierarchy | [Scene / Layers / Sets](../../../engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp) | panel 顶部 Basic Tab；`DuctTab` | token | enabled tab 可切换 | DrawEditorSceneHierarchy 固定三项；Layers/Sets 可禁用 |
 | 调用 | Work Tray | `editor_work_tray_surface.cpp`（已删除，历史条目） | Basic Tab + icon；折叠态底边 accent 与 error count 仍在 surface | token | 展开时切换；折叠时请求展开对应 pane | Asset Browser / Console / Output Log |
-| 调用 | Project Manager | [Projects / Templates navigation](../../../engine/ui/editor_surfaces/project_manager_surface_controls_shell.cpp#L19) | 大型导航 tab、active accent 下边线 | token | 切换 PM section | PM 独立导航样式 |
+| 调用 | Project Manager | [Projects / Templates navigation](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls_shell.cpp#L19) | 大型导航 tab、active accent 下边线 | token | 切换 PM section | PM 独立导航样式 |
 | 定义 | dgui dock | [BeginPane](../../../engine/ui/dgui/dgui_dock_runtime.cpp#L967) / [tab icon helper](../../../engine/ui/dgui/dgui_dock_runtime.cpp#L210) | ImGui native dock tab + 自绘 icon/tag accessory | token / native mapping | 激活、重排、关闭、拖出 | dock pane tag 实现 |
 | 调用 | Editor 产品 | [ComposeFrame call](../../../editor-app/app/product/editor_product_surface.cpp#L887) | pane catalog 中各 pane 的 native dock tab | token / native mapping | 激活、重排、关闭、拖出 | 数据驱动 pane 调用组 |
 
@@ -134,9 +134,9 @@ Project Manager palette 映射见
 | 定义 | dgui | [固定 buffer TextInput](../../../engine/ui/dgui/dgui_controls.cpp#L1260) / [动态 string TextInput](../../../engine/ui/dgui/dgui_controls.cpp#L1305) | 原生 InputText；DGUI style scope 控制 frame/input 色 | token | 键盘输入、focus、commit 状态 | 两个数据所有权变体 |
 | 定义 | dgui | [SearchBox](../../../engine/ui/dgui/dgui_widgets.cpp#L624) | 搜索输入复合控件 | token | 输入并返回 changed | 生产范围没有调用点；产品 Search 走 DuctSearchField |
 | 定义 | editor_widgets | [DuctSearchField](../../../engine/ui/editor_widgets/duct_search_field.cpp) | canvas chrome + TextInput；kind 保持区域像素 | token | 输入并返回 edited/focused | Hierarchy / Asset / PM / Console 工具条 / Output Log |
-| 定义 | Project Manager | [SearchField adapter](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp) | 转调 DuctSearchField ProjectManager kind | token | 实时筛选 | 项目/模板页调用 |
-| 定义 | Project Manager | [PathField](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp) / [TextField](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp) / [Multiline](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp) | PM 表单 field；path 带 browse action | token | 输入、browse、multiline | modal 表单调用 |
-| 调用 | Asset Browser | [search](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L141) | DuctSearchField AssetBrowser kind | token | 更新 query、focus 边框 | surface 复合 |
+| 定义 | Project Manager | [SearchField adapter](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls.cpp) | 转调 DuctSearchField ProjectManager kind | token | 实时筛选 | 项目/模板页调用 |
+| 定义 | Project Manager | [PathField](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls.cpp) / [TextField](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls.cpp) / [Multiline](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls.cpp) | PM 表单 field；path 带 browse action | token | 输入、browse、multiline | modal 表单调用 |
+| 调用 | Asset Browser | [search](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L167) | DuctSearchField AssetBrowser kind | token | 更新 query、focus 边框 | surface 复合 |
 | 调用 | Hierarchy | [search](../../../engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp) | DuctSearchField Hierarchy kind；可见性图标仍在 surface | token | 更新 filter | surface 复合 |
 | 调用 | Console | [toolbar search](../../../engine/ui/editor_surfaces/editor_console_surface.cpp) / [command](../../../engine/ui/editor_surfaces/editor_console_surface.cpp) | 工具条搜索走 DuctSearchField WorkTray kind；命令行仍是 TextInput | token | 搜索；command Enter 执行 | 两个输入实例 |
 | 调用 | Output Log | [search](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp) | DuctSearchField WorkTray kind | token | 更新过滤文本 | surface 复合 |
@@ -148,23 +148,23 @@ Project Manager palette 映射见
 |---|---|---|---|---|---|---|
 | 定义 | dgui | [BoolEdit](../../../engine/ui/dgui/dgui_controls.cpp#L1504) | 原生 checkbox | token / native mapping | 切换 bool | DGUI property primitive |
 | 定义 | editor_widgets | [DuctCheckbox](../../../engine/ui/editor_widgets/duct_checkbox.cpp) | 18px inset 方框 + 正式 check icon / indeterminate bar | token | 纯视觉，不拥有产品值 | Inspector / Project Manager 共用 |
-| 调用 | Project Manager | [CheckboxRow](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp) | DuctCheckbox + label/required | token | 整行点击切换 | Save Template 调用；Surface 保留命中 |
-| 定义 | Project Manager | [Toggle](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L704) | pill track + thumb | token | 点击切换 | Settings 调用 |
+| 调用 | Project Manager | [CheckboxRow](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls.cpp) | DuctCheckbox + label/required | token | 整行点击切换 | Save Template 调用；Surface 保留命中 |
+| 定义 | Project Manager | [Toggle](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls.cpp#L423) | pill track + thumb | token | 点击切换 | Settings 调用 |
 | 调用 | Inspector | [bool row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp) | DuctCheckbox | token | 切换 bool property | Surface 保留 property row intent |
 | 调用 | Inspector | [Mobility 分段行](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L438) | 同一圆角 SurfaceControl 内两档常显；选中段有填色与 Accent 细描边 | token | 切档时提交原始枚举值；不弹菜单 | 位于 Transform 段末，写回 Mesh Renderer 属性 |
 | 调用 | Context Deck | [switch](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L464) / [toggle row](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L493) / [segment](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L607) | switch、checkbox-like row、segment 三种画法 | token + 内联透明度 | 发出 deck option/choice intent | 产品 dispatcher 当前拒绝大部分控制 intent |
-| 调用 | Asset Browser / Output | [view toggles](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L161) / [severity toggles](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L422) | icon toggle 与带计数文本 toggle | token + 内联透明度 | 选择 grid/list；过滤 severity | surface 局部画法 |
+| 调用 | Asset Browser / Output | [view toggles](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L425) / [severity toggles](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L422) | icon toggle 与带计数文本 toggle | token + 内联透明度 | 选择 grid/list；过滤 severity | surface 局部画法 |
 
 ### 2.9 滚动条
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
 | 定义 | dgui | [DguiChildScope](../../../engine/ui/dgui/dgui_controls.cpp#L1001) / [thumb observation](../../../engine/ui/dgui/dgui_controls.cpp#L1028) | ImGui native scrollbar；size/rounding 来自 DGUI native style | token | wheel、thumb drag | 可暴露 semantic target |
-| 调用 | Project Manager | [project list child](../../../engine/ui/editor_surfaces/project_manager_surface_projects.cpp#L67) / [template list child](../../../engine/ui/editor_surfaces/project_manager_surface_templates.cpp#L70) | 原生 child scrollbar，PM token track/grab | token | wheel、thumb drag | PM 主要长列表 |
-| 调用 | Project Manager modals | [settings child](../../../engine/ui/editor_surfaces/project_manager_surface_settings.cpp#L107) / [new project child](../../../engine/ui/editor_surfaces/project_manager_surface_new_project.cpp#L122) / [save template child](../../../engine/ui/editor_surfaces/project_manager_surface_save_template.cpp#L107) | modal body 原生 child scrollbar | token | wheel、thumb drag | feedback detail 也使用 child |
+| 调用 | Project Manager | [project list child](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_projects.cpp#L67) / [template list child](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_templates.cpp#L70) | 原生 child scrollbar，PM token track/grab | token | wheel、thumb drag | PM 主要长列表 |
+| 调用 | Project Manager modals | [settings child](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_settings.cpp#L107) / [new project child](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_new_project.cpp#L122) / [save template child](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_save_template.cpp#L107) | modal body 原生 child scrollbar | token | wheel、thumb drag | feedback detail 也使用 child |
 | 定义 | editor_widgets | [DuctScrollbar](../../../engine/ui/editor_widgets/duct_scrollbar.cpp) | canvas-rect 非 overlay scrollbar；WorkTray / Inspector / Hierarchy / AssetBrowser 四种已登记区域 recipe | token + recipe alpha | thumb hit 与 drag offset | surface 保留 overflow、gutter、wheel、单位换算与 typed intent；Hierarchy 与 AssetBrowser kind 独立，即使 AssetBrowser 与 WorkTray 共享 gutter recipe |
-| 调用 | Asset Browser | [source tree scrollbar](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_sources.cpp#L50) | `DuctScrollbarKind::AssetBrowser` source tree 右侧 track/thumb | token + recipe alpha | thumb drag | source overflow、gutter reservation、logical offset 与 SourceScroll intent 仍由 surface 持有 |
-| 调用 | Asset Browser | [content scrollbar](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_content.cpp#L424) | `DuctScrollbarKind::AssetBrowser` asset content 右侧 track/thumb | token + recipe alpha | thumb drag | content overflow、gutter reservation、logical offset 与 ContentScroll intent 仍由 surface 持有 |
+| 调用 | Asset Browser | [source tree scrollbar](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_sources.cpp#L50) | `DuctScrollbarKind::AssetBrowser` source tree 右侧 track/thumb | token + recipe alpha | thumb drag | source overflow、gutter reservation、logical offset 与 SourceScroll intent 仍由 surface 持有 |
+| 调用 | Asset Browser | [content scrollbar](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_content.cpp#L424) | `DuctScrollbarKind::AssetBrowser` asset content 右侧 track/thumb | token + recipe alpha | thumb drag | content overflow、gutter reservation、logical offset 与 ContentScroll intent 仍由 surface 持有 |
 | 调用 | Hierarchy | [DuctScrollbar call](../../../engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp#L460) | `DuctScrollbarKind::Hierarchy` DrawRows 右侧 gutter/track/thumb | token + recipe alpha | wheel、thumb drag intent | surface 自己持有 overflow、gutter reveal、scroll offset 与 typed intent |
 | 调用 | Inspector | [DuctScrollbar call](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp) | panel 右侧 Inspector gutter/track/thumb | token + recipe alpha | wheel、thumb drag | surface 持有 logical offset 与 wheel；chrome/drag 走共享 owner |
 | 调用 | Console | [DuctScrollbar call](../../../engine/ui/editor_surfaces/editor_console_surface.cpp) | transcript 右侧 WorkTray gutter/thumb | token + recipe alpha | wheel、thumb drag intent | chrome/drag 走共享 owner |
@@ -174,7 +174,7 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 调用 | Project Manager | [status bar](../../../engine/ui/editor_surfaces/project_manager_surface_controls_shell.cpp#L122) | 底部版本/项目数/更新状态 | token | 可产生 update action | PM 独立 status bar |
+| 调用 | Project Manager | [status bar](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls_shell.cpp#L114) | 底部版本/项目数/更新状态 | token | 可产生 update action | PM 独立 status bar |
 | 调用 | Editor | [status bar](../../../editor-app/app/product/composition/editor_product_chrome.cpp#L420) | 底部左右分组 segment、状态点 | token + 内联透明度 | segment 可点击 | 产品底栏 |
 | 调用 | Output Log | [severity counts](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L416) | Error/Warning/Info 文本计数与颜色 | token | 点击过滤 severity | 同时是 toggle |
 
@@ -185,13 +185,13 @@ Project Manager palette 映射见
 | 定义 | dgui | [Button / IconButton](../../../engine/ui/dgui/dgui_widgets.cpp#L537) | control/accent/danger/transparent role；rest/hover/pressed/disabled/selected | token | pressed/hovered/active | 仅作为 DuctButton 的底层绘制原语；产品/surface 不直调 |
 | 定义 | editor_widgets | [DuctButton](../../../engine/ui/editor_widgets/duct_button.cpp) | §2.1 canvas-rect；按目录区域 kind 分皮；消费 Primary / Secondary / Utility 与 Normal / Destructive Entry / Destructive Commit | token / 产品 style sheet | 返回 interaction 与 clicked | 不是一种皮；`dgui::Button` 只服务 ImGui-layout recipe |
 | 定义 | editor_widgets internal | [DrawActionButton](../../../engine/ui/editor_widgets/duct_widget_internal.cpp) | ImGui-layout recipe 内部走 `dgui::Button` / `IconButton` | token | 返回是否点击 | Feedback、project widgets、dialog row 内部调用 |
-| 适配 | Project Manager | [Action / Text / Filter presenters](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L162) | 保留 PM 既有尺寸、图标/文字布局和区域视觉族；直接读取共享 role/effect | token / 产品 style sheet | pressed/disabled/selected | 不再定义 PM 本地 tone/语义枚举；局部 presenter 是 catalog 登记视觉族，不是另一套语义 |
-| 调用 | Project Manager | [project actions](../../../engine/ui/editor_surfaces/project_manager_surface_controls_projects.cpp#L298) / [template actions](../../../engine/ui/editor_surfaces/project_manager_surface_controls_templates.cpp#L229) | detail panel 与 toolbar 提交共享动作语义，由 PM presenter 保留旧视觉 | token / 产品 style sheet | Open/Create 为 Primary；普通替代为 Secondary；Filter 为 Utility + selected | Remove/Delete 入口为 Destructive Entry；中性底红内容，hover 才红边 |
-| 调用 | Project Manager confirmation | [final actions](../../../engine/ui/editor_surfaces/project_manager_surface_confirmation.cpp#L184) | modal footer 文本按钮 | token | Remove / Delete Template / Reset / Cancel | 最终动作是 Destructive Commit，保留实心红视觉 |
-| 调用 | Project Manager feedback | [Reset Recent List recovery](../../../engine/ui/editor_surfaces/project_manager_surface_feedback.cpp#L160) | modal footer PM presenter | token / 产品 style sheet | 打开 Reset confirmation | Reset 为 Destructive Entry；Dismiss 为 Secondary + Normal |
+| 适配 | Project Manager | [Action / Text / Filter presenters](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls.cpp#L163) | 保留 PM 既有尺寸、图标/文字布局和区域视觉族；直接读取共享 role/effect | token / 产品 style sheet | pressed/disabled/selected | 不再定义 PM 本地 tone/语义枚举；局部 presenter 是 catalog 登记视觉族，不是另一套语义 |
+| 调用 | Project Manager | [project actions](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls_projects.cpp#L298) / [template actions](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls_templates.cpp#L229) | detail panel 与 toolbar 提交共享动作语义，由 PM presenter 保留旧视觉 | token / 产品 style sheet | Open/Create 为 Primary；普通替代为 Secondary；Filter 为 Utility + selected | Remove/Delete 入口为 Destructive Entry；中性底红内容，hover 才红边 |
+| 调用 | Project Manager confirmation | [final actions](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_confirmation.cpp#L172) | modal footer 文本按钮 | token | Remove / Delete Template / Reset / Cancel | 最终动作是 Destructive Commit，保留实心红视觉 |
+| 调用 | Project Manager feedback | [Reset Recent List recovery](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_feedback.cpp#L160) | modal footer PM presenter | token / 产品 style sheet | 打开 Reset confirmation | Reset 为 Destructive Entry；Dismiss 为 Secondary + Normal |
 | 调用 | Editor modal | [Unsaved Changes action row](../../../editor-app/app/workbench/document/editor_dirty_document_dialog.cpp) | canvas `DuctButton` in structured footer | token / 产品 style sheet | Save/Discard/Cancel | Primary + Normal / Secondary + Destructive Commit / Secondary + Normal；Discard 无二次确认；Enter 映射 Save |
 | 调用 | Workspace empty | [restore actions](../../../engine/ui/editor_surfaces/editor_workspace_empty_surface.cpp#L190) | 中央中性 action presenter | token / 产品 style sheet | Restore Scene / Restore All | 语义为 Primary / Secondary + Normal；两者都保留迁移前中性视觉族 |
-| 调用 | Console / Output / Asset | [console action](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L120) / [output action](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L171) / [asset command](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L39) | 各 surface 的 catalog 登记 toolbar presenter | token / 产品 style sheet | 执行、清空、toggle、导航、导入等 | toolbar 为 Utility + Normal；Console Execute 为 Primary + Normal，但保留紧凑中性 command 视觉；selected 正交表达 |
+| 调用 | Console / Output / Asset | [console action](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L120) / [output action](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L171) / [asset command](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L39) | 各 surface 的 catalog 登记 toolbar presenter | token / 产品 style sheet | 执行、清空、toggle、导航、导入等 | toolbar 为 Utility + Normal；Console Execute 为 Primary + Normal，但保留紧凑中性 command 视觉；selected 正交表达 |
 
 ### 2.12 可选择行 / 树节点 / 卡片 / 网格项
 
@@ -200,11 +200,11 @@ Project Manager palette 映射见
 | 定义 | dgui | [TreeNode](../../../engine/ui/dgui/dgui_controls.cpp#L1672) | 原生 tree node，selected/defaultOpen | token / native mapping | 展开/选择 | 生产 surface 没有调用 |
 | 定义 | editor_widgets | [DuctRow](../../../engine/ui/editor_widgets/duct_row.cpp) | §2.1 canvas-rect Row；Tree selected/hover/accent，Property field hit，Log alternating/hover，PM Project 保留 raised card chrome | theme role + 保留的既有区域 alpha/几何 | 返回 `DguiInteractionResult`，不拥有产品状态 | 当前准入 Tree / Property / Log / ProjectManagerProject；无真实消费者时不造 Dense kind |
 | 定义 | editor_widgets | [DuctCard](../../../engine/ui/editor_widgets/duct_card.cpp) | §2.1 canvas-rect Card；当前只拥有 PM Template 的整块 hit、hover 与 selected chrome | theme role + PM 既有 5px/1px/1.5px 几何 | 返回 `DguiInteractionResult`，不拥有产品状态 | 不做万能 Card，不持有内容/layout |
-| 调用 | Project Manager | [project row](../../../engine/ui/editor_surfaces/project_manager_surface_controls_projects.cpp#L19) / [template card](../../../engine/ui/editor_surfaces/project_manager_surface_controls_templates.cpp#L19) | 分别消费 `DuctRow::ProjectManagerProject` / `DuctCard::ProjectManagerTemplate`；surface 保留 thumbnail、favorite、文字、metadata、tag/status | token | 选择、favorite、open | surface 不再重复绘制标准 hit/chrome |
+| 调用 | Project Manager | [project row](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls_projects.cpp#L19) / [template card](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls_templates.cpp#L19) | 分别消费 `DuctRow::ProjectManagerProject` / `DuctCard::ProjectManagerTemplate`；surface 保留 thumbnail、favorite、文字、metadata、tag/status | token | 选择、favorite、open | surface 不再重复绘制标准 hit/chrome |
 | 调用 | Hierarchy | [Tree Row](../../../engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp#L293) | `DuctRow::Tree` 提供 selection / hover / accent；surface 保留缩进、chevron、label、visibility / lock | token + 既有 dimmed alpha | 选择、双击展开、chevron 展开、眼睛、锁 | hidden 时整行内容降 alpha；2026-08-16 人工通过 |
 | 调用 | Inspector | [Property Row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L100) | `DuctRow::Property` 只拥有 editable field hit area；Bool / Integer / Float / Float3 继续使用各自业务字段 chrome | 既有 Inspector style | begin / update / commit property edit intent | Transform / Vector / Asset / Enum 业务行不被通用 Row 吞并；2026-08-16 人工通过 |
 | 调用 | Console / Output Log | [Console Log Row](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L431) / [Output Log Row](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L553) | `DuctRow::Log` 保留 Console 90-alpha、Output 80-alpha alternating 与 110-alpha hover；文字、severity rail、expanded detail 仍属 surface | theme raised roles + 既有 alpha | Console 行只展示；Output header 切换展开或提交 entry action | 迁移不改像素与行为；2026-08-16 人工通过 |
-| 调用 | Asset Browser | [source tree](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_sources.cpp#L50) / [asset grid/list](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_content.cpp#L424) | folder row；thumbnail card 或 list row | token + 内联透明度/白 tint | 选择 folder/asset、展开 folder、双击 | 两种内容视图 |
+| 调用 | Asset Browser | [source tree](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_sources.cpp#L50) / [asset grid/list](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_content.cpp#L424) | folder row；thumbnail card 或 list row | token + 内联透明度/白 tint | 选择 folder/asset、展开 folder、双击 | 两种内容视图 |
 
 ### 2.13 折叠 / 展开与 section header
 
@@ -215,7 +215,7 @@ Project Manager palette 映射见
 | 定义 | Context Deck | [DrawSectionHeader](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L397) | 手绘 header/chevron | token + 内联透明度 | 点击切换 section | deck 局部 helper |
 | 调用 | Context Deck | [section wrapper call](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L449) | 各 deck section 的 header | token + 内联透明度 | 点击切换 expanded | 数据驱动 section 调用组 |
 | 调用 | Hierarchy | [tree row expansion](../../../engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp#L370) | 左 chevron；双击 row 也展开 | token + 内联透明度 | chevron 或双击展开 | 两种命中方式 |
-| 调用 | Asset Browser | [folder expansion](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_sources.cpp#L50) | folder chevron 独立 hit rect | token | chevron 展开；row 选择 | source tree |
+| 调用 | Asset Browser | [folder expansion](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_sources.cpp#L50) | folder chevron 独立 hit rect | token | chevron 展开；row 选择 | source tree |
 | 调用 | Work Tray | `editor_work_tray_surface.cpp`（已删除，历史条目） | tab bar 右侧 chevron | token + 内联透明度 | 折叠/展开 work tray | 折叠状态下 tab press 也可展开对应 pane |
 
 ### 2.14 属性编辑器 / 数值输入
@@ -226,23 +226,23 @@ Project Manager palette 映射见
 | 调用 | Inspector | [axis row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L387) / [scalar/int/float/float3](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L567) | label + inset fields；axis 色条；lock utility | token + 内联语义色/透明度 | commit property edit intent | XYZ 使用 `GizmoX`/`GizmoY`/`GizmoZ`（X 同 Accent）；surface 自绘字段，不调用 DGUI numeric primitives |
 | 调用 | Inspector | [asset row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L428) / [tags](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L725) | thumbnail/asset select、tag chips、utility buttons | token + 内联语义色 | 资产/标签动作 | property-specific |
 | 调用 | Context Deck | [field](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L518) / [axis fields](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L561) | 静态 inset field 与 XYZ fields | token | 命中后发 intent 或仅显示 | XYZ 使用 `GizmoX`/`GizmoY`/`GizmoZ`（与 Inspector 轴色同一套）；dispatcher 能力受限 |
-| 调用 | Project Manager | [表单字段组](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L475) | path/text/multiline + checkbox/toggle | token | 编辑 modal 数据 | PM 表单体系 |
+| 调用 | Project Manager | [表单字段组](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls.cpp#L303) | path/text/multiline + checkbox/toggle | token | 编辑 modal 数据 | PM 表单体系 |
 
 ### 2.15 Slider / range
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | Asset Browser | [DrawThumbnailSlider](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L113) | 水平 track、圆形 thumb | token + 内联透明度 | pointer drag/press 更新 thumbnail size | surface 局部 helper |
-| 调用 | Asset Browser | [toolbar slider call](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L161) | toolbar 右侧 thumbnail size slider | token + 内联透明度 | 更新 thumbnail size | 生产范围唯一明确 slider 实例 |
+| 定义 | Asset Browser | [DrawThumbnailSlider](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L137) | 水平 track、圆形 thumb | token + 内联透明度 | pointer drag/press 更新 thumbnail size | surface 局部 helper |
+| 调用 | Asset Browser | [toolbar slider call](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L439) | toolbar 右侧 thumbnail size slider | token + 内联透明度 | 更新 thumbnail size | 生产范围唯一明确 slider 实例 |
 | 缺席事实 | dgui / editor_widgets | [dgui public widgets](../../../engine/ui/dgui/dgui_widgets.h#L102) / `editor_widgets` 公开头（聚合头 `editor_widgets.h` 已删除，历史条目） | 没有 slider/range 公共控件声明 | — | — | 不表示设计裁决，仅记录代码现状 |
 
 ### 2.16 Breadcrumb / 导航链接
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 调用 | Asset Browser | [toolbar breadcrumb](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L161) | Content / Environment / … 文本段 + right chevron | token | 点击段导航到 folder | DrawToolbar 内联实例；与 back/forward/up icon buttons 同区 |
-| 调用 | Asset Browser | [source tree navigation](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_sources.cpp#L50) | folder row 也充当导航入口 | token + 内联透明度 | 点击选定 current folder | tree 与 breadcrumb 两种导航表现 |
-| 调用 | Project Manager | [Projects / Templates](../../../engine/ui/editor_surfaces/project_manager_surface_controls_shell.cpp#L19) | 顶部 section navigation | token | 切换 section | 在本文主分类归为 Tab；此处记录其导航语义重叠 |
+| 调用 | Asset Browser | [toolbar breadcrumb](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L295) | Content / Environment / … 文本段 + right chevron | token | 点击段导航到 folder | DrawToolbar 内联实例；与 back/forward/up icon buttons 同区 |
+| 调用 | Asset Browser | [source tree navigation](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_sources.cpp#L50) | folder row 也充当导航入口 | token + 内联透明度 | 点击选定 current folder | tree 与 breadcrumb 两种导航表现 |
+| 调用 | Project Manager | [Projects / Templates](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_controls_shell.cpp#L19) | 顶部 section navigation | token | 切换 section | 在本文主分类归为 Tab；此处记录其导航语义重叠 |
 
 ### 2.17 反馈（banner / toast）
 
@@ -250,7 +250,7 @@ Project Manager palette 映射见
 |---|---|---|---|---|---|---|
 | 定义 | editor_widgets | [DuctFeedbackBanner](../../../engine/ui/editor_widgets/duct_feedback.cpp) | §2.1 canvas-rect 的 UI 帧恢复诊断 recipe | token | 纯显示 | 不扩展 badge/action/dismiss 或通用通知生命周期；零消费者 toast stack 已删除 |
 | 调用 | Editor render path | [UI frame recovered banner](../../../editor-app/app/render/editor_render_path.cpp) | 全窗口恢复背景内组合 `DuctFeedbackBanner` | token | 纯显示，成功 present 后清除 | render path 决定显示时机、rect 与诊断，不再手绘 Banner 内部视觉 |
-| 调用 | Project Manager | [feedback modal](../../../engine/ui/editor_surfaces/project_manager_surface_feedback.cpp#L19) | 错误/不可用 modal | token | Dismiss | 反馈通过 modal，不是 banner/toast |
+| 调用 | Project Manager | [feedback modal](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_feedback.cpp#L19) | 错误/不可用 modal | token | Dismiss | 反馈通过 modal，不是 banner/toast |
 
 ### 2.18 空状态 / 不可用 / 加载（unavailable / empty / loading）
 
@@ -260,7 +260,7 @@ Project Manager palette 映射见
 | 定义 | Editor surfaces | [DrawEditorUnavailableSurface](../../../engine/ui/editor_surfaces/editor_surface_availability.cpp#L77) | pane 内标题、reason、边框/背景 | token | 纯显示 | 公共 unavailable surface |
 | 调用 | Editor 产品 | [DrawUnavailable wrapper](../../../editor-app/app/product/editor_product_surface.cpp#L143) | 各 unavailable pane/page content rect | token | 纯显示 | wrapper 调用公共 unavailable surface |
 | 调用 | Inspector | [empty selection](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L1090) | panel body 内空状态文字 | token | 纯显示 | 无选中对象 |
-| 调用 | Project Manager | [empty project/detail states](../../../engine/ui/editor_surfaces/project_manager_surface_projects.cpp#L96) / [DrawEmptyState](../../../engine/ui/editor_surfaces/project_manager_surface_shared.cpp#L259) | 中央标题、正文、可选 action | token | 可选 action | Recent Projects、detail 等 |
+| 调用 | Project Manager | [empty project/detail states](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_projects.cpp#L87) / [DrawEmptyState](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface_shared.cpp#L229) | 中央标题、正文、可选 action | token | 可选 action | Recent Projects、detail 等 |
 | 调用 | Editor startup | [startup visual spec](../../../editor-app/app/startup/editor_startup_visual_spec.cpp#L1) | startup gate 文本/进度由 startup presentation 消费 | token 由宿主 | 启动状态推进 | 不是 editor surface 内普通控件 |
 
 ### 2.19 Tooltip
@@ -314,7 +314,7 @@ Project Manager palette 映射见
 | 层级 | 当前职责事实 | 代表入口 |
 |---|---|---|
 | 产品/平台层 | 窗口、frame、产品状态、intent dispatch | [ProductSurface::Draw](../../../editor-app/app/product/editor_product_surface.cpp#L454)、[ProjectManagerSurfaceRoute](../../../editor-app/app/manager/project_manager_surface_route.cpp#L430) |
-| editor_surfaces | 产品页面/pane 组合；同时存在大量局部控件绘制与命中 | [DrawEditorAssetBrowser](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L201)、[DrawProjectManagerSurface](../../../engine/ui/editor_surfaces/project_manager_surface.cpp#L92) |
+| editor_surfaces | 产品页面/pane 组合；同时存在大量局部控件绘制与命中 | [DrawEditorAssetBrowser](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface.cpp#L201)、[DrawProjectManagerSurface](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface.cpp#L99) |
 | editor_widgets | 跨 surface 复合控件；普通 select、动作按钮、dialog action row 与结构化 modal shell 已有统一入口，通用菜单行与通用表单组仍未覆盖 | [editor-widgets 模块](../../architecture/04-editor/editor-widgets.md) / [duct_button.h](../../../engine/ui/editor_widgets/duct_button.h#L13) / [duct_structured_modal.h](../../../engine/ui/editor_widgets/duct_structured_modal.h#L11) |
 | dgui | ImGui 封装、role-based style、基础交互与 dock runtime | [dgui_widgets.h](../../../engine/ui/dgui/dgui_widgets.h#L102)、[dgui_controls.h](../../../engine/ui/dgui/dgui_controls.h#L374) |
 
@@ -379,7 +379,7 @@ Project Manager palette 映射见
 | 文件 | 定义/首个位置 | 调用数 | alpha mask |
 |---|---|---:|---:|
 | Editor product surface | [209](../../../editor-app/app/product/editor_product_surface.cpp#L209) | 5 | 1 |
-| Asset Browser | [63](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L113) | 14 | 1 |
+| Asset Browser | [63](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L113) | 14 | 1 |
 | Console | [52](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L52) | 7 | 1 |
 | Context toolbar | [82](../../../engine/ui/editor_surfaces/editor_context_toolbar_surface.cpp#L82) | 4 | 1 |
 | Global toolbar | [55](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L55) | 3 | 1 |
@@ -400,12 +400,12 @@ Project Manager palette 映射见
 | 文件 | 调用点 | 数量 |
 |---|---|---:|
 | Editor product surface | [983、986](../../../editor-app/app/product/editor_product_surface.cpp#L983) | 2 |
-| Asset Browser | [743](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_sources.cpp#L50)、[938](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_content.cpp#L23) | 2 |
+| Asset Browser | [743](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_sources.cpp#L50)、[938](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_content.cpp#L23) | 2 |
 | Context toolbar | [368](../../../engine/ui/editor_surfaces/editor_context_toolbar_surface.cpp#L368)、[693](../../../engine/ui/editor_surfaces/editor_context_toolbar_surface.cpp#L693) | 2 |
 | Global toolbar | [431](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L431) | 1 |
 | Scene Context Deck | [1044](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L1044) | 1 |
 | Scene Viewport pane desc | [header default](../../../engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h#L29) | 1 |
-| Project Manager chrome | [43、51](../../../engine/ui/editor_surfaces/project_manager_surface.cpp#L43) | 2 |
+| Project Manager chrome | [43、51](../../../engine/ui/editor_surfaces/project_manager/project_manager_surface.cpp#L43) | 2 |
 | **合计** | — | **11** |
 
 ## 7. 非控件视觉构件
@@ -414,15 +414,15 @@ Project Manager palette 映射见
 |---|---|---|---|---|---|
 | Panel shell | 定义 | editor_widgets | [DuctPanelHeader](../../../engine/ui/editor_widgets/duct_panel_shell.cpp) | §2.1 canvas-rect；Inspector / Workspace kind | token |
 | Popup shell | 定义 | dgui | [DguiPopupScope](../../../engine/ui/dgui/dgui_controls.cpp#L819) | native popup window shell | token |
-| Popup shell | 并行实现 | editor_surfaces | [Asset Browser Filter menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_menus.cpp#L289) | pane 内 canvas popup-like surface（仅 Filter；Add 命令菜单已迁 DguiPopupScope 文法） | token + 内联透明度 |
+| Popup shell | 调用 | editor_surfaces | [Asset Browser Filter menu](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L383) | Filter 借用 SelectPopup；Add 使用独立的命令菜单 | token + 内联透明度 |
 | Modal shell | 定义 | dgui/editor_widgets | [BeginModal](../../../engine/ui/dgui/dgui_controls.cpp#L866)、[DuctStructuredModal](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L132) | popup 容器与结构化 header/body/footer/sidebar 分层 | token |
-| Modal shell | 调用 | Project Manager | [Settings modal](../../../engine/ui/editor_surfaces/project_manager_surface_settings.cpp#L73) | 五个 PM modal 统一消费 DuctStructuredModal；PM 保留产品内容与事务 | token |
+| Modal shell | 调用 | Project Manager | [Settings modal](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_settings.cpp#L22) | 五个 PM modal 统一消费 DuctStructuredModal；PM 保留产品内容与事务 | token |
 | Raised surface | 定义 | editor_widgets | [DrawDuctRaisedSurface](../../../engine/ui/editor_widgets/duct_raised_surface.cpp#L29) | Rest/Hovered/Pressed 三态矩形 surface | token |
 | Raised surface | 调用 | Global toolbar | [workspace tabs](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L337) | Scene / Materials / Animation / Profiler tab surface | token + global toolbar 内联色 |
 | Inset surface | 定义 | editor_widgets | [DrawDuctInsetSurface](../../../engine/ui/editor_widgets/duct_raised_surface.cpp#L126) | 普通 recessed field 的 fill、border 与 scale-aware border thickness | `SurfaceInset` / `Border` token |
 | Inset surface | 调用 | editor_surfaces | [Context Deck](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp) / [Inspector](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp) | Deck 与 Inspector 普通 inset chrome；不包含 Inspector 专用 section relief | token |
 | Divider | 定义 | editor_widgets | [DrawDuctCompactDivider](../../../engine/ui/editor_widgets/duct_compact_divider.cpp#L68) | 四条 sRGB delta bands | token-derived |
-| Divider | 调用/并行实现 | product/surfaces | [main chrome divider](../../../editor-app/app/product/editor_product_surface.cpp#L987)、[Asset recessed divider](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L52) | 主 chrome/toolbar 复用 Duct divider；Asset 自有同类 bands | token-derived / 内联透明度 |
+| Divider | 调用/并行实现 | product/surfaces | [main chrome divider](../../../editor-app/app/product/editor_product_surface.cpp#L987)、[Asset recessed divider](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface.cpp#L52) | 主 chrome/toolbar 复用 Duct divider；Asset 自有同类 bands | token-derived / 内联透明度 |
 | Focus ring | 基础状态 | dgui | [text input implementation](../../../engine/ui/dgui/dgui_controls.cpp#L1260)、[native style](../../../engine/ui/dgui/internal/dgui_native_style.cpp#L91) | 输入焦点由 ImGui/DGUI style 处理；多数 canvas 控件没有独立 focus-ring 分支 | token/native |
 | Selection background | 基础状态 | dgui/product | [DGUI selected state](../../../engine/ui/dgui/dgui_widgets.cpp#L257)、[product palette](../../../editor-app/app/product/editor_product_surface.cpp#L245) | DGUI role 与 product `surfaceSelected`；surface 自绘控件直接消费 palette 字段 | token，部分叠加 alpha |
 | Pane Tab Strip | 定义 | editor_widgets | [DuctPaneTabStrip](../../../engine/ui/editor_widgets/duct_pane_tab_strip.cpp) / [ResolveDuctPaneTabStyle](../../../engine/ui/editor_widgets/duct_pane_tab_style.cpp) | 统一拥有 Pane Tab 的度量、排列、省略、chrome 和命中；不拥有产品布局状态 | token |

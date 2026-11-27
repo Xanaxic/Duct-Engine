@@ -1,4 +1,4 @@
-#include "engine/ui/editor_surfaces/project_manager_surface_internal.h"
+#include "engine/ui/editor_surfaces/project_manager/project_manager_surface_internal.h"
 
 #include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 

@@ -17,14 +17,14 @@ add_library(duct_editor_surfaces STATIC
     editor_surface_availability.cpp
     editor_asset_drag_payload.h
     editor_asset_browser_model.h
-    editor_asset_browser_model.cpp
+    asset_browser/editor_asset_browser_model.cpp
     editor_asset_browser_surface.h
-    editor_asset_browser_surface.cpp
-    editor_asset_browser_surface_internal.h
-    editor_asset_browser_surface_toolbar.cpp
-    editor_asset_browser_surface_sources.cpp
-    editor_asset_browser_surface_content.cpp
-    editor_asset_browser_surface_menus.cpp
+    asset_browser/editor_asset_browser_surface.cpp
+    asset_browser/editor_asset_browser_surface_internal.h
+    asset_browser/editor_asset_browser_surface_toolbar.cpp
+    asset_browser/editor_asset_browser_surface_sources.cpp
+    asset_browser/editor_asset_browser_surface_content.cpp
+    asset_browser/editor_asset_browser_surface_menus.cpp
     editor_work_tray_layout.h
     editor_work_tray_layout.cpp
     editor_work_tray_style.h
@@ -59,36 +59,36 @@ add_library(duct_editor_surfaces STATIC
     editor_workspace_page.h
     project_manager_responsive.h
     project_manager_surface_actions_internal.h
-    project_manager_surface_actions_internal.cpp
+    project_manager/project_manager_surface_actions_internal.cpp
     project_manager_surface_intent.h
     project_manager_surface_model.h
-    project_manager_surface_model.cpp
+    project_manager/project_manager_surface_model.cpp
     project_list_projection_internal.h
-    project_list_projection_internal.cpp
+    project_manager/project_list_projection_internal.cpp
     project_manager_surface_layout.h
-    project_manager_surface_layout.cpp
+    project_manager/project_manager_surface_layout.cpp
     project_manager_surface_style.h
-    project_manager_surface_style.cpp
+    project_manager/project_manager_surface_style.cpp
     project_manager_surface_runtime.h
-    project_manager_surface_runtime.cpp
+    project_manager/project_manager_surface_runtime.cpp
     project_manager_surface_controls.h
-    project_manager_surface_controls_internal.h
-    project_manager_surface_controls.cpp
-    project_manager_surface_controls_projects.cpp
-    project_manager_surface_controls_templates.cpp
-    project_manager_surface_controls_shell.cpp
-    project_manager_surface_internal.h
-    project_manager_surface_shared.cpp
-    project_manager_surface_settings.cpp
-    project_manager_surface_new_project.cpp
-    project_manager_surface_save_template.cpp
-    project_manager_surface_confirmation.cpp
-    project_manager_surface_feedback.cpp
-    project_manager_surface_shell.cpp
-    project_manager_surface_projects.cpp
-    project_manager_surface_templates.cpp
+    project_manager/project_manager_surface_controls_internal.h
+    project_manager/project_manager_surface_controls.cpp
+    project_manager/project_manager_surface_controls_projects.cpp
+    project_manager/project_manager_surface_controls_templates.cpp
+    project_manager/project_manager_surface_controls_shell.cpp
+    project_manager/project_manager_surface_internal.h
+    project_manager/project_manager_surface_shared.cpp
+    project_manager/pages/project_manager_surface_settings.cpp
+    project_manager/pages/project_manager_surface_new_project.cpp
+    project_manager/pages/project_manager_surface_save_template.cpp
+    project_manager/pages/project_manager_surface_confirmation.cpp
+    project_manager/pages/project_manager_surface_feedback.cpp
+    project_manager/project_manager_surface_shell.cpp
+    project_manager/pages/project_manager_surface_projects.cpp
+    project_manager/pages/project_manager_surface_templates.cpp
     project_manager_surface.h
-    project_manager_surface.cpp
+    project_manager/project_manager_surface.cpp
 )
 
 target_include_directories(duct_editor_surfaces PUBLIC
