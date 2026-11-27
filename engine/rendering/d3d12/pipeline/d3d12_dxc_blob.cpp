@@ -1,4 +1,4 @@
-#include "d3d12_dxc_blob.h"
+#include "engine/rendering/d3d12/d3d12_dxc_blob.h"
 
 #include <atomic>
 #include <utility>

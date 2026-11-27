@@ -1,5 +1,5 @@
-#include "d3d12_descriptor_storage.h"
-#include "d3d12_device_lost.h"
+#include "engine/rendering/d3d12/d3d12_descriptor_storage.h"
+#include "engine/rendering/d3d12/d3d12_device_lost.h"
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"

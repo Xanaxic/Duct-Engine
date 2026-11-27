@@ -1,8 +1,8 @@
-#include "d3d12_validation_diagnostics.h"
+#include "engine/rendering/d3d12/d3d12_validation_diagnostics.h"
 
-#include "d3d12_device_lost.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
+#include "engine/rendering/d3d12/d3d12_device_lost.h"
 #include "engine/rendering/rhi/rhi_validation_diagnostics_internal.h"
 
 #include <wrl/client.h>

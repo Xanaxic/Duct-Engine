@@ -1,10 +1,10 @@
-#include "d3d12_gpu_allocator.h"
+#include "engine/rendering/d3d12/d3d12_gpu_allocator.h"
 #include "d3d12_format.h"
 
-#include "d3d12_device_lost.h"
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
+#include "engine/rendering/d3d12/d3d12_device_lost.h"
 
 #ifdef _MSC_VER
 #pragma warning(push, 0)

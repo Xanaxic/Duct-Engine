@@ -94,10 +94,10 @@ Editor Lightmap 的默认 `Auto` 使用该能力选择 Inline RayQuery 或软件
 > Vulkan 的 `device/vk_device.cpp` 负责 device bootstrap/lifecycle/frame/resource delegation，
 > `presentation/vk_device_presentation.cpp` 只保留 Device frame/public batch token 的窄编排；
 > `rhi::vulkan::PresentationOwner` 独占 surface/swapchain generations、active target facts、
-> present-fence pool、registry 和 retirement state。D3D12 的 `d3d12_device.cpp` 负责
+> present-fence pool、registry 和 retirement state。D3D12 的 `device/d3d12_device.cpp` 负责
 > bootstrap/lifecycle/frame，command recording、memory/resource/copy、binding/pipeline/descriptor
-> 分别由 `d3d12_command_list.cpp`、`d3d12_device_memory.cpp` 和
-> `d3d12_device_binding.cpp` 实现；`d3d12_device_presentation.cpp` 只保留 Device 与 frame
+> 分别由 `execution/d3d12_command_list.cpp`、`resources/d3d12_device_memory.cpp` 和
+> `pipeline/d3d12_device_binding.cpp` 实现；`presentation/d3d12_device_presentation.cpp` 只保留 Device 与 frame
 > execution 的窄编排，`rhi::d3d12::PresentationOwner` 独占 DXGI target/native payload、active batch、
 > registry 和 retirement state。两个 owner 只接收具名 native dependencies，不接收整个 Device
 > Impl；backend-private `*_device_internal.h` 只借由 `unique_ptr` 持有 owner，不再重复拥有

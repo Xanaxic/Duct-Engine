@@ -1,8 +1,8 @@
-#include "d3d12_presentation_target.h"
+#include "engine/rendering/d3d12/d3d12_presentation_target.h"
 
-#include "d3d12_debug.h"
-#include "d3d12_device_lost.h"
-#include "d3d12_frame_fence.h"
+#include "engine/rendering/d3d12/d3d12_debug.h"
+#include "engine/rendering/d3d12/d3d12_device_lost.h"
+#include "engine/rendering/d3d12/d3d12_frame_fence.h"
 
 #include "engine/core/error/assert.h"
 

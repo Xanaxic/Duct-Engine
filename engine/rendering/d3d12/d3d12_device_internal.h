@@ -1,14 +1,14 @@
 #pragma once
 
-#include "d3d12_adapter.h"
-#include "d3d12_descriptor_storage.h"
-#include "d3d12_device.h"
-#include "d3d12_device_lost.h"
-#include "d3d12_frame_executor.h"
-#include "d3d12_gpu_allocator.h"
-#include "d3d12_presentation_owner_internal.h"
-#include "d3d12_resource_registry.h"
-#include "d3d12_validation_diagnostics.h"
+#include "engine/rendering/d3d12/d3d12_adapter.h"
+#include "engine/rendering/d3d12/d3d12_descriptor_storage.h"
+#include "engine/rendering/d3d12/d3d12_device.h"
+#include "engine/rendering/d3d12/d3d12_device_lost.h"
+#include "engine/rendering/d3d12/d3d12_gpu_allocator.h"
+#include "engine/rendering/d3d12/d3d12_resource_registry.h"
+#include "engine/rendering/d3d12/d3d12_validation_diagnostics.h"
+#include "engine/rendering/d3d12/execution/d3d12_frame_executor.h"
+#include "engine/rendering/d3d12/presentation/d3d12_presentation_owner_internal.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

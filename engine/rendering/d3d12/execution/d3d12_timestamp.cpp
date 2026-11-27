@@ -1,5 +1,5 @@
-#include "d3d12_debug.h"
-#include "d3d12_device_internal.h"
+#include "engine/rendering/d3d12/d3d12_debug.h"
+#include "engine/rendering/d3d12/d3d12_device_internal.h"
 
 #include "engine/core/error/result_macros.h"
 

@@ -1,8 +1,8 @@
-#include "d3d12_pipeline.h"
+#include "engine/rendering/d3d12/d3d12_pipeline.h"
 
-#include "d3d12_debug.h"
-#include "d3d12_device_lost.h"
-#include "d3d12_format.h"
+#include "engine/rendering/d3d12/d3d12_debug.h"
+#include "engine/rendering/d3d12/d3d12_device_lost.h"
+#include "engine/rendering/d3d12/resources/d3d12_format.h"
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"

@@ -1,8 +1,9 @@
-#include "d3d12_device_internal.h"
-#include "d3d12_device_resource_util_internal.h"
+#include "engine/rendering/d3d12/d3d12_device_internal.h"
+
 #include "d3d12_device_util.h"
-#include "d3d12_presentation_target.h"
-#include "d3d12_resource_state.h"
+#include "engine/rendering/d3d12/d3d12_presentation_target.h"
+#include "engine/rendering/d3d12/d3d12_resource_state.h"
+#include "engine/rendering/d3d12/resources/d3d12_device_resource_util_internal.h"
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"

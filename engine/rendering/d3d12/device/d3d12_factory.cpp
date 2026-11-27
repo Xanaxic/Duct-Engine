@@ -1,8 +1,8 @@
-#include "d3d12_factory.h"
+#include "engine/rendering/d3d12/d3d12_factory.h"
 
-#include "d3d12_adapter.h"
-#include "d3d12_device.h"
-#include "d3d12_window.h"
+#include "engine/rendering/d3d12/d3d12_adapter.h"
+#include "engine/rendering/d3d12/d3d12_device.h"
+#include "engine/rendering/d3d12/presentation/d3d12_window.h"
 
 #include <memory>
 #include <string>

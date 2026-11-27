@@ -1,6 +1,6 @@
 #pragma once
 
-#include "d3d12_frame_fence.h"
+#include "engine/rendering/d3d12/d3d12_frame_fence.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
 #ifndef WIN32_LEAN_AND_MEAN

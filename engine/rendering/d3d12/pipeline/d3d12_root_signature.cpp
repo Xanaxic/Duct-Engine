@@ -1,9 +1,9 @@
-#include "d3d12_root_signature.h"
+#include "engine/rendering/d3d12/d3d12_root_signature.h"
 
-#include "d3d12_debug.h"
-#include "d3d12_device_lost.h"
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/rendering/d3d12/d3d12_debug.h"
+#include "engine/rendering/d3d12/d3d12_device_lost.h"
 
 #include <algorithm>
 #include <iterator>

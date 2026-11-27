@@ -1,9 +1,9 @@
-#include "d3d12_shader.h"
+#include "engine/rendering/d3d12/d3d12_shader.h"
 
-#include "d3d12_device_lost.h"
-#include "d3d12_dxc_blob.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
+#include "engine/rendering/d3d12/d3d12_device_lost.h"
+#include "engine/rendering/d3d12/d3d12_dxc_blob.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

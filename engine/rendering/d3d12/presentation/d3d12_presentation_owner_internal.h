@@ -1,7 +1,7 @@
 #pragma once
 
-#include "d3d12_device_lost.h"
-#include "d3d12_present_status.h"
+#include "engine/rendering/d3d12/d3d12_device_lost.h"
+#include "engine/rendering/d3d12/d3d12_present_status.h"
 
 #include "engine/rendering/rhi/presentation_target_registry_internal.h"
 #include "engine/rendering/rhi/presentation_target_retirement_internal.h"

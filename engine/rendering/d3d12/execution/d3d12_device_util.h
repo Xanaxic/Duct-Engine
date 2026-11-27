@@ -1,6 +1,6 @@
 #pragma once
 
-#include "d3d12_device.h"
+#include "engine/rendering/d3d12/d3d12_device.h"
 
 #include <directx/d3d12.h>
 

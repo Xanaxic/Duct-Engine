@@ -548,20 +548,9 @@ defined in this target. The Vulkan backend exposes backend-neutral named entry p
 #### duct_rhi_d3d12 (L2a: D3D12 RHI Backend, Windows-only)
 
 ```cmake
-add_library(duct_rhi_d3d12 STATIC
-    d3d12_agility_exports.cpp
-    d3d12_adapter.h d3d12_adapter.cpp
-    d3d12_debug.h d3d12_debug.cpp
-    d3d12_descriptor_storage.h d3d12_descriptor_storage.cpp
-    d3d12_device.h d3d12_device.cpp
-    d3d12_device_lost.h d3d12_device_lost.cpp
-    d3d12_factory.h d3d12_factory.cpp
-    d3d12_pipeline.h d3d12_pipeline.cpp
-    d3d12_resource_state.h d3d12_resource_state.cpp
-    d3d12_root_signature.h d3d12_root_signature.cpp
-    d3d12_shader.h d3d12_shader.cpp
-    d3d12_window.h d3d12_window.cpp
-)
+# DUCT_RHI_D3D12_SOURCES includes device/d3d12_agility_exports.cpp.
+add_library(duct_rhi_d3d12 STATIC ${DUCT_RHI_D3D12_SOURCES})
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${DUCT_RHI_D3D12_SOURCES})
 
 find_package(SDL3 CONFIG REQUIRED)
 find_package(D3D12MemoryAllocator CONFIG REQUIRED)
@@ -588,7 +577,7 @@ table planning, public bind group update/bind support, and graphics PSO creation
 intentionally no `dxcompiler.lib` or `dxcapi.h` compile/link dependency: missing `dxcompiler.dll` is
 a runtime `Result` error on D3D12 shader module creation, not a configure-time fallback.
 
-The backend's `d3d12_agility_exports.cpp` takes `D3D12SDKVersion` directly from the
+The backend's `device/d3d12_agility_exports.cpp` takes `D3D12SDKVersion` directly from the
 `directx-headers` `D3D12_SDK_VERSION` macro supplied by the Agility dependency and exports the
 executable-relative `D3D12SDKPath`. The static-library link interface force-retains both exports in
 the final executable. `DuctRuntimeDlls.cmake` stages the matching Core and SDK Layers into that path;

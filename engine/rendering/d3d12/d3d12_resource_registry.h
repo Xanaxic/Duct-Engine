@@ -1,10 +1,10 @@
 #pragma once
 
-#include "d3d12_descriptor_storage.h"
-#include "d3d12_gpu_allocator.h"
-#include "d3d12_pipeline.h"
-#include "d3d12_root_signature.h"
-#include "d3d12_shader.h"
+#include "engine/rendering/d3d12/d3d12_descriptor_storage.h"
+#include "engine/rendering/d3d12/d3d12_gpu_allocator.h"
+#include "engine/rendering/d3d12/d3d12_pipeline.h"
+#include "engine/rendering/d3d12/d3d12_root_signature.h"
+#include "engine/rendering/d3d12/d3d12_shader.h"
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"

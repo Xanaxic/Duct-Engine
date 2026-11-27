@@ -1,9 +1,9 @@
 #pragma once
 
-#include "d3d12_device_internal.h"
-#include "d3d12_device_util.h"
 #include "d3d12_format.h"
-#include "d3d12_pipeline.h"
+#include "engine/rendering/d3d12/d3d12_device_internal.h"
+#include "engine/rendering/d3d12/d3d12_pipeline.h"
+#include "engine/rendering/d3d12/execution/d3d12_device_util.h"
 
 #include <algorithm>
 #include <cmath>

@@ -1,7 +1,7 @@
 #include "d3d12_frame_executor.h"
 
-#include "d3d12_debug.h"
-#include "d3d12_device_lost.h"
+#include "engine/rendering/d3d12/d3d12_debug.h"
+#include "engine/rendering/d3d12/d3d12_device_lost.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"

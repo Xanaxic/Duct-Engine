@@ -1,6 +1,6 @@
-#include "d3d12_resource_registry.h"
+#include "engine/rendering/d3d12/d3d12_resource_registry.h"
 
-#include "d3d12_gpu_allocator.h"
+#include "engine/rendering/d3d12/d3d12_gpu_allocator.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
