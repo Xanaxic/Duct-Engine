@@ -5,6 +5,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
+#include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 
 #include <vulkan/vulkan.h>
@@ -66,6 +67,8 @@ struct DescriptorBinderInitInfo {
     VkDeviceSize storageBufferOffsetAlignment = 1;
     VkDeviceSize maxStorageBufferRange = 0;
     DescriptorBinderCallbacks callbacks;
+    std::uint32_t indexedVersions = 0;
+    IndexedTableReservation indexedTable{};
 };
 
 class DescriptorBinder {
@@ -87,8 +90,12 @@ class DescriptorBinder {
     [[nodiscard]] auto GetDescriptorLayout(BindGroupLayoutHandle handle)
         -> Result<std::reference_wrapper<DescriptorLayout>>;
 
-    [[nodiscard]] auto AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroupHandle>;
+    [[nodiscard]] auto AllocateBindGroup(BindGroupLayoutHandle layout,
+                                         std::optional<std::uint32_t> version = {})
+        -> Result<BindGroupHandle>;
     void FreeBindGroup(BindGroupHandle set) noexcept;
+    [[nodiscard]] auto SetIndexedBindGroupPublished(BindGroupHandle group, bool published)
+        -> Result<void>;
     [[nodiscard]] auto GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescriptorSet>;
     [[nodiscard]] auto
     ValidateBindGroupBinding(std::uint32_t groupIndex,
@@ -97,6 +104,9 @@ class DescriptorBinder {
 
     [[nodiscard]] auto CountStorageImages(std::span<const BindGroupLayoutHandle> layouts)
         -> Result<std::uint64_t>;
+    [[nodiscard]] auto ValidateIndexedPipelineLimits(std::span<const BindGroupLayoutHandle> layouts,
+                                                     VkPhysicalDevice physicalDevice)
+        -> Result<void>;
     [[nodiscard]] auto UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void>;
 
   private:
@@ -105,6 +115,7 @@ class DescriptorBinder {
         std::vector<BindGroupLayoutEntry> bindings;
         std::uint32_t generation = 0;
         bool inUse = false;
+        DescriptorLayoutMode mode = DescriptorLayoutMode::Conventional;
     };
 
     struct DescriptorSetEntry {
@@ -114,6 +125,8 @@ class DescriptorBinder {
         BindGroupLayoutHandle layout;
         std::uint32_t generation = 0;
         bool inUse = false;
+        std::optional<std::uint32_t> version;
+        bool published = false;
     };
 
     [[nodiscard]] auto ValidateCallbacks() const -> Result<void>;
@@ -135,6 +148,9 @@ class DescriptorBinder {
     std::vector<DescriptorSetEntry> descriptorSets_;
     std::vector<std::uint32_t> freeDescriptorSetIndices_;
     DescriptorPoolManager descriptorPoolManager_;
+    VkDescriptorPool indexedPool_ = VK_NULL_HANDLE;
+    std::vector<bool> indexedVersions_;
+    IndexedTableReservation indexedTable_{};
 };
 
 } // namespace duct::rhi::vulkan

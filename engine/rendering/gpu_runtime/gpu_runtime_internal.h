@@ -5,6 +5,7 @@
 #include "engine/core/error/error_code.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <limits>
 #include <mutex>
@@ -395,6 +396,49 @@ struct Runtime::State {
         BindlessRecordState state = BindlessRecordState::Free;
         rhi::GpuRetirementToken retireToken{};
         const char* debugName = nullptr;
+        rhi::TextureHandle texture{};
+        std::array<rhi::SamplerHandle, 2> samplers{};
+        std::uint64_t revision = 0;
+    };
+
+    struct IndexedMaterialTable {
+        struct Row {
+            MaterialRowHandle handle{};
+            BindlessRecordState state = BindlessRecordState::Free;
+            std::vector<BindlessSlotHandle> dependencies;
+            std::uint64_t revision = 0;
+        };
+        struct CopyRange {
+            std::uint64_t offset = 0;
+            std::uint64_t size = 0;
+        };
+        struct Version {
+            rhi::BindGroupHandle group{};
+            IndexedVersionBuffers buffers{};
+            std::uint64_t serial = 0;
+            std::uint32_t readers = 0;
+            rhi::GpuRetirementToken lastUse{};
+            std::vector<CopyRange> copies;
+            std::vector<std::pair<std::uint32_t, std::uint64_t>> stagedRows;
+            std::vector<std::uint64_t> uploadedRows;
+            std::array<std::vector<std::uint64_t>, 4> descriptorRevisions;
+            std::vector<MaterialRowHandle> visibleRows;
+            std::vector<BindlessSlotHandle> slots;
+            std::vector<rhi::TextureHandle> textures;
+            std::vector<rhi::SamplerHandle> samplers;
+        };
+        ~IndexedMaterialTable();
+        rhi::Device* device = nullptr;
+        rhi::BindGroupLayoutHandle layout{};
+        rhi::BufferHandle selector{};
+        std::uint32_t stride = 0;
+        std::uint32_t capacity = 0;
+        std::vector<std::byte> bytes;
+        std::vector<Row> rows;
+        std::vector<std::uint32_t> freeRows;
+        std::vector<Version> versions;
+        std::uint64_t submittedRowCopies = 0;
+        std::uint64_t descriptorWrites = 0;
     };
 
     struct BindGroupRecord {
@@ -477,7 +521,11 @@ struct Runtime::State {
     std::vector<TextureRecord> textures;
     std::vector<AllocationRecord> allocations;
     std::vector<DescriptorRecord> descriptors;
-    std::vector<BindlessRecord> bindlessSlots;
+    std::array<std::vector<BindlessRecord>, 4> bindlessSlots;
+    std::array<std::vector<std::uint32_t>, 4> freeBindlessSlots;
+    std::unique_ptr<IndexedMaterialTable> indexedTable;
+    std::uint64_t deviceEpoch = 0;
+    std::uint64_t indexedRevision = 0;
     std::vector<BindGroupRecord> bindGroups;
     std::vector<SamplerCacheRecord> samplers;
     std::vector<UploadRecord> uploads;

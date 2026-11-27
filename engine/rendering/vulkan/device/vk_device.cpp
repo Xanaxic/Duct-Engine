@@ -405,6 +405,8 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                 .timestampQueries = timestampBits != 0,
             },
     };
+    impl->featureProfile_.indexedTableFailure =
+        device_detail::EvaluateIndexedTable(impl->featureProfile_, physicalInfo, config);
 
     DUCT_LOG_INFO(log::Category{"Vulkan"},
                   "Physical device: '%s', graphicsQueue=%u, presentQueue=%u, dynamicRendering=%d",
@@ -447,6 +449,11 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     VkPhysicalDeviceVulkan12Features vulkan12Feature{};
     vulkan12Feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
     vulkan12Feature.bufferDeviceAddress = supportsBufferDeviceAddress ? VK_TRUE : VK_FALSE;
+    if (impl->featureProfile_.supportsIndexedMaterialTable) {
+        vulkan12Feature.descriptorBindingPartiallyBound = VK_TRUE;
+        vulkan12Feature.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+        vulkan12Feature.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+    }
     if (supportsBindlessBaseline) {
         vulkan12Feature.runtimeDescriptorArray = VK_TRUE;
         vulkan12Feature.descriptorBindingPartiallyBound = VK_TRUE;
@@ -649,6 +656,8 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
             },
             .getTlas = std::move(getTlas),
         },
+        .indexedVersions = impl->featureProfile_.limits.indexedTableVersions,
+        .indexedTable = config.indexedTable.value_or(IndexedTableReservation{}),
     });
     if (descriptorBinderInit.IsErr()) {
         return Result<DeviceCreateResult>::Err(std::move(descriptorBinderInit).TakeError());
@@ -1057,6 +1066,8 @@ auto Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<Pipe
         return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                            duct::ErrorSubsystem::Rendering);
     }
+    DUCT_TRY(impl_->descriptorBinder_.ValidateIndexedPipelineLimits(desc.bindGroupLayouts,
+                                                                    impl_->physicalDevice_));
     DUCT_TRY_ASSIGN(auto images,
                     impl_->descriptorBinder_.CountStorageImages(desc.bindGroupLayouts));
     if (images > 0) {
@@ -1339,6 +1350,22 @@ auto Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroup
                                             duct::ErrorSubsystem::Rendering);
     }
     return impl_->descriptorBinder_.AllocateBindGroup(layout);
+}
+
+auto Device::AllocateIndexedBindGroup(BindGroupLayoutHandle layout, std::uint32_t version)
+    -> Result<BindGroupHandle> {
+    if (!impl_) {
+        return Result<BindGroupHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                            ErrorSubsystem::Rendering);
+    }
+    return impl_->descriptorBinder_.AllocateBindGroup(layout, version);
+}
+
+auto Device::SetIndexedBindGroupPublished(BindGroupHandle group, bool published) -> Result<void> {
+    if (!impl_)
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                 ErrorSubsystem::Rendering);
+    return impl_->descriptorBinder_.SetIndexedBindGroupPublished(group, published);
 }
 
 void Device::FreeBindGroup(BindGroupHandle set) noexcept {

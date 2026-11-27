@@ -93,6 +93,12 @@ namespace {
     if (text == "read_only_storage_buffer") {
         return Result<rhi::BindingType>::Ok(rhi::BindingType::ReadOnlyStorageBuffer);
     }
+    if (text == "sampled_texture") {
+        return Result<rhi::BindingType>::Ok(rhi::BindingType::SampledTexture);
+    }
+    if (text == "sampler") {
+        return Result<rhi::BindingType>::Ok(rhi::BindingType::Sampler);
+    }
     if (text == "acceleration_structure") {
         return Result<rhi::BindingType>::Ok(rhi::BindingType::AccelerationStructure);
     }
@@ -142,6 +148,9 @@ namespace {
     }
     if (text == "float4") {
         return Result<rhi::VertexFormat>::Ok(rhi::VertexFormat::Float32x4);
+    }
+    if (text == "uint") {
+        return Result<rhi::VertexFormat>::Ok(rhi::VertexFormat::UInt32);
     }
     return Result<rhi::VertexFormat>::Err(ErrorCode::InvalidData,
                                           "unknown vertex input format: " + text,
@@ -233,6 +242,7 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
     std::string line;
     std::uint32_t lineNumber = 0;
     bool supportsRequirements = false;
+    bool supportsIndexed = false;
     bool versionSeen = false;
     while (std::getline(manifest, line)) {
         ++lineNumber;
@@ -247,12 +257,14 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             continue;
         }
         if (parts[0] == "version") {
-            if (versionSeen || parts.size() != 2 || (parts[1] != "2" && parts[1] != "3")) {
+            if (versionSeen || parts.size() != 2 ||
+                (parts[1] != "2" && parts[1] != "3" && parts[1] != "4")) {
                 return Result<Library>::Err(ErrorCode::InvalidData,
                                             "unsupported shader package manifest version",
                                             duct::ErrorSubsystem::Rendering);
             }
-            supportsRequirements = parts[1] == "3";
+            supportsIndexed = parts[1] == "4";
+            supportsRequirements = supportsIndexed || parts[1] == "3";
             versionSeen = true;
             continue;
         }
@@ -315,22 +327,29 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             continue;
         }
         if (parts[0] == "require") {
-            if (!supportsRequirements || parts.size() != 6 || parts[3] != "compute" ||
-                parts[4] != "cs_6_5" || parts[5] != "inline_ray_query") {
+            const bool inlineRayQuery = supportsRequirements && parts.size() == 6 &&
+                                        parts[3] == "compute" && parts[4] == "cs_6_5" &&
+                                        parts[5] == "inline_ray_query";
+            const bool indexed = supportsIndexed && parts.size() == 6 && parts[3] == "fragment" &&
+                                 parts[4] == "ps_6_0" && parts[5] == "indexed_material_table";
+            if (!inlineRayQuery && !indexed) {
                 return Result<Library>::Err(ErrorCode::InvalidData,
-                                            "invalid inline ray query requirement",
+                                            "invalid shader feature requirement",
                                             duct::ErrorSubsystem::Rendering);
             }
             bool applied = false;
+            const auto requiredStage = indexed ? Stage::Fragment : Stage::Compute;
             for (auto& package : library.packages_) {
-                if (!MatchesPackageKey(package, Id{parts[1]}, parts[2], Stage::Compute))
+                if (!MatchesPackageKey(package, Id{parts[1]}, parts[2], requiredStage))
                     continue;
-                if (package.featureSet.inlineRayQuery) {
+                auto& feature = indexed ? package.featureSet.indexedMaterialTable
+                                        : package.featureSet.inlineRayQuery;
+                if (feature) {
                     return Result<Library>::Err(ErrorCode::InvalidData,
-                                                "duplicate inline ray query requirement",
+                                                "duplicate shader feature requirement",
                                                 duct::ErrorSubsystem::Rendering);
                 }
-                package.featureSet.inlineRayQuery = true;
+                feature = true;
                 package.targetProfile = parts[4];
                 applied = true;
             }
@@ -342,7 +361,9 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             continue;
         }
         if (parts[0] == "resource") {
-            if (parts.size() != 9 && parts.size() != 10) {
+            const bool typed =
+                supportsIndexed && parts.size() == 12 && parts[4] == "SceneResources";
+            if (parts.size() != 9 && parts.size() != 10 && !typed) {
                 return Result<Library>::Err(ErrorCode::InvalidData,
                                             "invalid resource row at line " +
                                                 std::to_string(lineNumber),
@@ -355,13 +376,32 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             auto slot = ParseU32(parts[6], "resource slot");
             auto type = ParseBindingType(parts[7]);
             auto stages = ParseStageMask(parts[8]);
-            auto count = parts.size() == 10 ? ParseU32(parts[9], "resource count")
+            auto count = parts.size() >= 10 ? ParseU32(parts[9], "resource count")
                                             : Result<std::uint32_t>::Ok(1);
             if (slot.IsErr() || type.IsErr() || stages.IsErr() || count.IsErr() ||
                 count.Unwrap() == 0) {
                 return Result<Library>::Err(ErrorCode::InvalidData,
                                             "invalid shader resource binding row",
                                             duct::ErrorSubsystem::Rendering);
+            }
+            auto view = rhi::SampledViewClass::Unspecified;
+            std::uint32_t stride = 0;
+            const bool newType = type.Unwrap() == rhi::BindingType::SampledTexture ||
+                                 type.Unwrap() == rhi::BindingType::Sampler;
+            if ((newType || parts[4] == "SceneResources") && !typed) {
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "typed resources require v4 SceneResources metadata",
+                                            ErrorSubsystem::Rendering);
+            }
+            if (typed) {
+                if (parts[10] == "float_2d") {
+                    view = rhi::SampledViewClass::Float2D;
+                } else if (parts[10] != "none") {
+                    return Result<Library>::Err(ErrorCode::InvalidData,
+                                                "unknown sampled view class",
+                                                ErrorSubsystem::Rendering);
+                }
+                DUCT_TRY_ASSIGN(stride, ParseU32(parts[11], "resource stride"));
             }
             if (type.Unwrap() == rhi::BindingType::AccelerationStructure &&
                 (!supportsRequirements || stage.Unwrap() != Stage::Compute ||
@@ -377,6 +417,8 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
                 .type = type.Unwrap(),
                 .stages = stages.Unwrap(),
                 .count = count.Unwrap(),
+                .sampledView = view,
+                .stride = stride,
             };
             bool applied = false;
             const Id id{parts[1]};
@@ -514,6 +556,17 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
                 ErrorCode::InvalidData,
                 "inline_ray_query and acceleration_structure must be declared together",
                 duct::ErrorSubsystem::Rendering);
+        }
+        const bool usesSceneResources =
+            std::ranges::any_of(package.reflection.resources, [](const auto& binding) {
+                return binding.group.value == "SceneResources";
+            });
+        if (package.featureSet.indexedMaterialTable != usesSceneResources ||
+            (usesSceneResources && !HasSceneResourcesAbi(package.reflection.resources))) {
+            return Result<Library>::Err(
+                ErrorCode::InvalidData,
+                "indexed_material_table must declare the SceneResources ABI",
+                ErrorSubsystem::Rendering);
         }
         if (!package.featureSet.inlineRayQuery) {
             // Keep eager artifact verification for ordinary packages, including v2 manifests.

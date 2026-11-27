@@ -40,10 +40,7 @@ enum class PipelineLayoutGroupRole : std::uint8_t {
     EditorOverlay,
     Material,
     Scene,
-    BindlessSampledTextures,
-    BindlessStorageTextures,
-    BindlessBuffers,
-    BindlessSamplers,
+    SceneResources,
 };
 
 struct ShaderVisibleLayoutNumbering {
@@ -79,6 +76,7 @@ struct FeatureSet {
     bool rayTracing = false;
     bool meshShading = false;
     bool inlineRayQuery = false;
+    bool indexedMaterialTable = false;
 
     [[nodiscard]] friend auto operator==(const FeatureSet&, const FeatureSet&) noexcept
         -> bool = default;
@@ -112,6 +110,8 @@ struct ResourceBinding {
     rhi::BindingType type = rhi::BindingType::UniformBuffer;
     rhi::ShaderStageMask stages = rhi::ShaderStageMask::None;
     std::uint32_t count = 1;
+    rhi::SampledViewClass sampledView = rhi::SampledViewClass::Unspecified;
+    std::uint32_t stride = 0;
 
     [[nodiscard]] friend auto operator==(const ResourceBinding&, const ResourceBinding&) noexcept
         -> bool = default;
@@ -158,6 +158,8 @@ struct PipelineLayoutGroup {
     BindingGroupId group;
     std::vector<ResourceBinding> resources;
 };
+
+[[nodiscard]] auto HasSceneResourcesAbi(std::span<const ResourceBinding> resources) -> bool;
 
 struct PipelineLayoutDescriptor {
     std::vector<PipelineLayoutGroup> groups;

@@ -492,9 +492,16 @@ TEST_F(ForwardSponzaVisual, SponzaFroxelCorridorReadback) {
     }
     EXPECT_NE(frame.Unwrap().pixels, first);
     WriteTemporalEvidence("sponza_froxel_steady.rgba16f", frame.Unwrap().pixels);
+    const auto indexed = setup.context.gpuRuntime->CaptureLedgerSnapshot();
     const auto next = draw();
     ASSERT_TRUE(next.IsOk()) << FormatError(next.GetError());
     WriteTemporalEvidence("sponza_froxel_steady_next.rgba16f", next.Unwrap().pixels);
+    RecordProperty("indexedSelectorUploads", indexed.indexedSelectorUploads);
+    RecordProperty("indexedMaterialRowCopies", std::to_string(indexed.indexedMaterialRowCopies));
+    const auto stableRows =
+        setup.context.gpuRuntime->CaptureLedgerSnapshot().indexedMaterialRowCopies -
+        indexed.indexedMaterialRowCopies;
+    RecordProperty("stableIndexedMaterialRowCopies", std::to_string(stableRows));
     environment->fogVolumetric = false;
     const auto analytic = draw();
     ASSERT_TRUE(analytic.IsOk()) << FormatError(analytic.GetError());
@@ -505,6 +512,7 @@ TEST_F(ForwardSponzaVisual, SponzaFroxelCorridorReadback) {
     // sky-view height, so camera motion must regenerate the aerial atlas and reproject fog.
     environment->fogVolumetric = true;
     environment->skyAerialPerspective = true;
+    const auto beforeTaa = setup.context.gpuRuntime->CaptureLedgerSnapshot();
     scene.runtime->SetTemporalAntiAliasing({.antiAliasing = config::AntiAliasingMode::TAA});
     std::vector<double> movingTemporalMs;
     for (unsigned i = 0; i < 8; ++i) {
@@ -516,6 +524,12 @@ TEST_F(ForwardSponzaVisual, SponzaFroxelCorridorReadback) {
         view.front().camera = render_runtime::ViewExternalCamera{camera};
         const auto moving = draw();
         ASSERT_TRUE(moving.IsOk()) << "Camera step " << i << ": " << FormatError(moving.GetError());
+        if (i == 0) {
+            const auto afterTaa = setup.context.gpuRuntime->CaptureLedgerSnapshot();
+            RecordProperty("firstTaaIndexedMaterialRowCopies",
+                           std::to_string(afterTaa.indexedMaterialRowCopies -
+                                          beforeTaa.indexedMaterialRowCopies));
+        }
         if (i == 7)
             WriteTemporalEvidence("sponza_froxel_moving.rgba16f", moving.Unwrap().pixels);
         if (timer.Unwrap() && i >= 2) {

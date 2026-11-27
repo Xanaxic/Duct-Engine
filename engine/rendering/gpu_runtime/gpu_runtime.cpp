@@ -1,8 +1,12 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime_internal.h"
 
+#include <atomic>
+
 namespace duct::gpu_runtime {
 
 Runtime::Runtime(const CreateDesc& desc) : state_(std::make_shared<State>()) {
+    static std::atomic<std::uint64_t> nextDeviceEpoch{1};
+    state_->deviceEpoch = nextDeviceEpoch.fetch_add(1, std::memory_order_relaxed);
     state_->device = desc.device;
     state_->debugName = desc.debugName;
     state_->descriptorCapacities = desc.descriptorPools;

@@ -138,6 +138,7 @@ class RecordingOverlayPass final : public duct::render::OverlayPass {
 
 TEST(RenderRuntimeInstance, OverlayRequiresViewportOutputAndPreservedDepthAndRunsAfterTonemap) {
     duct::tests::rendering::MockDevice device;
+    device.EnableIndexedMaterials();
     device.SetTextureCompressionSupport(true);
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;

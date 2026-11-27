@@ -121,7 +121,8 @@ class TemporalPass final {
                                     rhi::FrameResourceContext slot,
                                     frame_graph::ResourceHandle depth, rhi::Format depthFormat,
                                     rhi::BindGroupLayoutHandle material, bool lightmapped,
-                                    std::string_view output,
+                                    frame_graph::ResourceHandle indexedRecords,
+                                    const GeometryDraws& geometry, std::string_view output,
                                     std::optional<rhi::GpuRetirementToken> lastUse) -> Result<void>;
     [[nodiscard]] auto AppendAo(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
                                 frame_graph::Builder& graph, TemporalView& view,
@@ -150,7 +151,8 @@ class TemporalPass final {
                                     rhi::BindGroupLayoutHandle material, bool lightmapped,
                                     std::optional<rhi::GpuRetirementToken> lastUse) -> Result<void>;
     [[nodiscard]] auto RecordMotion(rhi::CommandList& commands, const TemporalView& view,
-                                    bool lightmapped) const -> Result<void>;
+                                    bool lightmapped, rhi::BindGroupHandle materials,
+                                    rhi::BufferHandle selector) const -> Result<void>;
 
     ComputeProgram camera_, ao_;
     rhi::SamplerHandle point_{}, linear_{};

@@ -10,6 +10,12 @@ auto Runtime::CaptureLedgerSnapshot() const -> LedgerSnapshot {
     snapshot.descriptorHighWaterMarks = state_->descriptorHighWaterMarks;
     snapshot.bindlessCapacities = state_->bindlessCapacities;
     snapshot.bindlessHighWaterMarks = state_->bindlessHighWaterMarks;
+    if (const auto* indexed = state_->indexedTable.get()) {
+        snapshot.indexedMaterialVersionCount = static_cast<std::uint32_t>(indexed->versions.size());
+        snapshot.indexedSelectorUploads = indexed->selector.IsValid() ? 1 : 0;
+        snapshot.indexedMaterialRowCopies = indexed->submittedRowCopies;
+        snapshot.indexedMaterialDescriptorWrites = indexed->descriptorWrites;
+    }
     snapshot.stagingRingCapacityBytes = state_->stagingRingCapacityBytes;
     snapshot.stagingRingInFlightBytes = StagingRingInFlightBytes(*state_);
     snapshot.stagingRingRecordCount = static_cast<std::uint32_t>(state_->stagingRingRecords.size());
@@ -46,11 +52,13 @@ auto Runtime::CaptureLedgerSnapshot() const -> LedgerSnapshot {
             ++snapshot.descriptorLiveCount;
         }
     }
-    for (const auto& record : state_->bindlessSlots) {
-        if (record.state == BindlessRecordState::Retired) {
-            ++snapshot.bindlessRetiredCount;
-        } else if (record.state != BindlessRecordState::Free) {
-            ++snapshot.bindlessLiveCount;
+    for (const auto& table : state_->bindlessSlots) {
+        for (const auto& record : table) {
+            if (record.state == BindlessRecordState::Retired) {
+                ++snapshot.bindlessRetiredCount;
+            } else if (record.state != BindlessRecordState::Free) {
+                ++snapshot.bindlessLiveCount;
+            }
         }
     }
     for (const auto& record : state_->uploads) {
@@ -291,17 +299,19 @@ auto Runtime::CaptureLeakReport() const -> LeakReport {
             .handleGeneration = record.allocation.generation,
         });
     }
-    for (const auto& record : state_->bindlessSlots) {
-        if (record.state == BindlessRecordState::Free) {
-            continue;
+    for (const auto& table : state_->bindlessSlots) {
+        for (const auto& record : table) {
+            if (record.state == BindlessRecordState::Free) {
+                continue;
+            }
+            report.bindlessSlots.push_back(LiveRecord{
+                .owner = "GpuRuntime",
+                .handleKind = BindlessKindName(record.handle.kind),
+                .debugName = DebugNameOrEmpty(record.debugName),
+                .handleIndex = record.handle.index,
+                .handleGeneration = record.handle.generation,
+            });
         }
-        report.bindlessSlots.push_back(LiveRecord{
-            .owner = "GpuRuntime",
-            .handleKind = BindlessKindName(record.handle.kind),
-            .debugName = DebugNameOrEmpty(record.debugName),
-            .handleIndex = record.handle.index,
-            .handleGeneration = record.handle.generation,
-        });
     }
     for (const auto& record : state_->uploads) {
         if (record.state == TicketState::Consumed || record.state == TicketState::Failed) {

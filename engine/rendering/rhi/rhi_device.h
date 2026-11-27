@@ -64,6 +64,10 @@ struct DeviceLimits {
     std::uint32_t maxFragmentSampledImages = 0;
     std::uint32_t timestampValidBits = 0;
     bool timestampQueries = false;
+    std::uint32_t indexedTableVersions = 0;
+    std::uint32_t maxIndexedFragmentSampledTextures = 0;
+    std::uint32_t maxIndexedFragmentSamplers = 0;
+    std::uint32_t maxIndexedFragmentReadOnlyBuffers = 0;
 };
 
 [[nodiscard]] inline auto ValidateTexture3DExtent(const TextureDesc& desc, std::uint32_t limit)
@@ -75,6 +79,13 @@ struct DeviceLimits {
     }
     return Result<void>::Ok();
 }
+
+struct IndexedTableLimit {
+    // Only set when admission fails. Names identify the failed limit, not a backend object.
+    const char* requirement = nullptr;
+    std::uint64_t required = 0;
+    std::uint64_t available = 0;
+};
 
 // Backend-neutral capability contract for features exposed through the public RHI API.
 // Values describe what this Device implementation can actually execute, not every physical
@@ -97,6 +108,8 @@ struct FeatureProfile {
     bool supportsMemoryBudget = false;
     bool supportsWireframeFill = false;
     DeviceLimits limits{};
+    bool supportsIndexedMaterialTable = false;
+    IndexedTableLimit indexedTableFailure{};
 };
 
 [[nodiscard]] inline auto ValidateGraphicsPipelineSupport(const GraphicsPipelineDesc& desc,
@@ -413,6 +426,17 @@ class Device {
 
     [[nodiscard]] virtual auto AllocateBindGroup(BindGroupLayoutHandle layout)
         -> Result<BindGroupHandle> = 0;
+    [[nodiscard]] virtual auto AllocateIndexedBindGroup(BindGroupLayoutHandle, std::uint32_t)
+        -> Result<BindGroupHandle> {
+        return Result<BindGroupHandle>::Err(ErrorCode::InvalidData,
+                                            "Device has no indexed descriptor reservation",
+                                            ErrorSubsystem::Rendering);
+    }
+    // The version owner unpublishes only after every recording and submitted use retires.
+    [[nodiscard]] virtual auto SetIndexedBindGroupPublished(BindGroupHandle, bool) -> Result<void> {
+        return Result<void>::Err(ErrorCode::InvalidData, "Device has no indexed bind groups",
+                                 ErrorSubsystem::Rendering);
+    }
     virtual void FreeBindGroup(BindGroupHandle set) noexcept = 0;
 
     [[nodiscard]] virtual auto UpdateBindGroup(std::span<const BindGroupWrite> writes)

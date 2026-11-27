@@ -30,6 +30,8 @@ struct ShaderResourceBinding {
     std::uint32_t space = 0;
     std::uint32_t count = 0;
     ShaderStageMask stages = ShaderStageMask::None;
+    std::uint32_t dimension = 0;
+    std::uint32_t returnType = 0;
 };
 
 struct ShaderReflection {
@@ -42,6 +44,8 @@ struct ShaderReflection {
         std::uint32_t semanticIndex = 0;
         std::uint32_t registerIndex = 0;
         bool isSystemValue = false;
+        std::uint32_t componentType = 0;
+        unsigned mask = 0;
     };
     std::vector<InputParameter> inputs;
 };

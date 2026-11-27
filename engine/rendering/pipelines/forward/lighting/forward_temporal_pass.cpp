@@ -324,7 +324,8 @@ auto TemporalPass::PrepareDraws(gpu_runtime::Runtime& gpu, const shader::Library
         desc.vertexShader = vert;
         desc.fragmentShader = frag;
         desc.pipelineLayout = motionLayout_;
-        desc.vertexBuffers = {&input, 1};
+        const std::array inputs{input, MaterialSelectorInput(4)};
+        desc.vertexBuffers = std::span{inputs}.first(moving.masked ? 2 : 1);
         desc.colorAttachmentFormat = kMotionFormat;
         desc.depthStencil.depthTestEnable = true;
         desc.depthStencil.depthWriteEnable = false;
@@ -392,7 +393,8 @@ auto TemporalPass::PrepareDraws(gpu_runtime::Runtime& gpu, const shader::Library
 }
 
 auto TemporalPass::RecordMotion(rhi::CommandList& commands, const TemporalView& view,
-                                bool lightmapped) const -> Result<void> {
+                                bool lightmapped, rhi::BindGroupHandle materials,
+                                rhi::BufferHandle selector) const -> Result<void> {
     rhi::PipelineHandle bound;
     for (std::uint32_t i = 0; i < view.draws.size(); ++i) {
         const auto& moving = view.draws[i];
@@ -401,10 +403,12 @@ auto TemporalPass::RecordMotion(rhi::CommandList& commands, const TemporalView& 
         if (pso != bound) {
             DUCT_TRY(commands.SetPipeline(pso));
             DUCT_TRY(commands.SetBindGroup(0, motionLayout_, view.frame.slot->dynamic.group));
+            if (moving.masked)
+                DUCT_TRY(commands.SetBindGroup(1, motionLayout_, materials));
             bound = pso;
         }
         if (moving.masked)
-            DUCT_TRY(commands.SetBindGroup(1, motionLayout_, draw.materialBindGroup));
+            DUCT_TRY(BindMaterialSelector(commands, selector, draw));
         const std::array index{i, 0U, 0U, 0U};
         DUCT_TRY(commands.PushConstants(motionLayout_, rhi::ShaderStageMask::Vertex, 0,
                                         std::as_bytes(std::span{index})));
@@ -419,7 +423,8 @@ auto TemporalPass::AppendMotion(gpu_runtime::Runtime& gpu, const shader::Library
                                 fg::Builder& graph, TemporalView& view,
                                 rhi::FrameResourceContext frameSlot, fg::ResourceHandle depth,
                                 rhi::Format depthFormat, rhi::BindGroupLayoutHandle material,
-                                bool lightmapped, std::string_view output,
+                                bool lightmapped, fg::ResourceHandle indexedRecords,
+                                const GeometryDraws& geometry, std::string_view output,
                                 std::optional<rhi::GpuRetirementToken> lastUse) -> Result<void> {
     if (!view.pending.valid)
         return Result<void>::Ok();
@@ -497,8 +502,8 @@ auto TemporalPass::AppendMotion(gpu_runtime::Runtime& gpu, const shader::Library
                          kQueue));
     DUCT_TRY(graph.BeginPass(
         "motion_dynamic" + suffix, fg::PassType::Graphics,
-        [this, &view, depth, depthFormat, width, height,
-         lightmapped](fg::ExecuteContext& ctx) -> Result<void> {
+        [this, &view, &geometry, depth, depthFormat, width, height, lightmapped,
+         selector = gpu.IndexedSelectorBuffer()](fg::ExecuteContext& ctx) -> Result<void> {
             DUCT_TRY_ASSIGN(const auto motion,
                             ctx.ResolveTexture(view.frame.motion, fg::FrameAccessIntent::Write));
             DUCT_TRY_ASSIGN(const auto depthTexture,
@@ -524,7 +529,8 @@ auto TemporalPass::AppendMotion(gpu_runtime::Runtime& gpu, const shader::Library
             auto draw = [&]() -> Result<void> {
                 DUCT_TRY(commands.SetViewport({0, 0, float(width), float(height), 0, 1}));
                 DUCT_TRY(commands.SetScissor({0, 0, width, height}));
-                return RecordMotion(commands, view, lightmapped);
+                return RecordMotion(commands, view, lightmapped, geometry.indexedMaterials,
+                                    selector);
             }();
             auto end = commands.EndRendering();
             if (draw.IsErr() && end.IsErr())
@@ -535,6 +541,9 @@ auto TemporalPass::AppendMotion(gpu_runtime::Runtime& gpu, const shader::Library
         {.displayName = "Motion dynamic"}));
     DUCT_TRY(graph.Read(transforms, rhi::ResourceState::ShaderRead,
                         fg::FrameAccessStage::VertexShader, kQueue));
+    if (std::ranges::any_of(view.draws, [](const auto& draw) { return draw.masked; }))
+        DUCT_TRY(graph.Read(indexedRecords, rhi::ResourceState::ShaderRead,
+                            fg::FrameAccessStage::FragmentShader, kQueue));
     DUCT_TRY(graph.SetColorAttachment(view.frame.motion, rhi::LoadOp::Load, rhi::StoreOp::Store));
     return graph.SetDepthReadAttachment(depth, rhi::LoadOp::Load, rhi::StoreOp::None);
 }

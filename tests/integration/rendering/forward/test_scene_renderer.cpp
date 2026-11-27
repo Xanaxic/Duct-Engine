@@ -607,6 +607,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
     gpuDesc.appName = "Duct Test - Scene Renderer";
     gpuDesc.probeAppName = "Duct Test - Scene Renderer GPU Probe";
     gpuDesc.windowTitle = "Scene Renderer Test";
+    gpuDesc.indexedTable = duct::rhi::IndexedTableReservation{};
     auto gpuSetup = duct::tests::rendering::CreateGpuWindowTestContext(gpuDesc);
     if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
         std::printf("[SKIP] GPU window setup skipped at %s: %s\n", gpuSetup.step,

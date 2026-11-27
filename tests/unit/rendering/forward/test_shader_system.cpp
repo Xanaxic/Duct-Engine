@@ -388,15 +388,29 @@ TEST(ShaderReflection, ValidatesNamedBindlessLayoutRolesAndNumbering) {
         }},
     });
     layout.groups.push_back(PipelineLayoutGroup{
-        .group = BindingGroupId{"BindlessSampledTextures"},
-        .resources = {ResourceBinding{
-            .group = BindingGroupId{"BindlessSampledTextures"},
-            .name = "MaterialTextures",
-            .slot = 0,
-            .type = rhi::BindingType::CombinedImageSampler,
-            .stages = rhi::ShaderStageMask::Fragment,
-            .count = 4096,
-        }},
+        .group = BindingGroupId{"SceneResources"},
+        .resources =
+            {
+                {.group = BindingGroupId{"SceneResources"},
+                 .name = "MaterialRecords",
+                 .slot = 0,
+                 .type = rhi::BindingType::ReadOnlyStorageBuffer,
+                 .stages = rhi::ShaderStageMask::Fragment,
+                 .stride = 272},
+                {.group = BindingGroupId{"SceneResources"},
+                 .name = "MaterialTextures",
+                 .slot = 1,
+                 .type = rhi::BindingType::SampledTexture,
+                 .stages = rhi::ShaderStageMask::Fragment,
+                 .count = 4096,
+                 .sampledView = rhi::SampledViewClass::Float2D},
+                {.group = BindingGroupId{"SceneResources"},
+                 .name = "MaterialSamplers",
+                 .slot = 2,
+                 .type = rhi::BindingType::Sampler,
+                 .stages = rhi::ShaderStageMask::Fragment,
+                 .count = 256},
+            },
     });
 
     auto report = ValidatePipelineLayoutRoles(layout);
@@ -410,10 +424,10 @@ TEST(ShaderReflection, ValidatesNamedBindlessLayoutRolesAndNumbering) {
     EXPECT_TRUE(globalNumbering.Unwrap().conventionallyBound);
 
     auto bindlessNumbering =
-        ResolveShaderVisibleLayoutNumbering(PipelineLayoutGroupRole::BindlessSampledTextures);
+        ResolveShaderVisibleLayoutNumbering(PipelineLayoutGroupRole::SceneResources);
     ASSERT_TRUE(bindlessNumbering.IsOk()) << bindlessNumbering.GetError().Message();
-    EXPECT_EQ(bindlessNumbering.Unwrap().vulkanSet, 4u);
-    EXPECT_EQ(bindlessNumbering.Unwrap().d3d12RegisterSpace, 4u);
+    EXPECT_EQ(bindlessNumbering.Unwrap().vulkanSet, 1u);
+    EXPECT_EQ(bindlessNumbering.Unwrap().d3d12RegisterSpace, 1u);
     EXPECT_TRUE(bindlessNumbering.Unwrap().bindlessTable);
 }
 

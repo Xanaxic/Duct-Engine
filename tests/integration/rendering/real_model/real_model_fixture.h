@@ -571,6 +571,7 @@ auto RunRealModelGpuTest(const duct::tests::rendering::GltfSample& sample, Rende
 #endif
 #endif
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
+    gpuDesc.indexedTable = duct::rhi::IndexedTableReservation{};
     auto gpuSetup = duct::tests::rendering::CreateGpuWindowTestContext(gpuDesc);
     if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
         PrintError(gpuSetup.step, gpuSetup.error, gpuSetup.message);

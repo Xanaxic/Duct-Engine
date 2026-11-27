@@ -237,14 +237,16 @@ auto CapturedHdrFaces::Read() -> duct::Result<duct::render_assets::CubeRadiance>
 }
 
 void ForwardReflectionCapture::SetUp() {
-    setup = duct::tests::rendering::CreateGpuWindowTestContext(
-        {.windowTitle = "HDR reflection capture",
-         .width = 128,
-         .height = 128,
-         .validationPolicy = duct::rhi::ValidationPolicy::Required,
-         .preferredBackend = kBackend,
-         .surfaceIntent = kSurfaceIntent,
-         .enableGpuBasedValidation = GpuBasedValidation()});
+    setup = duct::tests::rendering::CreateGpuWindowTestContext({
+        .windowTitle = "HDR reflection capture",
+        .width = 128,
+        .height = 128,
+        .validationPolicy = duct::rhi::ValidationPolicy::Required,
+        .preferredBackend = kBackend,
+        .surfaceIntent = kSurfaceIntent,
+        .enableGpuBasedValidation = GpuBasedValidation(),
+        .indexedTable = duct::rhi::IndexedTableReservation{},
+    });
     ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
     auto& device = *setup.context.device;
     validation.Arm(device, kBackend);

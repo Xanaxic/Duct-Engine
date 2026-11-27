@@ -25,6 +25,10 @@ namespace duct::rhi::vulkan {
         return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
     case BindingType::CombinedImageSampler:
         return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    case BindingType::SampledTexture:
+        return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    case BindingType::Sampler:
+        return VK_DESCRIPTOR_TYPE_SAMPLER;
     }
     return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 }
@@ -80,6 +84,30 @@ auto DescriptorLayout::Create(VkDevice device, const BindGroupLayoutDesc& desc)
     createInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     createInfo.bindingCount = static_cast<std::uint32_t>(vkBindings.size());
     createInfo.pBindings = vkBindings.data();
+
+    std::vector<VkDescriptorBindingFlags> flags;
+    VkDescriptorSetLayoutBindingFlagsCreateInfo bindingFlags{
+        VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
+    if (desc.mode == DescriptorLayoutMode::Indexed) {
+        for (const auto& binding : desc.bindings) {
+            flags.push_back(binding.type == BindingType::SampledTexture ||
+                                    binding.type == BindingType::Sampler
+                                ? VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
+                                      VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT
+                                : 0);
+        }
+        bindingFlags.bindingCount = createInfo.bindingCount;
+        bindingFlags.pBindingFlags = flags.data();
+        createInfo.pNext = &bindingFlags;
+        createInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+        VkDescriptorSetLayoutSupport support{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_SUPPORT};
+        vkGetDescriptorSetLayoutSupport(device, &createInfo, &support);
+        if (!support.supported) {
+            return Result<DescriptorLayout>::Err(ErrorCode::InvalidData,
+                                                 "Vulkan indexed descriptor layout is unsupported",
+                                                 ErrorSubsystem::Rendering);
+        }
+    }
 
     VkDescriptorSetLayout layout = VK_NULL_HANDLE;
     const VkResult result = vkCreateDescriptorSetLayout(device, &createInfo, nullptr, &layout);

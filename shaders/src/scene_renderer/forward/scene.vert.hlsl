@@ -1,5 +1,8 @@
 #include "../../common/duct_d3d12_clip_space.hlsli"
 
+#ifdef __spirv__
+[[vk::binding(0, 0)]]
+#endif
 cbuffer SceneFrameUniforms : register(b0, space0) {
     float4x4 viewProjection;
     float4x4 inverseViewProjection;
@@ -9,6 +12,19 @@ cbuffer SceneFrameUniforms : register(b0, space0) {
     uint4 environmentFlags;
 };
 
+#ifdef __spirv__
+struct ModelDraw {
+    #ifdef DUCT_LIGHTMAP
+    float4 affineX;
+    float4 affineY;
+    float4 affineZ;
+    uint4 lightmapPageGrid;
+    #else
+    float4x4 model;
+    #endif
+};
+[[vk::push_constant]] ConstantBuffer<ModelDraw> ModelPushConstant;
+#else
 #ifdef DUCT_CSM
 cbuffer ModelPushConstant : register(b0, space4) {
 #else
@@ -23,16 +39,44 @@ cbuffer ModelPushConstant : register(b0, space3) {
     float4x4 model;
 #endif
 };
+#endif
 
 struct VertexInput {
+#ifdef __spirv__
+    [[vk::location(0)]]
+#endif
     float3 position : POSITION0;
+#ifdef __spirv__
+    [[vk::location(1)]]
+#endif
     float3 normal : NORMAL0;
+#ifdef __spirv__
+    [[vk::location(2)]]
+#endif
     float2 texCoord0 : TEXCOORD0;
+#ifdef __spirv__
+    [[vk::location(3)]]
+#endif
     float4 tangent : TANGENT0;
+#ifdef __spirv__
+    [[vk::location(4)]]
+#endif
     float2 texCoord1 : TEXCOORD1;
+#ifdef __spirv__
+    [[vk::location(5)]]
+#endif
     float4 color : COLOR0;
 #ifdef DUCT_LIGHTMAP
+#ifdef __spirv__
+    [[vk::location(6)]]
+#endif
     float4 lightmapRect : TEXCOORD2;
+#endif
+#ifdef DUCT_INDEXED_DEPTH_NORMAL
+#ifdef __spirv__
+    [[vk::location(7)]]
+#endif
+    uint materialSelector : TEXCOORD3;
 #endif
 };
 
@@ -81,6 +125,16 @@ float3 BuildStableTangent(float3 normal, float3 tangent) {
 }
 
 VertexOutput main(VertexInput input) {
+#ifdef __spirv__
+#ifdef DUCT_LIGHTMAP
+    const float4 affineX = ModelPushConstant.affineX;
+    const float4 affineY = ModelPushConstant.affineY;
+    const float4 affineZ = ModelPushConstant.affineZ;
+    const uint4 lightmapPageGrid = ModelPushConstant.lightmapPageGrid;
+#else
+    const float4x4 model = ModelPushConstant.model;
+#endif
+#endif
 #ifdef DUCT_LIGHTMAP
     const float3x3 modelMatrix = float3x3(affineX.xyz, affineY.xyz, affineZ.xyz);
 #else
@@ -100,7 +154,15 @@ VertexOutput main(VertexInput input) {
 #endif
 
     VertexOutput output;
-    output.position = DuctLogicalClipToD3D12NativeClip(mul(viewProjection, worldPosition));
+    const float4 logicalClip = mul(viewProjection, worldPosition);
+#ifdef __spirv__
+    output.position = logicalClip;
+#else
+    output.position = DuctLogicalClipToD3D12NativeClip(logicalClip);
+#endif
+#ifdef DUCT_INDEXED_DEPTH_NORMAL
+    output.materialSelector = input.materialSelector;
+#endif
     output.worldPosition = worldPosition.xyz;
     output.worldNormal = worldNormal;
     output.uv = input.texCoord0;

@@ -295,13 +295,6 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     DUCT_TRY(impl->validationDiagnostics_->AttachDevice(*impl->device_.Get()));
     SetObjectName(*impl->device_.Get(), "Duct D3D12 device", config.enableDebugLabels);
 
-    auto descriptorStorageResult = DescriptorStorage::Create(
-        *impl->device_.Get(), ToD3D12DescriptorStorageBudget(config.descriptorHeapBudget));
-    if (descriptorStorageResult.IsErr()) {
-        return Result<DeviceCreateResult>::Err(std::move(descriptorStorageResult).TakeError());
-    }
-    impl->descriptorStorage_ = std::move(descriptorStorageResult).Unwrap();
-
     auto allocatorInitResult = impl->gpuAllocator_.Init(GpuAllocatorInitInfo{
         .adapter = impl->adapter_.Get(),
         .device = impl->device_.Get(),
@@ -314,6 +307,46 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     impl->capabilities_ = QueryBackendCapabilities(*impl->device_.Get(), impl->gpuAllocator_);
     DUCT_TRY(ValidateRequiredDeviceCapabilities(impl->capabilities_));
     impl->featureProfile_ = MakeFeatureProfile(impl->capabilities_);
+    auto descriptorBudget = ToD3D12DescriptorStorageBudget(config.descriptorHeapBudget);
+    auto& profile = impl->featureProfile_;
+    if (config.indexedTable) {
+        const auto& reservation = *config.indexedTable;
+        const auto samplerCount = descriptorBudget.samplerDescriptors +
+                                  std::uint64_t{reservation.samplers} * framesInFlight;
+        const auto viewCount = descriptorBudget.viewDescriptors +
+                               (std::uint64_t{1} + reservation.sampledTextures) * framesInFlight;
+        const std::array requirements{
+            IndexedTableLimit{"resourceBindingTier", 3, impl->capabilities_.resourceBindingTier},
+            IndexedTableLimit{"rootSignatureMinorVersion", 1,
+                              impl->capabilities_.rootSignatureVersionMinor},
+            IndexedTableLimit{"shaderModel", static_cast<std::uint64_t>(D3D_SHADER_MODEL_6_0),
+                              static_cast<std::uint64_t>(impl->capabilities_.shaderModel)},
+            IndexedTableLimit{"maxBoundDescriptorSets", 4, profile.maxBindGroups},
+            IndexedTableLimit{"maxStorageBufferRange", reservation.storageBufferBytes,
+                              profile.limits.maxStorageBufferRange},
+            IndexedTableLimit{"shaderVisibleViewDescriptors", viewCount,
+                              D3D12_MAX_SHADER_VISIBLE_DESCRIPTOR_HEAP_SIZE_TIER_2},
+            IndexedTableLimit{"shaderVisibleSamplerDescriptors", samplerCount,
+                              D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE}};
+        const auto missing = std::ranges::find_if(
+            requirements, [](const auto& limit) { return limit.required > limit.available; });
+        if (missing != requirements.end()) {
+            profile.indexedTableFailure = *missing;
+        } else {
+            descriptorBudget.indexedTable = reservation;
+            descriptorBudget.indexedVersions = framesInFlight;
+            profile.supportsIndexedMaterialTable = true;
+            profile.supportsSeparateTextureSampler = true;
+            profile.limits.indexedTableVersions = framesInFlight;
+            profile.limits.maxIndexedFragmentSampledTextures = reservation.sampledTextures;
+            profile.limits.maxIndexedFragmentSamplers = reservation.samplers;
+            profile.limits.maxIndexedFragmentReadOnlyBuffers = 1;
+        }
+    } else {
+        profile.indexedTableFailure = {"indexedTableReservation", 1, 0};
+    }
+    DUCT_TRY_ASSIGN(impl->descriptorStorage_,
+                    DescriptorStorage::Create(*impl->device_.Get(), descriptorBudget));
 
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;

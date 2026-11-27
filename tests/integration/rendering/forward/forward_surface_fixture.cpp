@@ -143,14 +143,16 @@
 namespace duct::tests::rendering::forward_fixture {
 
 void ForwardMeshAttributes::SetUp() {
-    setup_.emplace(duct::tests::rendering::CreateGpuWindowTestContext(
-        {.windowTitle = "Forward mesh attributes",
-         .width = 128,
-         .height = 128,
-         .validationPolicy = duct::rhi::ValidationPolicy::Required,
-         .preferredBackend = kBackend,
-         .surfaceIntent = kSurfaceIntent,
-         .enableGpuBasedValidation = GpuBasedValidation()}));
+    setup_.emplace(duct::tests::rendering::CreateGpuWindowTestContext({
+        .windowTitle = "Forward mesh attributes",
+        .width = 128,
+        .height = 128,
+        .validationPolicy = duct::rhi::ValidationPolicy::Required,
+        .preferredBackend = kBackend,
+        .surfaceIntent = kSurfaceIntent,
+        .enableGpuBasedValidation = GpuBasedValidation(),
+        .indexedTable = duct::rhi::IndexedTableReservation{},
+    }));
     if (setup_->status == duct::tests::rendering::GpuWindowSetupStatus::Skip)
         GTEST_SKIP() << setup_->message;
     ASSERT_EQ(setup_->status, duct::tests::rendering::GpuWindowSetupStatus::Ready)

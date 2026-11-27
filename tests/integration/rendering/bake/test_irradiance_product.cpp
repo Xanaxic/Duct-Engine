@@ -69,12 +69,15 @@ auto Box(float radius) -> std::array<Panel, 6> {
 class IrradianceProduct : public testing::Test {
   protected:
     void SetUp() override {
-        setup = CreateGpuWindowTestContext({.windowTitle = "Irradiance product regression",
-                                            .width = kExtent,
-                                            .height = kExtent,
-                                            .validationPolicy = ValidationPolicy::Required,
-                                            .preferredBackend = kResourceBackend,
-                                            .surfaceIntent = kResourceSurface});
+        setup = CreateGpuWindowTestContext({
+            .windowTitle = "Irradiance product regression",
+            .width = kExtent,
+            .height = kExtent,
+            .validationPolicy = ValidationPolicy::Required,
+            .preferredBackend = kResourceBackend,
+            .surfaceIntent = kResourceSurface,
+            .indexedTable = duct::rhi::IndexedTableReservation{},
+        });
         ASSERT_EQ(setup.status, GpuWindowSetupStatus::Ready) << setup.message;
         validation.Arm(*setup.context.device, kResourceBackend);
         ASSERT_TRUE(world.scene.InitializeSnapshotCodecs().IsOk());

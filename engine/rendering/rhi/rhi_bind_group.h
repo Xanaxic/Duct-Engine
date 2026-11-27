@@ -1,6 +1,8 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/error/result_macros.h"
+#include "rhi_config.h"
 #include "rhi_handles.h"
 #include "rhi_resource_desc.h"
 
@@ -18,7 +20,12 @@ enum class BindingType : std::uint8_t {
     ReadOnlyStorageBuffer,
     StorageTexture,
     AccelerationStructure,
+    SampledTexture = 6,
+    Sampler = 7,
 };
+
+enum class DescriptorLayoutMode : std::uint8_t { Conventional = 0, Indexed = 1 };
+enum class SampledViewClass : std::uint8_t { Unspecified = 0, Float2D = 1 };
 
 enum class ShaderStageMask : std::uint32_t {
     None = 0,
@@ -47,11 +54,13 @@ struct BindGroupLayoutEntry {
     BindingType type = BindingType::UniformBuffer;
     ShaderStageMask stages = ShaderStageMask::None;
     std::uint32_t count = 1;
+    SampledViewClass sampledView = SampledViewClass::Unspecified;
 };
 
 struct BindGroupLayoutDesc {
     std::span<const BindGroupLayoutEntry> bindings;
     const char* debugName = nullptr;
+    DescriptorLayoutMode mode = DescriptorLayoutMode::Conventional;
 };
 
 struct BufferBinding {
@@ -81,6 +90,14 @@ struct BufferBinding {
 struct CombinedImageSamplerBinding {
     TextureHandle texture;
     SamplerHandle sampler;
+};
+
+struct SampledTextureBinding {
+    TextureHandle texture{};
+};
+
+struct SamplerBinding {
+    SamplerHandle sampler{};
 };
 
 enum class StorageTextureAccess : std::uint8_t { Write = 0, ReadWrite = 1 };
@@ -116,7 +133,47 @@ struct BindGroupWrite {
     CombinedImageSamplerBinding image{};
     StorageTextureBinding storageTexture{};
     AccelerationStructureHandle accelerationStructure{};
+    SampledTextureBinding sampledTexture{};
+    SamplerBinding sampler{};
 };
+
+[[nodiscard]] inline auto ValidatePayload(const BindGroupWrite& write) -> Result<void> {
+    const bool buffer = write.type == BindingType::UniformBuffer ||
+                        write.type == BindingType::StorageBuffer ||
+                        write.type == BindingType::ReadOnlyStorageBuffer;
+    const bool combined = write.type == BindingType::CombinedImageSampler;
+    const bool storageImage = write.type == BindingType::StorageTexture;
+    if (write.buffer.buffer.IsValid() != buffer ||
+        (!buffer && (write.buffer.offset || write.buffer.range || write.buffer.stride)) ||
+        write.image.texture.IsValid() != combined || write.image.sampler.IsValid() != combined ||
+        write.storageTexture.texture.IsValid() != storageImage ||
+        (!storageImage && (write.storageTexture.baseMipLevel != 0 ||
+                           write.storageTexture.access != StorageTextureAccess::Write)) ||
+        write.accelerationStructure.IsValid() !=
+            (write.type == BindingType::AccelerationStructure) ||
+        write.sampledTexture.texture.IsValid() != (write.type == BindingType::SampledTexture) ||
+        write.sampler.sampler.IsValid() != (write.type == BindingType::Sampler)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BindGroupWrite: expected exactly one non-null matching payload",
+                                 ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto ValidateSampledView(const TextureInfo& info, SampledViewClass view)
+    -> Result<void> {
+    if (view != SampledViewClass::Float2D || info.dimension != TextureDimension::Texture2D ||
+        info.arrayLayers != 1 || info.samples != 1 ||
+        !HasAnyFlag(info.usage, TextureUsage::Sampled) || IsDepthFormat(info.format) ||
+        info.format == Format::Undefined || info.format == Format::R8_UInt ||
+        info.format == Format::R32_UInt) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SampledTexture: requires a single-layer, single-sample float-sampled 2D view",
+            ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
 
 // Validation
 [[nodiscard]] inline auto Validate(const BindGroupLayoutEntry& desc) -> Result<void> {
@@ -127,11 +184,21 @@ struct BindGroupWrite {
     case BindingType::ReadOnlyStorageBuffer:
     case BindingType::StorageTexture:
     case BindingType::AccelerationStructure:
+    case BindingType::SampledTexture:
+    case BindingType::Sampler:
         break;
     default:
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BindGroupLayoutEntry: unsupported binding type",
                                  duct::ErrorSubsystem::Rendering);
+    }
+    if (desc.sampledView != (desc.type == BindingType::SampledTexture
+                                 ? SampledViewClass::Float2D
+                                 : SampledViewClass::Unspecified)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BindGroupLayoutEntry: Float2D is required for SampledTexture only",
+            ErrorSubsystem::Rendering);
     }
     if (desc.type == BindingType::StorageBuffer && desc.stages != ShaderStageMask::Compute) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -193,18 +260,27 @@ struct BindGroupWrite {
                                          "BindGroupLayoutDesc: duplicate binding",
                                          duct::ErrorSubsystem::Rendering);
             }
-            // Structured SRVs share the t namespace with the texture half of a sampler binding.
-            const auto isUav = [](BindingType type) {
-                return type == BindingType::StorageBuffer || type == BindingType::StorageTexture;
+            const auto registerSpaces = [](BindingType type) -> unsigned {
+                constexpr unsigned cbv = 1, srv = 2, sampler = 4, uav = 8;
+                switch (type) {
+                case BindingType::UniformBuffer:
+                    return cbv;
+                case BindingType::ReadOnlyStorageBuffer:
+                case BindingType::AccelerationStructure:
+                case BindingType::SampledTexture:
+                    return srv;
+                case BindingType::Sampler:
+                    return sampler;
+                case BindingType::CombinedImageSampler:
+                    return srv | sampler;
+                case BindingType::StorageBuffer:
+                case BindingType::StorageTexture:
+                    return uav;
+                }
+                return 0;
             };
-            const auto isSrv = [](BindingType type) {
-                return type == BindingType::CombinedImageSampler ||
-                       type == BindingType::ReadOnlyStorageBuffer ||
-                       type == BindingType::AccelerationStructure;
-            };
-            const bool sameNamespace = first.type == second.type ||
-                                       (isUav(first.type) && isUav(second.type)) ||
-                                       (isSrv(first.type) && isSrv(second.type));
+            const bool sameNamespace =
+                (registerSpaces(first.type) & registerSpaces(second.type)) != 0;
             // D3D12 maps an exact Vertex/Fragment mask to VERTEX/PIXEL; all other masks map
             // to ALL. Disjoint RHI masks (e.g. Vertex|Fragment and Compute) can still conflict.
             const bool separateVisibility = (first.stages == ShaderStageMask::Vertex &&
@@ -219,6 +295,33 @@ struct BindGroupWrite {
                                          "BindGroupLayoutDesc: overlapping register ranges",
                                          duct::ErrorSubsystem::Rendering);
             }
+        }
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto ValidateIndexedTableLayout(const BindGroupLayoutDesc& desc,
+                                                     const IndexedTableReservation& reservation,
+                                                     std::size_t versions) -> Result<void> {
+    DUCT_TRY(Validate(desc));
+    if (versions == 0 || desc.mode != DescriptorLayoutMode::Indexed || desc.bindings.size() != 3) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Indexed table layout requires a device reservation and three bindings",
+            ErrorSubsystem::Rendering);
+    }
+    for (const auto& entry : desc.bindings) {
+        const bool matches =
+            (entry.binding == 0 && entry.type == BindingType::ReadOnlyStorageBuffer &&
+             entry.count == 1) ||
+            (entry.binding == 1 && entry.type == BindingType::SampledTexture &&
+             entry.count == reservation.sampledTextures) ||
+            (entry.binding == 2 && entry.type == BindingType::Sampler &&
+             entry.count == reservation.samplers);
+        if (!matches || entry.stages != ShaderStageMask::Fragment) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Indexed table bindings must match the reserved Fragment ABI",
+                                     ErrorSubsystem::Rendering);
         }
     }
     return Result<void>::Ok();

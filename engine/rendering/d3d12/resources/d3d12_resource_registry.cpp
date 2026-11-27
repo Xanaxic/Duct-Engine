@@ -64,16 +64,21 @@ auto QueryBackendCapabilities(ID3D12Device& device, const GpuAllocator& gpuAlloc
     snapshot.rootSignatureVersionMajor = 1;
     snapshot.rootSignatureVersionMinor = RootSignatureVersionMinor(rootSignature.HighestVersion);
 
+    for (const auto requested : {D3D_SHADER_MODEL_6_5, D3D_SHADER_MODEL_6_0}) {
+        D3D12_FEATURE_DATA_SHADER_MODEL model{requested};
+        if (SUCCEEDED(
+                device.CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model)))) {
+            snapshot.shaderModel = model.HighestShaderModel;
+            break;
+        }
+    }
     D3D12_FEATURE_DATA_D3D12_OPTIONS5 options5{};
     if (SUCCEEDED(device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options5,
                                              sizeof(options5)))) {
         snapshot.dxrSupported = options5.RaytracingTier != D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
-        D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_5};
         snapshot.inlineRayQuery =
             snapshot.dxrSupported &&
-            SUCCEEDED(
-                device.CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model))) &&
-            SupportsInlineRayQuery(options5.RaytracingTier, model.HighestShaderModel);
+            SupportsInlineRayQuery(options5.RaytracingTier, snapshot.shaderModel);
     }
 
     const GpuBudgetSnapshot budget = gpuAllocator.SampleBudget();

@@ -162,6 +162,8 @@ inline void SetDebugObjectName(VkDevice device, VkObjectType objectType, std::ui
         return VK_FORMAT_R32G32B32_SFLOAT;
     case VertexFormat::Float32x4:
         return VK_FORMAT_R32G32B32A32_SFLOAT;
+    case VertexFormat::UInt32:
+        return VK_FORMAT_R32_UINT;
     default:
         return VK_FORMAT_UNDEFINED;
     }

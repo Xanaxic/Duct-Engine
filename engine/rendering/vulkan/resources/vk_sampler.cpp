@@ -51,13 +51,15 @@ namespace duct::rhi::vulkan {
 
 // ── VulkanSampler ─────────────────────────────────────────────────
 
-Sampler::Sampler(VkDevice device, VkSampler sampler) : device_(device), sampler_(sampler) {}
+Sampler::Sampler(VkDevice device, VkSampler sampler, bool comparison)
+    : device_(device), sampler_(sampler), comparison_(comparison) {}
 
 Sampler::~Sampler() {
     Destroy();
 }
 
-Sampler::Sampler(Sampler&& other) noexcept : device_(other.device_), sampler_(other.sampler_) {
+Sampler::Sampler(Sampler&& other) noexcept
+    : device_(other.device_), sampler_(other.sampler_), comparison_(other.comparison_) {
     other.device_ = VK_NULL_HANDLE;
     other.sampler_ = VK_NULL_HANDLE;
 }
@@ -67,6 +69,7 @@ auto Sampler::operator=(Sampler&& other) noexcept -> Sampler& {
         Destroy();
         device_ = other.device_;
         sampler_ = other.sampler_;
+        comparison_ = other.comparison_;
         other.device_ = VK_NULL_HANDLE;
         other.sampler_ = VK_NULL_HANDLE;
     }
@@ -137,7 +140,7 @@ auto Sampler::Create(VkPhysicalDevice physicalDevice, VkDevice device, const Sam
                      anisotropyEnable ? 1 : 0, desc.enableCompare ? 1 : 0,
                      desc.debugName ? desc.debugName : "(unnamed)");
 
-    return Result<Sampler>::Ok(Sampler(device, sampler));
+    return Result<Sampler>::Ok(Sampler(device, sampler, desc.enableCompare));
 }
 
 // ── Destroy ──────────────────────────────────────────────────────

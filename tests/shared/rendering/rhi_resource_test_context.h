@@ -26,6 +26,8 @@ inline constexpr auto kResourceSurface = duct::platform::WindowSurfaceIntent::Vu
 
 class RhiResourceContract : public testing::Test {
   protected:
+    void RequireIndexedTable() noexcept { indexedTable_ = IndexedTableReservation{}; }
+
     void SetUp() override {
         auto platform = duct::platform::Platform::Create({.appName = "RHI resource contracts"});
         ASSERT_TRUE(platform.IsOk()) << platform.GetError().Message();
@@ -41,6 +43,7 @@ class RhiResourceContract : public testing::Test {
         Config config;
         config.preferredBackend = kResourceBackend;
         config.validationPolicy = ValidationPolicy::Required;
+        config.indexedTable = indexedTable_;
         auto created = CreateDevice(config, *window_);
         ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
         auto result = std::move(created).Unwrap();
@@ -123,7 +126,8 @@ class RhiResourceContract : public testing::Test {
         return begun.IsOk() ? commands.Unwrap() : nullptr;
     }
 
-    auto SubmitFixtureCommands(CommandList& commands) -> bool {
+    auto SubmitFixtureCommands(CommandList& commands, GpuProgressValue* progress = nullptr)
+        -> bool {
         auto info = device_->GetPresentationTargetInfo(target_);
         EXPECT_TRUE(info.IsOk());
         if (info.IsErr())
@@ -142,13 +146,19 @@ class RhiResourceContract : public testing::Test {
         auto submit = device_->SubmitAndPresent(std::move(*batch_), commands);
         batch_.reset();
         EXPECT_TRUE(submit.IsOk()) << FormatError(submit.GetError());
+        if (progress && submit.IsOk()) {
+            const auto* tracked = std::get_if<SubmittedPresentationBatch>(&submit.Unwrap());
+            EXPECT_NE(tracked, nullptr);
+            if (tracked)
+                *progress = tracked->Progress();
+        }
         return submit.IsOk() && !HasFailure();
     }
 
-    auto SubmitAndWait(CommandList& commands) -> bool {
+    auto SubmitAndWait(CommandList& commands, GpuProgressValue* progress = nullptr) -> bool {
         const auto frame = device_->GetFrameResourceContext();
         EXPECT_TRUE(frame.IsOk());
-        if (frame.IsErr() || !SubmitFixtureCommands(commands))
+        if (frame.IsErr() || !SubmitFixtureCommands(commands, progress))
             return false;
         EXPECT_TRUE(device_->WaitForFrameCompletion(frame.Unwrap()).IsOk());
         return !HasFailure();
@@ -160,6 +170,7 @@ class RhiResourceContract : public testing::Test {
     }
 
     std::optional<duct::platform::Platform> platform_;
+    std::optional<IndexedTableReservation> indexedTable_;
     std::optional<duct::platform::Window> window_;
     duct::tests::rendering::RequiredValidationDiagnosticsGuard diagnostics_;
     std::unique_ptr<Device> device_;

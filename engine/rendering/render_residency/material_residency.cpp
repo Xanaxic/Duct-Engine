@@ -26,6 +26,9 @@ using detail::AlignUniformBindingRange;
 using detail::AttachCleanupFailure;
 using detail::CombineHash;
 using detail::RetireOrFatal;
+using gpu_runtime::BindlessResourceKind;
+using gpu_runtime::BindlessSlotHandle;
+using gpu_runtime::MaterialRowHandle;
 
 namespace {
 
@@ -40,6 +43,58 @@ struct MaterialUniforms {
 };
 static_assert(sizeof(MaterialUniforms) == kMaterialUniformBytes);
 static_assert(alignof(MaterialUniforms) == 16);
+
+struct alignas(16) GpuMaterial {
+    MaterialUniforms uniforms;
+    std::array<std::uint32_t, 4> textures0123;
+    std::array<std::uint32_t, 4> texture4Samplers012;
+    std::array<std::uint32_t, 4> samplers34Padding;
+};
+static_assert(offsetof(MaterialUniforms, baseColorFactor) == 0);
+static_assert(offsetof(MaterialUniforms, emissiveAndNormalScale) == 16);
+static_assert(offsetof(MaterialUniforms, metallicRoughnessPadding) == 32);
+static_assert(offsetof(MaterialUniforms, alphaParams) == 48);
+static_assert(offsetof(MaterialUniforms, uvRows) == 64);
+static_assert(offsetof(GpuMaterial, uniforms) == 0);
+static_assert(offsetof(GpuMaterial, textures0123) == 224);
+static_assert(offsetof(GpuMaterial, texture4Samplers012) == 240);
+static_assert(offsetof(GpuMaterial, samplers34Padding) == 256);
+static_assert(sizeof(GpuMaterial) == 272);
+
+auto PackMaterialUniforms(const resource::MaterialResource& material, rhi::Format normalFormat)
+    -> MaterialUniforms {
+    MaterialUniforms uniforms{
+        .baseColorFactor = material.GetBaseColorFactor(),
+        .emissiveAndNormalScale = {material.GetEmissiveFactor().x, material.GetEmissiveFactor().y,
+                                   material.GetEmissiveFactor().z, material.GetNormalScale()},
+        .metallicRoughnessPadding = {material.GetMetallicFactor(), material.GetRoughnessFactor(),
+                                     material.GetOcclusionStrength(),
+                                     normalFormat == rhi::Format::BC5_UNorm ? 1.F : 0.F},
+        .alphaParams = {material.GetAlphaCutoff(), static_cast<float>(material.GetAlphaMode()),
+                        material.IsDoubleSided() ? 1.0F : 0.0F, 0.0F},
+    };
+    for (const auto& entry : material.TextureRefs()) {
+        const auto& transform = entry.binding->sampling.transform;
+        const float cosine = std::cos(transform.rotation);
+        const float sine = std::sin(transform.rotation);
+        const auto row = static_cast<std::size_t>(entry.slot) * 2;
+        uniforms.uvRows[row] = {cosine * transform.scale.x, -sine * transform.scale.y,
+                                transform.offset.x,
+                                entry.binding->sampling.texCoord == 1 ? 1.0F : 0.0F};
+        uniforms.uvRows[row + 1] = {sine * transform.scale.x, cosine * transform.scale.y,
+                                    transform.offset.y, 0};
+    }
+    return uniforms;
+}
+
+auto IndexedTextureKey(TextureHandle handle) noexcept -> std::uint64_t {
+    return (std::uint64_t{handle.generation} << 32U) | handle.index;
+}
+
+auto WithMaterialBias(rhi::SamplerDesc desc, float bias) -> rhi::SamplerDesc {
+    desc.mipLodBias = desc.maxLod > 1.F ? bias : 0.F;
+    return desc;
+}
 
 [[nodiscard]] auto ValidateStandardPBRTextureBindings(const TextureRecord& albedoTexture,
                                                       const TextureRecord& normalTexture,
@@ -169,28 +224,7 @@ auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
         AlignUniformBindingRange(*gpuRuntime_, sizeof(MaterialUniforms));
     record.residentByteSize = static_cast<std::size_t>(materialUniformRange);
 
-    MaterialUniforms uniforms{
-        .baseColorFactor = material.GetBaseColorFactor(),
-        .emissiveAndNormalScale = {material.GetEmissiveFactor().x, material.GetEmissiveFactor().y,
-                                   material.GetEmissiveFactor().z, material.GetNormalScale()},
-        .metallicRoughnessPadding = {material.GetMetallicFactor(), material.GetRoughnessFactor(),
-                                     material.GetOcclusionStrength(),
-                                     normalTexture.format == rhi::Format::BC5_UNorm ? 1.F : 0.F},
-        .alphaParams = {material.GetAlphaCutoff(), static_cast<float>(material.GetAlphaMode()),
-                        material.IsDoubleSided() ? 1.0f : 0.0f, 0.0f},
-    };
-
-    for (const auto& entry : material.TextureRefs()) {
-        const auto& transform = entry.binding->sampling.transform;
-        const float cosine = std::cos(transform.rotation);
-        const float sine = std::sin(transform.rotation);
-        const auto row = static_cast<std::size_t>(entry.slot) * 2;
-        uniforms.uvRows[row] = {cosine * transform.scale.x, -sine * transform.scale.y,
-                                transform.offset.x,
-                                entry.binding->sampling.texCoord == 1 ? 1.0F : 0.0F};
-        uniforms.uvRows[row + 1] = {sine * transform.scale.x, cosine * transform.scale.y,
-                                    transform.offset.y, 0};
-    }
+    const auto uniforms = PackMaterialUniforms(material, normalTexture.format);
 
     rhi::BufferDesc uboDesc{};
     uboDesc.size = materialUniformRange;
@@ -353,10 +387,191 @@ auto Manager::SetMaterialTextureMipLodBias(float bias) -> Result<void> {
         it = materials_.erase(it);
         released = true;
     }
-    materialMipLodBias_ = next;
     if (released)
         RecomputeMetrics();
+    DUCT_TRY(RefreshIndexedSamplerBias(next));
+    materialMipLodBias_ = next;
     return Result<void>::Ok();
+}
+
+auto Manager::AcquireIndexedSampler(rhi::SamplerDesc baseDesc) -> Result<BindlessSlotHandle> {
+    auto& gpu = *gpuRuntime_;
+    DUCT_TRY_ASSIGN(const auto base, gpu.AcquireSampler(baseDesc));
+    const auto existing = std::ranges::find(indexedSamplers_, base, &IndexedSampler::base);
+    if (existing != indexedSamplers_.end()) {
+        RetireOrFatal(gpu, base, "indexed_sampler_shared_reference");
+        ++existing->references;
+        return Result<BindlessSlotHandle>::Ok(existing->slot);
+    }
+    IndexedSampler pending{.baseDesc = std::move(baseDesc), .base = base, .references = 1};
+    auto initialize = [&]() -> Result<void> {
+        DUCT_TRY_ASSIGN(pending.biased, gpu.AcquireSampler(WithMaterialBias(pending.baseDesc,
+                                                                            materialMipLodBias_)));
+        DUCT_TRY_ASSIGN(pending.slot,
+                        gpu.AllocateBindlessSlot({.kind = BindlessResourceKind::Sampler,
+                                                  .debugName = "material_sampler_pair"}));
+        return gpu.UpdateSamplerPair(pending.slot, pending.base, pending.biased);
+    }();
+    if (initialize.IsErr()) {
+        if (pending.slot.IsValid()) {
+            auto cleanup = gpu.FreeBindlessSlot(pending.slot, {});
+            if (cleanup.IsErr())
+                return Result<BindlessSlotHandle>::Err(AttachCleanupFailure(
+                    std::move(initialize).TakeError(), std::move(cleanup), "indexed_sampler_pair"));
+        }
+        RetireOrFatal(gpu, pending.biased, "indexed_sampler_error");
+        RetireOrFatal(gpu, pending.base, "indexed_sampler_error");
+        return Result<BindlessSlotHandle>::Err(std::move(initialize).TakeError());
+    }
+    const auto slot = pending.slot;
+    indexedSamplers_.push_back(std::move(pending));
+    return Result<BindlessSlotHandle>::Ok(slot);
+}
+
+auto Manager::RefreshIndexedSamplerBias(float bias) -> Result<void> {
+    auto& gpu = *gpuRuntime_;
+    struct SamplerChange {
+        IndexedSampler* sampler;
+        rhi::SamplerHandle next;
+    };
+    std::vector<SamplerChange> changes;
+    const auto discard = [&](Error error) -> Result<void> {
+        AbandonGenerationIfDeviceLost();
+        if (!deviceLost_)
+            for (const auto& [sampler, next] : changes) {
+                (void)sampler;
+                error = AttachCleanupFailure(
+                    std::move(error),
+                    gpu_runtime::RetireAfterCompletedWork(gpu, next, "indexed_sampler_bias_error"),
+                    "indexed_sampler_bias_error");
+            }
+        return Result<void>::Err(std::move(error));
+    };
+    for (auto& sampler : indexedSamplers_) {
+        if (sampler.baseDesc.maxLod <= 1.F)
+            continue;
+        auto next = gpu.AcquireSampler(WithMaterialBias(sampler.baseDesc, bias));
+        if (next.IsErr())
+            return discard(std::move(next).TakeError());
+        changes.push_back({&sampler, next.Unwrap()});
+    }
+    auto change = changes.begin();
+    for (; change != changes.end(); ++change) {
+        const auto& [sampler, next] = *change;
+        auto updated = gpu.UpdateSamplerPair(sampler->slot, sampler->base, next);
+        if (updated.IsErr()) {
+            auto error = std::move(updated).TakeError();
+            for (auto restored = changes.begin(); restored != change; ++restored) {
+                const auto& previous = *restored->sampler;
+                error = AttachCleanupFailure(
+                    std::move(error),
+                    gpu.UpdateSamplerPair(previous.slot, previous.base, previous.biased),
+                    "indexed_sampler_bias_rollback");
+            }
+            return discard(std::move(error));
+        }
+    }
+    for (const auto& [sampler, next] : changes) {
+        RetireOrFatal(gpu, sampler->biased, "indexed_sampler_bias_retire");
+        sampler->biased = next;
+    }
+    return Result<void>::Ok();
+}
+
+auto Manager::EnsureIndexedMaterial(const MaterialKey& key,
+                                    const resource::MaterialResource& material,
+                                    const std::array<const TextureRecord*, 5>& textures,
+                                    UploadTransaction* transaction) -> Result<MaterialRowHandle> {
+    if (const auto cached = indexedMaterials_.find(key); cached != indexedMaterials_.end()) {
+        cached->second.lastUseFrame = frameIndex_;
+        return Result<MaterialRowHandle>::Ok(cached->second.row);
+    }
+    auto& gpu = *gpuRuntime_;
+    IndexedMaterialRecord entry{.state = transaction ? State::Uploading : State::Resident,
+                                .lastUseFrame = frameIndex_};
+    auto initialize = [&]() -> Result<void> {
+        std::array<BindlessSlotHandle, 10> dependencies{};
+        for (const auto& ref : material.TextureRefs()) {
+            const auto i = static_cast<std::size_t>(ref.slot);
+            const auto& texture = *textures[i];
+            const auto textureKey = IndexedTextureKey(texture.handle);
+            auto slot = indexedTextures_.find(textureKey);
+            if (slot == indexedTextures_.end()) {
+                DUCT_TRY_ASSIGN(const auto fresh, gpu.AllocateBindlessSlot(
+                                                      {.kind = BindlessResourceKind::SampledTexture,
+                                                       .debugName = "material_texture"}));
+                auto written = gpu.UpdateBindlessSlot(fresh, {texture.texture});
+                if (written.IsErr())
+                    return Result<void>::Err(AttachCleanupFailure(std::move(written).TakeError(),
+                                                                  gpu.FreeBindlessSlot(fresh, {}),
+                                                                  "indexed_material_texture"));
+                slot = indexedTextures_.emplace(textureKey, fresh).first;
+            }
+            dependencies[i] = slot->second;
+            DUCT_TRY_ASSIGN(
+                entry.samplers[i],
+                AcquireIndexedSampler(MaterialSampler(
+                    ref.binding->sampling.sampler, texture.mipLevels,
+                    gpu.GetDevice().GetFeatureProfile().limits.maxSamplerAnisotropy, 0.F)));
+            dependencies[5 + i] = entry.samplers[i];
+        }
+        DUCT_TRY_ASSIGN(entry.row, gpu.AllocateIndexedRow());
+        const GpuMaterial row{
+            .uniforms = PackMaterialUniforms(material, textures[1]->format),
+            .textures0123 = {dependencies[0].index, dependencies[1].index, dependencies[2].index,
+                             dependencies[3].index},
+            .texture4Samplers012 = {dependencies[4].index, entry.samplers[0].index,
+                                    entry.samplers[1].index, entry.samplers[2].index},
+            .samplers34Padding = {entry.samplers[3].index, entry.samplers[4].index, 0, 0},
+        };
+        return gpu.WriteIndexedRow(entry.row, std::as_bytes(std::span{&row, 1}), dependencies);
+    }();
+    if (initialize.IsErr()) {
+        DestroyIndexedMaterial(entry);
+        return Result<MaterialRowHandle>::Err(std::move(initialize).TakeError());
+    }
+    const auto row = entry.row;
+    indexedMaterials_.emplace(key, std::move(entry));
+    if (transaction)
+        RegisterTransactionEntryActions(*transaction, indexedMaterials_, key,
+                                        &Manager::DestroyIndexedMaterial);
+    return Result<MaterialRowHandle>::Ok(row);
+}
+
+void Manager::DestroyIndexedMaterial(IndexedMaterialRecord& record) noexcept {
+    AbandonGenerationIfDeviceLost();
+    if (deviceLost_)
+        return;
+    auto& gpu = *gpuRuntime_;
+    if (record.row.IsValid()) {
+        auto result = gpu.FreeIndexedRow(record.row);
+        if (result.IsErr())
+            Fatal("RenderResidency", std::move(result).TakeError());
+    }
+    for (auto slot : record.samplers) {
+        if (!slot.IsValid())
+            continue;
+        auto sampler = std::ranges::find(indexedSamplers_, slot, &IndexedSampler::slot);
+        if (--sampler->references != 0)
+            continue;
+        auto result = gpu.FreeBindlessSlot(slot, {});
+        if (result.IsErr())
+            Fatal("RenderResidency", std::move(result).TakeError());
+        RetireOrFatal(gpu, sampler->biased, "indexed_sampler_bias_retire");
+        RetireOrFatal(gpu, sampler->base, "indexed_sampler_base_retire");
+        indexedSamplers_.erase(sampler);
+    }
+    record = {};
+}
+
+void Manager::ReleaseIndexedTexture(TextureHandle handle) noexcept {
+    const auto entry = indexedTextures_.find(IndexedTextureKey(handle));
+    if (entry == indexedTextures_.end())
+        return;
+    auto result = gpuRuntime_->FreeBindlessSlot(entry->second, {});
+    if (result.IsErr())
+        Fatal("RenderResidency", std::move(result).TakeError());
+    indexedTextures_.erase(entry);
 }
 
 auto Manager::GetOrUploadMaterial(
@@ -403,9 +618,21 @@ auto Manager::GetOrUploadMaterial(
                     .emissiveTexture = emissiveTexture.handle,
                     .occlusionTexture = occlusionTexture.handle,
                     .mipLodBias = bias};
+    MaterialRowHandle indexedRow;
+    if (material.GetAlphaMode() == resource::MaterialAlphaMode::Mask &&
+        gpuRuntime_->IndexedSelectorBuffer().IsValid()) {
+        auto indexedKey = key;
+        indexedKey.mipLodBias = 0.F;
+        DUCT_TRY_ASSIGN(indexedRow, EnsureIndexedMaterial(indexedKey, material,
+                                                          {&albedoTexture, &normalTexture,
+                                                           &metallicRoughnessTexture,
+                                                           &emissiveTexture, &occlusionTexture},
+                                                          transaction));
+    }
     auto it = materials_.find(key);
     if (it != materials_.end()) {
         it->second.lastUseFrame = frameIndex_;
+        it->second.indexedRow = indexedRow;
         return Result<std::reference_wrapper<const MaterialRecord>>::Ok(std::cref(it->second));
     }
     auto record =
@@ -418,6 +645,7 @@ auto Manager::GetOrUploadMaterial(
     }
     auto value = std::move(record).Unwrap();
     value.resourceHandle = handle;
+    value.indexedRow = indexedRow;
     value.lastUseFrame = frameIndex_;
     if (transaction != nullptr) {
         value.state = State::Uploading;

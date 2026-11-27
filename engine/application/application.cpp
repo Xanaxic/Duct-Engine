@@ -584,6 +584,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .preferredPresentMode = ToRhiPresentMode(config.rendering.vsync),
             .preferredBackend = backendSelection.rhiBackend,
             .requireSwapchainTransferSrc = desc.requireSwapchainTransferSource,
+            .indexedTable = rhi::IndexedTableReservation{},
         };
 
         auto deviceResult = rhi::CreateDevice(rhiConfig, window);

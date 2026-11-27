@@ -47,6 +47,8 @@ struct VertexAttributeDesc {
     std::uint32_t location = 0;
     VertexFormat format = VertexFormat::Undefined;
     std::uint32_t offset = 0;
+    const char* semanticName = nullptr;
+    std::uint32_t semanticIndex = 0;
 };
 
 enum class VertexStepMode : std::uint8_t { PerVertex, PerInstance };
@@ -143,6 +145,7 @@ struct GraphicsPipelineDesc {
 [[nodiscard]] constexpr auto VertexFormatByteSize(VertexFormat format) noexcept -> std::uint32_t {
     switch (format) {
     case VertexFormat::Float32:
+    case VertexFormat::UInt32:
         return 4;
     case VertexFormat::Float32x2:
         return 8;

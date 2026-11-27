@@ -358,6 +358,11 @@ void Manager::Shutdown() noexcept {
     }
 
     lastShutdownDestroyOrder_.push_back(DestroyKind::Material);
+    for (auto& [key, record] : indexedMaterials_) {
+        (void)key;
+        DestroyIndexedMaterial(record);
+    }
+    indexedMaterials_.clear();
     for (auto& [key, record] : materials_) {
         (void)key;
         DestroyMaterialRecord(record);
@@ -514,6 +519,18 @@ auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> s
             ++released;
         }
     };
+    for (auto it = indexedMaterials_.begin(); it != indexedMaterials_.end();) {
+        const auto& key = it->first;
+        if (!resources.IsValid(key.material) || usesUnloadedTexture(key.albedoTexture) ||
+            usesUnloadedTexture(key.normalTexture) ||
+            usesUnloadedTexture(key.metallicRoughnessTexture) ||
+            usesUnloadedTexture(key.emissiveTexture) || usesUnloadedTexture(key.occlusionTexture)) {
+            DestroyIndexedMaterial(it->second);
+            it = indexedMaterials_.erase(it);
+        } else {
+            ++it;
+        }
+    }
     eraseMatching(
         materials_,
         [&](const MaterialRecord& record) {
@@ -616,6 +633,8 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
     // the inert environment live outside these cache maps and are hard-pinned.
     evictOldest(materials_, &Manager::DestroyMaterialRecord,
                 [](const MaterialRecord&) { return true; });
+    evictOldest(indexedMaterials_, &Manager::DestroyIndexedMaterial,
+                [](const IndexedMaterialRecord&) { return true; });
     evictOldest(explicitMaterials_, &Manager::DestroyMaterialRecord,
                 [](const MaterialRecord&) { return true; });
     evictOldest(environments_, &Manager::DestroyEnvironmentRecord,
@@ -642,6 +661,13 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
     for (const auto& [key, record] : explicitMaterials_) {
         (void)key;
         collectReferencedTextures(record);
+    }
+    for (const auto& [key, record] : indexedMaterials_) {
+        (void)record;
+        referencedTextures.insert(referencedTextures.end(),
+                                  {key.albedoTexture, key.normalTexture,
+                                   key.metallicRoughnessTexture, key.emissiveTexture,
+                                   key.occlusionTexture});
     }
 
     std::vector<rhi::TextureHandle> sharedBrdfLuts;

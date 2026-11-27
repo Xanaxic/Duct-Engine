@@ -63,6 +63,14 @@ void Device::Impl::ReleaseRetiredDescriptors() noexcept {
 [[nodiscard]] auto Device::Impl::ReleaseBindGroupDescriptors(BindGroupRecord& record,
                                                              const char* operation)
     -> Result<void> {
+    if (record.indexedVersion) {
+        descriptorStorage_.ReleaseIndexedVersion(
+            *record.indexedVersion,
+            record.lastUseProgress.IsValid() ? record.lastUseProgress.value : 0);
+        record.indexedVersion.reset();
+        record.descriptors.clear();
+        return Result<void>::Ok();
+    }
     for (auto& descriptor : record.descriptors) {
         if (descriptor.hasView) {
             auto release = ReleaseDescriptor(descriptor.view, record.lastUseProgress, operation);
@@ -167,6 +175,7 @@ auto Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<Pipe
         bindGroupLayoutDescs.push_back(BindGroupLayoutDesc{
             .bindings = std::span<const BindGroupLayoutEntry>(bindingCopy),
             .debugName = layoutData.debugName.c_str(),
+            .mode = layoutData.mode,
         });
     }
 
@@ -477,6 +486,10 @@ auto Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
                                                   duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(Validate(desc));
+    if (desc.mode == DescriptorLayoutMode::Indexed) {
+        const auto& budget = impl_->descriptorStorage_.Budget();
+        DUCT_TRY(ValidateIndexedTableLayout(desc, budget.indexedTable, budget.indexedVersions));
+    }
     if (!impl_->featureProfile_.supportsInlineRayQuery &&
         std::ranges::any_of(desc.bindings, [](const auto& binding) {
             return binding.type == BindingType::AccelerationStructure;
@@ -498,6 +511,7 @@ auto Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     BindGroupLayoutRecord& record = recordResult.Unwrap().get();
     record.bindings.assign(desc.bindings.begin(), desc.bindings.end());
     record.tables = std::move(tables);
+    record.mode = desc.mode;
     return Result<BindGroupLayoutHandle>::Ok(handle);
 }
 
@@ -523,6 +537,11 @@ auto Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroup
         return Result<BindGroupHandle>::Err(std::move(layoutRecord).TakeError());
     }
     const BindGroupLayoutRecord& layoutData = layoutRecord.Unwrap().get();
+    if (layoutData.mode == DescriptorLayoutMode::Indexed) {
+        return Result<BindGroupHandle>::Err(ErrorCode::InvalidData,
+                                            "Indexed layout requires AllocateIndexedBindGroup",
+                                            ErrorSubsystem::Rendering);
+    }
     const BindGroupHandle handle =
         impl_->registries_.bindGroups.Allocate(layoutData.debugName.c_str());
     auto bindGroupRecord = impl_->registries_.bindGroups.Lookup(handle, "AllocateBindGroup");
@@ -566,7 +585,64 @@ auto Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroup
             }
         }
     }
+    for (const auto& binding : layoutData.bindings) {
+        if (binding.type == BindingType::Sampler) {
+            for (std::uint32_t element = 0; element < binding.count; ++element) {
+                record.descriptors.push_back(
+                    {.binding = binding.binding, .arrayElement = element, .type = binding.type});
+            }
+        }
+    }
 
+    return Result<BindGroupHandle>::Ok(handle);
+}
+
+auto Device::AllocateIndexedBindGroup(BindGroupLayoutHandle layout, std::uint32_t version)
+    -> Result<BindGroupHandle> {
+    if (!impl_) {
+        return Result<BindGroupHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                            ErrorSubsystem::Rendering);
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<BindGroupHandle>::Err(ErrorCode::DeviceLost,
+                                            impl_->DeviceLostMessage("AllocateIndexedBindGroup"),
+                                            ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto found,
+                    impl_->registries_.bindGroupLayouts.Lookup(layout, "AllocateIndexedBindGroup"));
+    const auto& info = found.get();
+    if (info.mode != DescriptorLayoutMode::Indexed) {
+        return Result<BindGroupHandle>::Err(ErrorCode::InvalidData,
+                                            "AllocateIndexedBindGroup requires an indexed layout",
+                                            ErrorSubsystem::Rendering);
+    }
+    impl_->ReleaseRetiredDescriptors();
+    DUCT_TRY(impl_->descriptorStorage_.ClaimIndexedVersion(version));
+    const auto handle = impl_->registries_.bindGroups.Allocate(info.debugName.c_str());
+    auto& record =
+        impl_->registries_.bindGroups.Lookup(handle, "AllocateIndexedBindGroup").Unwrap().get();
+    record.layout = layout;
+    record.indexedVersion = version;
+    const auto& reservation = impl_->descriptorStorage_.Budget().indexedTable;
+    const auto add = [&](const BindGroupLayoutEntry& entry, DescriptorHeapKind kind,
+                         std::uint32_t offset) {
+        for (std::uint32_t element = 0; element < entry.count; ++element) {
+            const auto slot =
+                impl_->descriptorStorage_.IndexedDescriptor(kind, version, offset + element);
+            record.descriptors.push_back({
+                .binding = entry.binding,
+                .arrayElement = element,
+                .type = entry.type,
+                .view = kind == DescriptorHeapKind::View ? slot : DescriptorAllocation{},
+                .sampler = kind == DescriptorHeapKind::Sampler ? slot : DescriptorAllocation{},
+                .hasView = kind == DescriptorHeapKind::View,
+            });
+        }
+    };
+    record.descriptors.reserve(1 + reservation.sampledTextures + reservation.samplers);
+    add(*FindBindingEntry(info.bindings, 0), DescriptorHeapKind::View, 0);
+    add(*FindBindingEntry(info.bindings, 1), DescriptorHeapKind::View, 1);
+    add(*FindBindingEntry(info.bindings, 2), DescriptorHeapKind::Sampler, 0);
     return Result<BindGroupHandle>::Ok(handle);
 }
 
@@ -604,6 +680,24 @@ void Device::FreeBindGroup(BindGroupHandle set) noexcept {
         return;
     }
     impl_->registries_.bindGroups.Destroy(set);
+}
+
+auto Device::SetIndexedBindGroupPublished(BindGroupHandle group, bool published) -> Result<void> {
+    if (!impl_)
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                 ErrorSubsystem::Rendering);
+    if (impl_->deviceLostTracker_.IsDeviceLost())
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("SetIndexedBindGroupPublished"),
+                                 ErrorSubsystem::Rendering);
+    DUCT_TRY_ASSIGN(auto found,
+                    impl_->registries_.bindGroups.Lookup(group, "SetIndexedBindGroupPublished"));
+    auto& record = found.get();
+    if (!record.indexedVersion || (published && !record.descriptors.front().bufferHandle.IsValid()))
+        return Result<void>::Err(ErrorCode::InvalidData, "Indexed bind group is not initialized",
+                                 ErrorSubsystem::Rendering);
+    record.indexedPublished = published;
+    return Result<void>::Ok();
 }
 
 auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> {
@@ -656,12 +750,17 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
 
     // No native descriptor or resource reference changes until every write is valid.
     for (const BindGroupWrite& write : writes) {
+        DUCT_TRY(ValidatePayload(write));
         auto bindGroupRecord =
             impl_->registries_.bindGroups.Lookup(write.bindGroup, "UpdateBindGroup");
         if (bindGroupRecord.IsErr()) {
             return Result<void>::Err(std::move(bindGroupRecord).TakeError());
         }
         BindGroupRecord& bindGroup = bindGroupRecord.Unwrap().get();
+        if (bindGroup.indexedPublished)
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Cannot update a published indexed descriptor version",
+                                     ErrorSubsystem::Rendering);
         if (impl_->currentCommandList_ != nullptr) {
             const auto usedBindGroups = impl_->currentCommandList_->UsedBindGroups();
             if (std::find(usedBindGroups.begin(), usedBindGroups.end(), write.bindGroup) !=
@@ -709,8 +808,14 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                 duct::ErrorSubsystem::Rendering);
         }
 
+        const auto textureCount = impl_->descriptorStorage_.Budget().indexedTable.sampledTextures;
         BindGroupRecord::DescriptorSlot* descriptor =
-            FindDescriptorSlot(bindGroup.descriptors, write.binding, write.arrayElement);
+            bindGroup.indexedVersion
+                ? &bindGroup
+                       .descriptors[write.arrayElement + (write.binding == 0   ? 0
+                                                          : write.binding == 1 ? 1
+                                                                               : 1 + textureCount)]
+                : FindDescriptorSlot(bindGroup.descriptors, write.binding, write.arrayElement);
         if (descriptor == nullptr) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
@@ -719,6 +824,50 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
         }
 
         switch (binding->type) {
+        case BindingType::SampledTexture: {
+            DUCT_TRY_ASSIGN(auto texture,
+                            impl_->registries_.textures.Lookup(write.sampledTexture.texture,
+                                                               "UpdateBindGroup Float2D"));
+            const auto& record = texture.get();
+            DUCT_TRY(ValidateSampledView(record.info, binding->sampledView));
+            const auto format = ToD3D12ShaderResourceFormat(record.info.format);
+            D3D12_FEATURE_DATA_FORMAT_SUPPORT support{format};
+            if (FAILED(impl_->device_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support,
+                                                           sizeof(support))) ||
+                !(support.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE)) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "D3D12 Float2D format does not support sampling",
+                                         ErrorSubsystem::Rendering);
+            }
+            D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+            srv.Format = format;
+            srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+            srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            srv.Texture2D.MipLevels = record.info.mipLevels;
+            prepared.emplace_back(ImageWrite{.slot = descriptor,
+                                             .group = &bindGroup,
+                                             .tables = layout.tables.get(),
+                                             .resource = record.resource.Get(),
+                                             .view = srv,
+                                             .texture = write.sampledTexture.texture});
+            break;
+        }
+        case BindingType::Sampler: {
+            DUCT_TRY_ASSIGN(auto sampler, impl_->registries_.samplers.Lookup(
+                                              write.sampler.sampler, "UpdateBindGroup Sampler"));
+            if (sampler.get().desc.enableCompare) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Indexed sampler cannot use comparison sampling",
+                                         ErrorSubsystem::Rendering);
+            }
+            DUCT_TRY_ASSIGN(auto desc, BuildSamplerDesc(sampler.get().desc));
+            prepared.emplace_back(ImageWrite{.slot = descriptor,
+                                             .group = &bindGroup,
+                                             .tables = layout.tables.get(),
+                                             .sampler = desc,
+                                             .samplerHandle = write.sampler.sampler});
+            break;
+        }
         case BindingType::StorageTexture: {
             const auto& image = write.storageTexture;
             DUCT_TRY_ASSIGN(auto texture, impl_->registries_.textures.Lookup(
@@ -774,6 +923,16 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                             impl_->registries_.buffers.Lookup(
                                 write.buffer.buffer, "UpdateBindGroup ReadOnlyStorageBuffer"));
             DUCT_TRY(ValidateNativeStorageBinding(write.buffer, buffer.get().info));
+            if (bindGroup.indexedVersion &&
+                (write.buffer.offset != 0 ||
+                 write.buffer.range !=
+                     impl_->descriptorStorage_.Budget().indexedTable.storageBufferBytes ||
+                 write.buffer.stride != IndexedTableReservation::kRecordStride ||
+                 buffer.get().info.memoryUsage != MemoryUsage::GpuOnly))
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 indexed material records must bind the complete GPU-only table",
+                    ErrorSubsystem::Rendering);
             D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
             srv.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
             srv.Format = DXGI_FORMAT_UNKNOWN;
@@ -945,7 +1104,7 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
     std::vector<SamplerTableWrite> samplerTables;
     for (const auto& write : prepared) {
         const auto* image = std::get_if<ImageWrite>(&write);
-        if (!image)
+        if (!image || !image->samplerHandle.IsValid() || image->group->indexedVersion)
             continue;
         const auto& plan = *image->tables;
         const auto definition = std::ranges::find_if(plan, [&](const auto& table) {
@@ -1013,8 +1172,13 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                     slot.textureHandle.Reset();
                     slot.samplerHandle.Reset();
                 } else {
-                    impl_->device_->CreateShaderResourceView(native.resource, &native.view,
-                                                             slot.view.cpu);
+                    if (native.texture.IsValid())
+                        impl_->device_->CreateShaderResourceView(native.resource, &native.view,
+                                                                 slot.view.cpu);
+                    if (native.samplerHandle.IsValid() && native.group->indexedVersion) {
+                        impl_->device_->CreateSampler(&native.sampler, slot.sampler.cpu);
+                        slot.hasSampler = true;
+                    }
                     slot.samplerState = native.sampler;
                     slot.bufferHandle.Reset();
                     slot.textureHandle = native.texture;

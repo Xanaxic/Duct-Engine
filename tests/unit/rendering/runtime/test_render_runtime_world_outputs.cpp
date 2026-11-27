@@ -347,6 +347,8 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
         SceneRuntimeHarness harness;
         ASSERT_TRUE(harness.CreateRuntime(false, nullptr,
                                           duct::render_runtime::ViewportOutput::ViewportTexture));
+        const auto startupUploads = harness.gpuRuntime->CaptureUploadSubmissionDiagnostics();
+        EXPECT_EQ(harness.gpuRuntime->CaptureLedgerSnapshot().indexedSelectorUploads, 1U);
         MountPreviewSampleAssets(harness.vfs, harness.assets);
         ASSERT_TRUE(
             duct::tests::rendering::LoadPreviewSampleResources(harness.assets, harness.resources)
@@ -381,7 +383,10 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
         duct::render::FrameContext context;
         auto extracted = harness.runtime->Extract(snapshot, context, views);
         ASSERT_TRUE(extracted.IsOk()) << extracted.GetError().Message();
-        const auto uploads = harness.gpuRuntime->CaptureUploadSubmissionDiagnostics();
+        auto uploads = harness.gpuRuntime->CaptureUploadSubmissionDiagnostics();
+        uploads.stagingCopyOperationCount -= startupUploads.stagingCopyOperationCount;
+        uploads.stagingCopyBytes -= startupUploads.stagingCopyBytes;
+        uploads.blockingSubmissionCount -= startupUploads.blockingSubmissionCount;
         const auto residency = harness.runtime->GetFrameDiagnostics().residency;
         EXPECT_EQ(harness.runtime->GetFrameDiagnostics().objectMask.requestedEntityCount,
                   views.size());

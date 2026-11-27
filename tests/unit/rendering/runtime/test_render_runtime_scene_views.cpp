@@ -73,6 +73,7 @@ namespace duct::tests::rendering::runtime_fixture {
 
 TEST(RenderRuntimeInstance, RequireActiveEnvironmentRejectsMissingEnvironmentOnExtract) {
     duct::tests::rendering::MockDevice device;
+    device.EnableIndexedMaterials();
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
     duct::resource::Registry resources(vfs);
@@ -165,6 +166,7 @@ TEST(RenderRuntimeInstance, RequireActiveEnvironmentRejectsMissingEnvironmentOnE
 
 TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
     duct::tests::rendering::MockDevice device;
+    device.EnableIndexedMaterials();
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
     duct::resource::Registry resources(vfs);
@@ -242,6 +244,7 @@ TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
 
 TEST(RenderRuntimeInstance, PreviewEnvironmentOverrideUsesLightingWithoutInertDiagnostic) {
     duct::tests::rendering::MockDevice device;
+    device.EnableIndexedMaterials();
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
     duct::resource::Registry resources(vfs);

@@ -137,8 +137,9 @@ auto MockCommandList::SetScissor(const duct::rhi::ScissorRect&) -> duct::Result<
     return duct::Result<void>::Ok();
 }
 
-auto MockCommandList::SetVertexBufferAt(std::uint32_t, duct::rhi::BufferHandle, std::uint64_t)
-    -> duct::Result<void> {
+auto MockCommandList::SetVertexBufferAt(std::uint32_t slot, duct::rhi::BufferHandle buffer,
+                                        std::uint64_t offset) -> duct::Result<void> {
+    recordedVertexStreams.push_back({slot, buffer, offset});
     return duct::Result<void>::Ok();
 }
 
@@ -439,6 +440,18 @@ void MockDevice::SetDepthFormatSupport(duct::rhi::Format preferred,
 
 void MockDevice::SetDeviceLimits(duct::rhi::DeviceLimits limits) noexcept {
     featureProfile_.limits = limits;
+}
+
+void MockDevice::EnableIndexedMaterials() noexcept {
+    const duct::rhi::IndexedTableReservation abi;
+    featureProfile_.supportsIndexedMaterialTable = true;
+    auto& limits = featureProfile_.limits;
+    limits.indexedTableVersions = framesInFlight_;
+    limits.maxIndexedFragmentSampledTextures = abi.sampledTextures;
+    limits.maxIndexedFragmentSamplers = abi.samplers;
+    limits.maxIndexedFragmentReadOnlyBuffers = 1;
+    if (limits.maxStorageBufferRange == 0)
+        limits.maxStorageBufferRange = abi.storageBufferBytes;
 }
 
 void MockDevice::SetBackend(duct::rhi::Backend backend) noexcept {
@@ -1627,7 +1640,7 @@ void MockDevice::DestroySampler(duct::rhi::SamplerHandle handle) noexcept {
     }
     layouts_[index] = MockBindGroupLayout{
         std::vector<duct::rhi::BindGroupLayoutEntry>(desc.bindings.begin(), desc.bindings.end()),
-        false};
+        false, desc.mode};
     return duct::Result<duct::rhi::BindGroupLayoutHandle>::Ok(
         duct::rhi::BindGroupLayoutHandle(index, 1));
 }
@@ -1640,7 +1653,8 @@ void MockDevice::DestroyBindGroupLayout(duct::rhi::BindGroupLayoutHandle handle)
 
 [[nodiscard]] auto MockDevice::AllocateBindGroup(duct::rhi::BindGroupLayoutHandle layout)
     -> duct::Result<duct::rhi::BindGroupHandle> {
-    if (!layout.IsValid() || layout.index >= layouts_.size() || layouts_[layout.index].destroyed) {
+    if (!layout.IsValid() || layout.index >= layouts_.size() || layouts_[layout.index].destroyed ||
+        layouts_[layout.index].mode != duct::rhi::DescriptorLayoutMode::Conventional) {
         return duct::Result<duct::rhi::BindGroupHandle>::Err(duct::ErrorCode::InvalidData,
                                                              "mock: invalid bind group layout",
                                                              duct::ErrorSubsystem::Rendering);
@@ -1652,6 +1666,41 @@ void MockDevice::DestroyBindGroupLayout(duct::rhi::BindGroupLayoutHandle handle)
     }
     bindGroups_[index] = MockBindGroup{layout, {}, false};
     return duct::Result<duct::rhi::BindGroupHandle>::Ok(duct::rhi::BindGroupHandle(index, 1));
+}
+
+auto MockDevice::AllocateIndexedBindGroup(duct::rhi::BindGroupLayoutHandle layout,
+                                          std::uint32_t version)
+    -> duct::Result<duct::rhi::BindGroupHandle> {
+    using namespace duct;
+    using namespace rhi;
+    if (!featureProfile_.supportsIndexedMaterialTable ||
+        version >= featureProfile_.limits.indexedTableVersions || !layout.IsValid() ||
+        layout.index >= layouts_.size() || layouts_[layout.index].destroyed ||
+        layouts_[layout.index].mode != DescriptorLayoutMode::Indexed ||
+        std::ranges::any_of(bindGroups_, [version](const auto& group) {
+            return !group.freed && group.version == version;
+        }))
+        return Result<BindGroupHandle>::Err(ErrorCode::InvalidData,
+                                            "mock: invalid or already allocated indexed version",
+                                            ErrorSubsystem::Rendering);
+    const auto index = nextBindGroupIndex_++;
+    if (index >= bindGroups_.size())
+        bindGroups_.resize(index + 1);
+    bindGroups_[index] = {.layout = layout, .version = version};
+    return Result<BindGroupHandle>::Ok(BindGroupHandle(index, 1));
+}
+
+auto MockDevice::SetIndexedBindGroupPublished(duct::rhi::BindGroupHandle group, bool published)
+    -> duct::Result<void> {
+    if (!group.IsValid() || group.index >= bindGroups_.size() || bindGroups_[group.index].freed ||
+        !bindGroups_[group.index].version ||
+        (published && std::ranges::none_of(bindGroups_[group.index].writes,
+                                           [](const auto& write) { return write.binding == 0; })))
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "mock: indexed bind group is not initialized",
+                                       duct::ErrorSubsystem::Rendering);
+    bindGroups_[group.index].published = published;
+    return duct::Result<void>::Ok();
 }
 
 void MockDevice::FreeBindGroup(duct::rhi::BindGroupHandle set) noexcept {
@@ -1678,6 +1727,10 @@ void MockDevice::FreeBindGroup(duct::rhi::BindGroupHandle set) noexcept {
                                            duct::ErrorSubsystem::Rendering);
         }
         const auto& bindGroup = bindGroups_[write.bindGroup.index];
+        if (bindGroup.published)
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidState,
+                                           "mock: cannot update published indexed bind group",
+                                           duct::ErrorSubsystem::Rendering);
         if (!bindGroup.layout.IsValid() || bindGroup.layout.index >= layouts_.size() ||
             layouts_[bindGroup.layout.index].destroyed) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -1701,8 +1754,30 @@ void MockDevice::FreeBindGroup(duct::rhi::BindGroupHandle set) noexcept {
                                            "mock: descriptor array element out of range",
                                            duct::ErrorSubsystem::Rendering);
         }
+        auto payload = duct::rhi::ValidatePayload(write);
+        if (payload.IsErr())
+            return payload;
 
         switch (binding->type) {
+        case duct::rhi::BindingType::SampledTexture: {
+            auto info = GetTextureInfo(write.sampledTexture.texture);
+            if (info.IsErr())
+                return duct::Result<void>::Err(std::move(info).TakeError());
+            auto view = duct::rhi::ValidateSampledView(info.Unwrap(), binding->sampledView);
+            if (view.IsErr())
+                return view;
+            break;
+        }
+        case duct::rhi::BindingType::Sampler: {
+            const auto s = write.sampler.sampler;
+            if (!s.IsValid() || s.index >= samplers_.size() || samplers_[s.index].destroyed ||
+                samplers_[s.index].desc.enableCompare)
+                return duct::Result<void>::Err(
+                    duct::ErrorCode::InvalidData,
+                    "mock: indexed sampler must be live and non-comparison",
+                    duct::ErrorSubsystem::Rendering);
+            break;
+        }
         case duct::rhi::BindingType::UniformBuffer: {
             if (!write.buffer.buffer.IsValid() || write.buffer.buffer.index >= buffers_.size() ||
                 buffers_[write.buffer.buffer.index].destroyed) {

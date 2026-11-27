@@ -30,6 +30,7 @@ struct DescriptorTablePlan {
     bool sampler = false;
     std::vector<BindGroupLayoutEntry> bindings;
     std::uint32_t descriptorCount = 0;
+    DescriptorLayoutMode mode = DescriptorLayoutMode::Conventional;
 };
 
 using BindGroupTablePlan = std::vector<DescriptorTablePlan>;

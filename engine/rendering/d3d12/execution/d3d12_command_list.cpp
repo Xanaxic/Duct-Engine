@@ -1729,6 +1729,24 @@ auto Device::Impl::CommandList::BindGroup(std::uint32_t groupIndex, PipelineHand
         if (rootTable.groupIndex != groupIndex)
             continue;
         const auto& table = (*rootTable.group)[rootTable.groupTableIndex];
+        if (group.indexedVersion) {
+            const auto& records = group.descriptors.front();
+            if (!group.indexedPublished) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Indexed material version has not been published",
+                                         ErrorSubsystem::Rendering);
+            }
+            const auto heapKind =
+                table.sampler ? DescriptorHeapKind::Sampler : DescriptorHeapKind::View;
+            const auto gpu =
+                owner_.descriptorStorage_.IndexedDescriptor(heapKind, *group.indexedVersion).gpu;
+            if (compute)
+                commandList_.SetComputeRootDescriptorTable(rootTable.rootParameterIndex, gpu);
+            else
+                commandList_.SetGraphicsRootDescriptorTable(rootTable.rootParameterIndex, gpu);
+            TrackBufferUse(records.bufferHandle);
+            continue;
+        }
         const auto* first =
             FindDescriptorSlot(group.descriptors, table.bindings.front().binding, 0);
         for (const auto& binding : table.bindings) {
@@ -1760,6 +1778,7 @@ auto Device::Impl::CommandList::BindGroup(std::uint32_t groupIndex, PipelineHand
                     continue;
                 }
                 const bool texture = binding.type == BindingType::CombinedImageSampler ||
+                                     binding.type == BindingType::SampledTexture ||
                                      binding.type == BindingType::StorageTexture;
                 if (texture ? !slot->textureHandle.IsValid() : !slot->bufferHandle.IsValid()) {
                     return Result<void>::Err(

@@ -28,6 +28,12 @@ struct VertexInput {
     [[vk::location(3)]]
 #endif
     float4 color : COLOR0;
+#ifdef DUCT_INDEXED_SHADOW
+#ifdef __spirv__
+    [[vk::location(4)]]
+#endif
+    uint materialSelector : TEXCOORD3;
+#endif
 };
 
 struct VertexOutput {
@@ -44,6 +50,12 @@ struct VertexOutput {
     [[vk::location(2)]]
 #endif
     float alpha : TEXCOORD2;
+#ifdef DUCT_INDEXED_SHADOW
+#ifdef __spirv__
+    [[vk::location(9)]]
+#endif
+    nointerpolation uint materialSelector : TEXCOORD8;
+#endif
 };
 
 VertexOutput main(VertexInput input) {
@@ -58,5 +70,8 @@ VertexOutput main(VertexInput input) {
     output.uv = input.uv;
     output.uv1 = input.uv1;
     output.alpha = input.color.a;
+#ifdef DUCT_INDEXED_SHADOW
+    output.materialSelector = input.materialSelector;
+#endif
     return output;
 }

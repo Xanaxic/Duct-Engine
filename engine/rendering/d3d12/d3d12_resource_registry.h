@@ -59,6 +59,7 @@ struct BackendCapabilitySnapshot {
     std::uint64_t placedBufferAlignment = kPlacedResourceAlignment;
     std::uint64_t placedTextureAlignment = kPlacedResourceAlignment;
     std::uint64_t backingBlockAlignment = kPlacedResourceAlignment;
+    D3D_SHADER_MODEL shaderModel = D3D_SHADER_MODEL_5_1;
 };
 
 [[nodiscard]] constexpr bool SupportsInlineRayQuery(D3D12_RAYTRACING_TIER tier,
@@ -165,6 +166,7 @@ struct BindGroupLayoutRecord {
     std::string debugName;
     std::vector<BindGroupLayoutEntry> bindings;
     std::shared_ptr<const BindGroupTablePlan> tables;
+    DescriptorLayoutMode mode = DescriptorLayoutMode::Conventional;
 };
 
 struct BindGroupRecord {
@@ -174,6 +176,8 @@ struct BindGroupRecord {
     std::string debugName;
     BindGroupLayoutHandle layout{};
     GpuProgressValue lastUseProgress{};
+    std::optional<std::uint32_t> indexedVersion;
+    bool indexedPublished = false;
     struct DescriptorSlot {
         std::uint32_t binding = 0;
         std::uint32_t arrayElement = 0;

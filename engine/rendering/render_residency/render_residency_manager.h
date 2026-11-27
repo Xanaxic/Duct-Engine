@@ -248,6 +248,7 @@ struct MaterialRecord {
     float alphaCutoff = 0.5f;
     bool doubleSided = false;
     std::size_t residentByteSize = 0;
+    gpu_runtime::MaterialRowHandle indexedRow{};
 };
 
 #if defined(_MSC_VER)
@@ -473,6 +474,30 @@ class Manager {
         std::size_t operator()(const MaterialKey& key) const noexcept;
     };
 
+    struct IndexedMaterialRecord {
+        State state = State::Resident;
+        std::uint64_t lastUseFrame = 0;
+        gpu_runtime::MaterialRowHandle row{};
+        std::array<gpu_runtime::BindlessSlotHandle, 5> samplers{};
+        std::size_t residentByteSize = 0;
+    };
+    struct IndexedSampler {
+        rhi::SamplerDesc baseDesc{};
+        rhi::SamplerHandle base{}, biased{};
+        gpu_runtime::BindlessSlotHandle slot{};
+        std::uint32_t references = 0;
+    };
+    [[nodiscard]] auto EnsureIndexedMaterial(const MaterialKey& key,
+                                             const resource::MaterialResource& material,
+                                             const std::array<const TextureRecord*, 5>& textures,
+                                             UploadTransaction* transaction)
+        -> Result<gpu_runtime::MaterialRowHandle>;
+    [[nodiscard]] auto AcquireIndexedSampler(rhi::SamplerDesc baseDesc)
+        -> Result<gpu_runtime::BindlessSlotHandle>;
+    [[nodiscard]] auto RefreshIndexedSamplerBias(float bias) -> Result<void>;
+    void DestroyIndexedMaterial(IndexedMaterialRecord& record) noexcept;
+    void ReleaseIndexedTexture(TextureHandle handle) noexcept;
+
     [[nodiscard]] auto CreateTextureRecord(resource::Handle<resource::TextureResource> handle,
                                            const resource::TextureResource& texture,
                                            std::string_view debugName, TexturePolicy policy,
@@ -531,6 +556,9 @@ class Manager {
     std::unordered_map<TextureKey, TextureRecord, TextureKeyHash> textures_;
     std::unordered_map<std::string, TextureRecord> explicitTextures_;
     std::unordered_map<MaterialKey, MaterialRecord, MaterialKeyHash> materials_;
+    std::unordered_map<MaterialKey, IndexedMaterialRecord, MaterialKeyHash> indexedMaterials_;
+    std::unordered_map<std::uint64_t, gpu_runtime::BindlessSlotHandle> indexedTextures_;
+    std::vector<IndexedSampler> indexedSamplers_;
     std::unordered_map<std::string, MaterialRecord> explicitMaterials_;
     std::unordered_map<EnvironmentKey, EnvironmentRecord, EnvironmentKeyHash> environments_;
     std::unordered_map<resource::Handle<resource::ReflectionProbeResource>, ReflectionProbeRecord,

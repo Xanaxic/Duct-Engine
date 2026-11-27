@@ -456,7 +456,8 @@ TEST(ForwardFrameTargets, TemporalBindingsOnlyUpdateWhenPhysicalTexturesChange) 
                                         identity, identity, false, {}));
         DUCT_TRY(temporal.AppendMotion(
             gpu.Unwrap(), library.Unwrap(), builder, view, {.frameSlot = slot, .framesInFlight = 2},
-            spatial.depth, rhi::Format::D32_SFloat, {}, false, "test", retirement.Unwrap()));
+            spatial.depth, rhi::Format::D32_SFloat, {}, false, fg::kInvalidResourceHandle, {},
+            "test", retirement.Unwrap()));
         DUCT_TRY(temporal.AppendAo(gpu.Unwrap(), library.Unwrap(), builder, view, spatial, "test",
                                    retirement.Unwrap()));
         DUCT_TRY(builder.BeginPass("read temporal output", fg::PassType::Compute,

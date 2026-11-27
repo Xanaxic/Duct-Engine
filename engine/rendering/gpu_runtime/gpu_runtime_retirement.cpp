@@ -89,6 +89,57 @@ void Runtime::CollectRetired() {
     assert(state_ && state_->device != nullptr);
     std::lock_guard lock(state_->mutex);
 
+    const auto eachPinnedVersion = [&](const auto& predicate) {
+        return state_->indexedTable &&
+               std::ranges::any_of(state_->indexedTable->versions, [&](const auto& version) {
+                   return (version.readers != 0 || version.lastUse.IsValid()) && predicate(version);
+               });
+    };
+    if (state_->indexedTable) {
+        auto& table = *state_->indexedTable;
+        for (auto& version : table.versions) {
+            if (version.readers == 0 &&
+                (!version.lastUse.IsValid() ||
+                 state_->device->IsGpuProgressRetired(version.lastUse.progress))) {
+                version.lastUse = {};
+                version.visibleRows.clear();
+                version.slots.clear();
+                version.textures.clear();
+                version.samplers.clear();
+            }
+        }
+        for (auto& row : table.rows) {
+            if (row.state == BindlessRecordState::Retired &&
+                !eachPinnedVersion([&](const auto& version) {
+                    return std::ranges::find(version.visibleRows, row.handle) !=
+                           version.visibleRows.end();
+                })) {
+                row.state = BindlessRecordState::Free;
+                if (++row.handle.generation == 0)
+                    ++row.handle.generation;
+                table.freeRows.push_back(row.handle.index);
+            }
+        }
+    }
+    for (std::size_t kind = 0; kind < state_->bindlessSlots.size(); ++kind) {
+        for (auto& slot : state_->bindlessSlots[kind]) {
+            if (slot.state == BindlessRecordState::Retired &&
+                (!slot.retireToken.IsValid() ||
+                 state_->device->IsGpuProgressRetired(slot.retireToken.progress)) &&
+                !eachPinnedVersion([&](const auto& version) {
+                    return std::ranges::find(version.slots, slot.handle) != version.slots.end();
+                })) {
+                slot.state = BindlessRecordState::Free;
+                if (++slot.handle.generation == 0)
+                    ++slot.handle.generation;
+                slot.retireToken = {};
+                slot.texture.Reset();
+                slot.samplers = {};
+                state_->freeBindlessSlots[kind].push_back(slot.handle.index);
+            }
+        }
+    }
+
     auto bufferIt = state_->buffers.begin();
     while (bufferIt != state_->buffers.end()) {
         if (bufferIt->state == RhiRecordState::Retiring &&
@@ -103,7 +154,11 @@ void Runtime::CollectRetired() {
     auto textureIt = state_->textures.begin();
     while (textureIt != state_->textures.end()) {
         if (textureIt->state == RhiRecordState::Retiring &&
-            state_->device->IsGpuProgressRetired(textureIt->retireToken.progress)) {
+            state_->device->IsGpuProgressRetired(textureIt->retireToken.progress) &&
+            !eachPinnedVersion([&](const auto& version) {
+                return std::ranges::find(version.textures, textureIt->handle) !=
+                       version.textures.end();
+            })) {
             state_->device->DestroyTexture(textureIt->handle);
             textureIt = state_->textures.erase(textureIt);
         } else {
@@ -142,19 +197,14 @@ void Runtime::CollectRetired() {
         }
     }
 
-    for (auto& record : state_->bindlessSlots) {
-        if (record.state == BindlessRecordState::Retired &&
-            state_->device->IsGpuProgressRetired(record.retireToken.progress)) {
-            record.state = BindlessRecordState::Free;
-            ++record.handle.generation;
-            record.retireToken = {};
-        }
-    }
-
     auto samplerIt = state_->samplers.begin();
     while (samplerIt != state_->samplers.end()) {
         if (samplerIt->state == SamplerCacheRecordState::Retiring && samplerIt->refCount == 0 &&
-            state_->device->IsGpuProgressRetired(samplerIt->retireToken.progress)) {
+            state_->device->IsGpuProgressRetired(samplerIt->retireToken.progress) &&
+            !eachPinnedVersion([&](const auto& version) {
+                return std::ranges::find(version.samplers, samplerIt->handle) !=
+                       version.samplers.end();
+            })) {
             state_->device->DestroySampler(samplerIt->handle);
             samplerIt = state_->samplers.erase(samplerIt);
         } else {

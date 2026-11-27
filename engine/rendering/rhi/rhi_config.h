@@ -3,6 +3,7 @@
 #include "rhi_types.h"
 
 #include <cstdint>
+#include <optional>
 
 namespace duct::rhi {
 
@@ -32,6 +33,14 @@ struct DescriptorHeapBudget {
     std::uint32_t samplerDescriptors = 1024;
 };
 
+struct IndexedTableReservation {
+    static constexpr std::uint32_t kRecordStride = 272;
+    static constexpr std::uint32_t kRecordCount = 16384;
+    std::uint32_t sampledTextures = 4096;
+    std::uint32_t samplers = 256;
+    std::uint64_t storageBufferBytes = std::uint64_t{kRecordStride} * kRecordCount;
+};
+
 struct Config {
     // D3D12 validation is process-global and must remain identical across adapter enumeration and
     // device creation because both paths can perform native device probes.
@@ -45,6 +54,8 @@ struct Config {
     Backend preferredBackend = Backend::Vulkan;
     bool requireSwapchainTransferSrc = false;
     DescriptorHeapBudget descriptorHeapBudget{};
+    // One reservation per frame slot; not part of the ordinary descriptor budget.
+    std::optional<IndexedTableReservation> indexedTable;
 };
 
 } // namespace duct::rhi

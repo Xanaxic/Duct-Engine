@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstring>
 #include <future>
 #include <string>
 #include <string_view>
@@ -642,7 +643,8 @@ TEST(GpuRuntimeContracts, DescriptorAndBindlessStateRejectStaleAndExhaustedHandl
                         .kind = BindlessResourceKind::SampledTexture,
                     })
                     .IsErr());
-    EXPECT_TRUE(runtime.UpdateBindlessSlot(bindless.Unwrap()).IsOk());
+    const auto sampled = duct::tests::rendering::CreateMockSampledTexture(device);
+    EXPECT_TRUE(runtime.UpdateBindlessSlot(bindless.Unwrap(), {.texture = sampled}).IsOk());
     EXPECT_TRUE(runtime
                     .FreeBindlessSlot(bindless.Unwrap(),
                                       GpuRetirementToken{
@@ -651,6 +653,86 @@ TEST(GpuRuntimeContracts, DescriptorAndBindlessStateRejectStaleAndExhaustedHandl
                                           .frameSerial = 3,
                                       })
                     .IsOk());
+}
+
+TEST(GpuRuntimeContracts, IndexedMaterialVersionsPinRowsAndKeepAbortedRangesDirty) {
+    using duct::gpu_runtime::MaterialRowHandle;
+    MockDevice device;
+    device.EnableIndexedMaterials();
+    auto runtimeResult = Runtime::Create({.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto& runtime = runtimeResult.Unwrap();
+    const auto initialized = runtime.EnsureIndexedMaterialTable(MaterialRowHandle::kStride,
+                                                                MaterialRowHandle::kCapacity);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    const auto& identity = device.GetMockBuffer(runtime.IndexedSelectorBuffer()).storage;
+    constexpr auto capacity = MaterialRowHandle::kCapacity;
+    ASSERT_EQ(identity.size(), 2 * capacity * sizeof(std::uint32_t));
+    for (const auto index : {0U, capacity - 1, capacity, 2 * capacity - 1}) {
+        std::uint32_t word = 0;
+        std::memcpy(&word, identity.data() + index * sizeof(word), sizeof(word));
+        EXPECT_EQ(word, (index % capacity) | (index >= capacity ? 0x80000000U : 0U));
+    }
+    const auto texture = duct::tests::rendering::CreateMockSampledTexture(device);
+    auto slot = runtime.AllocateBindlessSlot({.kind = BindlessResourceKind::SampledTexture});
+    ASSERT_TRUE(slot.IsOk()) << slot.GetError().Message();
+    auto row = runtime.AllocateIndexedRow();
+    ASSERT_TRUE(row.IsOk()) << row.GetError().Message();
+    const std::array<std::byte, MaterialRowHandle::kStride> data{std::byte{1}};
+    const auto handle = slot.Unwrap();
+    EXPECT_TRUE(runtime.WriteIndexedRow(row.Unwrap(), data, {&handle, 1}).IsErr());
+    ASSERT_TRUE(runtime.UpdateBindlessSlot(handle, {.texture = texture}).IsOk());
+    ASSERT_TRUE(runtime.WriteIndexedRow(row.Unwrap(), data, {&handle, 1}).IsOk());
+    EXPECT_TRUE(runtime.FreeBindlessSlot(handle, {}).IsErr());
+
+    const duct::rhi::FrameResourceContext first{.framesInFlight = 2, .frameSerial = 1};
+    device.SetFailNextWriteBuffer(true);
+    EXPECT_TRUE(runtime.PrepareIndexedVersion(first).IsErr());
+    auto recorded = runtime.PrepareIndexedVersion(first);
+    ASSERT_TRUE(recorded.IsOk()) << recorded.GetError().Message();
+    auto shared = runtime.PrepareIndexedVersion(first);
+    ASSERT_TRUE(shared.IsOk()) << shared.GetError().Message();
+    EXPECT_EQ(recorded.Unwrap().Group(), shared.Unwrap().Group());
+    const auto writes = device.GetBindGroupWrites(recorded.Unwrap().Group());
+    ASSERT_FALSE(writes.empty());
+    EXPECT_TRUE(device.UpdateBindGroup(std::span{&writes.back(), 1}).IsErr());
+    auto second = first;
+    ++second.frameSerial;
+    EXPECT_TRUE(runtime.PrepareIndexedVersion(second).IsErr());
+    runtime.CancelIndexedVersion(std::move(shared).Unwrap());
+    runtime.CancelIndexedVersion(std::move(recorded).Unwrap());
+
+    auto retry = runtime.PrepareIndexedVersion(second);
+    ASSERT_TRUE(retry.IsOk()) << retry.GetError().Message();
+    duct::tests::rendering::MockCommandList commands;
+    ASSERT_TRUE(runtime.EncodeIndexedCopies(retry.Unwrap(), commands).IsOk());
+    ASSERT_EQ(commands.recordedBufferCopies.size(), 1U);
+    EXPECT_EQ(commands.recordedBufferCopies[0].size, data.size());
+    constexpr duct::rhi::GpuRetirementToken fence{.progress = {7}, .frameSerial = 2};
+    ASSERT_TRUE(runtime.SubmitIndexedVersion(std::move(retry).Unwrap(), fence).IsOk());
+    auto third = second;
+    ++third.frameSerial;
+    EXPECT_TRUE(runtime.PrepareIndexedVersion(third).IsErr());
+    device.MarkCompletedGpuProgressForTest(fence.progress);
+    auto stable = runtime.PrepareIndexedVersion(third);
+    ASSERT_TRUE(stable.IsOk()) << stable.GetError().Message();
+    commands.recordedBufferCopies.clear();
+    ASSERT_TRUE(runtime.EncodeIndexedCopies(stable.Unwrap(), commands).IsOk());
+    EXPECT_TRUE(commands.recordedBufferCopies.empty());
+    ASSERT_TRUE(runtime.FreeIndexedRow(row.Unwrap()).IsOk());
+    ASSERT_TRUE(runtime.FreeBindlessSlot(handle, {}).IsOk());
+    runtime.CollectRetired();
+    auto other = runtime.AllocateIndexedRow();
+    ASSERT_TRUE(other.IsOk());
+    EXPECT_NE(other.Unwrap().index, row.Unwrap().index);
+    runtime.CancelIndexedVersion(std::move(stable).Unwrap());
+    runtime.CollectRetired();
+    auto recycled = runtime.AllocateIndexedRow();
+    ASSERT_TRUE(recycled.IsOk());
+    EXPECT_EQ(recycled.Unwrap().index, row.Unwrap().index);
+    EXPECT_NE(recycled.Unwrap().generation, row.Unwrap().generation);
+    EXPECT_TRUE(runtime.UpdateBindlessSlot(handle, {.texture = texture}).IsErr());
+    device.DestroyTexture(texture);
 }
 
 TEST(GpuRuntimeContracts, BindGroupWritesBlockConcurrentRetirementUntilCommit) {

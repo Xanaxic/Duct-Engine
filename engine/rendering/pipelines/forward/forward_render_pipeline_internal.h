@@ -248,7 +248,9 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
                                           const scene_renderer::RenderSceneFrame& frame)
         -> Result<void>;
     [[nodiscard]] auto PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization,
-                                                rhi::FrameResourceContext frameResource)
+                                                rhi::FrameResourceContext frameResource,
+                                                bool readsIndexedMaterials) -> Result<void>;
+    [[nodiscard]] auto PrepareFrameIndexedMaterials(rhi::FrameResourceContext frameResource)
         -> Result<void>;
     [[nodiscard]] auto RetireUnusedViews(bool submitted) -> Result<void>;
     void ClearFramePublication() noexcept;
@@ -300,6 +302,9 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::optional<PipelineFrameSettings> frameSettings_{};
     PipelineFrameDiagnostics frameDiagnostics_{};
     std::optional<rhi::FrameResourceContext> frameResource_;
+    rhi::BindGroupLayoutHandle indexedMaterialLayout_;
+    frame_graph::ResourceHandle indexedMaterialRecords_ = frame_graph::kInvalidResourceHandle;
+    std::optional<gpu_runtime::IndexedVersionLease> indexedMaterialLease_;
     PipelineFrameStateMachine frameState_;
     std::optional<render::FrameSerial> activeFrameSerial_;
     std::optional<render_transient_runtime::TransientResourcePool> transientPool_;

@@ -132,8 +132,8 @@ auto PipelineInstance::RetireDetachedShadowPlanes() -> Result<void> {
 }
 
 auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization,
-                                                rhi::FrameResourceContext frameResource)
-    -> Result<void> {
+                                                rhi::FrameResourceContext frameResource,
+                                                bool readsIndexedMaterials) -> Result<void> {
     DUCT_TRY(PrepareLocalShadowPlanes(frameResource));
     for (auto* view : activeViews_) {
         if (view->preparingLocalShadows)
@@ -272,6 +272,17 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                                 atlas, metadata));
         }
     }
+    if (readsIndexedMaterials)
+        return PrepareFrameIndexedMaterials(frameResource);
+    return Result<void>::Ok();
+}
+
+auto PipelineInstance::PrepareFrameIndexedMaterials(rhi::FrameResourceContext frameResource)
+    -> Result<void> {
+    DUCT_TRY_ASSIGN(auto lease, device_.gpuRuntime->PrepareIndexedVersion(frameResource));
+    for (auto* view : activeViews_)
+        view->draws.indexedMaterials = lease.Group();
+    indexedMaterialLease_.emplace(std::move(lease));
     return Result<void>::Ok();
 }
 
@@ -386,6 +397,14 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
             "ForwardRenderPipeline physicalization requires a compiled frame graph");
     }
     const auto& compilePlan = planResult.Unwrap().get();
+    const bool readsIndexedMaterials =
+        indexedMaterialRecords_ != frame_graph::kInvalidResourceHandle &&
+        std::ranges::any_of(compilePlan.passes, [&](const auto& pass) {
+            return !pass.culled && std::ranges::any_of(pass.uses, [&](const auto& use) {
+                return use.resource == indexedMaterialRecords_ &&
+                       use.state == rhi::ResourceState::ShaderRead;
+            });
+        });
     frame_graph::TransientBudgetInput budget{
         .transientBudgetBytes = 0,
         .enableAliasing = true,
@@ -399,6 +418,8 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
     }
     const auto& plan = physicalizationPlan.Unwrap();
     if (plan.aliasGroups.empty() && plan.allocations.empty()) {
+        if (readsIndexedMaterials)
+            DUCT_TRY(PrepareFrameIndexedMaterials(frameResource));
         return Result<frame_graph::Physicalization>::Ok({});
     }
 
@@ -431,7 +452,7 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
         queuedReleaseToken_ = rollbackToken;
     }
     auto physicalization = std::move(result).Unwrap().physicalization;
-    auto prepare = PreparePhysicalizedFrame(physicalization, frameResource);
+    auto prepare = PreparePhysicalizedFrame(physicalization, frameResource, readsIndexedMaterials);
     if (prepare.IsErr()) {
         auto error = std::move(prepare).TakeError().WithContext(
             "ForwardRenderPipeline physicalized frame preparation failed");
@@ -473,6 +494,11 @@ auto PipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameRe
         if (view->activeLights)
             view->activeLights->allocatedFrame = 0;
     }
+    if (indexedMaterialLease_) {
+        DUCT_TRY(
+            device_.gpuRuntime->SubmitIndexedVersion(std::move(*indexedMaterialLease_), token));
+        indexedMaterialLease_.reset();
+    }
     if (!transientPool_.has_value() || transientPool_->SlotCount() == 0) {
         return Result<void>::Ok();
     }
@@ -498,6 +524,10 @@ auto PipelineInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameRes
             ErrorCode::InvalidData,
             "ForwardRenderPipeline AbortPhysicalizedFrame requires a valid GPU retirement token",
             duct::ErrorSubsystem::Rendering);
+    }
+    if (indexedMaterialLease_) {
+        device_.gpuRuntime->CancelIndexedVersion(std::move(*indexedMaterialLease_));
+        indexedMaterialLease_.reset();
     }
     if (!transientPool_.has_value() || transientPool_->SlotCount() == 0) {
         return Result<void>::Ok();

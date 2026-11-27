@@ -36,6 +36,10 @@ struct VertexInput {
     [[vk::location(3)]]
 #endif
     float4 color : COLOR0;
+#ifdef __spirv__
+    [[vk::location(4)]]
+#endif
+    uint materialSelector : TEXCOORD3;
 #endif
 };
 
@@ -59,6 +63,12 @@ struct VertexOutput {
     [[vk::location(3)]]
 #endif
     float planeDist : TEXCOORD3;
+#ifdef CLIPPED_SHADOW_MASK
+#ifdef __spirv__
+    [[vk::location(9)]]
+#endif
+    nointerpolation uint materialSelector : TEXCOORD8;
+#endif
 };
 
 VertexOutput main(VertexInput input) {
@@ -75,6 +85,7 @@ VertexOutput main(VertexInput input) {
     output.uv = input.uv;
     output.uv1 = input.uv1;
     output.alpha = input.color.a;
+    output.materialSelector = input.materialSelector;
 #endif
     return output;
 }

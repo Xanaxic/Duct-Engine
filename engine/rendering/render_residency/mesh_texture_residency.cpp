@@ -361,6 +361,7 @@ void Manager::DestroyMeshRecord(MeshRecord& record) noexcept {
 void Manager::DestroyTextureRecord(TextureRecord& record) noexcept {
     AbandonGenerationIfDeviceLost();
     if (!deviceLost_ && gpuRuntime_ != nullptr) {
+        ReleaseIndexedTexture(record.handle);
         if (record.texture.IsValid()) {
             RetireOrFatal(*gpuRuntime_, record.texture, "render_residency_texture");
         }

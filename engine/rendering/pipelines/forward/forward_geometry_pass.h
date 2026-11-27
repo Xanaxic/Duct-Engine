@@ -4,6 +4,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
@@ -79,6 +80,8 @@ struct DrawCommand {
     ecs::EntityHandle entity{};
     bool doubleSided = false;
     bool reflected = false;
+    gpu_runtime::MaterialRowHandle indexedMaterial{};
+    bool useMaterialBias = false;
 };
 #if defined(_MSC_VER)
 #pragma warning(pop)
@@ -95,7 +98,12 @@ struct GeometryDraws {
     std::vector<std::vector<std::size_t>> localShadowFaceCasters;
     std::vector<bool> clippedShadowCasters;
     std::vector<IndexedGeometryRecord> geometry;
+    rhi::BindGroupHandle indexedMaterials{};
 };
+
+[[nodiscard]] auto MaterialSelectorInput(std::uint32_t location) -> rhi::VertexBufferLayoutDesc;
+[[nodiscard]] auto BindMaterialSelector(rhi::CommandList& commands, rhi::BufferHandle selector,
+                                        const DrawCommand& draw) -> Result<void>;
 
 // Cull extracted bounds before Prepare: only the union of visible casters may touch residency.
 // Cascade lists index prepared shadowCasters; visibleShadowCasterIndices indexes extraction.
@@ -111,7 +119,8 @@ class GeometryPass final {
         rhi::BindGroupLayoutHandle wireframeFrameLayout, rhi::BindGroupLayoutHandle materialLayout,
         rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
         rhi::Format depthFormat, std::span<const shader::PushConstantRange> pushConstants,
-        const shader::Library& shaderLibrary, bool localReflections = false, bool clustered = false,
+        const shader::Library& shaderLibrary, rhi::BindGroupLayoutHandle indexedLayout,
+        rhi::BufferHandle materialSelector, bool localReflections = false, bool clustered = false,
         bool lightmapped = false) -> Result<std::unique_ptr<GeometryPass>>;
 
     ~GeometryPass();
@@ -198,11 +207,14 @@ class GeometryPass final {
     struct DepthNormalPrograms {
         rhi::PipelineHandle layout{};
         std::array<rhi::ShaderHandle, 2> fragments{};
+        rhi::ShaderHandle maskedVertex{};
         std::array<rhi::PipelineHandle, 8> pipelines{};
     };
     std::array<DepthNormalPrograms, 2> depthNormalPrograms_{};
     const shader::Library* shaderLibrary_ = nullptr;
     rhi::BindGroupLayoutHandle geometryFrameLayout_{};
+    rhi::BindGroupLayoutHandle indexedLayout_{};
+    rhi::BufferHandle materialSelector_{};
     rhi::BindGroupLayoutHandle shadowBindGroupLayout_{};
     rhi::Device* device_ = nullptr;
     bool clustered_ = false;
@@ -210,11 +222,11 @@ class GeometryPass final {
     shader::Package shadowedVertexPackage_;
     shader::Package shadowedFragmentPackage_;
     shader::Package shadowDepthVertexPackage_;
-    shader::Package shadowDepthMaskPackage_;
     std::array<rhi::BindGroupLayoutHandle, 3> baseLayouts_{};
     rhi::ShaderHandle shadowedVertexShader_{};
     rhi::ShaderHandle shadowedFragmentShader_{};
     rhi::ShaderHandle shadowDepthVertexShader_{};
+    rhi::ShaderHandle shadowDepthMaskedVertexShader_{};
     rhi::ShaderHandle shadowDepthMaskShader_{};
     std::array<rhi::ShaderHandle, 2> clippedShadowVertices_{};
     std::array<rhi::ShaderHandle, 2> clippedShadowFragments_{};

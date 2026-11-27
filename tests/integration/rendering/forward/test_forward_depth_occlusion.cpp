@@ -166,13 +166,15 @@ struct Readback {
 class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
   protected:
     void SetUp() override {
-        auto setup = tests::rendering::CreateGpuWindowTestContext(
-            {.windowTitle = "Forward screen occlusion",
-             .width = 64,
-             .height = 64,
-             .validationPolicy = ValidationPolicy::Required,
-             .preferredBackend = kBackend,
-             .surfaceIntent = kSurfaceIntent});
+        auto setup = tests::rendering::CreateGpuWindowTestContext({
+            .windowTitle = "Forward screen occlusion",
+            .width = 64,
+            .height = 64,
+            .validationPolicy = ValidationPolicy::Required,
+            .preferredBackend = kBackend,
+            .surfaceIntent = kSurfaceIntent,
+            .indexedTable = duct::rhi::IndexedTableReservation{},
+        });
         ASSERT_EQ(setup.status, tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
         auto& context = setup.context;
         ASSERT_TRUE(context.adapter.has_value());
@@ -710,6 +712,28 @@ TEST_F(ForwardDepthNormal, MaskedAndFarPlaneCoverageRejectHolesAndIgnoreNormalMa
                 "mirrored_and_back_l2=%.8g normal_map_invariant=%d\n",
                 farCovered, coverageErrors, depthErrors, maxError,
                 prepass.Unwrap().pixels == normalMapped.Unwrap().pixels);
+
+    // An atlas can be resident while none of the current draws has a matching baked surface.
+    // MASK must agree with the color pass in the lightmapped PSO too, including its extra VS
+    // interpolants and the default rectangle selector.
+    resource::LightmapResourceDesc atlas{.pageWidth = 4, .pageHeight = 4};
+    atlas.surfaces.push_back({.entity = *scene.GetSceneId(mirrorEntity),
+                              .mesh = opaqueMesh,
+                              .artifact = {0xA210, 11},
+                              .uvScaleBias = {1, 1, 0, 0}});
+    atlas.planes = resource::LightmapPlaneSource::FromMemory(std::vector<std::byte>(4 * 4 * 16));
+    const auto mounted = scene_->resources.RegisterLoaded(
+        "/prepass/masked-lightmaps.atlas", resource::LightmapResource(std::move(atlas)));
+    ASSERT_TRUE(mounted.IsOk()) << FormatError(mounted.GetError());
+    auto lightmaps = std::make_shared<scene::LightmapSet>();
+    lightmaps->atlas = mounted.Unwrap();
+    ASSERT_TRUE(scene.SetLightmaps(std::move(lightmaps)).IsOk());
+    const auto lightmapped = Read({view});
+    ASSERT_TRUE(lightmapped.IsOk()) << FormatError(lightmapped.GetError());
+    EXPECT_EQ(normalMapped.Unwrap().pixels, lightmapped.Unwrap().pixels);
+    EXPECT_EQ(normalMapped.Unwrap().viewport.pixels, lightmapped.Unwrap().viewport.pixels);
+    ASSERT_TRUE(scene.SetLightmaps(nullptr).IsOk());
+
     world.ForEachEntityWith<scene::EnvironmentComponent>(
         [](auto, auto& environment) { environment.aoEnabled = true; });
     const auto ao = Read({view}, false, "SceneGTAO", 0, 1);

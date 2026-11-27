@@ -288,6 +288,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                     return EndRendering(ctx.commandList, std::move(draw));
                 },
                 {.owner = profiler::Owner::Scene, .displayName = "Shadow depth " + suffix}));
+            if (indexedMaterialRecords_ != frame_graph::kInvalidResourceHandle)
+                DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
+                                      frame_graph::FrameAccessStage::FragmentShader,
+                                      frame_graph::FrameQueueIntent::Graphics));
             DUCT_TRY(builder.SetDepthAttachment(resource, rhi::LoadOp::Clear, rhi::StoreOp::Store));
         }
     }
@@ -411,6 +415,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 return EndRendering(ctx.commandList, std::move(draw));
             },
             {.displayName = "Scene depth and view normals"}));
+        if (!view.draws.alphaTest.empty())
+            DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
+                                  frame_graph::FrameAccessStage::FragmentShader,
+                                  frame_graph::FrameQueueIntent::Graphics));
         DUCT_TRY(builder.SetColorAttachment(normal, rhi::LoadOp::Clear, rhi::StoreOp::Store));
         DUCT_TRY(builder.SetDepthAttachment(sceneDepthResource, rhi::LoadOp::Clear,
                                             rhi::StoreOp::Store));
@@ -433,10 +441,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                      view.frameUniforms.viewProjection,
                                      view.frameUniforms.inverseViewProjection,
                                      historyContext.cameraCut, view.draws));
-    DUCT_TRY(temporal_.AppendMotion(
-        gpu, shaders, builder, view.temporal, frameResource, sceneDepthResource, sceneDepthFormat,
-        materialBindings_->MaterialLayout(), view.draws.lightmap.hasBake,
-        view.settings.outputId.value, view.lastSubmission));
+    DUCT_TRY(temporal_.AppendMotion(gpu, shaders, builder, view.temporal, frameResource,
+                                    sceneDepthResource, sceneDepthFormat, indexedMaterialLayout_,
+                                    view.draws.lightmap.hasBake, indexedMaterialRecords_,
+                                    view.draws, view.settings.outputId.value, view.lastSubmission));
     if (activeAo) {
         if (view.temporal.frame.aoHistory)
             view.temporal.pending.index = view.temporal.committed.index;
@@ -1078,6 +1086,10 @@ auto PipelineInstance::AppendLocalShadowAtlas(frame_graph::Graph& graph, render:
         {.hasSideEffects = true,
          .owner = profiler::Owner::Scene,
          .displayName = "Local shadow atlas"}));
+    if (world->casterView && indexedMaterialRecords_ != frame_graph::kInvalidResourceHandle)
+        DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
+                              frame_graph::FrameAccessStage::FragmentShader,
+                              frame_graph::FrameQueueIntent::Graphics));
     DUCT_TRY(builder.SetDepthAttachment(atlas, load, rhi::StoreOp::Store));
     if (capture)
         capture->recording =

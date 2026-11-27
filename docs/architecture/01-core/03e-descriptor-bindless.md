@@ -19,7 +19,7 @@ standards:
 
 ## 职责
 
-定义 RHI bind group layout/group 的所有权、瞬时与全局 descriptor storage 分配策略，以及未来 bindless 表的 slot 生命周期。
+定义 RHI bind group layout/group 的所有权、瞬时与全局 descriptor storage 分配策略，以及 bindless 表的 slot 生命周期。
 
 本文档只定义 GPU descriptor 合约，不定义资产身份、材质语义或 shader 编译流程。上层资源可以持有 bindless slot 值，
 但不能让 L2 反向依赖 Resource、Scene 或 Editor。
@@ -27,7 +27,7 @@ standards:
 ## 依赖
 
 - `03a-rendering-rhi.md` — 提供 backend-neutral bind group handle、layout、write 和 bind 原语。
-- `03b-gpu-runtime.md` — 未来承载 bind group allocator、backend descriptor storage 与 bindless table 的运行时 owner。
+- `03b-gpu-runtime.md` — bind group 和材质表的运行时 owner。
 - `gpu-feature-profile.md` — 提供 descriptor indexing / bindless 能力、slot 上限和 Tier 策略。
 
 ---
@@ -36,14 +36,21 @@ standards:
 
 | 范围 | 当前事实 |
 |------|----------|
-| RHI bind group API | `BindingType` 支持 `UniformBuffer`、`CombinedImageSampler` 和 compute-only 读写 `StorageBuffer`；固定 descriptor 数组的 count 必须大于 0。 |
-| Vulkan backend | 使用 device-owned bounded growable explicit-set pools；默认每池 64 sets / 64 uniform buffers / 64 combined image samplers / 64 storage buffers，默认最多 8 池，达到总预算后返回带预算细节的 `DescriptorPoolExhausted`。Vulkan 设备探测会查询 descriptor-indexing features/properties；满足 sampled/storage/buffer/sampler bindless baseline 时才启用对应 Vulkan 1.2 features 并让 `FeatureProfile::supportsBindless` 为 true。 |
-| D3D12 backend | Bounded descriptor storage 已实现 backend-private CBV/SRV/UAV heap 与 SAMPLER heap，固定预算、free-list、generation、non-zero fence retirement、high-water exhaustion 诊断和 Resource Binding Tier 3 bindless material/scene gate；`StorageBuffer` 映射为 structured UAV table，`UniformBuffer` 映射为 CBV table，`CombinedImageSampler` 拆成 SRV table + sampler table。它已服务 public bind group layout/group/update/free、root-signature/PSO construction 和 command-list `SetBindGroup`；未写 descriptor 在 bind 时显式失败。它仍不是完整 03e global/frame/transient allocator，也不让 public `FeatureProfile` 宣称 D3D12 bindless 可执行能力。 |
-| handle 安全 | `BindGroupLayoutHandle` 与 `BindGroupHandle` 是 index + generation 运行时 handle，stale handle 查询返回 `Result` 错误。 |
-| GPU Runtime v0 | `duct_gpu_runtime` 已定义 backend-neutral global/frame/transient descriptor records、per-scope fixed capacity/high-water diagnostics、fixed-capacity bindless slot tables、index+generation+kind handle、stale-handle rejection、same-slot write token、sampler cache 和 GPU progress retirement。 |
-| backend pool 生命周期 | GPU Runtime 已有 global/frame/transient 与 bindless table 语义；现有 RHI bind group allocation 仍走 backend explicit-set/heap 路径，尚未迁移到统一 descriptor allocator，也没有 backend per-frame pool reset。 |
-| bindless backend integration | `duct_gpu_runtime` 已有 slot allocator/data model；ShaderSystem 已定义命名 layout role/numbering validator；Vulkan/D3D12 已有 bindless-required feature/tier gate。实际 shader-visible bindless descriptor table allocation/update/binding 还未接入 product draw path。 |
-| shader layout | 当前运行时 Vulkan 路径加载已提交 `.spv`，bind group layout 由调用方显式传入；D3D12 public shader/pipeline path 会用 DXIL reflection 验证 backend-private root signature / PSO construction。ShaderSystem 已提供 `GlobalFrame`/`SamplerHeap`/`EditorOverlay` conventionally-bound role 与 `Bindless*` table role 的编号契约；reflection 尚未成为所有 public runtime layout 的唯一 owner。 |
+| RHI bind group API | 常规组保持原有绑定；Indexed 组单独分配物理版本。独立 Float2D sampled texture 与非比较 sampler 允许部分未写，标量 SSBO 必须写齐。写入验证绑定类型、payload、元素范围、句柄和采样视图。 |
+| Vulkan | 常规组继续使用有界池。材质表使用独立的 UPDATE_AFTER_BIND pool/layout，每设备帧槽一个 set。准入分别检查非统一索引、部分绑定、sampled-image update-after-bind 与普通 / UAB 描述符限额。 |
+| D3D12 | 同一 shader-visible heap 上分出常规区和材质表版本区。常规区保持 4096 view / 1024 sampler；N 个材质表版本另占 4097N view / 256N sampler。Tier 3、RS 1.1 和 SM 6.0 是本表门槛，不依赖 DXR。 |
+| GPU Runtime | 持有材质表 layout、各物理版本的 group、GPU-only SSBO、staging 和唯一静态 selector。Render Residency 持有逻辑材质行与对应纹理视图、两档采样器的驻留关系。 |
+| Forward | 初始化硬性要求材质表，不回退到逐材质 MASK。CSM/局部 shadow depth、矩形灯 clipped depth、depth-normal 和 dynamic motion 的 MASK 分支共用该表。Opaque 辅助 pass 不访问它，颜色 pass 保留原显式 Material 组（28 combined / 25 root DWORD）。 |
+| Shader ABI | ShaderSystem manifest v4 定义 `SceneResources` 为 Fragment set / space 1。图形 MASK 入口用同份 HLSL 生成 SPIR-V 和 DXIL；DXIL 反射检查实际 SRV / sampler 与 selector 寄存器，SPIR-V 校验类型、访问链和 `OpKill`。 |
+
+`SceneResources` 的 binding 0 / t0 提供 16,384 行只读材质，每行 272 B（共 4,456,448 B）。
+binding 1 / t1 提供 4,096 个 Float2D 纹理；binding 2 / s2 提供 256 个材质 sampler，
+按无偏置和 TAA mip bias 分为两组 128。独立 sampler 不占用 D3D12 SRV register。
+4 B per-instance selector 以低位选行、最高位选择 sampler bank。CPU 行不因视图启用偏置而复制。
+
+Extract 收集逻辑材质行。FrameGraph 根据实际帧槽声明该版本的材质缓冲读取，
+物理化时封存版本，并在图中用一次 Transfer 写入合并后的相邻脏行。仅成功提交后
+把已录制引用交给实际 GPU retirement token；取消不发布，切偏置只更新 sampler 绑定。
 
 D3D12 的 Forward Frame 布局把连续像素 SRV（`t2–t5, space0`，含图集的验收布局扩至
 `t6`）映射到一张根描述符表。各逻辑绑定与 sampler register 保持不变。绑定组把各 SRV
@@ -97,7 +104,7 @@ command-list bind/draw/submit 接通前仍不能把它视为完整 GPU Runtime d
 | Retired | CPU 已释放 slot，但旧 descriptor 可能仍被已提交 command buffer 使用 | 等待 GPU timeline/fence |
 | Recycled | retired 完成，generation 递增，可重新分配 | allocate |
 
-Slot handle 必须包含 `index + generation + type`。shader 只接收 `index`；CPU 侧所有 update/free/validate 必须检查 generation。
+Slot handle 包含 `index + generation + kind + deviceEpoch`。shader 只接收表内索引；CPU 校验类型、代际与设备世代。材质行/槽位先撤出后续版本，已录制或提交的版本继续持有引用，最后才释放底层资源。
 
 ### 4. Stale Descriptor Safety
 

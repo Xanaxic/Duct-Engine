@@ -78,7 +78,7 @@ TEST(RenderRuntimeInstance, HardwareRayPreparationBoundsUploadsAndReleasesPartia
     harness.device.SetAccelerationStructureSupport(true);
     harness.device.SetInlineRayQuerySupport(true);
     auto limits = harness.device.GetFeatureProfile().limits;
-    limits.maxStorageBufferRange = 1U << 20U;
+    limits.maxStorageBufferRange = rhi::IndexedTableReservation{}.storageBufferBytes;
     limits.maxAccelerationStructureInstanceCount = 32;
     limits.maxAccelerationStructureGeometryCount = 32;
     limits.maxAccelerationStructurePrimitiveCount = 32;
@@ -494,6 +494,7 @@ TEST(RenderRuntimePipelineRegistry, OwnsRegisteredProviderLifetime) {
 
 TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {
     duct::tests::rendering::MockDevice device;
+    device.EnableIndexedMaterials();
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
     duct::resource::Registry resources(vfs);

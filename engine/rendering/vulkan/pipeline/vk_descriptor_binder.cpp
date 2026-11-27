@@ -2,12 +2,14 @@
 
 #include "engine/rendering/vulkan/resources/vk_sampler.h"
 #include "engine/rendering/vulkan/vk_buffer.h"
+#include "engine/rendering/vulkan/vk_common.h"
 #include "engine/rendering/vulkan/vk_texture.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <utility>
 
@@ -28,6 +30,10 @@ namespace {
         return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
     case BindingType::CombinedImageSampler:
         return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    case BindingType::SampledTexture:
+        return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+    case BindingType::Sampler:
+        return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_SAMPLER);
     }
     return Result<VkDescriptorType>::Err(ErrorCode::InvalidData,
                                          "UpdateBindGroup: unsupported binding type",
@@ -73,6 +79,28 @@ auto DescriptorBinder::Init(DescriptorBinderInitInfo info) -> Result<void> {
         Shutdown();
         return callbackResult;
     }
+    if (info.indexedVersions != 0) {
+        indexedTable_ = info.indexedTable;
+        const std::array sizes{
+            VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, info.indexedVersions},
+            VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                 info.indexedVersions * indexedTable_.sampledTextures},
+            VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_SAMPLER,
+                                 info.indexedVersions * indexedTable_.samplers}};
+        const VkDescriptorPoolCreateInfo poolInfo{
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+            .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT |
+                     VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
+            .maxSets = info.indexedVersions,
+            .poolSizeCount = static_cast<std::uint32_t>(sizes.size()),
+            .pPoolSizes = sizes.data()};
+        const auto result = vkCreateDescriptorPool(device_, &poolInfo, nullptr, &indexedPool_);
+        if (result != VK_SUCCESS) {
+            return Result<void>::Err(
+                MakeVkError("vkCreateDescriptorPool(indexed material table)", result));
+        }
+        indexedVersions_.resize(info.indexedVersions);
+    }
     return Result<void>::Ok();
 }
 
@@ -80,6 +108,11 @@ void DescriptorBinder::Shutdown() noexcept {
     descriptorSets_.clear();
     freeDescriptorSetIndices_.clear();
     descriptorPoolManager_.Destroy();
+    if (indexedPool_ != VK_NULL_HANDLE) {
+        vkDestroyDescriptorPool(device_, indexedPool_, nullptr);
+        indexedPool_ = VK_NULL_HANDLE;
+    }
+    indexedVersions_.clear();
 
     for (auto& entry : bindGroupLayouts_) {
         entry.layout = DescriptorLayout{};
@@ -112,6 +145,9 @@ auto DescriptorBinder::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
                                                   "Vulkan inline ray query is unavailable",
                                                   ErrorSubsystem::Rendering);
     }
+    if (desc.mode == DescriptorLayoutMode::Indexed) {
+        DUCT_TRY(ValidateIndexedTableLayout(desc, indexedTable_, indexedVersions_.size()));
+    }
     DUCT_TRY_ASSIGN(auto layout, DescriptorLayout::Create(device_, desc));
     std::vector<BindGroupLayoutEntry> bindings(desc.bindings.begin(), desc.bindings.end());
 
@@ -124,9 +160,11 @@ auto DescriptorBinder::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
         bindGroupLayouts_[index].layout = std::move(layout);
         bindGroupLayouts_[index].bindings = std::move(bindings);
         bindGroupLayouts_[index].inUse = true;
+        bindGroupLayouts_[index].mode = desc.mode;
     } else {
         index = static_cast<std::uint32_t>(bindGroupLayouts_.size());
-        bindGroupLayouts_.push_back({std::move(layout), std::move(bindings), generation, true});
+        bindGroupLayouts_.push_back(
+            {std::move(layout), std::move(bindings), generation, true, desc.mode});
     }
 
     return Result<BindGroupLayoutHandle>::Ok(BindGroupLayoutHandle(index, generation));
@@ -156,7 +194,9 @@ auto DescriptorBinder::GetDescriptorLayout(BindGroupLayoutHandle handle)
     });
 }
 
-auto DescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroupHandle> {
+auto DescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout,
+                                         std::optional<std::uint32_t> version)
+    -> Result<BindGroupHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<BindGroupHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                             duct::ErrorSubsystem::Rendering);
@@ -167,13 +207,19 @@ auto DescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result
                                             duct::ErrorSubsystem::Rendering);
     }
 
-    auto layoutResult = GetDescriptorLayout(layout);
-    if (layoutResult.IsErr()) {
-        return Result<BindGroupHandle>::Err(std::move(layoutResult).TakeError());
+    DUCT_TRY_ASSIGN(auto layoutEntry, GetDescriptorLayoutEntry(layout, "AllocateBindGroup"));
+    const bool indexed = layoutEntry.get().mode == DescriptorLayoutMode::Indexed;
+    if (indexed != version.has_value() ||
+        (version && (*version >= indexedVersions_.size() || indexedVersions_[*version]))) {
+        return Result<BindGroupHandle>::Err(
+            ErrorCode::InvalidData, "Vulkan indexed bind group requires a free reserved version",
+            ErrorSubsystem::Rendering);
     }
 
-    if (!descriptorPoolManager_.IsValid()) {
+    if (!indexed && !descriptorPoolManager_.IsValid()) {
         DescriptorPoolBudget budget{};
+        budget.sampledImagesPerPool = budget.setsPerPool;
+        budget.samplersPerPool = budget.setsPerPool;
         if (callbacks_.getTlas)
             budget.accelerationStructuresPerPool = budget.setsPerPool;
         auto managerResult = DescriptorPoolManager::Create(device_, budget);
@@ -183,14 +229,23 @@ auto DescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result
         descriptorPoolManager_ = std::move(managerResult).Unwrap();
     }
 
-    VkDescriptorSetLayout vkLayout = layoutResult.Unwrap().get().GetVkDescriptorSetLayout();
-    auto setResult = descriptorPoolManager_.Allocate(vkLayout);
-    if (setResult.IsErr()) {
-        return Result<BindGroupHandle>::Err(std::move(setResult).TakeError());
+    VkDescriptorSetLayout vkLayout = layoutEntry.get().layout.GetVkDescriptorSetLayout();
+    DescriptorSetAllocation allocation{};
+    if (indexed) {
+        const VkDescriptorSetAllocateInfo info{.sType =
+                                                   VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                               .descriptorPool = indexedPool_,
+                                               .descriptorSetCount = 1,
+                                               .pSetLayouts = &vkLayout};
+        const auto result = vkAllocateDescriptorSets(device_, &info, &allocation.set);
+        if (result != VK_SUCCESS) {
+            return Result<BindGroupHandle>::Err(
+                MakeVkError("vkAllocateDescriptorSets(indexed material table)", result));
+        }
+        indexedVersions_[*version] = true;
+    } else {
+        DUCT_TRY_ASSIGN(allocation, descriptorPoolManager_.Allocate(vkLayout));
     }
-
-    const auto allocation = setResult.Unwrap();
-    DUCT_TRY_ASSIGN(auto layoutEntry, GetDescriptorLayoutEntry(layout, "AllocateBindGroup"));
     std::size_t elementCount = 0;
     for (const auto& binding : layoutEntry.get().bindings)
         elementCount += binding.count;
@@ -207,10 +262,12 @@ auto DescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result
         descriptorSets_[index].descriptorPoolIndex = allocation.poolIndex;
         descriptorSets_[index].layout = layout;
         descriptorSets_[index].inUse = true;
+        descriptorSets_[index].version = version;
+        descriptorSets_[index].published = false;
     } else {
         index = static_cast<std::uint32_t>(descriptorSets_.size());
         descriptorSets_.push_back({std::move(initialized), allocation.set, allocation.poolIndex,
-                                   layout, generation, true});
+                                   layout, generation, true, version});
     }
 
     return Result<BindGroupHandle>::Ok(BindGroupHandle(index, generation));
@@ -226,14 +283,17 @@ void DescriptorBinder::FreeBindGroup(BindGroupHandle set) noexcept {
         return;
     }
 
-    if (!descriptorPoolManager_.IsValid()) {
-        DUCT_LOG_ERROR(log::Category{"Vulkan"},
-                       "FreeBindGroup: descriptor pool manager is not initialized");
-        assert(false && "FreeBindGroup: descriptor pool manager is not initialized");
-        return;
+    if (entry.version) {
+        const auto result = vkFreeDescriptorSets(device_, indexedPool_, 1, &entry.vkSet);
+        if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST) {
+            DUCT_LOG_ERROR(log::Category{"Vulkan"}, "vkFreeDescriptorSets(indexed): %d", result);
+        }
+        indexedVersions_[*entry.version] = false;
+        entry.version.reset();
+    } else {
+        descriptorPoolManager_.Free(
+            DescriptorSetAllocation{entry.vkSet, entry.descriptorPoolIndex});
     }
-
-    descriptorPoolManager_.Free(DescriptorSetAllocation{entry.vkSet, entry.descriptorPoolIndex});
     entry.initialized.clear();
     entry.vkSet = VK_NULL_HANDLE;
     entry.descriptorPoolIndex = 0;
@@ -269,13 +329,42 @@ auto DescriptorBinder::ValidateBindGroupBinding(
         return Result<VkDescriptorSet>::Err(std::move(compatibility).TakeError());
     }
 
-    if (std::find(bindGroupEntry.initialized.begin(), bindGroupEntry.initialized.end(), false) !=
-        bindGroupEntry.initialized.end()) {
+    const bool complete = bindGroupEntry.version
+                              ? bindGroupEntry.published
+                              : std::ranges::find(bindGroupEntry.initialized, false) ==
+                                    bindGroupEntry.initialized.end();
+    if (!complete) {
         return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
-                                            "SetBindGroup: descriptor element has not been written",
+                                            "SetBindGroup: descriptor group is not ready to bind",
                                             ErrorSubsystem::Rendering);
     }
     return Result<VkDescriptorSet>::Ok(bindGroupEntry.vkSet);
+}
+
+auto DescriptorBinder::SetIndexedBindGroupPublished(BindGroupHandle group, bool published)
+    -> Result<void> {
+    DUCT_TRY_ASSIGN(auto found, GetDescriptorSetEntry(group, "SetIndexedBindGroupPublished"));
+    auto& entry = found.get();
+    if (!entry.version)
+        return Result<void>::Err(ErrorCode::InvalidData, "Bind group is not indexed",
+                                 ErrorSubsystem::Rendering);
+    if (published) {
+        DUCT_TRY_ASSIGN(auto layout,
+                        GetDescriptorLayoutEntry(entry.layout, "SetIndexedBindGroupPublished"));
+        std::size_t offset = 0;
+        for (const auto& binding : layout.get().bindings) {
+            if (binding.type == BindingType::ReadOnlyStorageBuffer) {
+                if (!entry.initialized[offset])
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Indexed material record buffer has not been written",
+                                             ErrorSubsystem::Rendering);
+                break;
+            }
+            offset += binding.count;
+        }
+    }
+    entry.published = published;
+    return Result<void>::Ok();
 }
 
 auto DescriptorBinder::CountStorageImages(std::span<const BindGroupLayoutHandle> layouts)
@@ -289,6 +378,95 @@ auto DescriptorBinder::CountStorageImages(std::span<const BindGroupLayoutHandle>
         }
     }
     return Result<std::uint64_t>::Ok(total);
+}
+
+auto DescriptorBinder::ValidateIndexedPipelineLimits(std::span<const BindGroupLayoutHandle> layouts,
+                                                     VkPhysicalDevice physicalDevice)
+    -> Result<void> {
+    enum Kind { Uniform, StorageBuffer, Image, StorageImage, Sampler, Resources, Count };
+    using Counts = std::array<std::uint64_t, Count>;
+    // Index 3 covers the pipeline layout as a whole.
+    constexpr std::array stages{ShaderStageMask::Vertex, ShaderStageMask::Fragment,
+                                ShaderStageMask::Compute};
+    std::array<Counts, 4> ordinary{}, total{};
+    bool indexed = false;
+    const auto add = [](Counts& counts, const BindGroupLayoutEntry& binding) {
+        const auto type = binding.type;
+        const auto n = binding.count;
+        if (type == BindingType::UniformBuffer)
+            counts[Uniform] += n;
+        if (type == BindingType::StorageBuffer || type == BindingType::ReadOnlyStorageBuffer)
+            counts[StorageBuffer] += n;
+        if (type == BindingType::SampledTexture || type == BindingType::CombinedImageSampler)
+            counts[Image] += n;
+        if (type == BindingType::StorageTexture)
+            counts[StorageImage] += n;
+        if (type == BindingType::Sampler || type == BindingType::CombinedImageSampler)
+            counts[Sampler] += n;
+        if (type != BindingType::Sampler)
+            counts[Resources] += n;
+    };
+    for (auto handle : layouts) {
+        DUCT_TRY_ASSIGN(auto found, GetDescriptorLayoutEntry(handle, "CreatePipelineLayout"));
+        const auto& layout = found.get();
+        const bool updateAfterBind = layout.mode == DescriptorLayoutMode::Indexed;
+        indexed |= updateAfterBind;
+        for (const auto& binding : layout.bindings) {
+            for (std::size_t i = 0; i < total.size(); ++i) {
+                if (i < stages.size() && !HasAnyFlag(binding.stages, stages[i]))
+                    continue;
+                add(total[i], binding);
+                if (!updateAfterBind)
+                    add(ordinary[i], binding);
+            }
+        }
+    }
+    if (!indexed)
+        return Result<void>::Ok();
+    VkPhysicalDeviceDescriptorIndexingProperties uab{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES};
+    VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &uab};
+    vkGetPhysicalDeviceProperties2(physicalDevice, &properties);
+    const auto& l = properties.properties.limits;
+    const Counts ordinaryStage{
+        l.maxPerStageDescriptorUniformBuffers, l.maxPerStageDescriptorStorageBuffers,
+        l.maxPerStageDescriptorSampledImages,  l.maxPerStageDescriptorStorageImages,
+        l.maxPerStageDescriptorSamplers,       l.maxPerStageResources};
+    const Counts indexedStage{uab.maxPerStageDescriptorUpdateAfterBindUniformBuffers,
+                              uab.maxPerStageDescriptorUpdateAfterBindStorageBuffers,
+                              uab.maxPerStageDescriptorUpdateAfterBindSampledImages,
+                              uab.maxPerStageDescriptorUpdateAfterBindStorageImages,
+                              uab.maxPerStageDescriptorUpdateAfterBindSamplers,
+                              uab.maxPerStageUpdateAfterBindResources};
+    const Counts ordinarySet{l.maxDescriptorSetUniformBuffers, l.maxDescriptorSetStorageBuffers,
+                             l.maxDescriptorSetSampledImages,  l.maxDescriptorSetStorageImages,
+                             l.maxDescriptorSetSamplers,       UINT64_MAX};
+    const Counts indexedSet{uab.maxDescriptorSetUpdateAfterBindUniformBuffers,
+                            uab.maxDescriptorSetUpdateAfterBindStorageBuffers,
+                            uab.maxDescriptorSetUpdateAfterBindSampledImages,
+                            uab.maxDescriptorSetUpdateAfterBindStorageImages,
+                            uab.maxDescriptorSetUpdateAfterBindSamplers,
+                            UINT64_MAX};
+    constexpr std::array names{"uniform buffers", "storage buffers", "sampled images",
+                               "storage images",  "samplers",        "resources"};
+    const auto check = [&](const Counts& used, const Counts& available, const char* range,
+                           bool pipeline) -> Result<void> {
+        for (std::size_t i = 0; i < used.size(); ++i)
+            if (used[i] > available[i])
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         std::string("Vulkan indexed pipeline ") + range +
+                                             (pipeline ? " layout " : " stage ") + names[i] +
+                                             ": required=" + std::to_string(used[i]) +
+                                             ", available=" + std::to_string(available[i]),
+                                         ErrorSubsystem::Rendering);
+        return Result<void>::Ok();
+    };
+    for (std::size_t i = 0; i < stages.size(); ++i) {
+        DUCT_TRY(check(ordinary[i], ordinaryStage, "ordinary", false));
+        DUCT_TRY(check(total[i], indexedStage, "update-after-bind", false));
+    }
+    DUCT_TRY(check(ordinary.back(), ordinarySet, "ordinary", true));
+    return check(total.back(), indexedSet, "update-after-bind", true);
 }
 
 auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> {
@@ -322,11 +500,16 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
     imageInfos.reserve(writes.size());
 
     for (const auto& write : writes) {
+        DUCT_TRY(ValidatePayload(write));
         auto setEntryResult = GetDescriptorSetEntry(write.bindGroup, "UpdateBindGroup");
         if (setEntryResult.IsErr()) {
             return Result<void>::Err(std::move(setEntryResult).TakeError());
         }
         auto& setEntry = setEntryResult.Unwrap().get();
+        if (setEntry.published)
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Cannot update a published indexed descriptor version",
+                                     ErrorSubsystem::Rendering);
         auto layoutEntryResult = GetDescriptorLayoutEntry(setEntry.layout, "UpdateBindGroup");
         if (layoutEntryResult.IsErr()) {
             return Result<void>::Err(std::move(layoutEntryResult).TakeError());
@@ -364,6 +547,26 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
         vkWrite.descriptorType = descriptorTypeResult.Unwrap();
 
         switch (bindingEntry->type) {
+        case BindingType::SampledTexture: {
+            DUCT_TRY_ASSIGN(auto info, callbacks_.getTextureInfo(write.sampledTexture.texture));
+            DUCT_TRY(ValidateSampledView(info, bindingEntry->sampledView));
+            DUCT_TRY_ASSIGN(auto texture, callbacks_.getTexture(write.sampledTexture.texture));
+            imageInfos.push_back({.imageView = texture.get().GetVkImageView(),
+                                  .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
+            vkWrite.pImageInfo = &imageInfos.back();
+            break;
+        }
+        case BindingType::Sampler: {
+            DUCT_TRY_ASSIGN(auto sampler, callbacks_.getSampler(write.sampler.sampler));
+            if (sampler.get().IsComparison()) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Indexed sampler cannot use comparison sampling",
+                                         ErrorSubsystem::Rendering);
+            }
+            imageInfos.push_back({.sampler = sampler.get().GetVkSampler()});
+            vkWrite.pImageInfo = &imageInfos.back();
+            break;
+        }
         case BindingType::AccelerationStructure: {
             DUCT_TRY_ASSIGN(const auto tlas, callbacks_.getTlas(write.accelerationStructure));
             structures.push_back(tlas);
@@ -380,6 +583,15 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
             DUCT_TRY_ASSIGN(auto buffer, callbacks_.getBuffer(write.buffer.buffer));
             DUCT_TRY_ASSIGN(auto info, callbacks_.getBufferInfo(write.buffer.buffer));
             DUCT_TRY(ValidateStorageBinding(write.buffer, info));
+            if (setEntry.version &&
+                (write.buffer.offset != 0 ||
+                 write.buffer.range != indexedTable_.storageBufferBytes ||
+                 write.buffer.stride != IndexedTableReservation::kRecordStride ||
+                 info.memoryUsage != MemoryUsage::GpuOnly))
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Vulkan indexed material records must bind the complete GPU-only table",
+                    ErrorSubsystem::Rendering);
             if (write.buffer.offset % storageBufferOffsetAlignment_ != 0 ||
                 write.buffer.range > maxStorageBufferRange_) {
                 return Result<void>::Err(

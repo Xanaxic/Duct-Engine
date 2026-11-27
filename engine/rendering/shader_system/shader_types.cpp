@@ -30,16 +30,11 @@ struct GroupRoleDescriptor {
     bool conventionallyBound = false;
 };
 
-constexpr std::array<GroupRoleDescriptor, 9> kGroupRoles{{
+constexpr std::array<GroupRoleDescriptor, 6> kGroupRoles{{
     {PipelineLayoutGroupRole::GlobalFrame, "GlobalFrame", true, 0, 0, false, true},
     {PipelineLayoutGroupRole::SamplerHeap, "SamplerHeap", true, 1, 1, false, true},
     {PipelineLayoutGroupRole::EditorOverlay, "EditorOverlay", true, 2, 2, false, true},
-    {PipelineLayoutGroupRole::BindlessSampledTextures, "BindlessSampledTextures", true, 4, 4, true,
-     false},
-    {PipelineLayoutGroupRole::BindlessStorageTextures, "BindlessStorageTextures", true, 5, 5, true,
-     false},
-    {PipelineLayoutGroupRole::BindlessBuffers, "BindlessBuffers", true, 6, 6, true, false},
-    {PipelineLayoutGroupRole::BindlessSamplers, "BindlessSamplers", true, 7, 7, true, false},
+    {PipelineLayoutGroupRole::SceneResources, "SceneResources", true, 1, 1, true, false},
     {PipelineLayoutGroupRole::Material, "Material", false, 0, 0, false, false},
     {PipelineLayoutGroupRole::Scene, "Scene", false, 0, 0, false, false},
 }};
@@ -121,6 +116,12 @@ auto HashReflection(const Reflection& reflection) noexcept -> std::uint64_t {
         hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(resource.type));
         hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(resource.stages));
         hash = core::Fnv1a64AppendU64LE(hash, resource.count);
+        if (resource.group.value == "SceneResources") {
+            hash = core::Fnv1a64AppendU64LE(
+                hash, static_cast<std::uint64_t>(rhi::DescriptorLayoutMode::Indexed));
+            hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(resource.sampledView));
+            hash = core::Fnv1a64AppendU64LE(hash, resource.stride);
+        }
     }
     for (const PushConstantRange& range : reflection.pushConstants) {
         hash = core::Fnv1a64AppendLengthPrefixedString(hash, range.name);
@@ -155,6 +156,13 @@ auto HashPipelineLayoutDescriptor(const PipelineLayoutDescriptor& layout) noexce
             hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(resource.type));
             hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(resource.stages));
             hash = core::Fnv1a64AppendU64LE(hash, resource.count);
+            if (group.group.value == "SceneResources") {
+                hash = core::Fnv1a64AppendU64LE(
+                    hash, static_cast<std::uint64_t>(rhi::DescriptorLayoutMode::Indexed));
+                hash = core::Fnv1a64AppendU64LE(hash,
+                                                static_cast<std::uint64_t>(resource.sampledView));
+                hash = core::Fnv1a64AppendU64LE(hash, resource.stride);
+            }
         }
     }
     for (const PushConstantRange& range : layout.pushConstants) {
@@ -256,6 +264,8 @@ auto ValidatePipelineLayoutCompatibility(const Reflection& reflection,
             continue;
         }
         if (resourceIt->type != reflected.type || resourceIt->count != reflected.count ||
+            resourceIt->sampledView != reflected.sampledView ||
+            resourceIt->stride != reflected.stride ||
             !rhi::HasAllFlags(resourceIt->stages, reflected.stages)) {
             report.compatible = false;
             report.diagnostics.push_back("reflection/resource binding mismatch: " + reflected.name);
@@ -308,10 +318,40 @@ auto ResolveShaderVisibleLayoutNumbering(PipelineLayoutGroupRole role)
     });
 }
 
+auto HasSceneResourcesAbi(std::span<const ResourceBinding> resources) -> bool {
+    const rhi::IndexedTableReservation abi;
+    std::size_t seen = 0;
+    unsigned slots = 0;
+    for (const auto& resource : resources) {
+        if (resource.group.value != "SceneResources")
+            continue;
+        if (resource.stages != rhi::ShaderStageMask::Fragment)
+            return false;
+        const bool matched =
+            (resource.slot == 0 && resource.name == "MaterialRecords" &&
+             resource.type == rhi::BindingType::ReadOnlyStorageBuffer && resource.count == 1 &&
+             resource.sampledView == rhi::SampledViewClass::Unspecified &&
+             resource.stride == 272) ||
+            (resource.slot == 1 && resource.name == "MaterialTextures" &&
+             resource.type == rhi::BindingType::SampledTexture &&
+             resource.count == abi.sampledTextures &&
+             resource.sampledView == rhi::SampledViewClass::Float2D && resource.stride == 0) ||
+            (resource.slot == 2 && resource.name == "MaterialSamplers" &&
+             resource.type == rhi::BindingType::Sampler && resource.count == abi.samplers &&
+             resource.sampledView == rhi::SampledViewClass::Unspecified && resource.stride == 0);
+        if (!matched)
+            return false;
+        ++seen;
+        slots |= 1u << resource.slot;
+    }
+    return seen == 3 && slots == 7;
+}
+
 auto ValidatePipelineLayoutRoles(const PipelineLayoutDescriptor& layout)
     -> PipelineCacheCompatibilityReport {
     PipelineCacheCompatibilityReport report;
     std::vector<PipelineLayoutGroupRole> seenRoles;
+    std::vector<std::uint32_t> occupiedSets;
     for (const PipelineLayoutGroup& group : layout.groups) {
         auto roleResult = ResolvePipelineLayoutGroupRole(group.group);
         if (roleResult.IsErr()) {
@@ -343,18 +383,23 @@ auto ValidatePipelineLayoutRoles(const PipelineLayoutDescriptor& layout)
                                          RoleName(role));
             continue;
         }
+        if (std::ranges::find(occupiedSets, descriptor->vulkanSet) != occupiedSets.end()) {
+            report.compatible = false;
+            report.diagnostics.push_back("pipeline layout descriptor set is already in use: " +
+                                         std::to_string(descriptor->vulkanSet));
+        }
+        occupiedSets.push_back(descriptor->vulkanSet);
+        if (role == PipelineLayoutGroupRole::SceneResources &&
+            !HasSceneResourcesAbi(group.resources)) {
+            report.compatible = false;
+            report.diagnostics.push_back("SceneResources does not match the indexed material ABI");
+        }
 
         for (const ResourceBinding& resource : group.resources) {
             if (!(resource.group == group.group)) {
                 report.compatible = false;
                 report.diagnostics.push_back("pipeline layout resource group does not match role " +
                                              group.group.value);
-            }
-            if (descriptor->bindlessTable && resource.count <= 1) {
-                report.compatible = false;
-                report.diagnostics.push_back(std::string("bindless table role requires fixed "
-                                                         "preallocated capacity > 1: ") +
-                                             RoleName(role));
             }
         }
     }

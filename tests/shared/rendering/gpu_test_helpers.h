@@ -191,6 +191,7 @@ struct GpuWindowTestContextDesc {
     bool enableGpuBasedValidation = true;
     duct::gpu_runtime::MemoryPressureLevel deterministicPressureLevel =
         duct::gpu_runtime::MemoryPressureLevel::Normal;
+    std::optional<duct::rhi::IndexedTableReservation> indexedTable;
 };
 
 struct GpuWindowTestContext {
@@ -317,6 +318,7 @@ struct GpuAdapterSelectionResult {
     rhiConfig.enableGpuBasedValidation = desc.enableGpuBasedValidation;
     rhiConfig.maxFramesInFlight = desc.maxFramesInFlight;
     rhiConfig.preferredBackend = desc.preferredBackend;
+    rhiConfig.indexedTable = desc.indexedTable;
 
     auto adapterSelection = SelectGpuTestAdapter(rhiConfig, *result.context.window);
     if (adapterSelection.status != GpuWindowSetupStatus::Ready) {

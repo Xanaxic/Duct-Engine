@@ -137,6 +137,12 @@ class MockCommandList final : public duct::rhi::CommandList {
     auto SetPipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override;
     auto SetViewport(const duct::rhi::Viewport&) -> duct::Result<void> override;
     auto SetScissor(const duct::rhi::ScissorRect&) -> duct::Result<void> override;
+    struct RecordedVertexStream {
+        std::uint32_t slot;
+        duct::rhi::BufferHandle buffer;
+        std::uint64_t offset;
+    };
+    std::vector<RecordedVertexStream> recordedVertexStreams;
     auto SetVertexBufferAt(std::uint32_t, duct::rhi::BufferHandle, std::uint64_t)
         -> duct::Result<void> override;
     auto SetIndexBuffer(duct::rhi::BufferHandle buffer, std::uint64_t offset = 0)
@@ -187,12 +193,15 @@ class MockCommandList final : public duct::rhi::CommandList {
 struct MockBindGroupLayout {
     std::vector<duct::rhi::BindGroupLayoutEntry> bindings{};
     bool destroyed = false;
+    duct::rhi::DescriptorLayoutMode mode{};
 };
 
 struct MockBindGroup {
     duct::rhi::BindGroupLayoutHandle layout{};
     std::vector<duct::rhi::BindGroupWrite> writes{};
     bool freed = false;
+    std::optional<std::uint32_t> version;
+    bool published = false;
 };
 
 struct MockBackingBlock {
@@ -226,6 +235,7 @@ class MockDevice final : public duct::rhi::Device {
     auto ReadTimestamps(duct::rhi::TimestampQueryPoolHandle, std::uint32_t, std::uint32_t count,
                         std::span<std::uint64_t> output) -> duct::Result<bool> override;
     MockDevice();
+    void EnableIndexedMaterials() noexcept;
 
     [[nodiscard]] auto GetBackend() const noexcept -> duct::rhi::Backend override;
 
@@ -409,6 +419,11 @@ class MockDevice final : public duct::rhi::Device {
 
     [[nodiscard]] auto AllocateBindGroup(duct::rhi::BindGroupLayoutHandle layout)
         -> duct::Result<duct::rhi::BindGroupHandle> override;
+    [[nodiscard]] auto AllocateIndexedBindGroup(duct::rhi::BindGroupLayoutHandle layout,
+                                                std::uint32_t version)
+        -> duct::Result<duct::rhi::BindGroupHandle> override;
+    [[nodiscard]] auto SetIndexedBindGroupPublished(duct::rhi::BindGroupHandle group,
+                                                    bool published) -> duct::Result<void> override;
 
     void FreeBindGroup(duct::rhi::BindGroupHandle set) noexcept override;
 

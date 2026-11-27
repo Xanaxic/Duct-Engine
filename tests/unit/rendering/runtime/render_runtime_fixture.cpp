@@ -206,6 +206,7 @@ void MountPreviewSampleAssets(duct::io::VFS& vfs, duct::resource::AssetRegistry&
                                                       duct::render::IFrameRetirementWaiter* waiter,
                                                       duct::render_runtime::ViewportOutput output)
     -> bool {
+    device.EnableIndexedMaterials();
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     if (mountEnvironment) {
         MountEnvironmentTestResources(vfs, assets);
@@ -278,6 +279,8 @@ void MountPreviewSampleAssets(duct::io::VFS& vfs, duct::resource::AssetRegistry&
 [[nodiscard]] auto SceneRuntimeHarness::CreateRuntimeFromRegistry(
     duct::render_runtime::PipelineRegistry& registry, duct::render::PipelineId pipelineId,
     bool mountEnvironment, duct::render::CapabilityReport capabilities) -> bool {
+    if (pipelineId == duct::render_pipeline_forward::kRenderPipelineId)
+        device.EnableIndexedMaterials();
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     if (mountEnvironment) {
         MountEnvironmentTestResources(vfs, assets);

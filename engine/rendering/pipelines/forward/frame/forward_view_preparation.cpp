@@ -121,7 +121,8 @@ auto PipelineInstance::EnsureGeometry(bool localReflections, bool clustered, boo
             materialBindings_->WireframeFrameLayout(), materialBindings_->MaterialLayout(),
             localReflections ? environment_->LocalLayout() : environment_->Layout(),
             targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat, layout.pushConstants,
-            *localShaderLibrary_, localReflections, clustered, lightmapped));
+            *localShaderLibrary_, indexedMaterialLayout_,
+            device_.gpuRuntime->IndexedSelectorBuffer(), localReflections, clustered, lightmapped));
     return Result<GeometryPass*>::Ok(geometry.get());
 }
 

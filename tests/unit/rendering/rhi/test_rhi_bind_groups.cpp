@@ -373,4 +373,52 @@ TEST(RhibindGroups, StorageBufferRequiresStructuredRangeAndGpuStorage) {
     EXPECT_TRUE(ValidateStorageBinding(binding, wrongUsage).IsErr());
 }
 
+TEST(RhibindGroups, TypedArraysUseSeparateRegistersAndRequireExclusiveFloat2dPayloads) {
+    using namespace duct::rhi;
+    constexpr auto fragment = ShaderStageMask::Fragment;
+    auto entries =
+        std::array{BindGroupLayoutEntry{0, BindingType::ReadOnlyStorageBuffer, fragment, 1},
+                   BindGroupLayoutEntry{1, BindingType::SampledTexture, fragment, 4096,
+                                        SampledViewClass::Float2D},
+                   BindGroupLayoutEntry{2, BindingType::Sampler, fragment, 256}};
+    EXPECT_TRUE(
+        Validate(BindGroupLayoutDesc{.bindings = entries, .mode = DescriptorLayoutMode::Indexed})
+            .IsOk());
+    entries[2].type = BindingType::CombinedImageSampler;
+    EXPECT_TRUE(
+        Validate(BindGroupLayoutDesc{.bindings = entries, .mode = DescriptorLayoutMode::Indexed})
+            .IsErr());
+    entries[2] = {2, BindingType::ReadOnlyStorageBuffer, fragment, 1};
+    EXPECT_TRUE(Validate(BindGroupLayoutDesc{.bindings = entries}).IsErr());
+
+    BindGroupWrite write{.type = BindingType::SampledTexture, .sampledTexture = {{1, 1}}};
+    EXPECT_TRUE(ValidatePayload(write).IsOk());
+    write.sampler.sampler = {2, 1};
+    EXPECT_TRUE(ValidatePayload(write).IsErr());
+    write.sampler = {};
+    write.sampledTexture.texture = {};
+    EXPECT_TRUE(ValidatePayload(write).IsErr());
+
+    const TextureInfo texture{.width = 8,
+                              .height = 8,
+                              .depth = 1,
+                              .mipLevels = 1,
+                              .arrayLayers = 1,
+                              .format = Format::R8G8B8A8_UNorm,
+                              .usage = TextureUsage::Sampled};
+    EXPECT_TRUE(ValidateSampledView(texture, SampledViewClass::Float2D).IsOk());
+    auto modified = texture;
+    modified.samples = 2;
+    EXPECT_TRUE(ValidateSampledView(modified, SampledViewClass::Float2D).IsErr());
+    modified = texture;
+    modified.arrayLayers = 2;
+    EXPECT_TRUE(ValidateSampledView(modified, SampledViewClass::Float2D).IsErr());
+    modified = texture;
+    modified.format = Format::D32_SFloat;
+    EXPECT_TRUE(ValidateSampledView(modified, SampledViewClass::Float2D).IsErr());
+    modified = texture;
+    modified.usage = TextureUsage::Storage;
+    EXPECT_TRUE(ValidateSampledView(modified, SampledViewClass::Float2D).IsErr());
+}
+
 } // namespace

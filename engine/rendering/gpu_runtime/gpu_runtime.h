@@ -9,6 +9,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace duct::gpu_runtime {
@@ -169,12 +170,60 @@ struct BindlessSlotHandle {
     std::uint32_t index = kInvalidIndex;
     std::uint32_t generation = 0;
     BindlessResourceKind kind = BindlessResourceKind::SampledTexture;
+    std::uint64_t deviceEpoch = 0;
 
-    [[nodiscard]] auto IsValid() const noexcept -> bool { return index != kInvalidIndex; }
+    [[nodiscard]] auto IsValid() const noexcept -> bool {
+        return index != kInvalidIndex && generation != 0 && deviceEpoch != 0;
+    }
     explicit operator bool() const noexcept { return IsValid(); }
     [[nodiscard]] auto operator==(const BindlessSlotHandle& other) const noexcept -> bool {
-        return index == other.index && generation == other.generation && kind == other.kind;
+        return index == other.index && generation == other.generation && kind == other.kind &&
+               deviceEpoch == other.deviceEpoch;
     }
+};
+
+struct MaterialRowHandle {
+    static constexpr std::uint32_t kCapacity = rhi::IndexedTableReservation::kRecordCount;
+    static constexpr std::uint32_t kStride = rhi::IndexedTableReservation::kRecordStride;
+    std::uint32_t index = BindlessSlotHandle::kInvalidIndex;
+    std::uint32_t generation = 0;
+    std::uint64_t deviceEpoch = 0;
+    [[nodiscard]] auto IsValid() const noexcept -> bool {
+        return index != BindlessSlotHandle::kInvalidIndex && generation != 0 && deviceEpoch != 0;
+    }
+    friend bool operator==(const MaterialRowHandle&, const MaterialRowHandle&) = default;
+};
+
+struct IndexedVersionBuffers {
+    rhi::BufferHandle records;
+    rhi::BufferHandle staging;
+    std::uint64_t bytes = 0;
+    bool recordsInitialized = false;
+    bool hasDirtyRows = false;
+};
+
+class IndexedVersionLease {
+  public:
+    IndexedVersionLease() = default;
+    IndexedVersionLease(const IndexedVersionLease&) = delete;
+    auto operator=(const IndexedVersionLease&) -> IndexedVersionLease& = delete;
+    IndexedVersionLease(IndexedVersionLease&& other) noexcept { Swap(other); }
+    auto operator=(IndexedVersionLease&& other) noexcept -> IndexedVersionLease& {
+        Swap(other);
+        return *this;
+    }
+    [[nodiscard]] auto Group() const noexcept -> rhi::BindGroupHandle { return group_; }
+
+  private:
+    friend class Runtime;
+    void Swap(IndexedVersionLease& other) noexcept {
+        std::swap(group_, other.group_);
+        std::swap(context_, other.context_);
+        std::swap(epoch_, other.epoch_);
+    }
+    rhi::BindGroupHandle group_{};
+    rhi::FrameResourceContext context_{};
+    std::uint64_t epoch_ = 0;
 };
 
 struct UploadTicket {
@@ -424,6 +473,10 @@ struct LedgerSnapshot {
     DescriptorPoolCapacities descriptorHighWaterMarks{};
     std::uint32_t bindlessLiveCount = 0;
     std::uint32_t bindlessRetiredCount = 0;
+    std::uint32_t indexedMaterialVersionCount = 0;
+    std::uint32_t indexedSelectorUploads = 0;
+    std::uint64_t indexedMaterialRowCopies = 0;
+    std::uint64_t indexedMaterialDescriptorWrites = 0;
     BindlessTableCapacities bindlessCapacities{};
     BindlessTableCapacities bindlessHighWaterMarks{};
     std::uint32_t uploadTicketCount = 0;
@@ -536,9 +589,30 @@ class Runtime {
 
     [[nodiscard]] auto AllocateBindlessSlot(const BindlessSlotDesc& desc)
         -> Result<BindlessSlotHandle>;
-    [[nodiscard]] auto UpdateBindlessSlot(BindlessSlotHandle handle) -> Result<void>;
+    [[nodiscard]] auto UpdateBindlessSlot(BindlessSlotHandle handle,
+                                          rhi::SampledTextureBinding texture) -> Result<void>;
+    [[nodiscard]] auto UpdateSamplerPair(BindlessSlotHandle handle, rhi::SamplerHandle base,
+                                         rhi::SamplerHandle biased) -> Result<void>;
     [[nodiscard]] auto FreeBindlessSlot(BindlessSlotHandle handle, rhi::GpuRetirementToken token)
         -> Result<void>;
+    [[nodiscard]] auto EnsureIndexedMaterialTable(std::uint32_t rowStride,
+                                                  std::uint32_t rowCapacity)
+        -> Result<rhi::BindGroupLayoutHandle>;
+    [[nodiscard]] auto IndexedSelectorBuffer() const noexcept -> rhi::BufferHandle;
+    [[nodiscard]] auto GetIndexedVersionBuffers(rhi::FrameResourceContext context) const
+        -> Result<IndexedVersionBuffers>;
+    [[nodiscard]] auto AllocateIndexedRow() -> Result<MaterialRowHandle>;
+    [[nodiscard]] auto WriteIndexedRow(MaterialRowHandle row, std::span<const std::byte> bytes,
+                                       std::span<const BindlessSlotHandle> dependencies)
+        -> Result<void>;
+    [[nodiscard]] auto FreeIndexedRow(MaterialRowHandle row) -> Result<void>;
+    [[nodiscard]] auto PrepareIndexedVersion(rhi::FrameResourceContext context)
+        -> Result<IndexedVersionLease>;
+    [[nodiscard]] auto EncodeIndexedCopies(const IndexedVersionLease& lease,
+                                           rhi::CommandList& commands) -> Result<void>;
+    [[nodiscard]] auto SubmitIndexedVersion(IndexedVersionLease&& lease,
+                                            rhi::GpuRetirementToken token) -> Result<void>;
+    void CancelIndexedVersion(IndexedVersionLease&& lease) noexcept;
 
     [[nodiscard]] auto AcquireSampler(const rhi::SamplerDesc& desc) -> Result<rhi::SamplerHandle>;
     [[nodiscard]] auto ReleaseSampler(rhi::SamplerHandle handle, rhi::GpuRetirementToken token)

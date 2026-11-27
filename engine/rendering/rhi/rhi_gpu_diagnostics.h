@@ -189,6 +189,10 @@ struct DescriptorHeapDiagnostics {
     DescriptorHeapUsage viewDescriptors{};
     DescriptorHeapUsage samplerDescriptors{};
     std::string diagnostic{};
+    std::uint32_t indexedViewReservation = 0;
+    std::uint32_t indexedSamplerReservation = 0;
+    std::uint32_t nativeViewCapacity = 0;
+    std::uint32_t nativeSamplerCapacity = 0;
 };
 
 struct GpuDefragRelocationRecord {

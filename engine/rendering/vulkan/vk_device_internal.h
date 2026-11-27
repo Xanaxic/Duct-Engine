@@ -25,6 +25,54 @@ namespace duct::rhi::vulkan {
 
 namespace device_detail {
 
+[[nodiscard]] inline auto EvaluateIndexedTable(FeatureProfile& profile,
+                                               const PhysicalDeviceInfo& info, const Config& config)
+    -> IndexedTableLimit {
+    if (!config.indexedTable)
+        return {"indexedTableReservation", 1, 0};
+    const auto& f = info.features12;
+    const auto& p = info.descriptorIndexingProperties;
+    auto& limits = profile.limits;
+    const auto& table = *config.indexedTable;
+    limits.maxIndexedFragmentSampledTextures =
+        std::min(p.maxDescriptorSetUpdateAfterBindSampledImages,
+                 p.maxPerStageDescriptorUpdateAfterBindSampledImages);
+    limits.maxIndexedFragmentSamplers = std::min(p.maxDescriptorSetUpdateAfterBindSamplers,
+                                                 p.maxPerStageDescriptorUpdateAfterBindSamplers);
+    limits.maxIndexedFragmentReadOnlyBuffers =
+        std::min(p.maxDescriptorSetUpdateAfterBindStorageBuffers,
+                 p.maxPerStageDescriptorUpdateAfterBindStorageBuffers);
+    const auto descriptors = std::uint64_t{1} + table.sampledTextures + table.samplers;
+    const std::array requirements{
+        IndexedTableLimit{"shaderSampledImageArrayNonUniformIndexing", 1,
+                          f.shaderSampledImageArrayNonUniformIndexing},
+        IndexedTableLimit{"descriptorBindingSampledImageUpdateAfterBind", 1,
+                          f.descriptorBindingSampledImageUpdateAfterBind},
+        IndexedTableLimit{"descriptorBindingPartiallyBound", 1, f.descriptorBindingPartiallyBound},
+        IndexedTableLimit{"maxBoundDescriptorSets", 4, profile.maxBindGroups},
+        IndexedTableLimit{"indexedTableVersions", 1, config.maxFramesInFlight},
+        IndexedTableLimit{"maxStorageBufferRange", table.storageBufferBytes,
+                          limits.maxStorageBufferRange},
+        IndexedTableLimit{"indexedSampledTextures", table.sampledTextures,
+                          limits.maxIndexedFragmentSampledTextures},
+        IndexedTableLimit{"indexedSamplers", table.samplers, limits.maxIndexedFragmentSamplers},
+        IndexedTableLimit{"indexedReadOnlyStorageBuffers", 1,
+                          limits.maxIndexedFragmentReadOnlyBuffers},
+        IndexedTableLimit{"maxPerStageUpdateAfterBindResources", 1ULL + table.sampledTextures,
+                          p.maxPerStageUpdateAfterBindResources},
+        IndexedTableLimit{"maxUpdateAfterBindDescriptorsInAllPools",
+                          config.maxFramesInFlight * descriptors,
+                          p.maxUpdateAfterBindDescriptorsInAllPools}};
+    for (const auto& limit : requirements) {
+        if (limit.required > limit.available)
+            return limit;
+    }
+    limits.indexedTableVersions = config.maxFramesInFlight;
+    profile.supportsIndexedMaterialTable = true;
+    profile.supportsSeparateTextureSampler = true;
+    return {};
+}
+
 [[nodiscard]] inline auto BuildBindlessFeatureSupport(const PhysicalDeviceInfo& info) noexcept
     -> BindlessFeatureSupport {
     const auto& features12 = info.features12;

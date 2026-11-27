@@ -18,6 +18,8 @@ struct DescriptorPoolBudget {
     std::uint32_t storageBuffersPerPool = 128;
     std::uint32_t storageImagesPerPool = 128;
     std::uint32_t accelerationStructuresPerPool = 0;
+    std::uint32_t sampledImagesPerPool = 0;
+    std::uint32_t samplersPerPool = 0;
 };
 
 struct DescriptorSetAllocation {

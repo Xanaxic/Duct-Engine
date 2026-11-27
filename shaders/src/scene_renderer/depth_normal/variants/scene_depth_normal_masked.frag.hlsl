@@ -1,0 +1,2 @@
+#define DUCT_DEPTH_NORMAL_MASK
+#include "../scene_depth_normal.frag.hlsl"

@@ -281,6 +281,8 @@ class DxcLibrary {
         binding.space = bindingDesc.Space;
         binding.count = bindingDesc.BindCount;
         binding.stages = stages;
+        binding.dimension = bindingDesc.Dimension;
+        binding.returnType = bindingDesc.ReturnType;
         reflection.resources.push_back(std::move(binding));
     }
 
@@ -299,6 +301,8 @@ class DxcLibrary {
         input.semanticIndex = parameterDesc.SemanticIndex;
         input.registerIndex = parameterDesc.Register;
         input.isSystemValue = parameterDesc.SystemValueType != D3D_NAME_UNDEFINED;
+        input.componentType = parameterDesc.ComponentType;
+        input.mask = parameterDesc.Mask;
         reflection.inputs.push_back(std::move(input));
     }
 

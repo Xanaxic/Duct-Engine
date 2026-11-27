@@ -179,6 +179,7 @@ void RunForwardDepthCapture(bool composition) {
             .surfaceIntent = kSurfaceIntent,
             .vsync = kBackend == duct::rhi::Backend::D3D12 ? duct::platform::VsyncMode::Off
                                                            : duct::platform::VsyncMode::Mailbox,
+            .indexedTable = duct::rhi::IndexedTableReservation{},
         });
     if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
         GTEST_SKIP() << setup.step << ": " << setup.message;
@@ -428,6 +429,7 @@ void VerifyReadOnlyDepthPreservation() {
         .surfaceIntent = kSurfaceIntent,
         .vsync = kBackend == duct::rhi::Backend::D3D12 ? duct::platform::VsyncMode::Off
                                                        : duct::platform::VsyncMode::Mailbox,
+        .indexedTable = duct::rhi::IndexedTableReservation{},
     });
     ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
     ASSERT_TRUE(setup.context.adapter.has_value());
@@ -692,6 +694,7 @@ void RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel pre
             .vsync = kBackend == duct::rhi::Backend::D3D12 ? duct::platform::VsyncMode::Off
                                                            : duct::platform::VsyncMode::Mailbox,
             .deterministicPressureLevel = pressureLevel,
+            .indexedTable = duct::rhi::IndexedTableReservation{},
         });
     if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
         GTEST_SKIP() << setup.step << ": " << setup.message;
@@ -845,13 +848,15 @@ void RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel pre
 
 void RunLitAndWireframeCapture() {
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
-    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
-        {.windowTitle = "Forward view shading",
-         .width = 128,
-         .height = 128,
-         .validationPolicy = duct::rhi::ValidationPolicy::Required,
-         .preferredBackend = kBackend,
-         .surfaceIntent = kSurfaceIntent});
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext({
+        .windowTitle = "Forward view shading",
+        .width = 128,
+        .height = 128,
+        .validationPolicy = duct::rhi::ValidationPolicy::Required,
+        .preferredBackend = kBackend,
+        .surfaceIntent = kSurfaceIntent,
+        .indexedTable = duct::rhi::IndexedTableReservation{},
+    });
     if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
         GTEST_SKIP() << setup.message;
     }
@@ -929,13 +934,15 @@ void RunLitAndWireframeCapture() {
 
 void RunMaterialRasterizationCapture() {
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
-    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
-        {.windowTitle = "Forward material rasterization",
-         .width = 128,
-         .height = 128,
-         .validationPolicy = duct::rhi::ValidationPolicy::Required,
-         .preferredBackend = kBackend,
-         .surfaceIntent = kSurfaceIntent});
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext({
+        .windowTitle = "Forward material rasterization",
+        .width = 128,
+        .height = 128,
+        .validationPolicy = duct::rhi::ValidationPolicy::Required,
+        .preferredBackend = kBackend,
+        .surfaceIntent = kSurfaceIntent,
+        .indexedTable = duct::rhi::IndexedTableReservation{},
+    });
     if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
         GTEST_SKIP() << setup.message;
     }
@@ -1057,13 +1064,15 @@ void RunMaterialRasterizationCapture() {
 void RunMaterialSamplingCapture() {
     using duct::resource::TextureResource;
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
-    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
-        {.windowTitle = "Forward texture sampling",
-         .width = 128,
-         .height = 128,
-         .validationPolicy = duct::rhi::ValidationPolicy::Required,
-         .preferredBackend = kBackend,
-         .surfaceIntent = kSurfaceIntent});
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext({
+        .windowTitle = "Forward texture sampling",
+        .width = 128,
+        .height = 128,
+        .validationPolicy = duct::rhi::ValidationPolicy::Required,
+        .preferredBackend = kBackend,
+        .surfaceIntent = kSurfaceIntent,
+        .indexedTable = duct::rhi::IndexedTableReservation{},
+    });
     if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
         GTEST_SKIP() << setup.message;
     }

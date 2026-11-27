@@ -971,13 +971,15 @@ TEST_F(ForwardPcssPerformance, SceneColorAt1080p) {
 
 TEST(ForwardShadow, TexelOffsetsRemainStableWhenCasterDepthRangeChanges) {
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
-    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
-        {.windowTitle = "Shadow texel offset units",
-         .width = 128,
-         .height = 128,
-         .validationPolicy = duct::rhi::ValidationPolicy::Required,
-         .preferredBackend = kBackend,
-         .surfaceIntent = kSurfaceIntent});
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext({
+        .windowTitle = "Shadow texel offset units",
+        .width = 128,
+        .height = 128,
+        .validationPolicy = duct::rhi::ValidationPolicy::Required,
+        .preferredBackend = kBackend,
+        .surfaceIntent = kSurfaceIntent,
+        .indexedTable = duct::rhi::IndexedTableReservation{},
+    });
     ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
     auto& device = *setup.context.device;
     validation.Arm(device, kBackend);
@@ -1031,13 +1033,15 @@ TEST(ForwardShadow, TexelOffsetsRemainStableWhenCasterDepthRangeChanges) {
 
 TEST(ForwardShadow, OrthographicDistanceFadeSupportsSignedCoverageEndpoints) {
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
-    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
-        {.windowTitle = "Signed orthographic shadow fade",
-         .width = 128,
-         .height = 128,
-         .validationPolicy = duct::rhi::ValidationPolicy::Required,
-         .preferredBackend = kBackend,
-         .surfaceIntent = kSurfaceIntent});
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext({
+        .windowTitle = "Signed orthographic shadow fade",
+        .width = 128,
+        .height = 128,
+        .validationPolicy = duct::rhi::ValidationPolicy::Required,
+        .preferredBackend = kBackend,
+        .surfaceIntent = kSurfaceIntent,
+        .indexedTable = duct::rhi::IndexedTableReservation{},
+    });
     ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
     auto& device = *setup.context.device;
     validation.Arm(device, kBackend);
@@ -1128,13 +1132,15 @@ TEST(ForwardShadow, OrthographicDistanceFadeSupportsSignedCoverageEndpoints) {
 
 TEST(ForwardShadow, OpaqueAndMaskedCastersDarkenReceiverWhileBlendAndDiscardedMaskDoNot) {
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
-    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
-        {.windowTitle = "Directional shadow coverage",
-         .width = 128,
-         .height = 128,
-         .validationPolicy = duct::rhi::ValidationPolicy::Required,
-         .preferredBackend = kBackend,
-         .surfaceIntent = kSurfaceIntent});
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext({
+        .windowTitle = "Directional shadow coverage",
+        .width = 128,
+        .height = 128,
+        .validationPolicy = duct::rhi::ValidationPolicy::Required,
+        .preferredBackend = kBackend,
+        .surfaceIntent = kSurfaceIntent,
+        .indexedTable = duct::rhi::IndexedTableReservation{},
+    });
     ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
     auto& device = *setup.context.device;
     validation.Arm(device, kBackend);

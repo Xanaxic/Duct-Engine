@@ -571,13 +571,15 @@ TEST(ForwardMaterialNormals, Bc5ReconstructsZBeforeNormalScale) {
     using duct::resource::TextureFormat;
     using duct::resource::TextureResource;
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
-    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
-        {.windowTitle = "Forward BC5 normal sampling",
-         .width = 128,
-         .height = 128,
-         .validationPolicy = duct::rhi::ValidationPolicy::Required,
-         .preferredBackend = kBackend,
-         .surfaceIntent = kSurfaceIntent});
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext({
+        .windowTitle = "Forward BC5 normal sampling",
+        .width = 128,
+        .height = 128,
+        .validationPolicy = duct::rhi::ValidationPolicy::Required,
+        .preferredBackend = kBackend,
+        .surfaceIntent = kSurfaceIntent,
+        .indexedTable = duct::rhi::IndexedTableReservation{},
+    });
     ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
     validation.Arm(*setup.context.device, kBackend);
     std::vector<std::byte> rgba;

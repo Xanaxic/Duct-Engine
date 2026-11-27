@@ -43,6 +43,10 @@ struct VertexInput {
     [[vk::location(3)]]
 #endif
     float4 color : COLOR0;
+#ifdef __spirv__
+    [[vk::location(4)]]
+#endif
+    uint materialSelector : TEXCOORD3;
 #endif
 };
 
@@ -70,6 +74,7 @@ MotionVertex main(VertexInput input) {
     result.uv0 = input.uv0;
     result.uv1 = input.uv1;
     result.alpha = input.color.a;
+    result.materialSelector = input.materialSelector;
 #endif
     return result;
 }

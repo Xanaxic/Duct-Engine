@@ -83,13 +83,15 @@ auto ValidateBindlessTier(D3D12_RESOURCE_BINDING_TIER tier, const char* tableRol
 
 DescriptorStorage::DescriptorStorage(DescriptorStorageBudget budget, HeapState viewHeap,
                                      HeapState samplerHeap)
-    : budget_(budget), viewHeap_(std::move(viewHeap)), samplerHeap_(std::move(samplerHeap)) {}
+    : budget_(budget), viewHeap_(std::move(viewHeap)), samplerHeap_(std::move(samplerHeap)),
+      indexedVersions_(budget.indexedVersions) {}
 
 auto DescriptorStorage::CreateHeap(ID3D12Device& device, DescriptorHeapKind kind,
-                                   std::uint32_t capacity) -> Result<HeapState> {
+                                   std::uint32_t capacity, std::uint32_t indexed)
+    -> Result<HeapState> {
     D3D12_DESCRIPTOR_HEAP_DESC desc{};
     desc.Type = HeapType(kind);
-    desc.NumDescriptors = capacity;
+    desc.NumDescriptors = capacity + indexed;
     desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap;
@@ -114,15 +116,59 @@ auto DescriptorStorage::Create(ID3D12Device& device, DescriptorStorageBudget bud
     -> Result<DescriptorStorage> {
     DUCT_TRY(ValidateBudget(budget));
 
-    auto viewHeapResult = CreateHeap(device, DescriptorHeapKind::View, budget.viewDescriptors);
+    const auto viewReserved =
+        (std::uint64_t{1} + budget.indexedTable.sampledTextures) * budget.indexedVersions;
+    const auto samplerReserved =
+        std::uint64_t{budget.indexedTable.samplers} * budget.indexedVersions;
+    if (viewReserved + budget.viewDescriptors >
+            D3D12_MAX_SHADER_VISIBLE_DESCRIPTOR_HEAP_SIZE_TIER_2 ||
+        samplerReserved + budget.samplerDescriptors > D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE) {
+        return Result<DescriptorStorage>::Err(
+            ErrorCode::InvalidData, "D3D12 shader-visible descriptor heap exceeds its limit",
+            ErrorSubsystem::Rendering);
+    }
+    auto viewHeapResult = CreateHeap(device, DescriptorHeapKind::View, budget.viewDescriptors,
+                                     static_cast<std::uint32_t>(viewReserved));
     if (viewHeapResult.IsErr()) {
         return Result<DescriptorStorage>::Err(std::move(viewHeapResult).TakeError());
     }
 
-    return CreateHeap(device, DescriptorHeapKind::Sampler, budget.samplerDescriptors)
+    return CreateHeap(device, DescriptorHeapKind::Sampler, budget.samplerDescriptors,
+                      static_cast<std::uint32_t>(samplerReserved))
         .Map([&](auto heap) {
             return DescriptorStorage(budget, std::move(viewHeapResult).Unwrap(), std::move(heap));
         });
+}
+
+auto DescriptorStorage::ClaimIndexedVersion(std::uint32_t version) -> Result<void> {
+    if (version >= indexedVersions_.size() || indexedVersions_[version].live ||
+        indexedVersions_[version].retirement > completedFence_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 indexed descriptor version is unavailable",
+                                 ErrorSubsystem::Rendering);
+    }
+    indexedVersions_[version].live = true;
+    return Result<void>::Ok();
+}
+
+void DescriptorStorage::ReleaseIndexedVersion(std::uint32_t version, std::uint64_t fence) noexcept {
+    indexedVersions_[version] = {.retirement = fence, .live = false};
+}
+
+auto DescriptorStorage::IndexedDescriptor(DescriptorHeapKind kind, std::uint32_t version,
+                                          std::uint32_t element) const noexcept
+    -> DescriptorAllocation {
+    const auto& heap = Heap(kind);
+    const std::uint32_t width = kind == DescriptorHeapKind::View
+                                    ? 1 + budget_.indexedTable.sampledTextures
+                                    : budget_.indexedTable.samplers;
+    const auto index = static_cast<std::uint32_t>(heap.slots.size()) + width * version + element;
+    const auto offset = std::uint64_t{heap.descriptorSize} * index;
+    auto cpu = heap.heap->GetCPUDescriptorHandleForHeapStart();
+    auto gpu = heap.heap->GetGPUDescriptorHandleForHeapStart();
+    cpu.ptr += static_cast<SIZE_T>(offset);
+    gpu.ptr += offset;
+    return {.kind = kind, .index = index, .cpu = cpu, .gpu = gpu};
 }
 
 auto DescriptorStorage::Allocate(DescriptorHeapKind kind) -> Result<DescriptorAllocation> {
@@ -387,6 +433,11 @@ auto DescriptorStorage::CaptureDescriptorHeapDiagnostics() const noexcept
         .supported = true,
         .viewDescriptors = captureHeap(DescriptorHeapKind::View),
         .samplerDescriptors = captureHeap(DescriptorHeapKind::Sampler),
+        .indexedViewReservation =
+            budget_.indexedVersions * (1 + budget_.indexedTable.sampledTextures),
+        .indexedSamplerReservation = budget_.indexedVersions * budget_.indexedTable.samplers,
+        .nativeViewCapacity = viewHeap_.heap->GetDesc().NumDescriptors,
+        .nativeSamplerCapacity = samplerHeap_.heap->GetDesc().NumDescriptors,
     };
 }
 

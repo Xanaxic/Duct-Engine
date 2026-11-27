@@ -8,6 +8,7 @@
 #include "engine/core/error/result_macros.h"
 
 #include <algorithm>
+#include <bit>
 #include <limits>
 #include <string>
 #include <utility>
@@ -26,6 +27,8 @@ namespace {
         return DXGI_FORMAT_R32G32B32_FLOAT;
     case VertexFormat::Float32x4:
         return DXGI_FORMAT_R32G32B32A32_FLOAT;
+    case VertexFormat::UInt32:
+        return DXGI_FORMAT_R32_UINT;
     case VertexFormat::Undefined:
         break;
     }
@@ -254,11 +257,14 @@ namespace {
 }
 
 [[nodiscard]] auto FindInputParameter(const ShaderReflection& reflection,
-                                      std::uint32_t registerIndex)
+                                      const VertexAttributeDesc& attribute)
     -> const ShaderReflection::InputParameter* {
     const auto it = std::find_if(
-        reflection.inputs.begin(), reflection.inputs.end(), [registerIndex](auto& input) {
-            return !input.isSystemValue && input.registerIndex == registerIndex;
+        reflection.inputs.begin(), reflection.inputs.end(), [&attribute](const auto& input) {
+            return !input.isSystemValue &&
+                   (attribute.semanticName ? input.semanticName == attribute.semanticName &&
+                                                 input.semanticIndex == attribute.semanticIndex
+                                           : input.registerIndex == attribute.location);
         });
     return it == reflection.inputs.end() ? nullptr : &(*it);
 }
@@ -267,7 +273,7 @@ namespace {
                                     const ShaderReflection& vertexReflection)
     -> Result<std::vector<D3D12_INPUT_ELEMENT_DESC>> {
     std::vector<D3D12_INPUT_ELEMENT_DESC> elements;
-    std::vector<std::uint32_t> usedLocations;
+    std::vector<const ShaderReflection::InputParameter*> matchedInputs;
 
     for (const VertexBufferLayoutDesc& vertexBuffer : vertexBuffers) {
         auto validation = Validate(vertexBuffer);
@@ -282,22 +288,27 @@ namespace {
         }
 
         for (const VertexAttributeDesc& attribute : vertexBuffer.attributes) {
-            if (std::find(usedLocations.begin(), usedLocations.end(), attribute.location) !=
-                usedLocations.end()) {
-                return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
-                    ErrorCode::InvalidData,
-                    "D3D12 vertex attribute location appears in more than one buffer",
-                    duct::ErrorSubsystem::Rendering);
-            }
-            usedLocations.push_back(attribute.location);
-
             const ShaderReflection::InputParameter* input =
-                FindInputParameter(vertexReflection, attribute.location);
+                FindInputParameter(vertexReflection, attribute);
             if (input == nullptr || input->semanticName.empty()) {
                 return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
                     ErrorCode::InvalidData,
-                    "D3D12 vertex attribute has no matching shader input register",
+                    "D3D12 vertex attribute has no matching shader input semantic or register",
                     duct::ErrorSubsystem::Rendering);
+            }
+            if (std::ranges::find(matchedInputs, input) != matchedInputs.end()) {
+                return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
+                    ErrorCode::InvalidData, "D3D12 shader input appears in more than one attribute",
+                    ErrorSubsystem::Rendering);
+            }
+            matchedInputs.push_back(input);
+            if (attribute.format == VertexFormat::UInt32 &&
+                (input->componentType != D3D_REGISTER_COMPONENT_UINT32 ||
+                 std::popcount(input->mask) != 1)) {
+                return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 UInt32 vertex input must be one unsigned component",
+                    ErrorSubsystem::Rendering);
             }
 
             const DXGI_FORMAT format = ToDxgiVertexFormat(attribute.format);
@@ -325,8 +336,7 @@ namespace {
         if (input.isSystemValue) {
             continue;
         }
-        if (std::find(usedLocations.begin(), usedLocations.end(), input.registerIndex) !=
-            usedLocations.end()) {
+        if (std::ranges::find(matchedInputs, &input) != matchedInputs.end()) {
             continue;
         }
 

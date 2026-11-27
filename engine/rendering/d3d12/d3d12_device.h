@@ -140,6 +140,10 @@ class Device final : public rhi::Device {
     void DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept override;
     [[nodiscard]] auto AllocateBindGroup(BindGroupLayoutHandle layout)
         -> Result<BindGroupHandle> override;
+    [[nodiscard]] auto AllocateIndexedBindGroup(BindGroupLayoutHandle layout, std::uint32_t version)
+        -> Result<BindGroupHandle> override;
+    [[nodiscard]] auto SetIndexedBindGroupPublished(BindGroupHandle group, bool published)
+        -> Result<void> override;
     void FreeBindGroup(BindGroupHandle set) noexcept override;
     [[nodiscard]] auto UpdateBindGroup(std::span<const BindGroupWrite> writes)
         -> Result<void> override;

@@ -37,7 +37,10 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     case BindingType::ReadOnlyStorageBuffer:
     case BindingType::AccelerationStructure:
     case BindingType::CombinedImageSampler:
+    case BindingType::SampledTexture:
         return D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    case BindingType::Sampler:
+        return D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
     }
     ::duct::Fatal("RootSignature", "unknown descriptor binding type");
 }
@@ -65,8 +68,9 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     case ShaderResourceKind::ConstantBuffer:
         return Result<BindingType>::Ok(BindingType::UniformBuffer);
     case ShaderResourceKind::TextureSrv:
+        return Result<BindingType>::Ok(BindingType::SampledTexture);
     case ShaderResourceKind::Sampler:
-        return Result<BindingType>::Ok(BindingType::CombinedImageSampler);
+        return Result<BindingType>::Ok(BindingType::Sampler);
     }
     return Result<BindingType>::Err(ErrorCode::InvalidData,
                                     "D3D12 reflection contains an unknown resource kind",
@@ -147,7 +151,10 @@ ValidateReflectionAgainstLayouts(std::span<const BindGroupLayoutDesc> layouts,
         if (expectedType.IsErr()) {
             return Result<void>::Err(std::move(expectedType).TakeError());
         }
-        if (entry->type != expectedType.Unwrap()) {
+        const auto type = expectedType.Unwrap();
+        const bool combined = entry->type == BindingType::CombinedImageSampler &&
+                              (type == BindingType::Sampler || type == BindingType::SampledTexture);
+        if (entry->type != type && !combined) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "D3D12 reflection resource type does not match RHI bind group layout",
@@ -195,7 +202,15 @@ void AppendRootConstant(RootSignaturePlan& plan, std::uint32_t registerSpace,
         std::uint32_t offset = 0;
         for (const auto& entry : table.bindings) {
             const auto kind = ToDescriptorRangeType(entry.type, table.sampler);
-            if (!native.empty() && native.back().RangeType == kind &&
+            const bool indexed = table.mode == DescriptorLayoutMode::Indexed;
+            auto flags = kind == D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER
+                             ? D3D12_DESCRIPTOR_RANGE_FLAG_NONE
+                         : kind == D3D12_DESCRIPTOR_RANGE_TYPE_UAV
+                             ? D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE
+                             : D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
+            if (indexed)
+                flags |= D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE;
+            if (!indexed && !native.empty() && native.back().RangeType == kind &&
                 entry.binding - native.back().BaseShaderRegister == native.back().NumDescriptors) {
                 native.back().NumDescriptors += entry.count;
             } else {
@@ -204,11 +219,7 @@ void AppendRootConstant(RootSignaturePlan& plan, std::uint32_t registerSpace,
                     .NumDescriptors = entry.count,
                     .BaseShaderRegister = entry.binding,
                     .RegisterSpace = rootTable.groupIndex,
-                    .Flags = kind == D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER
-                                 ? D3D12_DESCRIPTOR_RANGE_FLAG_NONE
-                             : kind == D3D12_DESCRIPTOR_RANGE_TYPE_UAV
-                                 ? D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE
-                                 : D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE,
+                    .Flags = flags,
                     .OffsetInDescriptorsFromTableStart = offset,
                 });
             }
@@ -265,13 +276,14 @@ auto BuildBindGroupTablePlan(const BindGroupLayoutDesc& desc)
     std::ranges::sort(ordered, {}, &BindGroupLayoutEntry::binding);
     for (const auto& entry : ordered) {
         for (bool sampler : {false, true}) {
-            if (sampler && entry.type != BindingType::CombinedImageSampler)
+            if (entry.type != BindingType::CombinedImageSampler &&
+                sampler != (entry.type == BindingType::Sampler))
                 continue;
             auto table = std::ranges::find_if(*plan, [&](const auto& candidate) {
                 return candidate.stages == entry.stages && candidate.sampler == sampler;
             });
             if (table == plan->end()) {
-                plan->push_back({.stages = entry.stages, .sampler = sampler});
+                plan->push_back({.stages = entry.stages, .sampler = sampler, .mode = desc.mode});
                 table = std::prev(plan->end());
             }
             if (entry.count >
@@ -401,10 +413,22 @@ auto ValidateRootSignatureCompatibility(const RootSignaturePlan& plan,
             }
             continue;
         }
-        if (entry->count != resource.count || entry->type != type) {
+        const bool combined = entry->type == BindingType::CombinedImageSampler &&
+                              (type == BindingType::Sampler || type == BindingType::SampledTexture);
+        if (entry->count != resource.count || (entry->type != type && !combined)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "D3D12 root signature descriptor type or count mismatch",
                                      duct::ErrorSubsystem::Rendering);
+        }
+        if (entry->sampledView == SampledViewClass::Float2D &&
+            (resource.dimension != D3D_SRV_DIMENSION_TEXTURE2D ||
+             (resource.returnType != D3D_RETURN_TYPE_FLOAT &&
+              resource.returnType != D3D_RETURN_TYPE_UNORM &&
+              resource.returnType != D3D_RETURN_TYPE_SNORM))) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "D3D12 Float2D table requires float-sampled Texture2D reflection",
+                ErrorSubsystem::Rendering);
         }
         if (!HasAllFlags(entry->stages, resource.stages)) {
             return Result<void>::Err(ErrorCode::InvalidData,

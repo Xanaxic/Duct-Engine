@@ -439,3 +439,83 @@ def test_shadow_depth_manifest_requires_dxil_to_mirror_spirv_source(tmp_path):
                                                      "compiled/other.vert.dxil"))
     validator.ValidateShaderPackageManifest(tmp_path, issues)
     assert len(issues) == 1 and "must mirror one HLSL source" in issues[0]
+
+
+def test_indexed_reflection_checks_the_descriptor_access_chain_not_just_the_decoration():
+    validator = load_validator_module()
+    spirv = """
+    OpDecorate %MaterialRecords DescriptorSet 1
+    OpDecorate %MaterialRecords Binding 0
+    OpDecorate %MaterialTextures DescriptorSet 1
+    OpDecorate %MaterialTextures Binding 1
+    OpDecorate %MaterialSamplers DescriptorSet 1
+    OpDecorate %MaterialSamplers Binding 2
+    OpDecorate %records ArrayStride 272
+    OpMemberDecorate %buffer 0 NonWritable
+    OpMemberDecorate %row 0 Offset 0
+    OpMemberDecorate %row 1 Offset 16
+    OpMemberDecorate %row 2 Offset 32
+    OpMemberDecorate %row 3 Offset 48
+    OpMemberDecorate %row 4 Offset 64
+    OpMemberDecorate %row 5 Offset 224
+    OpMemberDecorate %row 6 Offset 240
+    OpMemberDecorate %row 7 Offset 256
+    OpDecorate %textureIndex NonUniform
+    OpDecorate %samplerIndex NonUniform
+    %float = OpTypeFloat 32
+    %image = OpTypeImage %float 2D 2 0 0 1 Unknown
+    %sampler = OpTypeSampler
+    %row = OpTypeStruct %v4f %v4f %v4f %v4f %uv %v4u %v4u %v4u
+    %records = OpTypeRuntimeArray %row
+    %buffer = OpTypeStruct %records
+    %bufferPointer = OpTypePointer StorageBuffer %buffer
+    %nImages = OpConstant %uint 4096
+    %nSamplers = OpConstant %uint 256
+    %images = OpTypeArray %image %nImages
+    %samplers = OpTypeArray %sampler %nSamplers
+    %imagesPointer = OpTypePointer UniformConstant %images
+    %samplersPointer = OpTypePointer UniformConstant %samplers
+    %MaterialRecords = OpVariable %bufferPointer StorageBuffer
+    %MaterialTextures = OpVariable %imagesPointer UniformConstant
+    %MaterialSamplers = OpVariable %samplersPointer UniformConstant
+    %ip = OpAccessChain %imagePointer %MaterialTextures %textureIndex
+    %sp = OpAccessChain %samplerPointer %MaterialSamplers %samplerIndex
+    %i = OpLoad %image %ip
+    %s = OpLoad %sampler %sp
+    OpKill
+    """
+    assert validator.ValidateIndexedMaterialSpirv(spirv) == []
+    for source, replacement, message in (
+        ("%MaterialSamplers %samplerIndex", "%MaterialSamplers %other", "NonUniform access chain"),
+        ("StorageBuffer %buffer", "Uniform %buffer", "read-only with 272-byte"),
+        ("OpTypeImage %float 2D 2 0 0", "OpTypeImage %float 2D 2 1 0", "typed SPIR-V array"),
+        ("OpConstant %uint 4096", "OpConstant %uint 4095", "typed SPIR-V array"),
+        ("OpKill", "OpDemoteToHelperInvocation", "not helper demotion"),
+    ):
+        issues = validator.ValidateIndexedMaterialSpirv(spirv.replace(source, replacement))
+        assert any(message in issue for issue in issues)
+
+
+def test_indexed_dxil_requires_nonuniform_handles_for_both_reflected_ranges():
+    validator = load_validator_module()
+    dxil = """
+; MaterialRecords texture struct r/o T0 t0,space1 1
+; MaterialTextures texture f32 2d T1 t1,space1 4096
+; MaterialSamplers sampler NA NA S0 s2,space1 256
+%t = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 0, i32 1, i32 %ti, i1 true)
+%s = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 3, i32 0, i32 %si, i1 true)
+; baseColorFactor; ; Offset: 0
+; emissiveAndNormalScale; ; Offset: 16
+; metallicRoughnessPadding; ; Offset: 32
+; alphaParams; ; Offset: 48
+; uvRows[10]; ; Offset: 64
+; textures0123; ; Offset: 224
+; texture4Samplers012; ; Offset: 240
+; samplers34Padding; ; Offset: 256
+; } $Element; ; Offset: 0 Size: 272
+"""
+    assert validator.ValidateIndexedMaterialDxil(dxil) == []
+    assert validator.ValidateIndexedMaterialDxil(dxil.replace("%si, i1 true", "%si, i1 false")) == [
+        "MaterialSamplers must be loaded through a nonuniform DXIL handle"]
+    assert validator.ValidateIndexedMaterialDxil(dxil.replace("t1,space1", "t1,space0")) == [
+        "MaterialTextures must be t1,space1 with 4096 typed DXIL descriptors"]

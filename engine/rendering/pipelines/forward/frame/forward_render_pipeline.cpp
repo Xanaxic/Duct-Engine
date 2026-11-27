@@ -129,6 +129,39 @@ constexpr std::uint32_t kRequiredBindGroups = 3;
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateForwardMaterialTable(const rhi::FeatureProfile& profile,
+                                                std::uint32_t versions) -> Result<void> {
+    const auto fail = [&](const char* requirement, std::uint64_t required,
+                          std::uint64_t available) {
+        const auto* backend = profile.backend == rhi::Backend::D3D12 ? "D3D12" : "Vulkan";
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            std::string("Forward requires indexed material descriptors: backend=") + backend +
+                ", requirement=" + requirement + ", required=" + std::to_string(required) +
+                ", available=" + std::to_string(available),
+            ErrorSubsystem::Rendering);
+    };
+    const auto& limits = profile.limits;
+    const rhi::IndexedTableReservation abi;
+    if (!profile.supportsIndexedMaterialTable) {
+        const auto& reason = profile.indexedTableFailure;
+        return reason.requirement ? fail(reason.requirement, reason.required, reason.available)
+                                  : fail("supportsIndexedMaterialTable", 1, 0);
+    }
+    if (versions == 0 || limits.indexedTableVersions < versions)
+        return fail("indexedTableVersions", std::max(1U, versions), limits.indexedTableVersions);
+    if (limits.maxIndexedFragmentSampledTextures < abi.sampledTextures)
+        return fail("maxIndexedFragmentSampledTextures", abi.sampledTextures,
+                    limits.maxIndexedFragmentSampledTextures);
+    if (limits.maxIndexedFragmentSamplers < abi.samplers)
+        return fail("maxIndexedFragmentSamplers", abi.samplers, limits.maxIndexedFragmentSamplers);
+    if (limits.maxIndexedFragmentReadOnlyBuffers == 0)
+        return fail("maxIndexedFragmentReadOnlyBuffers", 1, 0);
+    if (limits.maxStorageBufferRange < abi.storageBufferBytes)
+        return fail("maxStorageBufferRange", abi.storageBufferBytes, limits.maxStorageBufferRange);
+    return Result<void>::Ok();
+}
+
 } // namespace
 
 PipelineAssemblyServices::PipelineAssemblyServices(PipelineCreateDesc desc) noexcept
@@ -148,6 +181,8 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
     if (validation.IsErr()) {
         return Result<std::unique_ptr<PipelineInstance>>::Err(std::move(validation).TakeError());
     }
+    const auto& profile = desc.device.rhiDevice->GetFeatureProfile();
+    DUCT_TRY(ValidateForwardMaterialTable(profile, profile.limits.indexedTableVersions));
 
     auto instance = std::unique_ptr<PipelineInstance>(new PipelineInstance());
     instance->device_ = desc.device;
@@ -175,6 +210,10 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
     }
 
     const rhi::Backend backend = rhiDevice.GetBackend();
+    using gpu_runtime::MaterialRowHandle;
+    DUCT_TRY_ASSIGN(instance->indexedMaterialLayout_,
+                    desc.device.gpuRuntime->EnsureIndexedMaterialTable(
+                        MaterialRowHandle::kStride, MaterialRowHandle::kCapacity));
     shader::VariantKey sceneKey{
         .shader = shader::Id{"scene_renderer.forward"},
         .variant = "standard_pbr",
@@ -294,7 +333,8 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
         instance->materialBindings_->WireframeFrameLayout(),
         instance->materialBindings_->MaterialLayout(), instance->environment_->Layout(),
         instance->targetConfig_.sceneColorFormat, instance->targetConfig_.sceneDepthFormat,
-        sceneLayout.pushConstants, *instance->localShaderLibrary_);
+        sceneLayout.pushConstants, *instance->localShaderLibrary_, instance->indexedMaterialLayout_,
+        desc.device.gpuRuntime->IndexedSelectorBuffer());
     if (geometry.IsErr()) {
         return failError(std::move(geometry).TakeError());
     }
@@ -524,6 +564,56 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
         .failedPresentationTargets = context.failedPresentationTargets,
     };
     auto build = Result<void>::Ok();
+    indexedMaterialRecords_ = frame_graph::kInvalidResourceHandle;
+    const auto usesMaterial = [](const auto* view) {
+        return !view->draws.alphaTest.empty() ||
+               std::ranges::any_of(view->draws.shadowCasters,
+                                   [](const auto& draw) { return draw.indexedMaterial.IsValid(); });
+    };
+    if (std::ranges::any_of(activeViews_, usesMaterial)) {
+        if (!frameResource_)
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Indexed material graph requires the active RHI frame context",
+                                     ErrorSubsystem::Rendering);
+        DUCT_TRY_ASSIGN(const auto buffers,
+                        device_.gpuRuntime->GetIndexedVersionBuffers(*frameResource_));
+        auto& builder = context.frameGraph.GetBuilder();
+        using namespace frame_graph;
+        indexedMaterialRecords_ = builder.ImportBuffer(
+            "SceneMaterialRecords", buffers.records,
+            {.sizeBytes = buffers.bytes,
+             .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::TransferDst,
+             .initialState = buffers.recordsInitialized ? rhi::ResourceState::ShaderRead
+                                                        : rhi::ResourceState::Common,
+             .importedOwnership = ImportedResourceOwnership::ExternalOwner,
+             .lifetime = FrameResourceLifetime::ImportedPersistent});
+        if (buffers.hasDirtyRows) {
+            const auto staging =
+                builder.ImportBuffer("SceneMaterialUpload", buffers.staging,
+                                     {.sizeBytes = buffers.bytes,
+                                      .usage = rhi::BufferUsage::TransferSrc,
+                                      .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                                      .initialState = rhi::ResourceState::CopySrc,
+                                      .importedOwnership = ImportedResourceOwnership::ExternalOwner,
+                                      .lifetime = FrameResourceLifetime::ImportedPersistent});
+            DUCT_TRY(builder.BeginPass(
+                "upload_scene_materials", PassType::Copy,
+                [this](ExecuteContext& execute) -> Result<void> {
+                    if (!indexedMaterialLease_)
+                        return Result<void>::Err(
+                            ErrorCode::InvalidState,
+                            "Indexed material upload has no prepared frame version",
+                            ErrorSubsystem::Rendering);
+                    return device_.gpuRuntime->EncodeIndexedCopies(*indexedMaterialLease_,
+                                                                   execute.commandList);
+                },
+                {.displayName = "Indexed material rows"}));
+            DUCT_TRY(builder.Read(staging, rhi::ResourceState::CopySrc, FrameAccessStage::Transfer,
+                                  FrameQueueIntent::Graphics));
+            DUCT_TRY(builder.Write(indexedMaterialRecords_, rhi::ResourceState::CopyDst,
+                                   FrameAccessStage::Transfer, FrameQueueIntent::Graphics));
+        }
+    }
     frameDiagnostics_.objectMask = {};
     for (const auto& [id, world] : localShadowWorlds_)
         if (world->casterView || (world->capture && !world->plan.grants.empty()))
@@ -667,7 +757,10 @@ void PipelineInstance::Shutdown() {
     const bool deviceLost = device_.rhiDevice != nullptr && device_.rhiDevice->IsDeviceLost();
     if (device_.rhiDevice != nullptr && !deviceLost) {
         device_.rhiDevice->WaitIdle();
+        if (indexedMaterialLease_)
+            device_.gpuRuntime->CancelIndexedVersion(std::move(*indexedMaterialLease_));
     }
+    indexedMaterialLease_.reset();
     if (transientPool_.has_value()) {
         if (ledgerSink_.has_value() && device_.rhiDevice != nullptr && !deviceLost) {
             auto token = device_.rhiDevice->IssueCompletedRetirementToken(

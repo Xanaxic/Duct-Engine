@@ -507,6 +507,40 @@ TEST(D3D12DescriptorStorage, ExhaustionReportsHeapCapacityAndHighWater) {
     EXPECT_NE(message.find("highWater=1"), std::string::npos);
 }
 
+TEST(D3D12DescriptorStorage, IndexedMaterialVersionsReserveNativeHeapTailsOnly) {
+    auto device = CreateWarpDevice();
+    ASSERT_TRUE(device.IsOk()) << device.GetError().Message();
+    for (const auto versions : {2U, 4U}) {
+        auto made = DescriptorStorage::Create(*device.Unwrap().Get(),
+                                              DescriptorStorageBudget{.indexedVersions = versions});
+        ASSERT_TRUE(made.IsOk()) << made.GetError().Message();
+        auto& storage = made.Unwrap();
+        const auto counters = storage.CaptureDescriptorHeapDiagnostics();
+        EXPECT_EQ(counters.viewDescriptors.capacity, 4096U);
+        EXPECT_EQ(counters.samplerDescriptors.capacity, 1024U);
+        EXPECT_EQ(counters.indexedViewReservation, 4097U * versions);
+        EXPECT_EQ(counters.indexedSamplerReservation, 256U * versions);
+        EXPECT_EQ(counters.nativeViewCapacity, 4096U + 4097U * versions);
+        EXPECT_EQ(counters.nativeSamplerCapacity, 1024U + 256U * versions);
+        EXPECT_TRUE(storage.ClaimIndexedVersion(versions).IsErr());
+        ASSERT_TRUE(storage.ClaimIndexedVersion(versions - 1).IsOk());
+        EXPECT_TRUE(storage.ClaimIndexedVersion(versions - 1).IsErr());
+        EXPECT_EQ(storage.IndexedDescriptor(DescriptorHeapKind::View, versions - 1, 4096).index,
+                  counters.nativeViewCapacity - 1);
+        EXPECT_EQ(storage.IndexedDescriptor(DescriptorHeapKind::Sampler, versions - 1, 255).index,
+                  counters.nativeSamplerCapacity - 1);
+        storage.ReleaseIndexedVersion(versions - 1, 7);
+        storage.ReleaseCompleted(6);
+        EXPECT_TRUE(storage.ClaimIndexedVersion(versions - 1).IsErr());
+        storage.ReleaseCompleted(7);
+        EXPECT_TRUE(storage.ClaimIndexedVersion(versions - 1).IsOk());
+    }
+    const auto tooMany = DescriptorStorage::Create(*device.Unwrap().Get(),
+                                                   DescriptorStorageBudget{.indexedVersions = 5});
+    ASSERT_TRUE(tooMany.IsErr());
+    EXPECT_EQ(tooMany.GetError().Code(), ErrorCode::InvalidData);
+}
+
 TEST(D3D12DescriptorStorage, DescriptorDiagnosticsReportCapacityLiveHighWaterAndFree) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {

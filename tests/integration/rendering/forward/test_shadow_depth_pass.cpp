@@ -1,5 +1,6 @@
 #include "engine/core/math/mat4.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "tests/shared/rendering/rhi_resource_test_context.h"
 
@@ -49,7 +50,15 @@ TEST_F(RhiResourceContract, DescriptorRegisterRangesUseSharedAdmissionAndNativeL
     }
 }
 
-TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWithoutColor) {
+class IndexedShadowDepth : public RhiResourceContract {
+  protected:
+    void SetUp() override {
+        RequireIndexedTable();
+        RhiResourceContract::SetUp();
+    }
+};
+
+TEST_F(IndexedShadowDepth, ClearsAndDrawsOpaqueAndMaskedGeometryWithoutColor) {
     constexpr std::uint32_t size = 16;
     const auto pitch = std::max<std::uint64_t>(
         size * sizeof(float), device_->GetFeatureProfile().limits.bufferCopyRowPitchAlignment);
@@ -85,9 +94,10 @@ TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWith
 
     auto library = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
-    const duct::shader::VariantKey key{
+    duct::shader::VariantKey key{
         .shader = {"scene_renderer.shadow_depth"}, .variant = "default", .entryPoint = {"main"}};
-    for (const auto stage : {duct::shader::Stage::Vertex, duct::shader::Stage::Fragment}) {
+    for (const auto stage : {duct::shader::Stage::Vertex, duct::shader::Stage::Vertex,
+                             duct::shader::Stage::Fragment}) {
         auto package = library.Unwrap().FindVariantStage(key, stage, device_->GetBackend());
         ASSERT_TRUE(package.IsOk()) << package.GetError().Message();
         const auto& data = package.Unwrap();
@@ -99,43 +109,64 @@ TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWith
                                                    .entryPoint = "main"});
         ASSERT_TRUE(module.IsOk()) << module.GetError().Message();
         shaders_.push_back(module.Unwrap());
+        key.variant = "masked";
     }
     const BindGroupLayoutEntry frameEntry{
         .binding = 0, .type = BindingType::UniformBuffer, .stages = ShaderStageMask::Vertex};
-    const std::array materialEntries{BindGroupLayoutEntry{.binding = 0,
-                                                          .type = BindingType::UniformBuffer,
-                                                          .stages = ShaderStageMask::Fragment},
-                                     BindGroupLayoutEntry{.binding = 1,
-                                                          .type = BindingType::CombinedImageSampler,
-                                                          .stages = ShaderStageMask::Fragment}};
-    for (const auto entries :
-         {std::span{&frameEntry, 1}, std::span<const BindGroupLayoutEntry>{materialEntries}}) {
-        auto layout = device_->CreateBindGroupLayout({.bindings = entries});
-        ASSERT_TRUE(layout.IsOk());
-        bindGroupLayouts_.push_back(layout.Unwrap());
-    }
+    constexpr IndexedTableReservation abi{};
+    constexpr auto fragment = ShaderStageMask::Fragment;
+    const std::array materialEntries{
+        BindGroupLayoutEntry{0, BindingType::ReadOnlyStorageBuffer, fragment, 1},
+        BindGroupLayoutEntry{1, BindingType::SampledTexture, fragment, abi.sampledTextures,
+                             SampledViewClass::Float2D},
+        BindGroupLayoutEntry{2, BindingType::Sampler, fragment, abi.samplers}};
+    auto frame = device_->CreateBindGroupLayout({.bindings = std::span{&frameEntry, 1}});
+    ASSERT_TRUE(frame.IsOk());
+    bindGroupLayouts_.push_back(frame.Unwrap());
+    auto indexed = device_->CreateBindGroupLayout(
+        {.bindings = materialEntries, .mode = DescriptorLayoutMode::Indexed});
+    ASSERT_TRUE(indexed.IsOk()) << indexed.GetError().Message();
+    bindGroupLayouts_.push_back(indexed.Unwrap());
     const PushConstantRange push{.stages = ShaderStageMask::Vertex, .size = 128};
     auto layout = device_->CreatePipelineLayout(
         {.bindGroupLayouts = bindGroupLayouts_, .pushConstantRanges = std::span{&push, 1}});
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     layouts_.push_back(layout.Unwrap());
-    auto group = device_->AllocateBindGroup(bindGroupLayouts_[1]);
+    auto group = device_->AllocateIndexedBindGroup(indexed.Unwrap(), 0);
     ASSERT_TRUE(group.IsOk());
     bindGroups_.push_back(group.Unwrap());
-    const auto uniformSize = std::max<std::uint64_t>(
-        224, device_->GetFeatureProfile().limits.dynamicUniformBufferOffsetAlignment);
-    const auto uniform = Buffer(
-        {.size = uniformSize, .usage = BufferUsage::Uniform, .memoryUsage = MemoryUsage::CpuToGpu});
+    const auto records = Buffer(
+        {.size = abi.storageBufferBytes, .usage = BufferUsage::Storage | BufferUsage::TransferDst});
+    constexpr auto rowFloats = IndexedTableReservation::kRecordStride / sizeof(float);
+    std::array<std::array<float, rowFloats>, 2> materials{};
+    for (std::size_t i = 0; i < materials.size(); ++i) {
+        auto& material = materials[i];
+        material[3] = i == 0 ? 0.25F : 0.75F;
+        material[12] = 0.5F;
+        material[16] = material[21] = 1.0F;
+    }
+    const auto rowStaging = Buffer({.size = sizeof(materials),
+                                    .usage = BufferUsage::TransferSrc,
+                                    .memoryUsage = MemoryUsage::CpuToGpu});
+    ASSERT_TRUE(device_->WriteBuffer(rowStaging, 0, std::as_bytes(std::span{materials})).IsOk());
     const std::array writes{
         BindGroupWrite{.bindGroup = group.Unwrap(),
                        .binding = 0,
-                       .type = BindingType::UniformBuffer,
-                       .buffer = {.buffer = uniform, .range = uniformSize}},
+                       .type = BindingType::ReadOnlyStorageBuffer,
+                       .buffer = {.buffer = records,
+                                  .range = abi.storageBufferBytes,
+                                  .stride = IndexedTableReservation::kRecordStride}},
         BindGroupWrite{.bindGroup = group.Unwrap(),
                        .binding = 1,
-                       .type = BindingType::CombinedImageSampler,
-                       .image = {.texture = albedo.Unwrap(), .sampler = sampler.Unwrap()}}};
+                       .type = BindingType::SampledTexture,
+                       .sampledTexture = {.texture = albedo.Unwrap()}},
+        BindGroupWrite{.bindGroup = group.Unwrap(),
+                       .binding = 2,
+                       .type = BindingType::Sampler,
+                       .sampler = {.sampler = sampler.Unwrap()}}};
     ASSERT_TRUE(device_->UpdateBindGroup(writes).IsOk());
+    ASSERT_TRUE(device_->SetIndexedBindGroupPublished(group.Unwrap(), true).IsOk());
+    EXPECT_TRUE(device_->UpdateBindGroup(std::span{&writes[1], 1}).IsErr());
     std::array<std::array<float, 18>, 3> vertices{};
     vertices[0][0] = -0.8F;
     vertices[0][1] = -0.8F;
@@ -159,6 +190,20 @@ TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWith
         VertexAttributeDesc{.location = 2, .format = VertexFormat::Float32x2, .offset = 48},
         VertexAttributeDesc{.location = 3, .format = VertexFormat::Float32x4, .offset = 56}};
     const VertexBufferLayoutDesc vertexLayout{.stride = 72, .attributes = attributes};
+    const VertexAttributeDesc selectorAttribute{.location = 4,
+                                                .format = VertexFormat::UInt32,
+                                                .semanticName = "TEXCOORD",
+                                                .semanticIndex = 3};
+    const std::array vertexLayouts{
+        vertexLayout, VertexBufferLayoutDesc{.binding = 2,
+                                             .stride = sizeof(std::uint32_t),
+                                             .attributes = std::span{&selectorAttribute, 1},
+                                             .stepMode = VertexStepMode::PerInstance}};
+    constexpr std::array selectors{0u, 1u};
+    const auto selector = Buffer({.size = sizeof(selectors),
+                                  .usage = BufferUsage::Vertex,
+                                  .memoryUsage = MemoryUsage::CpuToGpu});
+    ASSERT_TRUE(device_->WriteBuffer(selector, 0, std::as_bytes(std::span{selectors})).IsOk());
     const auto readback = Buffer({.size = pitch * size,
                                   .usage = BufferUsage::TransferDst,
                                   .memoryUsage = MemoryUsage::GpuToCpu});
@@ -173,6 +218,7 @@ TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWith
     textures_.push_back(output.Unwrap());
     const duct::shader::VariantKey sampleKey{
         .shader = {"ui.imgui"}, .variant = "default", .entryPoint = {"main"}};
+    ShaderHandle sampleVertexShader, sampleFragmentShader;
     for (auto stage : {duct::shader::Stage::Vertex, duct::shader::Stage::Fragment}) {
         auto package = library.Unwrap().FindVariantStage(sampleKey, stage, device_->GetBackend());
         ASSERT_TRUE(package.IsOk());
@@ -185,6 +231,8 @@ TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWith
                                                    .entryPoint = "main"});
         ASSERT_TRUE(module.IsOk());
         shaders_.push_back(module.Unwrap());
+        (stage == duct::shader::Stage::Vertex ? sampleVertexShader : sampleFragmentShader) =
+            module.Unwrap();
     }
     const BindGroupLayoutEntry sampleEntry{.binding = 0,
                                            .type = BindingType::CombinedImageSampler,
@@ -227,8 +275,8 @@ TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWith
     const VertexBufferLayoutDesc sampleVertexLayout{.stride = sizeof(SampleVertex),
                                                     .attributes = sampleAttributes};
     auto samplePipeline =
-        device_->CreateGraphicsPipeline({.vertexShader = shaders_[2],
-                                         .fragmentShader = shaders_[3],
+        device_->CreateGraphicsPipeline({.vertexShader = sampleVertexShader,
+                                         .fragmentShader = sampleFragmentShader,
                                          .pipelineLayout = sampleLayout.Unwrap(),
                                          .colorAttachmentFormat = Format::R8G8B8A8_UNorm,
                                          .vertexBuffers = std::span{&sampleVertexLayout, 1}});
@@ -237,17 +285,12 @@ TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWith
 
     for (int mode = 0; mode < 3; ++mode) {
         SCOPED_TRACE(mode); // Opaque, discarded MASK, covered MASK.
-        std::array<float, 56> material{};
-        material[3] = mode == 1 ? 0.25F : 0.75F;
-        material[12] = 0.5F;
-        material[16] = material[21] = 1.0F;
-        ASSERT_TRUE(device_->WriteBuffer(uniform, 0, std::as_bytes(std::span{material})).IsOk());
         GraphicsPipelineDesc desc;
-        desc.vertexShader = shaders_[0];
+        desc.vertexShader = shaders_[mode == 0 ? 0 : 1];
         if (mode != 0)
-            desc.fragmentShader = shaders_[1];
+            desc.fragmentShader = shaders_[2];
         desc.pipelineLayout = layout.Unwrap();
-        desc.vertexBuffers = std::span{&vertexLayout, 1};
+        desc.vertexBuffers = std::span{vertexLayouts}.first(mode == 0 ? 1 : 2);
         desc.depthStencil = {.depthTestEnable = true,
                              .depthWriteEnable = true,
                              .depthCompareOp = CompareOp::Less,
@@ -257,6 +300,18 @@ TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWith
         pipelines_.push_back(pipeline.Unwrap());
         auto* commands = BeginCommands();
         ASSERT_NE(commands, nullptr);
+        if (mode == 0) {
+            ResourceBarrierDesc transition{.kind = ResourceBarrierKind::Buffer,
+                                           .buffer = records,
+                                           .before = ResourceState::Common,
+                                           .after = ResourceState::CopyDst};
+            ASSERT_TRUE(commands->TransitionResources({&transition, 1}).IsOk());
+            ASSERT_TRUE(
+                commands->CopyBufferRegion(rowStaging, 0, records, 0, sizeof(materials)).IsOk());
+            transition.before = ResourceState::CopyDst;
+            transition.after = ResourceState::ShaderRead;
+            ASSERT_TRUE(commands->TransitionResources({&transition, 1}).IsOk());
+        }
         RenderingInfo info;
         info.hasColor = false;
         info.hasDepth = true;
@@ -270,7 +325,14 @@ TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWith
         ASSERT_TRUE(commands->SetViewport({.width = size, .height = size}).IsOk());
         ASSERT_TRUE(commands->SetScissor({.width = size, .height = size}).IsOk());
         ASSERT_TRUE(commands->SetPipeline(pipeline.Unwrap()).IsOk());
-        ASSERT_TRUE(commands->SetBindGroup(1, layout.Unwrap(), group.Unwrap()).IsOk());
+        if (mode != 0) {
+            ASSERT_TRUE(commands->SetBindGroup(1, layout.Unwrap(), group.Unwrap()).IsOk());
+            ASSERT_TRUE(commands
+                            ->SetVertexBufferAt(2, selector,
+                                                static_cast<std::uint64_t>(mode - 1) *
+                                                    sizeof(std::uint32_t))
+                            .IsOk());
+        }
         ASSERT_TRUE(commands->SetVertexBuffer(vertexBuffer).IsOk());
         const std::array matrices{duct::math::float4x4::Identity(),
                                   duct::math::float4x4::Identity()};
@@ -384,6 +446,208 @@ TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWith
         EXPECT_EQ(corner, 255);
         EXPECT_NEAR(center, mode == 1 ? 255 : 64, 1);
     }
+}
+
+TEST_F(IndexedShadowDepth, SamplesBothIndicesWithinAWaveAndReadsTwoSelectorsInOneIndexedDraw) {
+    using namespace duct::gpu_runtime;
+    constexpr unsigned size = 16;
+    constexpr unsigned capacity = MaterialRowHandle::kCapacity;
+    const auto copyPitch = device_->GetFeatureProfile().limits.bufferCopyRowPitchAlignment;
+    const auto pitch =
+        static_cast<std::uint32_t>(((size * 4 + copyPitch - 1) / copyPitch) * copyPitch);
+    auto made = Runtime::Create({.device = device_.get()});
+    ASSERT_TRUE(made.IsOk()) << made.GetError().Message();
+    auto& gpu = made.Unwrap();
+    const auto table = gpu.EnsureIndexedMaterialTable(MaterialRowHandle::kStride, capacity);
+    ASSERT_TRUE(table.IsOk()) << duct::FormatError(table.GetError());
+    const BindGroupLayoutEntry frameBinding{0, BindingType::UniformBuffer, ShaderStageMask::Vertex};
+    const auto frameLayout = device_->CreateBindGroupLayout({.bindings = {&frameBinding, 1}});
+    ASSERT_TRUE(frameLayout.IsOk()) << frameLayout.GetError().Message();
+    bindGroupLayouts_.push_back(frameLayout.Unwrap());
+    const std::array bindings{frameLayout.Unwrap(), table.Unwrap()};
+    const auto pipelineLayout = device_->CreatePipelineLayout({.bindGroupLayouts = bindings});
+    ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetError().Message();
+    layouts_.push_back(pipelineLayout.Unwrap());
+
+    const auto texUpload = Buffer(
+        {.size = pitch, .usage = BufferUsage::TransferSrc, .memoryUsage = MemoryUsage::CpuToGpu});
+    std::array<BindlessSlotHandle, 3> dependencies;
+    for (std::uint32_t i = 0; i < 2; ++i) {
+        const auto texture =
+            device_->CreateTexture({.width = 2,
+                                    .height = 1,
+                                    .format = Format::R8G8B8A8_UNorm,
+                                    .usage = TextureUsage::Sampled | TextureUsage::TransferDst});
+        ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+        textures_.push_back(texture.Unwrap());
+        std::vector<std::byte> source(pitch);
+        source[0] = i ? std::byte{64} : std::byte{0};
+        source[4] = i ? std::byte{191} : std::byte{255};
+        ASSERT_TRUE(device_->WriteBuffer(texUpload, 0, source).IsOk());
+        ASSERT_TRUE(
+            device_
+                ->CopyBufferToTexture(texUpload, texture.Unwrap(),
+                                      {.bufferRowLength = pitch / 4, .width = 2, .height = 1})
+                .IsOk());
+        const auto slot = gpu.AllocateBindlessSlot({.kind = BindlessResourceKind::SampledTexture});
+        ASSERT_TRUE(slot.IsOk()) << slot.GetError().Message();
+        dependencies[i] = slot.Unwrap();
+        ASSERT_TRUE(gpu.UpdateBindlessSlot(dependencies[i], {.texture = texture.Unwrap()}).IsOk());
+    }
+    const auto nearest = gpu.AcquireSampler({});
+    const auto linear =
+        gpu.AcquireSampler({.minFilter = FilterMode::Linear, .magFilter = FilterMode::Linear});
+    ASSERT_TRUE(nearest.IsOk()) << nearest.GetError().Message();
+    ASSERT_TRUE(linear.IsOk()) << linear.GetError().Message();
+    const auto samplerSlot = gpu.AllocateBindlessSlot({.kind = BindlessResourceKind::Sampler});
+    ASSERT_TRUE(samplerSlot.IsOk()) << samplerSlot.GetError().Message();
+    dependencies[2] = samplerSlot.Unwrap();
+    ASSERT_TRUE(gpu.UpdateSamplerPair(dependencies[2], nearest.Unwrap(), linear.Unwrap()).IsOk());
+
+    for (unsigned i = 0; i < capacity; ++i) {
+        const auto row = gpu.AllocateIndexedRow();
+        ASSERT_TRUE(row.IsOk()) << row.GetError().Message();
+        if (i != 0 && i != capacity - 1)
+            continue;
+        ASSERT_EQ(row.Unwrap().index, i);
+        std::array<std::uint32_t, MaterialRowHandle::kStride / sizeof(std::uint32_t)> words{};
+        const float green = i == 0 ? 0.25F : 0.75F;
+        std::memcpy(&words[1], &green, sizeof(green));
+        words[224 / 4] = dependencies[0].index;
+        words[228 / 4] = dependencies[1].index;
+        words[244 / 4] = dependencies[2].index;
+        ASSERT_TRUE(gpu.WriteIndexedRow(row.Unwrap(), std::as_bytes(std::span{words}), dependencies)
+                        .IsOk());
+    }
+
+    std::array<ShaderHandle, 2> programs{};
+    for (unsigned i = 0; i < programs.size(); ++i) {
+        const bool vk = device_->GetBackend() == Backend::Vulkan;
+        const auto path = std::filesystem::path(DUCT_RHI_SHADER_DIR) /
+                          (std::string("indexed_material_contract") + (i == 0 ? ".vert" : ".frag") +
+                           (vk ? ".spv" : ".dxil"));
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        ASSERT_TRUE(file.is_open()) << path;
+        const auto length = file.tellg();
+        ASSERT_GT(length, 0);
+        std::vector<std::byte> bytes(static_cast<std::size_t>(length));
+        file.seekg(0);
+        ASSERT_TRUE(file.read(reinterpret_cast<char*>(bytes.data()), length));
+        auto shader = device_->CreateShaderModule(
+            {.format = vk ? ShaderBytecodeFormat::Spirv : ShaderBytecodeFormat::Dxil,
+             .stage = i == 0 ? ShaderStage::Vertex : ShaderStage::Fragment,
+             .bytecode = bytes});
+        ASSERT_TRUE(shader.IsOk()) << duct::FormatError(shader.GetError());
+        programs[i] = shader.Unwrap();
+        shaders_.push_back(programs[i]);
+    }
+    const VertexAttributeDesc selector{.location = 4,
+                                       .format = VertexFormat::UInt32,
+                                       .semanticName = "TEXCOORD",
+                                       .semanticIndex = 3};
+    const VertexBufferLayoutDesc input{.binding = 2,
+                                       .stride = sizeof(std::uint32_t),
+                                       .attributes = {&selector, 1},
+                                       .stepMode = VertexStepMode::PerInstance};
+    constexpr auto format = Format::R8G8B8A8_UNorm;
+    const auto pso = device_->CreateGraphicsPipeline({.vertexShader = programs[0],
+                                                      .fragmentShader = programs[1],
+                                                      .pipelineLayout = pipelineLayout.Unwrap(),
+                                                      .colorAttachmentFormat = format,
+                                                      .vertexBuffers = {&input, 1},
+                                                      .cullMode = CullMode::None});
+    ASSERT_TRUE(pso.IsOk()) << duct::FormatError(pso.GetError());
+    pipelines_.push_back(pso.Unwrap());
+
+    constexpr std::array indices{0u, 1u, 2u, 3u, 4u, 5u};
+    const auto indexBuffer = Buffer({.size = sizeof(indices),
+                                     .usage = BufferUsage::Index,
+                                     .memoryUsage = MemoryUsage::CpuToGpu});
+    ASSERT_TRUE(device_->WriteBuffer(indexBuffer, 0, std::as_bytes(std::span{indices})).IsOk());
+    const auto output =
+        device_->CreateTexture({.width = size,
+                                .height = size,
+                                .format = format,
+                                .usage = TextureUsage::ColorAttachment | TextureUsage::TransferSrc,
+                                .optimizedClearValue = TextureOptimizedClearValue{}});
+    ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
+    textures_.push_back(output.Unwrap());
+    const auto readback = Buffer({.size = std::uint64_t{pitch} * size,
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    std::vector<std::uint8_t> pixels(std::size_t{pitch} * size);
+    const auto pixel = [&](unsigned x, unsigned y, unsigned channel) {
+        return pixels[std::size_t{pitch} * y + 4 * x + channel];
+    };
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        auto* commands = BeginCommands();
+        ASSERT_NE(commands, nullptr);
+        const auto active = device_->GetFrameResourceContext();
+        ASSERT_TRUE(active.IsOk()) << active.GetError().Message();
+        const auto buffers = gpu.GetIndexedVersionBuffers(active.Unwrap());
+        ASSERT_TRUE(buffers.IsOk()) << buffers.GetError().Message();
+        auto lease = gpu.PrepareIndexedVersion(active.Unwrap());
+        ASSERT_TRUE(lease.IsOk()) << lease.GetError().Message();
+        ResourceBarrierDesc barrier{.kind = ResourceBarrierKind::Buffer,
+                                    .buffer = buffers.Unwrap().records,
+                                    .before = ResourceState::Common,
+                                    .after = ResourceState::CopyDst};
+        ASSERT_TRUE(commands->TransitionResources({&barrier, 1}).IsOk());
+        ASSERT_TRUE(gpu.EncodeIndexedCopies(lease.Unwrap(), *commands).IsOk());
+        barrier.before = ResourceState::CopyDst;
+        barrier.after = ResourceState::ShaderRead;
+        ASSERT_TRUE(commands->TransitionResources({&barrier, 1}).IsOk());
+        RenderingInfo info;
+        info.renderWidth = info.renderHeight = size;
+        info.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::Texture,
+                                       .texture = output.Unwrap()};
+        info.colorAttachment.format = format;
+        info.colorAttachment.finalState = ResourceState::CopySrc;
+        ASSERT_TRUE(commands->BeginRendering(info).IsOk());
+        ASSERT_TRUE(commands->SetViewport({.width = size, .height = size}).IsOk());
+        ASSERT_TRUE(commands->SetScissor({.width = size, .height = size}).IsOk());
+        ASSERT_TRUE(commands->SetPipeline(pso.Unwrap()).IsOk());
+        ASSERT_TRUE(
+            commands->SetBindGroup(1, pipelineLayout.Unwrap(), lease.Unwrap().Group()).IsOk());
+        ASSERT_TRUE(commands
+                        ->SetVertexBufferAt(
+                            2, gpu.IndexedSelectorBuffer(),
+                            mode == 0 ? 0 : std::uint64_t{capacity - 1} * sizeof(std::uint32_t))
+                        .IsOk());
+        ASSERT_TRUE(commands->SetIndexBuffer(indexBuffer).IsOk());
+        ASSERT_TRUE(commands->DrawIndexed(3, mode + 1, mode * 3).IsOk());
+        ASSERT_TRUE(commands->EndRendering().IsOk());
+        ASSERT_TRUE(commands->CopyTextureToBuffer(output.Unwrap(), readback, pitch).IsOk());
+        GpuProgressValue progress;
+        ASSERT_TRUE(SubmitAndWait(*commands, &progress));
+        ASSERT_TRUE(gpu.SubmitIndexedVersion(
+                           std::move(lease).Unwrap(),
+                           {.progress = progress, .frameSerial = active.Unwrap().frameSerial})
+                        .IsOk());
+        ASSERT_TRUE(
+            device_->ReadBuffer(readback, 0, std::as_writable_bytes(std::span{pixels})).IsOk());
+        if (mode == 0) {
+            constexpr int expected[2][2]{{0, 64}, {64, 96}};
+            unsigned mixedPixels = 0;
+            for (unsigned y = 1; y + 1 < size; ++y) {
+                for (unsigned x = 1; x + 1 < size; ++x) {
+                    EXPECT_NEAR(pixel(x, y, 0), expected[y & 1][x & 1], 1);
+                    EXPECT_NEAR(pixel(x, y, 1), 64, 1);
+                    EXPECT_EQ(pixel(x, y, 2), 0);
+                    mixedPixels += pixel(x, y, 3) == 255;
+                }
+            }
+            EXPECT_GT(mixedPixels, 0U);
+            RecordProperty("pixelsWithMixedTextureAndSamplerWave", mixedPixels);
+        } else {
+            EXPECT_NEAR(pixel(4, 8, 1), 191, 1);
+            EXPECT_EQ(pixel(4, 8, 2), 0);
+            EXPECT_NEAR(pixel(12, 8, 1), 64, 1);
+            EXPECT_EQ(pixel(12, 8, 2), 255);
+        }
+    }
+    EXPECT_EQ(gpu.CaptureLedgerSnapshot().indexedSelectorUploads, 1U);
+    EXPECT_EQ(gpu.CaptureLedgerSnapshot().indexedMaterialRowCopies, 4U);
 }
 
 TEST_F(RhiResourceContract, CsmGatherFiltersLogicalYDownWithPerTexelReceiverDepth) {

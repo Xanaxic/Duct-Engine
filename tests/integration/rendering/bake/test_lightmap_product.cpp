@@ -102,13 +102,16 @@ TEST(LightmapProductTiming, WarmBakeWithoutViewportReadback) {
         "DUCT_LIGHTMAP_TRACE_DIAGNOSTIC_NINE_PAGE_PAIRS");
     ASSERT_TRUE(roiPairs.IsOk()) << FormatError(roiPairs.GetError());
     ASSERT_FALSE(roiPairs.Unwrap() && !diagnostics.Unwrap());
-    auto setup = CreateGpuWindowTestContext({.windowTitle = "Lightmap bake timing",
-                                             .width = 64,
-                                             .height = 64,
-                                             .validationPolicy = ValidationPolicy::Disabled,
-                                             .preferredBackend = kResourceBackend,
-                                             .surfaceIntent = kResourceSurface,
-                                             .vsync = platform::VsyncMode::Off});
+    auto setup = CreateGpuWindowTestContext({
+        .windowTitle = "Lightmap bake timing",
+        .width = 64,
+        .height = 64,
+        .validationPolicy = ValidationPolicy::Disabled,
+        .preferredBackend = kResourceBackend,
+        .surfaceIntent = kResourceSurface,
+        .vsync = platform::VsyncMode::Off,
+        .indexedTable = duct::rhi::IndexedTableReservation{},
+    });
     ASSERT_EQ(setup.status, GpuWindowSetupStatus::Ready) << setup.message;
     auto& context = setup.context;
     ForwardGpuScene scene;

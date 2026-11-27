@@ -145,6 +145,7 @@ enum class VertexFormat : std::uint8_t {
     Float32x2,
     Float32x3,
     Float32x4,
+    UInt32 = 5,
 };
 
 enum class PrimitiveTopology : std::uint8_t {

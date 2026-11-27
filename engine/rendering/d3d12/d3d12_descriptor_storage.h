@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -31,6 +32,8 @@ enum class DescriptorHeapKind : std::uint8_t {
 struct DescriptorStorageBudget {
     std::uint32_t viewDescriptors = 4096;
     std::uint32_t samplerDescriptors = 1024;
+    std::uint32_t indexedVersions = 0;
+    IndexedTableReservation indexedTable{};
 };
 
 struct DescriptorAllocation {
@@ -68,6 +71,11 @@ class DescriptorStorage {
         -> Result<DescriptorStorage>;
 
     [[nodiscard]] auto Allocate(DescriptorHeapKind kind) -> Result<DescriptorAllocation>;
+    [[nodiscard]] auto ClaimIndexedVersion(std::uint32_t version) -> Result<void>;
+    void ReleaseIndexedVersion(std::uint32_t version, std::uint64_t fence) noexcept;
+    [[nodiscard]] auto IndexedDescriptor(DescriptorHeapKind kind, std::uint32_t version,
+                                         std::uint32_t element = 0) const noexcept
+        -> DescriptorAllocation;
     // Descriptor tables require contiguous heap entries. Each returned element retains its own
     // generation and retirement contract; a failed range allocation changes no slots.
     [[nodiscard]] auto AllocateRange(DescriptorHeapKind kind, std::uint32_t count)
@@ -126,7 +134,8 @@ class DescriptorStorage {
     DescriptorStorage(DescriptorStorageBudget budget, HeapState viewHeap, HeapState samplerHeap);
 
     [[nodiscard]] static auto CreateHeap(ID3D12Device& device, DescriptorHeapKind kind,
-                                         std::uint32_t capacity) -> Result<HeapState>;
+                                         std::uint32_t capacity, std::uint32_t indexed)
+        -> Result<HeapState>;
 
     [[nodiscard]] auto Heap(DescriptorHeapKind kind) noexcept -> HeapState&;
     [[nodiscard]] auto Heap(DescriptorHeapKind kind) const noexcept -> const HeapState&;
@@ -139,6 +148,11 @@ class DescriptorStorage {
     HeapState samplerHeap_;
     std::vector<std::shared_ptr<SamplerDescriptorTable>> samplerTables_;
     std::uint64_t completedFence_ = 0;
+    struct IndexedVersion {
+        std::uint64_t retirement = 0;
+        bool live = false;
+    };
+    std::vector<IndexedVersion> indexedVersions_;
 };
 
 } // namespace duct::rhi::d3d12

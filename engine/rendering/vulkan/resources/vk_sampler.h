@@ -29,14 +29,16 @@ class Sampler {
     // Accessors
     [[nodiscard]] VkSampler GetVkSampler() const noexcept { return sampler_; }
     [[nodiscard]] bool IsValid() const noexcept { return sampler_ != VK_NULL_HANDLE; }
+    [[nodiscard]] bool IsComparison() const noexcept { return comparison_; }
 
   private:
-    Sampler(VkDevice device, VkSampler sampler);
+    Sampler(VkDevice device, VkSampler sampler, bool comparison);
 
     void Destroy() noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkSampler sampler_ = VK_NULL_HANDLE;
+    bool comparison_ = false;
 };
 
 } // namespace duct::rhi::vulkan

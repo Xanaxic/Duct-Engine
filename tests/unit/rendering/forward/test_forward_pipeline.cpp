@@ -82,6 +82,7 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
                                              duct::resource::AssetRegistry& assets,
                                              duct::resource::Registry& resources)
     -> duct::render_pipeline_forward::DeviceServices {
+    device.EnableIndexedMaterials();
     return duct::render_pipeline_forward::DeviceServices{
         .rhiDevice = &device,
         .gpuRuntime = &gpuRuntime,
@@ -1531,6 +1532,23 @@ TEST(ForwardRenderPipeline, DomainOwnerCreateFailureAllowsSubsequentCreate) {
     ASSERT_TRUE(sourceResult.IsOk()) << std::string(sourceResult.GetError().Message());
     auto sceneSource = std::move(sourceResult).Unwrap();
     const auto deviceServices = MakeForwardDeviceServices(device, gpuRuntime, assets, resources);
+
+    const auto admitted = device.GetFeatureProfile().limits;
+    auto tooSmall = admitted;
+    --tooSmall.maxIndexedFragmentSampledTextures;
+    device.SetDeviceLimits(tooSmall);
+    const auto idleCalls = device.GetWaitIdleCount();
+    const auto insufficient =
+        CreateAllowNoEnvironmentPipeline(deviceServices, library, *sceneSource);
+    ASSERT_TRUE(insufficient.IsErr());
+    EXPECT_EQ(insufficient.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(insufficient.GetError().Message().find(
+                  "backend=Vulkan, requirement=maxIndexedFragmentSampledTextures, required=4096, "
+                  "available=4095"),
+              std::string_view::npos);
+    EXPECT_EQ(device.GetWaitIdleCount(), idleCalls);
+    EXPECT_EQ(gpuRuntime.CaptureLedgerSnapshot().indexedSelectorUploads, 0U);
+    device.SetDeviceLimits(admitted);
 
     device.SetFailNextCreateSampler(true);
     auto failed = CreateAllowNoEnvironmentPipeline(deviceServices, library, *sceneSource);
