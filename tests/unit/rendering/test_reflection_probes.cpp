@@ -304,7 +304,7 @@ std::array<int, 8> priorities;
 #define DUCT_PROBE_MAX(i) maximum[i]
 #define DUCT_PROBE_CAPTURE(i) capture[i]
 #define DUCT_PROBE_PRIORITY(i) priorities[i]
-#include "shaders/common/reflection_probes.inc"
+#include "shaders/src/common/reflection_probes.inc"
 #undef DUCT_INDIRECT_FLOAT3
 #undef DUCT_PROBE_MIN
 #undef DUCT_PROBE_MAX

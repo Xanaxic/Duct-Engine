@@ -1,0 +1,68 @@
+layout(set = 3, binding = 0) uniform ShadowUniforms {
+    mat4 shadowMatrix[4];
+    vec4 splitDepth;
+    vec4 texelWorld;
+    vec4 depthRange;
+    vec4 viewForwardNear;
+    vec4 offsetsBlend;
+    uvec4 flags;
+    vec4 pcssParams;
+} shadows;
+layout(set = 3, binding = 1) uniform sampler2D uShadowMaps[4];
+
+layout(set = 3, binding = 5) uniform sampler2D uLocalShadowAtlas;
+layout(set = 3, binding = 6) readonly buffer LocalShadowMetadataBuffer {
+    uint localShadowWords[];
+};
+
+#define float2 vec2
+#define float3 vec3
+#define float4 vec4
+#define uint2 uvec2
+#define uint3 uvec3
+#define uint4 uvec4
+#define int3 ivec3
+#define asfloat uintBitsToFloat
+#define DUCT_SHADOW_FRAC fract
+#define DUCT_SHADOW_UINT uvec3
+
+#ifdef DUCT_CLUSTERED_LIGHTS
+#define DUCT_LOCAL_FLAGS shadows.flags
+#define DUCT_LOCAL_WORD(i) localShadowWords[i]
+#define DUCT_LOCAL_DEPTH(uv) textureLod(uLocalShadowAtlas, uv, 0.0).r
+#define DUCT_LOCAL_POPCOUNT bitCount
+#define DUCT_LOCAL_UINT uvec3
+#define DUCT_LOCAL_FLOAT_BITS floatBitsToUint
+#include "../../common/local_shadows.inc"
+#endif
+
+vec4 GatherCsmDepth(int cascade, vec2 uv) {
+    if (cascade == 0) return textureGather(uShadowMaps[0], uv);
+    if (cascade == 1) return textureGather(uShadowMaps[1], uv);
+    if (cascade == 2) return textureGather(uShadowMaps[2], uv);
+    return textureGather(uShadowMaps[3], uv);
+}
+
+#define DUCT_CSM_ROW(c, r) vec3(shadows.shadowMatrix[c][0][r], shadows.shadowMatrix[c][1][r], shadows.shadowMatrix[c][2][r])
+#define DUCT_CSM_PROJECT(c, p) (shadows.shadowMatrix[c] * (p))
+#define DUCT_CSM_OUTSIDE(p) (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0))))
+#define DUCT_CSM_LERP mix
+#define DUCT_CSM_CAMERA frame.cameraPosition
+#define DUCT_CSM_GATHER GatherCsmDepth
+#define DUCT_CSM_FLAGS shadows.flags
+#define DUCT_CSM_PARAMS shadows.pcssParams
+#define DUCT_CSM_TEXEL_WORLD shadows.texelWorld
+#define DUCT_CSM_DEPTH_RANGE shadows.depthRange
+#define DUCT_CSM_OFFSETS shadows.offsetsBlend
+#define DUCT_CSM_VIEW shadows.viewForwardNear
+#define DUCT_CSM_SPLIT shadows.splitDepth
+#include "../../common/csm_shadows.inc"
+
+#undef float2
+#undef float3
+#undef float4
+#undef uint2
+#undef uint3
+#undef uint4
+#undef int3
+#undef asfloat

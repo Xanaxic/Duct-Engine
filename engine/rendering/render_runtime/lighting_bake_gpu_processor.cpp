@@ -6,7 +6,7 @@
 #include "engine/core/math/packing.h"
 #include "engine/rendering/render_assets/environment/cube_radiance.h"
 #include "engine/rendering/shader_system/shader_types.h"
-#include "shaders/common/lighting_bake_constants.inc"
+#include "shaders/src/common/lighting_bake_constants.inc"
 
 #include <cstddef>
 #include <type_traits>

@@ -454,7 +454,7 @@ use the same DLM0 v2 layout and Forward bindings.
 
 ## Indirect lighting query and views
 
-GLSL/HLSL share `shaders/common/indirect_lighting.inc`. The query selects diffuse E from the
+GLSL/HLSL share `shaders/src/common/indirect_lighting.inc`. The query selects diffuse E from the
 valid volume containing the shading point, otherwise from global irradiance. Coverage expresses
 availability, not RGB brightness: valid black E replaces constant ambient. With neither volume nor
 global diffuse, the existing constant ambient fallback remains. GI capture returns zero indirect

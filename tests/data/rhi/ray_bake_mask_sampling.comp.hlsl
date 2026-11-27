@@ -2,7 +2,7 @@
 [[vk::binding(0, 0)]]
 #endif
 RWStructuredBuffer<float4> output : register(u0, space0);
-#include "../../../shaders/render_runtime/ray_bake_common.hlsli"
+#include "../../../shaders/src/render_runtime/ray_bake_common.hlsli"
 
 #define F(x) asuint(x##.0)
 #define ROW_U(factor) uint4(F(1), 0, 0, asuint(factor))
@@ -33,7 +33,7 @@ static const uint4 sceneData[56] = {
     CORNER(0.0, 0.0, .25), CORNER(0.0, 0.0, .75), CORNER(0.0, 0.0, .75),
     CORNER(1.75, .25, 1.0), CORNER(.25, .25, 1.0), CORNER(.25, .25, 1.0)
 };
-#include "../../../shaders/render_runtime/ray_bake_mask.hlsli"
+#include "../../../shaders/src/render_runtime/ray_bake_mask.hlsli"
 
 [numthreads(1, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID) {

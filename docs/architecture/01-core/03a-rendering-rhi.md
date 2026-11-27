@@ -823,7 +823,7 @@ struct ColorBlendState {
 
 产品 shader ABI 以该 **Duct logical clip/NDC** 为唯一上游约定。Vulkan GLSL 直接输出它；D3D12 的
 正高度 viewport 对 native NDC Y 使用相反方向，因此所有产品 HLSL vertex stage 必须恰好一次调用
-`shaders/common/duct_d3d12_clip_space.hlsli` 的 `DuctLogicalClipToD3D12NativeClip` 后再写入
+`shaders/src/common/duct_d3d12_clip_space.hlsli` 的 `DuctLogicalClipToD3D12NativeClip` 后再写入
 `SV_Position`。不得以 ImGui 投影常量、UI 坐标、camera/projection matrix 或单个 pass 的局部翻转替代这条
 backend ABI 边界。
 

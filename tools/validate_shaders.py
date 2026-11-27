@@ -260,10 +260,13 @@ def ValidateVolumeImageInterface(source: Path, extension: str, text: str,
                           f"set/space 0 slot {binding}")
 
 
-def ValidateLightmapArrayInterface(shader_root: Path, dxc: str, spirv_dis: str,
+def ValidateLightmapArrayInterface(compiled_root: Path, dxc: str, spirv_dis: str,
                                   issues: list[str]) -> None:
     for suffix in ("", "_froxel"):
-        stem = shader_root / "scene_renderer" / (
+        variants = compiled_root / "scene_renderer" / "forward" / "variants"
+        if suffix:
+            variants /= "froxel"
+        stem = variants / (
             "scene_shadowed_local_reflections_lightmapped" + suffix)
         spv = stem.with_suffix(".frag.spv")
         disassembly = Disassemble(spv, spirv_dis, issues)
@@ -312,13 +315,15 @@ def ValidateRayQueryInterface(source: Path, extension: str, text: str, issues: l
         issues.append(f"{source}: {extension} lacks the required inline RayQuery or TLAS binding")
 
 
-def ValidateHlsl(source: Path, root: Path, build_dir: Path, dxc: str, spirv_val: str,
-                 spirv_dis: str, issues: list[str], requirement: str | None = None) -> None:
+def ValidateHlsl(source: Path, src_root: Path, compiled_root: Path, build_dir: Path,
+                 dxc: str, spirv_val: str, spirv_dis: str, issues: list[str],
+                 requirement: str | None = None) -> None:
     # A companion GLSL source owns SPIR-V when the shader has separate backend entrypoints.
     extensions = (".dxil",) if source.with_suffix(".glsl").is_file() else (".spv", ".dxil")
+    relative = source.relative_to(src_root)
     for extension in extensions:
-        committed = source.with_suffix(extension)
-        compiled = (build_dir / source.relative_to(root)).with_suffix(extension)
+        committed = (compiled_root / relative).with_suffix(extension)
+        compiled = (build_dir / "hlsl" / relative).with_suffix(extension)
         if not committed.is_file():
             issues.append(f"Missing committed HLSL artifact: {committed}")
             continue
@@ -421,6 +426,16 @@ def DiscoverShaderSources(shader_root: Path) -> list[Path]:
     return sorted(path for path in shader_root.rglob("*.glsl") if path.is_file())
 
 
+def DiscoverGraphicsHlslSources(src_root: Path) -> list[Path]:
+    scene = src_root / "scene_renderer"
+    return sorted(
+        set((src_root / "postprocess").rglob("tonemap_*bloom.frag.hlsl"))
+        | set((scene / "motion").rglob("scene_motion_dynamic*.hlsl"))
+        | set((scene / "sky").glob("physical_sky.*.hlsl"))
+        | set((scene / "forward" / "variants" / "froxel").glob("scene*_froxel.frag.hlsl"))
+    )
+
+
 def RunCommand(command: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,
@@ -509,8 +524,8 @@ def AppendDisassemblyDiff(issues: list[str], source: Path, committed_spv: Path,
         ]))
 
 
-def ValidateShader(source: Path, root: Path, build_dir: Path, glslang: str, spirv_val: str,
-                   spirv_dis: str, issues: list[str]) -> None:
+def ValidateShader(source: Path, src_root: Path, compiled_root: Path, build_dir: Path,
+                   glslang: str, spirv_val: str, spirv_dis: str, issues: list[str]) -> None:
     stage = GetStage(source)
     if stage is None:
         issues.append(
@@ -518,9 +533,9 @@ def ValidateShader(source: Path, root: Path, build_dir: Path, glslang: str, spir
             "expected names like *.vert.glsl, *.frag.glsl, or *.comp.glsl")
         return
 
-    relative = source.relative_to(root)
-    compiled_spv = (build_dir / "compiled" / relative).with_suffix(".spv")
-    committed_spv = source.with_suffix(".spv")
+    relative = source.relative_to(src_root)
+    compiled_spv = (build_dir / "glsl" / relative).with_suffix(".spv")
+    committed_spv = (compiled_root / relative).with_suffix(".spv")
 
     if not committed_spv.is_file():
         issues.append(f"missing committed SPIR-V for {source}: expected {committed_spv}")
@@ -664,11 +679,13 @@ def ValidateReflectionNames(glsl_sources: dict[tuple[str, str, str], Path],
             f"{SourceLabel(key)}")
 
 
-def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> dict[Path, str]:
-    manifest = shader_root / PACKAGE_MANIFEST
+def ValidateShaderPackageManifest(package_root: Path, issues: list[str]) -> dict[Path, str]:
+    manifest = package_root / PACKAGE_MANIFEST
     if not manifest.is_file():
         issues.append(f"missing shader package manifest: {manifest}")
         return {}
+    src_root = package_root / "src"
+    compiled_root = package_root / "compiled"
 
     packages: set[tuple[str, str, str]] = set()
     glsl_sources: dict[tuple[str, str, str], Path] = {}
@@ -722,7 +739,12 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> dict[
             if bytecode_format not in PACKAGE_FORMATS:
                 issues.append(
                     f"{manifest}:{line_number}: unsupported bytecode format: {bytecode_format}")
-            artifact_path = shader_root / artifact
+            artifact_path = package_root / artifact
+            try:
+                relative = artifact_path.relative_to(compiled_root)
+            except ValueError:
+                issues.append(f"{manifest}:{line_number}: expected artifact under compiled/: {artifact}")
+                continue
             if not artifact_path.is_file():
                 issues.append(f"{manifest}:{line_number}: missing package artifact: {artifact_path}")
             else:
@@ -736,8 +758,8 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> dict[
                                                          artifact_path.read_bytes()):
                         issues.append(f"{manifest}:{line_number}: {problem}")
             if bytecode_format == "spirv":
-                glsl_source = artifact_path.with_suffix(".glsl")
-                hlsl_source = artifact_path.with_suffix(".hlsl")
+                glsl_source = (src_root / relative).with_suffix(".glsl")
+                hlsl_source = (src_root / relative).with_suffix(".hlsl")
                 glsl_sources[(package_id, variant, stage)] = (
                     hlsl_source if not glsl_source.is_file() and hlsl_source.is_file()
                     else glsl_source
@@ -844,7 +866,9 @@ def main() -> int:
     args = parser.parse_args()
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parent.parent
-    shader_root = root / "shaders"
+    package_root = root / "shaders"
+    src_root = package_root / "src"
+    compiled_root = package_root / "compiled"
     build_dir = (Path(args.build_dir).resolve()
                  if args.build_dir else root / "build" / "shader-validation")
 
@@ -863,20 +887,17 @@ def main() -> int:
               file=sys.stderr)
         return 2
 
-    if not shader_root.is_dir():
-        print(f"Shader root not found: {shader_root}", file=sys.stderr)
+    if not src_root.is_dir() or not compiled_root.is_dir():
+        print(f"Shader source or compiled root not found under {package_root}", file=sys.stderr)
         return 2
 
-    sources = DiscoverShaderSources(shader_root)
+    sources = DiscoverShaderSources(src_root)
     if not sources:
-        print(f"No GLSL shader sources found under {shader_root}", file=sys.stderr)
+        print(f"No GLSL shader sources found under {src_root}", file=sys.stderr)
         return 2
 
-    compute_sources = sorted(shader_root.rglob("*.comp.hlsl"))
-    graphics_hlsl = sorted((shader_root / "postprocess").glob("tonemap_*bloom.frag.hlsl"))
-    graphics_hlsl += sorted((shader_root / "scene_renderer").glob("scene_motion_dynamic*.hlsl"))
-    graphics_hlsl += sorted((shader_root / "scene_renderer").glob("physical_sky.*.hlsl"))
-    graphics_hlsl += sorted((shader_root / "scene_renderer").glob("scene*_froxel.frag.hlsl"))
+    compute_sources = sorted(src_root.rglob("*.comp.hlsl"))
+    graphics_hlsl = DiscoverGraphicsHlslSources(src_root)
     print(f"Validating {len(sources)} GLSL source(s), {len(compute_sources)} HLSL compute source(s), "
           f"and {len(graphics_hlsl)} HLSL graphics source(s)")
     print(f"glslangValidator: {glslang}")
@@ -889,12 +910,14 @@ def main() -> int:
         return 2
     print(f"DXC: {version.stdout.strip()}")
     issues: list[str] = []
-    profiles = ValidateShaderPackageManifest(shader_root, issues)
-    ValidateLightmapArrayInterface(shader_root, dxc, spirv_dis, issues)
+    profiles = ValidateShaderPackageManifest(package_root, issues)
+    ValidateLightmapArrayInterface(compiled_root, dxc, spirv_dis, issues)
     for source in sources:
-        ValidateShader(source, root, build_dir, glslang, spirv_val, spirv_dis, issues)
+        ValidateShader(source, src_root, compiled_root, build_dir, glslang, spirv_val, spirv_dis,
+                       issues)
     for source in compute_sources + graphics_hlsl:
-        ValidateHlsl(source, root, build_dir, dxc, spirv_val, spirv_dis, issues, profiles.get(source))
+        ValidateHlsl(source, src_root, compiled_root, build_dir, dxc, spirv_val, spirv_dis, issues,
+                     profiles.get(source))
 
     if issues:
         print()

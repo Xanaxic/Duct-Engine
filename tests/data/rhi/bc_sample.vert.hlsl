@@ -1,4 +1,4 @@
-#include "../../../shaders/common/duct_d3d12_clip_space.hlsli"
+#include "../../../shaders/src/common/duct_d3d12_clip_space.hlsli"
 struct Output { float4 position : SV_Position; float2 uv : TEXCOORD0; };
 Output main(uint id : SV_VertexID) {
     Output output;

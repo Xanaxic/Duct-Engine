@@ -239,8 +239,9 @@ auto ReadBinaryFileBytes(const std::filesystem::path& path)
     return duct::Result<std::vector<std::byte>>::Ok(std::move(buffer));
 }
 
-auto LoadSceneShader(duct::rhi::Device& device, const char* filename, duct::rhi::ShaderStage stage,
-                     const char* debugName) -> duct::Result<duct::rhi::ShaderHandle> {
+auto LoadSceneShader(duct::rhi::Device& device, const char* relativePath,
+                     duct::rhi::ShaderStage stage, const char* debugName)
+    -> duct::Result<duct::rhi::ShaderHandle> {
     const std::filesystem::path shaderDir{DUCT_SHADER_DIR};
     if (shaderDir.empty()) {
         return duct::Result<duct::rhi::ShaderHandle>::Err(
@@ -248,7 +249,7 @@ auto LoadSceneShader(duct::rhi::Device& device, const char* filename, duct::rhi:
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto spirvResult = ReadBinaryFileBytes(shaderDir / "scene_renderer" / filename);
+    auto spirvResult = ReadBinaryFileBytes(shaderDir / "compiled" / relativePath);
     if (spirvResult.IsErr()) {
         return duct::Result<duct::rhi::ShaderHandle>::Err(std::move(spirvResult).TakeError());
     }
@@ -1334,29 +1335,31 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
                                        duct::ErrorSubsystem::Rendering);
     }
 
-    auto vertResult = LoadSceneShader(device, "scene.vert.spv", duct::rhi::ShaderStage::Vertex,
-                                      "real_model_scene_vert");
+    auto vertResult = LoadSceneShader(device, "scene_renderer/forward/scene.vert.spv",
+                                      duct::rhi::ShaderStage::Vertex, "real_model_scene_vert");
     if (vertResult.IsErr()) {
         return duct::Result<void>::Err(std::move(vertResult).TakeError());
     }
     resources.vertShader = vertResult.Unwrap();
 
-    auto fragResult = LoadSceneShader(device, "scene.frag.spv", duct::rhi::ShaderStage::Fragment,
-                                      "real_model_scene_frag");
+    auto fragResult = LoadSceneShader(device, "scene_renderer/forward/scene.frag.spv",
+                                      duct::rhi::ShaderStage::Fragment, "real_model_scene_frag");
     if (fragResult.IsErr()) {
         return duct::Result<void>::Err(std::move(fragResult).TakeError());
     }
     resources.fragShader = fragResult.Unwrap();
 
-    auto skyboxVertResult = LoadSceneShader(
-        device, "skybox.vert.spv", duct::rhi::ShaderStage::Vertex, "real_model_skybox_vert");
+    auto skyboxVertResult =
+        LoadSceneShader(device, "scene_renderer/sky/skybox.vert.spv",
+                        duct::rhi::ShaderStage::Vertex, "real_model_skybox_vert");
     if (skyboxVertResult.IsErr()) {
         return duct::Result<void>::Err(std::move(skyboxVertResult).TakeError());
     }
     resources.skyboxVertShader = skyboxVertResult.Unwrap();
 
-    auto skyboxFragResult = LoadSceneShader(
-        device, "skybox.frag.spv", duct::rhi::ShaderStage::Fragment, "real_model_skybox_frag");
+    auto skyboxFragResult =
+        LoadSceneShader(device, "scene_renderer/sky/skybox.frag.spv",
+                        duct::rhi::ShaderStage::Fragment, "real_model_skybox_frag");
     if (skyboxFragResult.IsErr()) {
         return duct::Result<void>::Err(std::move(skyboxFragResult).TakeError());
     }

@@ -6,7 +6,7 @@
 #include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/scene_world.h"
-#include "shaders/common/lightmap_bake_constants.inc"
+#include "shaders/src/common/lightmap_bake_constants.inc"
 
 namespace duct::editor {
 

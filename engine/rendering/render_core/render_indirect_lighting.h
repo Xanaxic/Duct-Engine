@@ -1,7 +1,7 @@
 #pragma once
 
 #include "engine/rendering/render_core/render_ids.h"
-#include "shaders/common/irradiance_volume_constants.inc"
+#include "shaders/src/common/irradiance_volume_constants.inc"
 #include <cstdint>
 
 namespace duct::render {

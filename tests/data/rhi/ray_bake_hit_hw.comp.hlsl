@@ -22,9 +22,9 @@ static const uint4 sceneData[40] = {
     uint4(One, 0, 0, One), uint4(0, One, 0, Cutoff), uint4(0, 2, 2, 0),
     Zeros, Zeros, uint4(0, 0, One, 0), uint4(One, 0, One, 0), uint4(0, One, One, 0)
 };
-#include "../../../shaders/render_runtime/ray_bake_common.hlsli"
-#include "../../../shaders/render_runtime/ray_bake_mask.hlsli"
-#include "../../../shaders/render_runtime/ray_bake_trace_hw.hlsli"
+#include "../../../shaders/src/render_runtime/ray_bake_common.hlsli"
+#include "../../../shaders/src/render_runtime/ray_bake_mask.hlsli"
+#include "../../../shaders/src/render_runtime/ray_bake_trace_hw.hlsli"
 
 [numthreads(1, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID) {

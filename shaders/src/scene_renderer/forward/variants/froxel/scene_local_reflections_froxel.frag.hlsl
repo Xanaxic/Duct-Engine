@@ -1,0 +1,3 @@
+#define DUCT_LOCAL_REFLECTIONS
+#define DUCT_FROXEL_MEDIUM
+#include "../../scene.frag.hlsl"

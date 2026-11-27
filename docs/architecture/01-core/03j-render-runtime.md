@@ -258,7 +258,7 @@ polling. Cancel stops new views; Shutdown waits only for the owner's submitted t
 detaching the frozen world. Untrackable submission uses the RHI terminal-safety path.
 
 The reflection shader and host share the 32-byte filter/pack ABI in
-`shaders/common/lighting_bake_constants.inc`. A batch reads back one validation word
+`shaders/src/common/lighting_bake_constants.inc`. A batch reads back one validation word
 (`uint4`) per cube; invalid RGB input or output prevents publication. The encoder consumes
 complete reflection mip chains. The render runtime does not load shader packages for the editor
 or perform CPU fallback processing.
@@ -327,7 +327,7 @@ only the compute package from the existing ShaderLibrary; GPU pipeline creation 
 publication. The package uses one HLSL source, DXC DXIL/SPIR-V and the usual package validator.
 The algorithm is GPURealTimeBC6H Quality at upstream commit
 `0416fd30fd85e29d3ae673dee2cb9d0d09a36f61`; its complete MIT license is retained beside the shader
-in `shaders/render_runtime/gpu_real_time_bc6h.LICENSE`, following the colocated third-party
+in `shaders/src/render_runtime/gpu_real_time_bc6h.LICENSE`, following the colocated third-party
 license convention used by `extern/imguizmo/LICENSE` and the engine fonts.
 Upstream: https://github.com/knarkowicz/GPURealTimeBC6H/tree/0416fd30fd85e29d3ae673dee2cb9d0d09a36f61.
 

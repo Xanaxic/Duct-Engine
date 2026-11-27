@@ -1,0 +1,45 @@
+#include "../../common/irradiance_volume_constants.inc"
+struct IrradianceRegionUniforms {
+    vec4 boxMinDmax;
+    vec4 boxMaxBias;
+    uvec4 countsColumns;
+    uvec4 geometryColumnsRows;
+    vec4 energyMapping;
+    vec4 geometryMapping;
+    uvec4 offsets;
+};
+layout(set = 0, binding = 1) uniform IrradianceVolumeUniforms {
+    uvec4 countPreview;
+    IrradianceRegionUniforms regions[DUCT_IRRADIANCE_VOLUME_SLOTS];
+} irradianceSet;
+int irradianceRegion = 0;
+bool SelectIrradianceRegion(vec3 p) {
+    for (int i = 0; i < int(irradianceSet.countPreview.x); ++i) {
+        const float roundoff = uintBitsToFloat(irradianceSet.regions[i].offsets.y);
+        if (all(greaterThanEqual(p, irradianceSet.regions[i].boxMinDmax.xyz - roundoff)) &&
+            all(lessThanEqual(p, irradianceSet.regions[i].boxMaxBias.xyz + roundoff))) {
+            irradianceRegion = i;
+            return true;
+        }
+    }
+    return false;
+}
+#define irradianceVolume irradianceSet.regions[irradianceRegion]
+#define DUCT_GI_SELECT(p) SelectIrradianceRegion(p)
+layout(set = 0, binding = 2) uniform sampler2D irradianceEnergyAtlas;
+layout(set = 0, binding = 3) uniform sampler2D irradianceGeometryAtlas;
+layout(set = 0, binding = 4) uniform sampler2D irradianceProbeData;
+#define DUCT_GI_INSIDE(p) (all(greaterThanEqual(p, irradianceVolume.boxMinDmax.xyz)) && all(lessThanEqual(p, irradianceVolume.boxMaxBias.xyz)))
+#define DUCT_GI_FLOAT2 vec2
+#define DUCT_GI_FLOAT3 vec3
+#define DUCT_GI_FLOAT4 vec4
+#define DUCT_GI_INT3 ivec3
+#define DUCT_GI_MIN irradianceVolume.boxMinDmax
+#define DUCT_GI_MAX irradianceVolume.boxMaxBias
+#define DUCT_GI_COUNTS irradianceVolume.countsColumns
+#define DUCT_GI_GEOMETRY irradianceVolume.geometryColumnsRows
+#define DUCT_GI_VIEW_BIAS uintBitsToFloat(irradianceVolume.geometryColumnsRows.z)
+#define DUCT_GI_E(uv) textureLod(irradianceEnergyAtlas, (uv) * irradianceVolume.energyMapping.xy + irradianceVolume.energyMapping.zw, 0.0)
+#define DUCT_GI_G(uv) textureLod(irradianceGeometryAtlas, (uv) * irradianceVolume.geometryMapping.xy + irradianceVolume.geometryMapping.zw, 0.0).rg
+#define DUCT_GI_P(pixelX, pixelY) texelFetch(irradianceProbeData, ivec2(pixelX, (pixelY) + int(irradianceVolume.offsets.x)), 0)
+#include "../../common/irradiance_volume.inc"

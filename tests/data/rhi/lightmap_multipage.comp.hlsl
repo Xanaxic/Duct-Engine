@@ -9,7 +9,7 @@ RWStructuredBuffer<float4> values : register(u1, space0);
 #define DUCT_LM_F2 F2
 #define DUCT_LM_F3 F3
 #define DUCT_LM_U4 U4
-#include "../../../shaders/common/lightmap_address.inc"
+#include "../../../shaders/src/common/lightmap_address.inc"
 
 void Store(uint i, F2 uv, U4 grid) {
     const F3 address = LightmapPlaneAddress(uv, grid, F2(8.0, 8.0));

@@ -55,8 +55,8 @@ TEST(D3D12OverlayShaderContract, AcceptsCheckedInAnalyticGridDxilPackages) {
 
 TEST(D3D12OverlayShaderContract, AnalyticGridPushConstantsFollowZeroBindGroupSpace) {
     const std::array shaderPaths{
-        ShaderRoot() / "overlays" / "analytic_grid.vert.hlsl",
-        ShaderRoot() / "overlays" / "analytic_grid.frag.hlsl",
+        ShaderRoot() / "src" / "overlays" / "analytic_grid.vert.hlsl",
+        ShaderRoot() / "src" / "overlays" / "analytic_grid.frag.hlsl",
     };
     for (const auto& shaderPath : shaderPaths) {
         const std::string source = ReadTextFile(shaderPath);
@@ -88,7 +88,7 @@ TEST(D3D12OverlayShaderContract, AcceptsCheckedInEditorSelectionDxilPackages) {
 
 TEST(D3D12OverlayShaderContract, EditorSelectionBindingsMatchPipelineLayoutSpaces) {
     const std::string outlineFragment =
-        ReadTextFile(ShaderRoot() / "overlays" / "editor_selection_outline.frag.hlsl");
+        ReadTextFile(ShaderRoot() / "src" / "overlays" / "editor_selection_outline.frag.hlsl");
     ASSERT_FALSE(outlineFragment.empty());
     EXPECT_NE(outlineFragment.find("register(t0, space0)"), std::string::npos);
     EXPECT_NE(outlineFragment.find("register(t1, space0)"), std::string::npos);

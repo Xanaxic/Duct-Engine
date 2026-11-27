@@ -114,12 +114,14 @@ TEST(D3D12ForwardShaderContract, AcceptsCheckedInDxilProductPackages) {
         EXPECT_EQ(package.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Dxil);
         EXPECT_FALSE(package.Unwrap().bytecode.bytes.empty());
         EXPECT_NE(package.Unwrap().sourcePath.find(".dxil"), std::string::npos);
-        EXPECT_NE(package.Unwrap().compilerVersion.find("dxc-"), std::string::npos);
+        const auto& compilerVersion = package.Unwrap().compilerVersion;
+        EXPECT_TRUE(compilerVersion.starts_with("dxc-") || compilerVersion.starts_with("dxc."))
+            << compilerVersion;
     }
 }
 
 TEST(D3D12ForwardShaderContract, ProductVertexShadersAdaptDuctYDownClipSpace) {
-    const std::filesystem::path shaderRoot = RepoShaderRoot();
+    const std::filesystem::path shaderRoot = RepoShaderRoot() / "src";
     const std::filesystem::path adapterPath = shaderRoot / "common" / "duct_d3d12_clip_space.hlsli";
     const std::string adapter = ReadTextFile(adapterPath);
     ASSERT_FALSE(adapter.empty()) << "Missing D3D12 clip-space adapter: " << adapterPath.string();
@@ -128,8 +130,8 @@ TEST(D3D12ForwardShaderContract, ProductVertexShadersAdaptDuctYDownClipSpace) {
 
     const std::array productVertexSources{
         "imgui/imgui.vert.hlsl",
-        "scene_renderer/scene.vert.hlsl",
-        "scene_renderer/skybox.vert.hlsl",
+        "scene_renderer/forward/scene.vert.hlsl",
+        "scene_renderer/sky/skybox.vert.hlsl",
         "postprocess/tonemap.vert.hlsl",
         "overlays/analytic_grid.vert.hlsl",
         "pipelines/forward/indexed_object_mask.vert.hlsl",

@@ -94,8 +94,8 @@ constexpr auto kMemorySampleInterval = std::chrono::seconds(1);
 [[nodiscard]] auto ThumbnailSceneClear(math::float4 displayColor) noexcept -> rhi::ClearColor {
     const auto canvasColor = dgui::PackColor(displayColor);
     const auto channel = [canvasColor](std::uint32_t shift) {
-        // Invert the quadratic rational fit in postprocess/tonemap.frag.hlsl. DGUI consumes
-        // packed linear values; match its 8-bit quantization before the display transform.
+        // Invert the quadratic rational fit in shaders/src/postprocess/tonemap.frag.hlsl. DGUI
+        // consumes packed linear values; match its 8-bit quantization before the display transform.
         const float target = static_cast<float>((canvasColor >> shift) & 0xFFU) / 255.0F;
         const float a = 2.51F - 2.43F * target;
         const float b = 0.03F - 0.59F * target;

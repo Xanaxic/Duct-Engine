@@ -1,6 +1,6 @@
 #pragma once
 
-#include "shaders/common/ray_bake_constants.inc"
+#include "shaders/src/common/ray_bake_constants.inc"
 
 #include "engine/core/identity/artifact_id.h"
 #include "engine/resource/resource_handle.h"

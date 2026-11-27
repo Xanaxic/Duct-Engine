@@ -24,7 +24,7 @@ float4 Energy(float2 uv) {
 #define DUCT_GI_E(uv) Energy(uv)
 #define DUCT_GI_G(uv) (queryCase == 0 ? float2(.4, .18) : float2(1, 1))
 #define DUCT_GI_P(x, y) float4(0, 0, 0, 1)
-#include "../../../shaders/common/irradiance_volume.inc"
+#include "../../../shaders/src/common/irradiance_volume.inc"
 [numthreads(1, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
     queryCase = id.x;

@@ -29,7 +29,7 @@ layout(set = 0, binding = 1) buffer Result { vec4 outputData[]; };
 #define DUCT_CSM_ROW(c, r) ((r) == 0 ? float3(1, 0, 0) : float3(0, 1, 0))
 #define DUCT_CSM_OUTSIDE(coord) false
 #define DUCT_CSM_LERP mix
-#include "../../../shaders/common/csm_shadows.inc"
+#include "../../../shaders/src/common/csm_shadows.inc"
 
 float BlendVisibility(float z) {
     const float3 normal = float3(0, 0, 1);

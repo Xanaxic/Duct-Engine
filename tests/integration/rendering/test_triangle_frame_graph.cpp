@@ -289,8 +289,8 @@ auto RunTriangleFrameGraphIntegration() -> duct::tests::rendering::GpuTestOutcom
     std::printf("[INFO] Vulkan GPU detected. Starting triangle integration test...\n");
 
     // ── Read SPIR-V shaders ─────────────────────────────────────────
-    const char* vertPath = DUCT_SHADER_DIR "/triangle/triangle.vert.spv";
-    const char* fragPath = DUCT_SHADER_DIR "/triangle/triangle.frag.spv";
+    const char* vertPath = DUCT_SHADER_DIR "/compiled/triangle/triangle.vert.spv";
+    const char* fragPath = DUCT_SHADER_DIR "/compiled/triangle/triangle.frag.spv";
 
     auto vertSpirvResult = ReadSpirvFile(vertPath);
     if (vertSpirvResult.IsErr()) {

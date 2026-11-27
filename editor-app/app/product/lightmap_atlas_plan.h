@@ -2,7 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/scene/scene_lightmaps.h"
-#include "shaders/common/lightmap_bake_constants.inc"
+#include "shaders/src/common/lightmap_bake_constants.inc"
 
 #include <span>
 #include <string_view>

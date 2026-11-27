@@ -1993,8 +1993,8 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
     auto bindings = std::move(bindingsResult).Unwrap();
     auto bound = bindings->BindFrame({"test.swapchain"}, {.frameSlot = 0, .framesInFlight = 2}, {},
                                      {}, {.texture = atlas.Unwrap()}, {.texture = atlas.Unwrap()},
-                                     {.texture = atlas.Unwrap()}, {}, {}, nullptr, atlas.Unwrap(),
-                                     nullptr, atlas.Unwrap());
+                                     {.texture = atlas.Unwrap()}, {}, {}, false, nullptr,
+                                     atlas.Unwrap(), nullptr, atlas.Unwrap());
     ASSERT_TRUE(bound.IsOk()) << bound.GetError().Message();
     const auto frameBindGroup = bound.Unwrap();
     const auto frameLayout = bindings->FrameLayout();
@@ -2526,7 +2526,7 @@ namespace {
 #define FOG_MAX std::max
 #define FOG_CLAMP std::clamp
 #define FOG_SQRT std::sqrt
-#include "../../../shaders/scene_renderer/volumetric_phase.inc"
+#include "../../../shaders/src/scene_renderer/fog/volumetric_phase.inc"
 #undef FOG_SQRT
 #undef FOG_CLAMP
 #undef FOG_MAX

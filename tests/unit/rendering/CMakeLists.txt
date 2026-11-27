@@ -255,6 +255,7 @@ duct_add_gtest(duct_test_forward_pipeline
         duct_postprocess
     LABELS unit
 )
+target_compile_options(duct_test_forward_pipeline PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
 
 duct_add_gtest(duct_test_material
     SOURCES test_material_contract.cpp test_cube_prefilter.cpp test_irradiance_probe_relocation.cpp

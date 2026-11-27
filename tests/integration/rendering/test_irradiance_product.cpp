@@ -20,7 +20,7 @@
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/scene_serializer.h"
-#include "shaders/common/irradiance_bake_parameters.inc"
+#include "shaders/src/common/irradiance_bake_parameters.inc"
 #include "tests/shared/rendering/forward_gpu_scene.h"
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 #include "tests/shared/rendering/rhi_resource_test_context.h"

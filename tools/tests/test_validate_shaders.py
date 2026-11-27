@@ -24,6 +24,12 @@ def make_dxbc_container(total_size_override=None, payload=b"DXIL"):
             struct.pack("<I", chunk_offset) + chunk)
 
 
+def fixture_path(root, relative):
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def write_package(root, package_rows, resource_rows=(), push_rows=()):
     root.mkdir(parents=True, exist_ok=True)
     lines = ["version|2"]
@@ -54,15 +60,15 @@ def test_product_manifest_passes_artifact_and_reflection_checks():
 def test_manifest_accepts_matching_glsl_names_and_hash(tmp_path):
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])
-    (tmp_path / "mini.vert.spv").write_bytes(spirv)
-    (tmp_path / "mini.vert.glsl").write_text(
+    fixture_path(tmp_path, "compiled/mini.vert.spv").write_bytes(spirv)
+    fixture_path(tmp_path, "src/mini.vert.glsl").write_text(
         "layout(set = 0, binding = 0) uniform FrameBlock { float x; } frame;\n"
         "layout(set = 0, binding = 1) uniform sampler2D albedoTexture;\n"
         "layout(push_constant) uniform ModelPushConstants { float y; } pc;\n",
         encoding="utf-8")
     write_package(
         tmp_path,
-        [package_row("mini", "default", "vertex", "spirv", "mini.vert.spv", sha256_of(spirv))],
+        [package_row("mini", "default", "vertex", "spirv", "compiled/mini.vert.spv", sha256_of(spirv))],
         resource_rows=[
             "resource|mini|default|vertex|Frame|FrameBlock|0|uniform|vertex",
             "resource|mini|default|vertex|Material|albedoTexture|1|combined_image_sampler|vertex",
@@ -78,13 +84,13 @@ def test_manifest_accepts_matching_glsl_names_and_hash(tmp_path):
 def test_manifest_rejects_resource_name_drift_from_glsl_source(tmp_path):
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])
-    (tmp_path / "mini.frag.spv").write_bytes(spirv)
-    (tmp_path / "mini.frag.glsl").write_text(
+    fixture_path(tmp_path, "compiled/mini.frag.spv").write_bytes(spirv)
+    fixture_path(tmp_path, "src/mini.frag.glsl").write_text(
         "layout(set = 1, binding = 4) uniform sampler2D emissiveTexture;\n",
         encoding="utf-8")
     write_package(
         tmp_path,
-        [package_row("mini", "default", "fragment", "spirv", "mini.frag.spv", sha256_of(spirv))],
+        [package_row("mini", "default", "fragment", "spirv", "compiled/mini.frag.spv", sha256_of(spirv))],
         resource_rows=[
             "resource|mini|default|fragment|Material|OcclusionTexture|4|combined_image_sampler|fragment",
         ])
@@ -100,15 +106,15 @@ def test_manifest_rejects_resource_name_drift_from_glsl_source(tmp_path):
 def test_manifest_rejects_group_inconsistent_with_declared_descriptor_set(tmp_path):
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])
-    (tmp_path / "scene.frag.spv").write_bytes(spirv)
-    (tmp_path / "scene.frag.glsl").write_text(
+    fixture_path(tmp_path, "compiled/scene.frag.spv").write_bytes(spirv)
+    fixture_path(tmp_path, "src/scene.frag.glsl").write_text(
         "layout(set = 1, binding = 0) uniform MaterialUniforms { float x; } material;\n"
         "layout(set = 2, binding = 0) uniform EnvironmentUniforms { float y; } environment;\n"
         "layout(set = 1, binding = 1) uniform sampler2D albedoTexture;\n",
         encoding="utf-8")
     write_package(
         tmp_path,
-        [package_row("mini", "default", "fragment", "spirv", "scene.frag.spv", sha256_of(spirv))],
+        [package_row("mini", "default", "fragment", "spirv", "compiled/scene.frag.spv", sha256_of(spirv))],
         resource_rows=[
             "resource|mini|default|fragment|Material|MaterialUniforms|0|uniform|fragment",
             "resource|mini|default|fragment|Environment|EnvironmentUniforms|0|uniform|fragment",
@@ -126,10 +132,10 @@ def test_manifest_rejects_group_inconsistent_with_declared_descriptor_set(tmp_pa
 def test_manifest_rejects_artifact_hash_mismatch_and_malformed_hash(tmp_path):
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])
-    (tmp_path / "mini.vert.spv").write_bytes(spirv)
+    fixture_path(tmp_path, "compiled/mini.vert.spv").write_bytes(spirv)
     write_package(
         tmp_path,
-        [package_row("mini", "default", "vertex", "spirv", "mini.vert.spv", "0" * 64)],
+        [package_row("mini", "default", "vertex", "spirv", "compiled/mini.vert.spv", "0" * 64)],
         resource_rows=[])
     issues = []
     validator.ValidateShaderPackageManifest(tmp_path, issues)
@@ -137,7 +143,7 @@ def test_manifest_rejects_artifact_hash_mismatch_and_malformed_hash(tmp_path):
     assert "artifact sha256 mismatch" in issues[0]
 
     write_package(tmp_path,
-                  [package_row("mini", "default", "vertex", "spirv", "mini.vert.spv", "not-a-hash")])
+                  [package_row("mini", "default", "vertex", "spirv", "compiled/mini.vert.spv", "not-a-hash")])
     issues = []
     validator.ValidateShaderPackageManifest(tmp_path, issues)
     assert len(issues) == 1
@@ -148,10 +154,10 @@ def test_manifest_rejects_dxil_container_magic_size_and_truncation(tmp_path):
     validator = load_validator_module()
 
     wrong_magic = b"NOTDXBC!" + bytes(40)
-    (tmp_path / "mini.ps.dxil").write_bytes(wrong_magic)
+    fixture_path(tmp_path, "compiled/mini.ps.dxil").write_bytes(wrong_magic)
     write_package(
         tmp_path,
-        [package_row("mini", "default", "fragment", "dxil", "mini.ps.dxil",
+        [package_row("mini", "default", "fragment", "dxil", "compiled/mini.ps.dxil",
                      sha256_of(wrong_magic))])
     issues = []
     validator.ValidateShaderPackageManifest(tmp_path, issues)
@@ -159,18 +165,18 @@ def test_manifest_rejects_dxil_container_magic_size_and_truncation(tmp_path):
     assert "missing the DXBC magic" in issues[0]
 
     container = make_dxbc_container(total_size_override=4)
-    (tmp_path / "mini.ps.dxil").write_bytes(container)
+    fixture_path(tmp_path, "compiled/mini.ps.dxil").write_bytes(container)
     write_package(tmp_path,
-                  [package_row("mini", "default", "fragment", "dxil", "mini.ps.dxil",
+                  [package_row("mini", "default", "fragment", "dxil", "compiled/mini.ps.dxil",
                                sha256_of(container))])
     issues = []
     validator.ValidateShaderPackageManifest(tmp_path, issues)
     assert len(issues) == 1
     assert "does not match its totalSize" in issues[0]
 
-    (tmp_path / "mini.ps.dxil").write_bytes(b"DXBC")
+    fixture_path(tmp_path, "compiled/mini.ps.dxil").write_bytes(b"DXBC")
     write_package(tmp_path,
-                  [package_row("mini", "default", "fragment", "dxil", "mini.ps.dxil",
+                  [package_row("mini", "default", "fragment", "dxil", "compiled/mini.ps.dxil",
                                sha256_of(b"DXBC"))])
     issues = []
     validator.ValidateShaderPackageManifest(tmp_path, issues)
@@ -206,8 +212,8 @@ def test_dxil_container_rejects_part_offset_inside_header():
 def test_manifest_requires_standard_pbr_material_sampler_slots(tmp_path):
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])
-    (tmp_path / "scene.frag.spv").write_bytes(spirv)
-    (tmp_path / "scene.frag.glsl").write_text(
+    fixture_path(tmp_path, "compiled/scene.frag.spv").write_bytes(spirv)
+    fixture_path(tmp_path, "src/scene.frag.glsl").write_text(
         "layout(set = 1, binding = 1) uniform sampler2D albedoTexture;\n"
         "layout(set = 1, binding = 2) uniform sampler2D normalTexture;\n"
         "layout(set = 1, binding = 3) uniform sampler2D metallicRoughnessTexture;\n"
@@ -216,7 +222,7 @@ def test_manifest_requires_standard_pbr_material_sampler_slots(tmp_path):
     write_package(
         tmp_path,
         [package_row("scene_renderer.forward", "standard_pbr", "fragment", "spirv",
-                     "scene.frag.spv", sha256_of(spirv))],
+                     "compiled/scene.frag.spv", sha256_of(spirv))],
         resource_rows=[
             "resource|scene_renderer.forward|standard_pbr|fragment|Material|albedoTexture|1|combined_image_sampler|fragment",
             "resource|scene_renderer.forward|standard_pbr|fragment|Material|normalTexture|2|combined_image_sampler|fragment",
@@ -234,13 +240,13 @@ def test_manifest_requires_standard_pbr_material_sampler_slots(tmp_path):
 def test_compute_manifest_uses_hlsl_and_rejects_resource_name_drift(tmp_path):
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])
-    (tmp_path / "storage.comp.spv").write_bytes(spirv)
-    (tmp_path / "storage.comp.hlsl").write_text(
+    fixture_path(tmp_path, "compiled/storage.comp.spv").write_bytes(spirv)
+    fixture_path(tmp_path, "src/storage.comp.hlsl").write_text(
         "[[vk::binding(0, 0)]] RWStructuredBuffer<uint4> outputValues : register(u0);\n"
         "[[vk::push_constant]] ConstantBuffer<Parameters> parameters : register(b0, space1);\n",
         encoding="utf-8")
     write_package(tmp_path,
-        [package_row("storage", "default", "compute", "spirv", "storage.comp.spv", sha256_of(spirv))],
+        [package_row("storage", "default", "compute", "spirv", "compiled/storage.comp.spv", sha256_of(spirv))],
         resource_rows=["resource|storage|default|compute|Frame|outputValues|0|storage_buffer|compute"],
         push_rows=["push|storage|default|compute|parameters|compute|0|16"])
     issues = []
@@ -251,6 +257,28 @@ def test_compute_manifest_uses_hlsl_and_rejects_resource_name_drift(tmp_path):
     validator.ValidateShaderPackageManifest(tmp_path, issues)
     assert len(issues) == 1
     assert "outputValues" in issues[0]
+
+
+def test_nested_motion_variant_is_discovered_and_resolves_mirrored_source(tmp_path):
+    validator = load_validator_module()
+    relative = "scene_renderer/motion/variants/scene_motion_dynamic_masked.frag"
+    spirv = bytes([0x03, 0x02, 0x23, 0x07])
+    fixture_path(tmp_path, f"compiled/{relative}.spv").write_bytes(spirv)
+    entry = fixture_path(tmp_path, f"src/{relative}.hlsl")
+    entry.write_text('#include "../motion_input.hlsli"\n', encoding="utf-8")
+    (entry.parent.parent / "motion_input.hlsli").write_text(
+        "[[vk::binding(2, 0)]] Texture2D<float4> motionInput : register(t2);\n",
+        encoding="utf-8")
+    write_package(
+        tmp_path,
+        [package_row("motion", "masked", "fragment", "spirv", f"compiled/{relative}.spv",
+                     sha256_of(spirv))],
+        resource_rows=["resource|motion|masked|fragment|Frame|motionInput|2|combined_image_sampler|fragment"])
+
+    assert validator.DiscoverGraphicsHlslSources(tmp_path / "src") == [entry]
+    issues = []
+    validator.ValidateShaderPackageManifest(tmp_path, issues)
+    assert issues == []
 
 
 def test_dxil_comparison_ignores_only_host_compiler_identity_and_container_hash():

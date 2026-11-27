@@ -7,7 +7,7 @@
 #include "engine/rendering/render_assets/environment/irradiance_probe_relocation.h"
 #include "engine/rendering/render_runtime/ray_bake_gpu_scene.h"
 #include "engine/rendering/shader_system/shader_library.h"
-#include "shaders/common/irradiance_bake_parameters.inc"
+#include "shaders/src/common/irradiance_bake_parameters.inc"
 
 #include <algorithm>
 #include <array>

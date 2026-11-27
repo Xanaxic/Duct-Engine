@@ -1,6 +1,6 @@
 #include "lighting_bake_package.h"
 
-#include "shaders/common/lightmap_bake_constants.inc"
+#include "shaders/src/common/lightmap_bake_constants.inc"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"

@@ -2,7 +2,7 @@
 #include "engine/rendering/render_runtime/lightmap_bake_gpu_processor.h"
 #include "engine/rendering/render_runtime/ray_bake_gpu_scene.h"
 #include "engine/rendering/shader_system/shader_library.h"
-#include "shaders/common/lightmap_bake_constants.inc"
+#include "shaders/src/common/lightmap_bake_constants.inc"
 #include "tests/shared/rendering/gpu_failure_evidence.h"
 #include "tests/shared/rendering/rhi_resource_test_context.h"
 

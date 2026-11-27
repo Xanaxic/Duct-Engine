@@ -272,8 +272,8 @@ auto RunTexturedQuadIntegration() -> GpuTestOutcome {
     std::printf("[INFO] Vulkan GPU detected. Starting textured quad integration test...\n");
 
     // ── Read SPIR-V shaders ─────────────────────────────────────────
-    const char* vertPath = DUCT_SHADER_DIR "/textured_quad/textured_quad.vert.spv";
-    const char* fragPath = DUCT_SHADER_DIR "/textured_quad/textured_quad.frag.spv";
+    const char* vertPath = DUCT_SHADER_DIR "/compiled/textured_quad/textured_quad.vert.spv";
+    const char* fragPath = DUCT_SHADER_DIR "/compiled/textured_quad/textured_quad.frag.spv";
 
     auto vertSpirvResult = ReadSpirvFile(vertPath);
     if (vertSpirvResult.IsErr()) {
@@ -872,8 +872,8 @@ auto RunGpuRetirementIntegration() -> GpuTestOutcome {
         return GpuTestOutcome::Skipped("No Vulkan-capable GPU found");
     }
 
-    const char* vertPath = DUCT_SHADER_DIR "/textured_quad/textured_quad.vert.spv";
-    const char* fragPath = DUCT_SHADER_DIR "/textured_quad/textured_quad.frag.spv";
+    const char* vertPath = DUCT_SHADER_DIR "/compiled/textured_quad/textured_quad.vert.spv";
+    const char* fragPath = DUCT_SHADER_DIR "/compiled/textured_quad/textured_quad.frag.spv";
 
     auto vertSpirvResult = ReadSpirvFile(vertPath);
     if (vertSpirvResult.IsErr()) {

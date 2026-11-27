@@ -1,0 +1,29 @@
+#include "../shared/scene_view_normal.inc"
+
+#ifdef DUCT_DEPTH_NORMAL_MASK
+#include "../shared/scene_material_coverage.glsli"
+layout(location = 2) in vec2 vUV;
+layout(location = 5) in vec2 vUV1;
+layout(location = 6) in vec4 vColor;
+#endif
+
+layout(push_constant) uniform ViewNormalTransform {
+    layout(offset = 64) vec4 viewRowX;
+    vec4 viewRowY;
+    vec4 viewRowZ;
+} viewNormal;
+layout(location = 1) in vec3 vWorldNormal;
+layout(location = 0) out vec4 outNormal;
+
+void main() {
+#ifdef DUCT_DEPTH_NORMAL_MASK
+    float alpha = MaterialBaseAlpha(texture(albedoTexture, MaterialUv(vUV, vUV1, 0)).a, vColor.a);
+    if (MaterialAlphaRejected(alpha))
+        discard;
+#endif
+    vec3 worldN = gl_FrontFacing ? vWorldNormal : -vWorldNormal;
+    vec3 n = normalize(vec3(dot(viewNormal.viewRowX.xyz, worldN),
+                            dot(viewNormal.viewRowY.xyz, worldN),
+                            dot(viewNormal.viewRowZ.xyz, worldN)));
+    outNormal = EncodeSceneViewNormal(n);
+}

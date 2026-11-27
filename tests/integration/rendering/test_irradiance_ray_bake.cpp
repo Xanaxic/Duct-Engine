@@ -5,7 +5,7 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_runtime/ray_bake_gpu_scene.h"
 #include "engine/rendering/shader_system/shader_library.h"
-#include "shaders/common/irradiance_bake_parameters.inc"
+#include "shaders/src/common/irradiance_bake_parameters.inc"
 #include "tests/shared/irradiance_volume_fixture.h"
 #include "tests/shared/rendering/rhi_resource_test_context.h"
 

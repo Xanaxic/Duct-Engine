@@ -97,12 +97,10 @@ Duct Engine/
 │   ├── shader-compiler/
 │   └── scene-batcher/
 │
-├── shaders/                              ← Shader source files
-│   ├── common/
-│   ├── pbr/
-│   ├── post_process/
-│   ├── ui/
-│   └── vfx/
+├── shaders/                              ← Runtime shader package root
+│   ├── shader_packages.ductshader
+│   ├── src/                              ← Stage sources and shared includes
+│   └── compiled/                         ← Committed SPIR-V / DXIL by domain
 │
 ├── extern/                               ← Third-party submodules + local vcpkg
 │   └── vcpkg/                            ← vcpkg as git submodule (toolchain + ports)

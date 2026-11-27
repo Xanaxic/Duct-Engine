@@ -119,7 +119,7 @@
 
 #include <gtest/gtest.h>
 
-#include "shaders/common/irradiance_bake_parameters.inc"
+#include "shaders/src/common/irradiance_bake_parameters.inc"
 #include <algorithm>
 #include <array>
 

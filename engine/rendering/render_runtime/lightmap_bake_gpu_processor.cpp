@@ -5,7 +5,7 @@
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/shader_system/shader_library.h"
-#include "shaders/common/lightmap_bake_constants.inc"
+#include "shaders/src/common/lightmap_bake_constants.inc"
 
 #include <algorithm>
 #include <array>

@@ -60,7 +60,8 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
                                                      .stage = ShaderStage::Vertex,
                                                      .bytecode = vertex.bytecode.bytes}));
         shaders_.push_back(vertexShader);
-        std::ifstream file(std::filesystem::path(DUCT_SHADER_DIR) / "tests/frame_pixel_srv.ps.dxil",
+        std::ifstream file(std::filesystem::path(DUCT_SHADER_DIR) /
+                               "compiled/tests/frame_pixel_srv.ps.dxil",
                            std::ios::binary | std::ios::ate);
         const auto size = file.tellg();
         if (size <= 0) {

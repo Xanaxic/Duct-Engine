@@ -1,8 +1,9 @@
 # Duct Engine Shaders
 
-Shader source files, committed SPIR-V/DXIL binaries, and the checked-in ShaderPackage manifest live
-together under this directory. Product rendering treats this directory as the ShaderPackage root,
-not as a public contract of ad hoc shader file paths.
+This directory is the runtime package root. `shader_packages.ductshader` names artifacts relative
+to it. Keep source and shared includes under `src/`, and committed SPIR-V/DXIL under the matching
+domain paths in `compiled/`. The runtime needs the root manifest and referenced compiled
+subtree; it does not load `src/`. The validator writes regenerated candidates to its build directory.
 
 ## Contract
 
@@ -10,13 +11,13 @@ not as a public contract of ad hoc shader file paths.
   does not require a shader compiler.
 - Package rows carry a trailing `artifact_sha256` field after `compiler_version`. The runtime
   verifies the artifact sha256 while loading and rejects mismatches; the package rows keep their
-  existing keys and the manifest is `version|2`.
+  existing keys. This repository uses `version|3`; the runtime also reads v2 packages.
 - Package entries must declare the bytecode artifact and compiler version used to produce it.
 - Direct `.spv` / `.dxil` path loading is reserved for explicit tools, tests, samples, and
   migration bridges.
 - Every stage source uses an explicit suffix such as `.vert.glsl`, `.frag.glsl`, `.vert.hlsl`,
   `.frag.hlsl`, or `.comp.hlsl`.
-- Every GLSL stage source must have a matching committed `.spv` next to it. Product HLSL stage
+- Every GLSL stage source must have a matching committed `.spv` at the mirrored path under `compiled/`. Product HLSL stage
   sources that are consumed by `shader_packages.ductshader` must have a matching committed `.dxil`
   package artifact.
 - Manifest `resource` and `push` names are the shader source identifiers (`albedoTexture`,
@@ -30,12 +31,12 @@ not as a public contract of ad hoc shader file paths.
 - Committed `.spv` files must validate with `spirv-val`, match regenerated SPIR-V disassembly, and
   be covered by the package manifest when consumed by product rendering. Committed `.dxil` files
   must be generated with the manifest-declared DXC version, hash to the manifest value, match the
-  DXBC container structure, and be covered by the package manifest. Compute artifacts additionally require regenerated DXIL disassembly to match (see Compute below).
-  Graphics artifacts retain their existing container/hash validation.
+  DXBC container structure, and be covered by the package manifest. Compute and designated graphics entries require regenerated DXIL disassembly to match.
+  Other graphics DXIL packages retain container and digest checks.
 - `glslang-committed-spirv-v1` is a repository label, not a pinned glslang release: validation takes
   `glslangValidator` from `PATH` with no version pin, so the regenerated-disassembly comparison can
   drift with the installed toolchain. Pinning a shader compiler toolchain is a recorded source gap.
-- `imgui/imgui.ps.dxil` declares `dxc-1.8.0.4806`; the analytic grid and box outline stages declare
+- `compiled/imgui/imgui.ps.dxil` declares `dxc-1.8.0.4806`; the analytic grid and box outline stages declare
   `dxc-1.9.2602.24-5191-d355aa83`, from the shared vcpkg DXC toolchain. Other committed DXIL
   artifacts retain their recorded producing compiler. The shared indirect-lighting scene fragments
   use the shared vcpkg DXC toolchain; the tonemap fragment retains `dxc-1.8.0.4806`. Each row records
@@ -47,7 +48,7 @@ not as a public contract of ad hoc shader file paths.
 Duct logical clip space is Vulkan-style: `X` grows right, `Y` grows down, and `Z` is `[0, 1]`.
 GLSL is already native to that contract with the engine's positive-height Vulkan viewport. Every
 product HLSL vertex shader must cross the D3D12 boundary exactly once through
-`common/duct_d3d12_clip_space.hlsli::DuctLogicalClipToD3D12NativeClip`; D3D12's positive-height
+`src/common/duct_d3d12_clip_space.hlsli::DuctLogicalClipToD3D12NativeClip`; D3D12's positive-height
 viewport maps native NDC Y in the opposite direction. Do not add backend-specific flips to ImGui
 push constants, UI coordinates, camera matrices, or individual draw sites.
 
@@ -82,11 +83,11 @@ tracked as a pending gate decision.
 
 ## Compute
 
-Compute packages have a `.comp.hlsl` source and adjacent `.comp.spv` / `.comp.dxil` artifacts.
+Compute packages have a `.comp.hlsl` source and mirrored `.comp.spv` / `.comp.dxil` artifacts.
 When the backend entrypoints differ, a matching `.comp.glsl` owns SPIR-V and the HLSL source
 owns DXIL. The local-light cluster compute shader uses this route and shares its mask algorithm
 between the two entrypoints.
-Both rows use stage `compute` in the existing package v2 manifest. A `storage_buffer` resource row
+Both rows use stage `compute` in the package manifest. A `storage_buffer` resource row
 represents a read/write structured buffer; no storage-image or new texture-format contract is added.
 For fragment reads, declare `read_only_storage_buffer|fragment` in the resource row, using a GLSL
 `readonly buffer` or an HLSL `StructuredBuffer<T>` at a `t` register. This is one descriptor table
@@ -104,12 +105,14 @@ tools are required).
 Both DXC outputs use `-T cs_6_0 -E main -HV 2021 -O3 -WX`; DXC SPIR-V additionally uses
 `-spirv -fspv-target-env=vulkan1.3`. For example, with the port's DXC executable:
 
-```text
-dxc -T cs_6_0 -E main -HV 2021 -O3 -WX storage_buffer.comp.hlsl -Fo storage_buffer.comp.dxil
-dxc -T cs_6_0 -E main -HV 2021 -O3 -WX -spirv -fspv-target-env=vulkan1.3 storage_buffer.comp.hlsl -Fo storage_buffer.comp.spv
+```powershell
+New-Item -ItemType Directory -Force build/shader-inspection | Out-Null
+dxc -T cs_6_0 -E main -HV 2021 -O3 -WX shaders/src/tests/storage_buffer.comp.hlsl -Fo build/shader-inspection/storage_buffer.comp.dxil
+dxc -T cs_6_0 -E main -HV 2021 -O3 -WX -spirv -fspv-target-env=vulkan1.3 shaders/src/tests/storage_buffer.comp.hlsl -Fo build/shader-inspection/storage_buffer.comp.spv
 ```
 
-For a GLSL compute entrypoint use `glslangValidator -V -S comp <name>.comp.glsl -o <name>.comp.spv`.
+Run the examples from the repository root. A GLSL compute inspection similarly writes its
+`-o build/shader-inspection/<name>.comp.spv` explicitly.
 
 Use `register(uN, spaceS)` for structured storage, explicit `vk::binding(N,S)` for Vulkan, and
 `vk::combinedImageSampler` on a texture/sampler pair sharing one RHI combined binding. Guard

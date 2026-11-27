@@ -1,4 +1,4 @@
-#include "../../../shaders/common/ray_bake_constants.inc"
+#include "../../../shaders/src/common/ray_bake_constants.inc"
 // One leaf has an original MASK triangle, its mirrored copy and a probe-only wall behind it.
 #ifdef __spirv__
 [[vk::binding(0, 0)]]
@@ -22,9 +22,9 @@ static const uint4 sceneData[44] = {
     uint4(0, 0, One, 0), uint4(One, 0, One, 0), uint4(0, One, One, 0),
     uint4(0, 0, One, 0), uint4(0, One, One, 0), uint4(One, 0, One, 0)
 };
-#include "../../../shaders/render_runtime/ray_bake_common.hlsli"
-#include "../../../shaders/render_runtime/ray_bake_mask.hlsli"
-#include "../../../shaders/render_runtime/ray_bake_trace_sw.hlsli"
+#include "../../../shaders/src/render_runtime/ray_bake_common.hlsli"
+#include "../../../shaders/src/render_runtime/ray_bake_mask.hlsli"
+#include "../../../shaders/src/render_runtime/ray_bake_trace_sw.hlsli"
 
 [numthreads(1, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
