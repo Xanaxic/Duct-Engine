@@ -19,7 +19,7 @@
 #include "tests/shared/rendering/mock_rhi_device.h"
 #include "tests/shared/temp_dir.h"
 #include "tests/unit/dgui/dgui_dock_test_support.h"
-#include "tests/unit/editor_app/editor_box_resource_test_support.h"
+#include "tests/unit/editor_app/assets/editor_box_resource_test_support.h"
 #include <gtest/gtest.h>
 #include <optional>
 #include <string>

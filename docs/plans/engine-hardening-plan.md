@@ -138,7 +138,7 @@
 
 **允许修改：** `engine/core/io/vfs.h`、`engine/core/io/vfs.cpp`、`editor-app/app/workbench/document/editor_scene_file_io.{h,cpp}`、`editor-app/app/workbench/document/editor_scene_document_controller.cpp`、`editor-app/app/workbench/document/editor_scene_binding.cpp`、`editor-app/app/product/editor_asset_references.cpp`。
 
-**验证：** `tests/unit/core/test_vfs_read_errors.cpp` 与 `tests/unit/editor_app/test_editor_scene_file_io.cpp` 均显式传入小上限，覆盖恰好等于上限、超过一字节及不传上限的回归；不写 512 MiB 文件。核对两个产品读取调用点显式传入同一个场景常量，引用扫描也消费该定义，避免只有底层测试设限、产品漏传。
+**验证：** `tests/unit/core/test_vfs_read_errors.cpp` 与 `tests/unit/editor_app/scene/test_editor_scene_file_io.cpp` 均显式传入小上限，覆盖恰好等于上限、超过一字节及不传上限的回归；不写 512 MiB 文件。核对两个产品读取调用点显式传入同一个场景常量，引用扫描也消费该定义，避免只有底层测试设限、产品漏传。
 
 **用户影响：** 只有超过 512 MiB 的场景被拒绝，并收到说明大小的错误，不再尝试整块分配；64–512 MiB 的场景从此也能做删除前引用检查。
 
@@ -166,7 +166,7 @@
 
 **允许修改：** `editor-app/app/manager/project_manager/product/project_manager_scan_operation.{h,cpp}`、`project_manager_product_session_scan.cpp`。
 
-**验证：** `tests/unit/editor_app/test_project_manager.cpp` 补用例：101 个以上坏 `.ductproj` 时诊断封顶、省略计数正确、有效项目照常导入、`failedProjects` 仍是全部失败数。现有扫描用例保持通过。
+**验证：** `tests/unit/editor_app/project_manager/test_project_manager.cpp` 补用例：101 个以上坏 `.ductproj` 时诊断封顶、省略计数正确、有效项目照常导入、`failedProjects` 仍是全部失败数。现有扫描用例保持通过。
 
 **用户影响：** 正常目录无变化；大量坏项目时反馈详情不再无限长。
 

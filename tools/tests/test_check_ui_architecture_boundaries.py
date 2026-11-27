@@ -265,7 +265,7 @@ def test_dgui_native_implementation_is_explicitly_allowed(tmp_path: Path) -> Non
 def test_host_input_lifecycle_test_can_observe_native_state(tmp_path: Path) -> None:
     module = _load_module()
     native = "#include <imgui.h>\nbool Held() { return ImGui::GetIO().KeyCtrl; }\n"
-    _write(tmp_path / "tests/unit/editor_app/test_editor_product_ui_host.cpp", native)
+    _write(tmp_path / "tests/unit/editor_app/startup/test_editor_product_ui_host.cpp", native)
     assert module.check_root(tmp_path) == []
 
     _write(tmp_path / "editor-app/app/render/editor_product_ui_host.cpp", native)
@@ -986,9 +986,9 @@ def test_native_authorization_agrees_with_include_checker(tmp_path: Path) -> Non
     from tools import check_include_boundaries as includes
     module = _load_module()
     for rel, allowed in (
-        ("tests/unit/editor_app/test_editor_dirty_document_dialog.cpp", True),
-        ("tests/unit/editor_app/test_editor_workspace_composition.cpp", True),
-        ("tests/unit/editor_app/unreviewed_native.cpp", False),
+        ("tests/unit/editor_app/scene/test_editor_dirty_document_dialog.cpp", True),
+        ("tests/unit/editor_app/workspace/test_editor_workspace_composition.cpp", True),
+        ("tests/unit/editor_app/scene/unreviewed_native.cpp", False),
         ("editor-app/app/product/native_modal.cpp", False),
         ("engine/ui/dgui/internal/native_modal.cpp", True),
     ):

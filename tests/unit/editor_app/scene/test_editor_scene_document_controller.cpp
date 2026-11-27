@@ -41,7 +41,7 @@
 #include "engine/ui/editor_tools/select_tool.h"
 #include "engine/ui/editor_tools/translate_tool.h"
 #include "tests/shared/temp_dir.h"
-#include "tests/unit/editor_app/editor_box_resource_test_support.h"
+#include "tests/unit/editor_app/assets/editor_box_resource_test_support.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_database/project_asset_write_session.h"
 

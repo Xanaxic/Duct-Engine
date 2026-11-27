@@ -3,6 +3,7 @@
 #include "editor-app/app/render/editor_asset_thumbnails.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
 #include "editor-app/app/render/editor_thumbnail_preview.h"
+#include "editor_box_resource_test_support.h"
 #include "engine/core/io/atomic_file.h"
 #include "engine/ecs/world.h"
 #include "engine/platform/platform.h"
@@ -17,7 +18,6 @@
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 #include "tests/shared/temp_dir.h"
-#include "tests/unit/editor_app/editor_box_resource_test_support.h"
 #include "tools/asset_importer/project_asset_import.h"
 
 #include <gtest/gtest.h>

@@ -4,7 +4,7 @@
 #include "editor-app/app/render/editor_product_ui_host.h"
 #include "editor-app/app/render/editor_render_path.h"
 #include "editor-app/app/workbench/editor_workbench.h"
-#include "tests/unit/editor_app/editor_box_resource_test_support.h"
+#include "tests/unit/editor_app/assets/editor_box_resource_test_support.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/startup_gates.h"

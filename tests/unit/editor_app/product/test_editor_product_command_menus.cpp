@@ -28,7 +28,7 @@
 #include "editor-app/app/workspace/editor_scene_workspace_layout_defaults.h"
 #include "editor-app/app/workspace/editor_workspace_codec.h"
 #include "editor-app/app/workspace/editor_workspace_session.h"
-#include "tests/unit/editor_app/editor_box_resource_test_support.h"
+#include "tests/unit/editor_app/assets/editor_box_resource_test_support.h"
 
 #include "engine/application/application_worlds.h"
 #include "engine/application/engine_context.h"

@@ -61,8 +61,8 @@
 - 修改这条路径时，回归须包含偏离画面中心、上下不对称的位置，以及相机 yaw/pitch 变化。
   `ndc.y = 0` 在正反两种公式下结果相同，不能单独证明 Y 方向正确。端点期望值使用已知坐标
   或既有场景投影合同，不调用被测的局部映射生成；沿实际绘制入口检查它与场景投影对齐。
-  现有回归在 [`test_editor_viewport_picker.cpp`](../../tests/unit/editor_app/test_editor_viewport_picker.cpp)
-  和 [`test_editor_product_viewport_menus.cpp`](../../tests/unit/editor_app/test_editor_product_viewport_menus.cpp)，
+  现有回归在 [`test_editor_viewport_picker.cpp`](../../tests/unit/editor_app/viewport/test_editor_viewport_picker.cpp)
+  和 [`test_editor_product_viewport_menus.cpp`](../../tests/unit/editor_app/product/test_editor_product_viewport_menus.cpp)，
   优先扩展这些用例，不另建平行验证设施。
 
 ## 2. 矩阵约定

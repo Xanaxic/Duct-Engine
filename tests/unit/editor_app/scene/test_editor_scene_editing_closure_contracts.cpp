@@ -4,7 +4,7 @@
 #include "editor-app/app/product/projection/editor_output_log_projector.h"
 #include "editor-app/app/workbench/editor_workbench.h"
 #include "tests/shared/application/render_path_test_support.h"
-#include "tests/unit/editor_app/editor_box_resource_test_support.h"
+#include "tests/unit/editor_app/assets/editor_box_resource_test_support.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/event_routing.h"

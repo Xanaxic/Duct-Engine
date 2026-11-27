@@ -12,6 +12,7 @@
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/document/editor_scene_document_controller.h"
+#include "editor_box_resource_test_support.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/atomic_file.h"
 #include "engine/core/log/log.h"
@@ -49,7 +50,6 @@
 #include "tests/shared/irradiance_volume_fixture.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 #include "tests/shared/temp_dir.h"
-#include "tests/unit/editor_app/editor_box_resource_test_support.h"
 #include "tools/asset_importer/mesh_import.h"
 #include "tools/texture_codec/texture_codec.h"
 
