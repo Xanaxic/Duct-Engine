@@ -1,14 +1,14 @@
-#include "forward_light_clusters.h"
+#include "engine/rendering/pipelines/forward/forward_light_clusters.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/core/math/geometry.h"
 #include "engine/core/profiler/profiler.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/pipelines/forward/forward_shader_layout.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/shader_system/shader_library.h"
-#include "forward_shader_layout.h"
 
 #include <algorithm>
 #include <bit>

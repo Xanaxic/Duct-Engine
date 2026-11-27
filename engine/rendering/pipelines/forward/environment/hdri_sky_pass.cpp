@@ -1,4 +1,4 @@
-#include "engine/rendering/pipelines/forward/hdri_sky_pass.h"
+#include "hdri_sky_pass.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"

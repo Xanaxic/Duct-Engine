@@ -1,12 +1,12 @@
-#include "engine/rendering/pipelines/forward/camera_medium_pass.h"
+#include "camera_medium_pass.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/forward_shader_layout.h"
-#include "engine/rendering/pipelines/forward/physical_sky_pass.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/shader_system/shader_library.h"
+#include "physical_sky_pass.h"
 
 #include <algorithm>
 #include <cmath>

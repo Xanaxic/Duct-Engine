@@ -41,7 +41,7 @@ submission is owned by `render_pipeline_forward::GeometryPass`; it is not a publ
 RF-06 material capability boundary: the current Forward pipeline explicitly supports only the
 current `StandardPBR` material schema. `render_assets/material` owns the StandardPBR color-space
 and explicit optional texture fallback resources. Forward owns `ValidateStandardPBRMaterial`
-(`forward_material_support.cpp`): supported model, Opaque/Mask/Blend, and single-/double-sided. Support
+(`geometry/forward_material_support.cpp`): supported model, Opaque/Mask/Blend, and single-/double-sided. Support
 policy runs against this frame's actual materials before GPU cache lookup on both resolved and
 explicit fallback texture paths. A residency cache hit is not proof that Forward supports the
 material. Material schema/slot/color-space failures stay in resource/render-assets; residency
@@ -720,17 +720,20 @@ Point/Spot 用 16 tap Vogel PCF；Rectangle 先用 16 tap 搜寻遮挡，再按�
 |---|---|
 | `forward_render_pipeline.h` | Public forward pipeline id, device/create/frame settings types, and `IPipeline` implementation. It does not expose shader paths, descriptor layouts, fixed vertex strides, bind-group assumptions, or Forward runtime controls. |
 | `forward_runtime_controls.h` | Forward-internal typed controls. Product code consumes `PipelineControls`; only the Forward provider adapter and Forward unit tests include this header. |
-| `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly service, concrete `render_pipeline_forward::PipelineInstance`, Begin/Prepare/Build/End composition, transient pool ownership, `PostChain` ownership, and validation of device support/resources. `BuildGraph` is the only Forward composition entry. |
-| `forward_pipeline_frame_state.h/.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. Sub-owners keep only their own resource state. |
-| `forward_material_support.h/.cpp` | Forward StandardPBR support policy: schema plus supported model, alpha mode, and single-/double-sided. Called before GPU cache lookup on the prepare path. |
-| `forward_material_bindings.h/.cpp` | Unique owner of shared frame and material bind-group layouts, the frame UBO, and StandardPBR texture/material resolve used by geometry prepare. Geometry and sky borrow layouts/values only. |
-| `forward_frame_uniforms.h/.cpp` | `FrameUniforms` GPU ABI (192-byte base with a 64-byte clustered suffix) and `BuildFrameUniforms`. |
-| `forward_geometry_pass.h/.cpp` | Indexed geometry: draw lists, shared DrawIndexed recording, Lit opaque/alpha-test/transparent PSOs and optional Wireframe PSO/layout, and prepared geometry records consumed by the object mask. Does not own camera, world, output, or tonemap. |
-| `indexed_object_mask_pass.h/.cpp` | Geometry-owned ObjectMask: draws selected Opaque StaticMesh into this-graph D32 selection depth and UNORM class. Empty request or no supported objects declare no GPU work. Overlay composite consumes the typed bindings. |
-| `forward_environment.h/.cpp` | Shared scene-environment admission and layout; Lit-only IBL/BRDF/inert GPU preparation returns per-view facts to ViewState. |
-| `hdri_sky_pass.h/.cpp` | HDRI sky shaders and PSO. Records the fullscreen sky draw; borrows the geometry pipeline layout. |
-| `physical_sky_pass.h/.cpp` | Physical atmosphere LUTs, world IBL cubes, and per-view fullscreen sky. Owns generated GPU resources and publishes them through the existing environment layout. |
-| `forward_frame_target_manager.h/.cpp` | Scene/viewport target declaration, persistent ViewportColor (`OutputTexture`), and this-graph SceneColor/SceneDepth/display bindings. Does not own Tonemap bytecode or Tonemap GPU state. |
+| `forward_render_pipeline_internal.h`; `frame/forward_render_pipeline.cpp`, `frame/forward_view_preparation.cpp`, `frame/forward_view_graph.cpp`, `frame/forward_frame_physicalization.cpp` | Runtime-only assembly service and concrete `render_pipeline_forward::PipelineInstance`. The frame units separate lifecycle, view preparation, graph assembly, and physicalization. They retain transient pool and `PostChain` ownership; `BuildGraph` is the only Forward composition entry. |
+| `forward_pipeline_frame_state.h`, `frame/forward_pipeline_frame_state.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. Sub-owners keep only their own resource state. |
+| `forward_frame_uniforms.h`, `frame/forward_frame_uniforms.cpp` | `FrameUniforms` GPU ABI (192-byte base with a 64-byte clustered suffix) and `BuildFrameUniforms`. |
+| `forward_frame_target_manager.h`, `frame/forward_frame_target_manager.cpp` | Scene/viewport target declaration, persistent ViewportColor (`OutputTexture`), and this-graph SceneColor/SceneDepth/display bindings. Does not own Tonemap bytecode or Tonemap GPU state. |
+| `forward_material_support.h`, `geometry/forward_material_support.cpp` | Forward StandardPBR support policy: schema plus supported model, alpha mode, and single-/double-sided. Called before GPU cache lookup on the prepare path. |
+| `forward_material_bindings.h`, `geometry/forward_material_bindings.cpp` | Unique owner of shared frame and material bind-group layouts, the frame UBO, and StandardPBR texture/material resolve used by geometry prepare. Geometry and sky borrow layouts/values only. |
+| `forward_geometry_pass.h`, `geometry/forward_geometry_pass.cpp` | Indexed geometry: draw lists, shared DrawIndexed recording, Lit opaque/alpha-test/transparent PSOs and optional Wireframe PSO/layout, and prepared geometry records consumed by the object mask. Does not own camera, world, output, or tonemap. |
+| `indexed_object_mask_pass.h`, `geometry/indexed_object_mask_pass.cpp` | Geometry-owned ObjectMask: draws selected Opaque StaticMesh into this-graph D32 selection depth and UNORM class. Empty request or no supported objects declare no GPU work. Overlay composite consumes the typed bindings. |
+| `geometry/forward_lightmap_binding.h/.cpp`; `forward_shader_layout.h`, `geometry/forward_shader_layout.cpp` | Lightmap stream binding and Forward shader layout helpers. |
+| `lighting/` | CSM and local shadows, light clustering, GTAO, contact shadows, temporal passes, and probe previews. Existing consumer headers remain at the root; private contact-shadow and irradiance-preview headers live with their implementations. |
+| `forward_environment.h`, `environment/forward_environment.cpp` | Shared scene-environment admission and layout; Lit-only IBL/BRDF/inert GPU preparation returns per-view facts to ViewState. |
+| `environment/hdri_sky_pass.h/.cpp` | HDRI sky shaders and PSO. Records the fullscreen sky draw; borrows the geometry pipeline layout. |
+| `environment/physical_sky_pass.h/.cpp` | Physical atmosphere LUTs, world IBL cubes, and per-view fullscreen sky. Owns generated GPU resources and publishes them through the existing environment layout. |
+| `environment/camera_medium_pass.h/.cpp`, `environment/light_shaft_pass.cpp`, `environment/volumetric_fog_pass.cpp` | Camera medium, directional light shafts, and Froxel fog. The shared C++/shader `analytic_height_fog.inl` stays at the root. |
 | `../forward_runtime_provider/forward_runtime_provider.h/.cpp` | Runtime provider adapter target. It exposes `CreateForwardRuntimeProvider()`, validates the Forward pipeline id/registry descriptor match, creates the concrete Forward pipeline, and adapts `render_pipeline_forward::RuntimeControls` / frame diagnostics to the neutral render-runtime surface. |
 
 ## 接口

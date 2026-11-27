@@ -383,23 +383,27 @@ RULES: List[Rule] = [
     ),
     # Forward geometry owners prepare indexed draws. They consume published scene
     # items and residency, not ECS, Window, or editor-app.
-    (
-        "engine/rendering/pipelines/forward/forward_geometry_pass.*",
-        [
-            r'"engine/ecs/',
-            r'"engine/platform/window',
-            r'"editor-app/',
-        ],
-        "Forward geometry pass must not include ECS, platform Window, or editor-app headers",
+    *(
+        (
+            path,
+            [r'"engine/ecs/', r'"engine/platform/window', r'"editor-app/'],
+            "Forward geometry pass must not include ECS, platform Window, or editor-app headers",
+        )
+        for path in (
+            "engine/rendering/pipelines/forward/forward_geometry_pass.h",
+            "engine/rendering/pipelines/forward/geometry/forward_geometry_pass.cpp",
+        )
     ),
-    (
-        "engine/rendering/pipelines/forward/indexed_object_mask_pass.*",
-        [
-            r'"engine/ecs/',
-            r'"engine/platform/window',
-            r'"editor-app/',
-        ],
-        "Forward indexed object mask pass must not include ECS, platform Window, or editor-app headers",
+    *(
+        (
+            path,
+            [r'"engine/ecs/', r'"engine/platform/window', r'"editor-app/'],
+            "Forward indexed object mask pass must not include ECS, platform Window, or editor-app headers",
+        )
+        for path in (
+            "engine/rendering/pipelines/forward/indexed_object_mask_pass.h",
+            "engine/rendering/pipelines/forward/geometry/indexed_object_mask_pass.cpp",
+        )
     ),
     (
         "engine/rendering/postprocess/**",

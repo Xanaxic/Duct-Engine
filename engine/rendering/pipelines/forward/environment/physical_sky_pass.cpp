@@ -1,4 +1,4 @@
-#include "engine/rendering/pipelines/forward/physical_sky_pass.h"
+#include "physical_sky_pass.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"

@@ -1,4 +1,4 @@
-#include "engine/rendering/pipelines/forward/forward_contact_shadow_pass.h"
+#include "forward_contact_shadow_pass.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"

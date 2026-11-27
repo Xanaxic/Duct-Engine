@@ -1,7 +1,8 @@
-#include "reflection_probe_preview_pass.h"
+#include "engine/rendering/pipelines/forward/reflection_probe_preview_pass.h"
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/pipelines/forward/forward_shader_layout.h"
 #include "engine/rendering/render_core/reflection_probe_preview.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
@@ -10,7 +11,6 @@
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
-#include "forward_shader_layout.h"
 #include <algorithm>
 #include <array>
 

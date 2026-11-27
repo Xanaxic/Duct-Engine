@@ -1,10 +1,10 @@
 #include "irradiance_probe_preview_pass.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/rendering/pipelines/forward/forward_shader_layout.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/shader_system/shader_library.h"
-#include "forward_shader_layout.h"
 
 namespace duct::render_pipeline_forward {
 auto IrradianceProbePreviewPass::Create(rhi::Device& device, const shader::Library& shaders,

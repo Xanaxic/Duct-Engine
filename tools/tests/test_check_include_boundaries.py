@@ -180,12 +180,12 @@ def test_forward_geometry_rejects_ecs_window_and_editor_includes(tmp_path: Path)
     module = _load_module()
     cases = (
         (
-            "engine/rendering/pipelines/forward/forward_geometry_pass.cpp",
+            "engine/rendering/pipelines/forward/geometry/forward_geometry_pass.cpp",
             '"engine/ecs/world.h"',
             "geometry pass",
         ),
         (
-            "engine/rendering/pipelines/forward/indexed_object_mask_pass.cpp",
+            "engine/rendering/pipelines/forward/geometry/indexed_object_mask_pass.cpp",
             '"engine/platform/window.h"',
             "indexed object mask",
         ),
@@ -193,6 +193,11 @@ def test_forward_geometry_rejects_ecs_window_and_editor_includes(tmp_path: Path)
             "engine/rendering/pipelines/forward/forward_geometry_pass.h",
             '"editor-app/app/render/editor_render_path.h"',
             "geometry pass",
+        ),
+        (
+            "engine/rendering/pipelines/forward/indexed_object_mask_pass.h",
+            '"engine/ecs/world.h"',
+            "indexed object mask",
         ),
     )
 

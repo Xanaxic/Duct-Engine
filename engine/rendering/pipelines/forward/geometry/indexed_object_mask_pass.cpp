@@ -1,4 +1,4 @@
-#include "indexed_object_mask_pass.h"
+#include "engine/rendering/pipelines/forward/indexed_object_mask_pass.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"

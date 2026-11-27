@@ -1,6 +1,6 @@
 #pragma once
 
-#include "engine/rendering/pipelines/forward/forward_lightmap_binding.h"
+#include "engine/rendering/pipelines/forward/geometry/forward_lightmap_binding.h"
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"

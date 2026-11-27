@@ -1,9 +1,10 @@
 #pragma once
 
 #include "engine/core/log/log.h"
-#include "engine/rendering/pipelines/forward/camera_medium_pass.h"
 #include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
-#include "engine/rendering/pipelines/forward/forward_contact_shadow_pass.h"
+#include "engine/rendering/pipelines/forward/environment/camera_medium_pass.h"
+#include "engine/rendering/pipelines/forward/environment/hdri_sky_pass.h"
+#include "engine/rendering/pipelines/forward/environment/physical_sky_pass.h"
 #include "engine/rendering/pipelines/forward/forward_environment.h"
 #include "engine/rendering/pipelines/forward/forward_frame_target_manager.h"
 #include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
@@ -14,18 +15,17 @@
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward/forward_runtime_controls.h"
 #include "engine/rendering/pipelines/forward/forward_temporal_pass.h"
-#include "engine/rendering/pipelines/forward/hdri_sky_pass.h"
 #include "engine/rendering/pipelines/forward/indexed_object_mask_pass.h"
 #include "engine/rendering/pipelines/forward/light_shaft_pass.h"
-#include "engine/rendering/pipelines/forward/physical_sky_pass.h"
+#include "engine/rendering/pipelines/forward/lighting/forward_contact_shadow_pass.h"
+#include "engine/rendering/pipelines/forward/lighting/irradiance_probe_preview_pass.h"
+#include "engine/rendering/pipelines/forward/reflection_probe_preview_pass.h"
 #include "engine/rendering/pipelines/forward/volumetric_fog_pass.h"
 #include "engine/rendering/postprocess/post_chain.h"
 #include "engine/rendering/render_transient_runtime/gpu_runtime_ledger_sink.h"
 #include "engine/rendering/render_transient_runtime/transient_resource_pool.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/shader_system/shader_library.h"
-#include "irradiance_probe_preview_pass.h"
-#include "reflection_probe_preview_pass.h"
 
 #include <cstdint>
 #include <map>
