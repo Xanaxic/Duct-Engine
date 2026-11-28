@@ -1,19 +1,22 @@
 # Textured Quad Shaders
 
-Phase 1 textured quad shaders. Vertex outputs position + UV, fragment samples a texture.
+Minimal textured-quad smoke test. The vertex shader forwards position and UV; the fragment
+shader samples the texture at the interpolated UV.
 
 ## Source Files
 
-- `textured_quad.vert.glsl` -- Vertex shader: passes through position and UV
-- `textured_quad.frag.glsl` -- Fragment shader: samples texture at interpolated UV
+- `textured_quad.vert.hlsl` -- Vertex shader: passes through position and UV
+- `textured_quad.frag.hlsl` -- Fragment shader: samples texture at interpolated UV
 
-## Pre-compiled SPIR-V
+## Checked-in Bytecode
 
-The `.spv` files are compiled from the `.glsl` sources above. They live under `../../compiled/textured_quad/` so Phase 1 can load shaders without a compiler toolchain.
+Both DXC outputs live under `../../compiled/textured_quad/`. The smoke test loads checked-in
+SPIR-V; it does not invoke a compiler.
 
 ## Validate And Regenerate
 
-Requires Vulkan SDK 1.3+ with `glslangValidator`, `spirv-val`, and `spirv-dis` on PATH.
+Use the repository-pinned vcpkg DXC plus `spirv-val` and `spirv-dis`. Both artifacts
+are validated; the native Vulkan smoke reads the SPIR-V directly.
 
 Preferred project validation entrypoint:
 
@@ -25,14 +28,14 @@ Manual inspection from the repository root (leaves committed bytecode untouched)
 
 ```powershell
 New-Item -ItemType Directory -Force build/shader-inspection | Out-Null
-glslangValidator -V shaders/src/textured_quad/textured_quad.vert.glsl -o build/shader-inspection/textured_quad.vert.spv
+dxc -T vs_6_0 -E main -HV 2021 -O3 -WX -spirv '-fspv-target-env=vulkan1.3' shaders/src/textured_quad/textured_quad.vert.hlsl -Fo build/shader-inspection/textured_quad.vert.spv
 spirv-val build/shader-inspection/textured_quad.vert.spv
-glslangValidator -V shaders/src/textured_quad/textured_quad.frag.glsl -o build/shader-inspection/textured_quad.frag.spv
+dxc -T ps_6_0 -E main -HV 2021 -O3 -WX -spirv '-fspv-target-env=vulkan1.3' shaders/src/textured_quad/textured_quad.frag.hlsl -Fo build/shader-inspection/textured_quad.frag.spv
 spirv-val build/shader-inspection/textured_quad.frag.spv
 ```
 
 ## Notes
 
-- Vulkan GLSL 4.50 (`#version 450`), matching Vulkan 1.3.
+- The vertex shader writes Duct logical clip space on Vulkan and flips Y once on D3D12.
 - Uses descriptor set 0, binding 0 for the combined image sampler.
 - Texture coordinates range from (0,0) top-left to (1,1) bottom-right.

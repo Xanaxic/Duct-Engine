@@ -32,8 +32,8 @@ Forward scene shaders with alpha-aware PBR, vertex attributes, skybox and IBL su
 - `shadows/shadow_depth.vert.hlsl` and `shadows/shadow_depth_mask.frag.hlsl` -- Depth-only opaque and alpha-mask caster shaders.
 - `shared/scene_material.hlsli` -- The 272 B material row, UV selection and gradients, and MASK
   alpha test used by Forward color, motion, depth-normal, and both shadow families.
-- `sky/skybox.vert.glsl` -- Fullscreen triangle vertex shader: reconstructs world-space view directions from `inverseViewProjection`.
-- `sky/skybox.frag.glsl` -- Fragment shader: samples the active environment cubemap from set=2 binding 1.
+- `sky/skybox.vert.hlsl` -- Fullscreen triangle vertex shader: reconstructs world-space view directions from `inverseViewProjection`.
+- `sky/skybox.frag.hlsl` -- Fragment shader: samples the active environment cubemap from set=2 binding 1.
 
 The runtime preview's default environment is `resources/engine/kiara_1_dawn.ductenv`, generated from
 Poly Haven's CC0 Kiara 1 Dawn HDRI. Resource provenance and regeneration commands live in
@@ -65,8 +65,8 @@ sample material textures or consume a material selector.
 
 `shared/scene_view_normal.inc` packs two 12-bit octahedral coordinates in RGB; A is 255 for coverage.
 The normal is Duct RH view space (−Z forward, +Y up), from the interpolated vertex normal with a
-single back-face flip. The cleared zero texel has no normal. Read with HLSL `Load` / GLSL
-`texelFetch`, never filtered sampling. Frame set 0, binding 8 (`t8/s8, space0`) is the
+single back-face flip. The cleared zero texel has no normal. Read with HLSL `Load` (SPIR-V
+`OpImageFetch`), never filtered sampling. Frame set 0, binding 8 (`t8/s8, space0`) is the
 `sceneViewNormal` combined resource; binding 7 remains reserved. DXIL retains only t8 because
 `Load` does not use the declared sampler. Binding 8 is consulted for coverage only for
 opaque/masked fragments at depths ≥ 65534/65535 when `environmentFlags.w` bit 0 is set.
@@ -96,11 +96,12 @@ sorted order, and Opaque does not test its alpha. Linear COLOR_0 multiplies base
 DXC generates mirrored `.spv` and `.dxil` from the Forward HLSL sources. The CSM array in
 `shadows/shadow_sampling.hlsl` is the Vulkan source exception: pinned DXC cannot apply the combined
 annotation to a resource array, so the shader directly emits the same four sampled-image descriptors
-and red gather. GLSL skybox stages still build with glslang. Artifacts are in `../../compiled/scene_renderer/`.
+and red gather. Artifacts are in `../../compiled/scene_renderer/`.
 
 ## Validate And Regenerate
 
-Requires Vulkan SDK 1.3+ with `glslangValidator`, `spirv-val`, and `spirv-dis` on PATH.
+Use the repository-pinned vcpkg DXC plus `spirv-val` and `spirv-dis`. The shared vertex
+clip adapter returns Vulkan logical coordinates and flips Y only for D3D12.
 
 Preferred project validation entrypoint:
 
@@ -118,10 +119,10 @@ spirv-dis build/shader-inspection/scene.vert.spv -o build/shader-inspection/scen
 dxc -T ps_6_0 -E main -HV 2021 -O3 -WX -spirv -fspv-target-env=vulkan1.2 shaders/src/scene_renderer/forward/scene.frag.hlsl -Fo build/shader-inspection/scene.frag.spv
 spirv-val build/shader-inspection/scene.frag.spv
 spirv-dis build/shader-inspection/scene.frag.spv -o build/shader-inspection/scene.frag.spvasm
-glslangValidator -V shaders/src/scene_renderer/sky/skybox.vert.glsl -o build/shader-inspection/skybox.vert.spv
+dxc -T vs_6_0 -E main -HV 2021 -O3 -WX -spirv -fspv-target-env=vulkan1.3 shaders/src/scene_renderer/sky/skybox.vert.hlsl -Fo build/shader-inspection/skybox.vert.spv
 spirv-val build/shader-inspection/skybox.vert.spv
 spirv-dis build/shader-inspection/skybox.vert.spv -o build/shader-inspection/skybox.vert.spvasm
-glslangValidator -V shaders/src/scene_renderer/sky/skybox.frag.glsl -o build/shader-inspection/skybox.frag.spv
+dxc -T ps_6_0 -E main -HV 2021 -O3 -WX -spirv -fspv-target-env=vulkan1.3 shaders/src/scene_renderer/sky/skybox.frag.hlsl -Fo build/shader-inspection/skybox.frag.spv
 spirv-val build/shader-inspection/skybox.frag.spv
 spirv-dis build/shader-inspection/skybox.frag.spv -o build/shader-inspection/skybox.frag.spvasm
 ```

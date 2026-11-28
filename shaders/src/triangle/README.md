@@ -1,19 +1,22 @@
 # Triangle Shaders
 
-Phase 1 v0 basic triangle shaders. Vertex outputs position + color, fragment passes through.
+Minimal triangle smoke test. The vertex shader forwards position and color; the fragment shader
+outputs the interpolated color.
 
 ## Source Files
 
-- `triangle.vert.glsl` — Vertex shader: passes through position and color
-- `triangle.frag.glsl` — Fragment shader: outputs interpolated color
+- `triangle.vert.hlsl` — Vertex shader: passes through position and color
+- `triangle.frag.hlsl` — Fragment shader: outputs interpolated color
 
-## Pre-compiled SPIR-V
+## Checked-in Bytecode
 
-The `.spv` files are compiled from the `.glsl` sources above. They live under `../../compiled/triangle/` so Phase 1 can load shaders without a compiler toolchain.
+Both DXC outputs live under `../../compiled/triangle/`. The smoke test loads checked-in SPIR-V;
+it does not invoke a compiler.
 
 ## Validate And Regenerate
 
-Requires Vulkan SDK 1.3+ with `glslangValidator`, `spirv-val`, and `spirv-dis` on PATH.
+Use the repository-pinned vcpkg DXC plus `spirv-val` and `spirv-dis`. Both artifacts
+are validated; the native Vulkan smoke reads the SPIR-V directly.
 
 Preferred project validation entrypoint:
 
@@ -25,14 +28,13 @@ Manual inspection from the repository root (leaves committed bytecode untouched)
 
 ```powershell
 New-Item -ItemType Directory -Force build/shader-inspection | Out-Null
-glslangValidator -V shaders/src/triangle/triangle.vert.glsl -o build/shader-inspection/triangle.vert.spv
+dxc -T vs_6_0 -E main -HV 2021 -O3 -WX -spirv '-fspv-target-env=vulkan1.3' shaders/src/triangle/triangle.vert.hlsl -Fo build/shader-inspection/triangle.vert.spv
 spirv-val build/shader-inspection/triangle.vert.spv
-glslangValidator -V shaders/src/triangle/triangle.frag.glsl -o build/shader-inspection/triangle.frag.spv
+dxc -T ps_6_0 -E main -HV 2021 -O3 -WX -spirv '-fspv-target-env=vulkan1.3' shaders/src/triangle/triangle.frag.hlsl -Fo build/shader-inspection/triangle.frag.spv
 spirv-val build/shader-inspection/triangle.frag.spv
 ```
 
 ## Notes
 
-- Vulkan clip space: Y is inverted compared to OpenGL. The vertex shader uses default Vulkan conventions (no flip).
-- These shaders use Vulkan GLSL 4.50 (`#version 450`), matching Vulkan 1.3.
+- The vertex shader writes Duct logical clip space on Vulkan and flips Y once on D3D12.
 - No descriptor sets, no push constants — minimal shaders for triangle rendering.

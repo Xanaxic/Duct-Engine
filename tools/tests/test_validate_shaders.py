@@ -43,7 +43,7 @@ def write_package(root, package_rows, resource_rows=(), push_rows=()):
 
 
 def package_row(package_id, variant, stage, bytecode_format, artifact, digest):
-    return f"package|{package_id}|{variant}|1|0|{stage}|main|{bytecode_format}|{artifact}|test-tool|{digest}"
+    return f"package|{package_id}|{variant}|1|0|{stage}|main|{bytecode_format}|{artifact}|dxc.1.9.2602.24.d355aa836|{digest}"
 
 
 def sha256_of(data):
@@ -60,14 +60,14 @@ def test_product_manifest_passes_artifact_and_reflection_checks():
     assert issues == []
 
 
-def test_manifest_accepts_matching_glsl_names_and_hash(tmp_path):
+def test_manifest_accepts_matching_hlsl_names_and_hash(tmp_path):
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])
     fixture_path(tmp_path, "compiled/mini.vert.spv").write_bytes(spirv)
-    fixture_path(tmp_path, "src/mini.vert.glsl").write_text(
-        "layout(set = 0, binding = 0) uniform FrameBlock { float x; } frame;\n"
-        "layout(set = 0, binding = 1) uniform sampler2D albedoTexture;\n"
-        "layout(push_constant) uniform ModelPushConstants { float y; } pc;\n",
+    fixture_path(tmp_path, "src/mini.vert.hlsl").write_text(
+        "[[vk::binding(0, 0)]] ConstantBuffer<Params> FrameBlock;\n"
+        "[[vk::binding(1, 0), vk::combinedImageSampler]] Texture2D<float4> albedoTexture;\n"
+        "[[vk::push_constant]] ConstantBuffer<Params> ModelPushConstants;\n",
         encoding="utf-8")
     write_package(
         tmp_path,
@@ -84,12 +84,12 @@ def test_manifest_accepts_matching_glsl_names_and_hash(tmp_path):
     assert issues == []
 
 
-def test_manifest_rejects_resource_name_drift_from_glsl_source(tmp_path):
+def test_manifest_rejects_resource_name_drift_from_hlsl_source(tmp_path):
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])
     fixture_path(tmp_path, "compiled/mini.frag.spv").write_bytes(spirv)
-    fixture_path(tmp_path, "src/mini.frag.glsl").write_text(
-        "layout(set = 1, binding = 4) uniform sampler2D emissiveTexture;\n",
+    fixture_path(tmp_path, "src/mini.frag.hlsl").write_text(
+        "[[vk::binding(4, 1), vk::combinedImageSampler]] Texture2D<float4> emissiveTexture;\n",
         encoding="utf-8")
     write_package(
         tmp_path,
@@ -102,7 +102,7 @@ def test_manifest_rejects_resource_name_drift_from_glsl_source(tmp_path):
     validator.ValidateShaderPackageManifest(tmp_path, issues)
 
     assert len(issues) == 1
-    assert "does not match the GLSL declaration" in issues[0]
+    assert "does not match the HLSL declaration" in issues[0]
     assert "emissiveTexture" in issues[0]
 
 
@@ -110,10 +110,10 @@ def test_manifest_rejects_group_inconsistent_with_declared_descriptor_set(tmp_pa
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])
     fixture_path(tmp_path, "compiled/scene.frag.spv").write_bytes(spirv)
-    fixture_path(tmp_path, "src/scene.frag.glsl").write_text(
-        "layout(set = 1, binding = 0) uniform MaterialUniforms { float x; } material;\n"
-        "layout(set = 2, binding = 0) uniform EnvironmentUniforms { float y; } environment;\n"
-        "layout(set = 1, binding = 1) uniform sampler2D albedoTexture;\n",
+    fixture_path(tmp_path, "src/scene.frag.hlsl").write_text(
+        "[[vk::binding(0, 1)]] ConstantBuffer<Params> MaterialUniforms;\n"
+        "[[vk::binding(0, 2)]] ConstantBuffer<Params> EnvironmentUniforms;\n"
+        "[[vk::binding(1, 1), vk::combinedImageSampler]] Texture2D<float4> albedoTexture;\n",
         encoding="utf-8")
     write_package(
         tmp_path,
@@ -136,6 +136,7 @@ def test_manifest_rejects_artifact_hash_mismatch_and_malformed_hash(tmp_path):
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])
     fixture_path(tmp_path, "compiled/mini.vert.spv").write_bytes(spirv)
+    fixture_path(tmp_path, "src/mini.vert.hlsl").write_text("", encoding="utf-8")
     write_package(
         tmp_path,
         [package_row("mini", "default", "vertex", "spirv", "compiled/mini.vert.spv", "0" * 64)],
@@ -216,11 +217,11 @@ def test_manifest_rejects_per_material_slots_in_forward_color(tmp_path):
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])
     fixture_path(tmp_path, "compiled/scene.frag.spv").write_bytes(spirv)
-    fixture_path(tmp_path, "src/scene.frag.glsl").write_text(
-        "layout(set = 1, binding = 1) uniform sampler2D albedoTexture;\n"
-        "layout(set = 1, binding = 2) uniform sampler2D normalTexture;\n"
-        "layout(set = 1, binding = 3) uniform sampler2D metallicRoughnessTexture;\n"
-        "layout(set = 1, binding = 5) uniform sampler2D occlusionTexture;\n",
+    fixture_path(tmp_path, "src/scene.frag.hlsl").write_text(
+        "[[vk::binding(1, 1), vk::combinedImageSampler]] Texture2D<float4> albedoTexture;\n"
+        "[[vk::binding(2, 1), vk::combinedImageSampler]] Texture2D<float4> normalTexture;\n"
+        "[[vk::binding(3, 1), vk::combinedImageSampler]] Texture2D<float4> metallicRoughnessTexture;\n"
+        "[[vk::binding(5, 1), vk::combinedImageSampler]] Texture2D<float4> occlusionTexture;\n",
         encoding="utf-8")
     write_package(
         tmp_path,
@@ -278,7 +279,7 @@ def test_nested_motion_variant_is_discovered_and_resolves_mirrored_source(tmp_pa
                      sha256_of(spirv))],
         resource_rows=["resource|motion|masked|fragment|Frame|motionInput|2|combined_image_sampler|fragment"])
 
-    assert validator.DiscoverGraphicsHlslSources(tmp_path / "src") == [entry]
+    assert validator.DiscoverHlslSources(tmp_path / "src") == [entry]
     issues = []
     validator.ValidateShaderPackageManifest(tmp_path, issues)
     assert issues == []
@@ -523,3 +524,36 @@ def test_indexed_dxil_requires_nonuniform_handles_for_both_reflected_ranges():
         "MaterialSamplers must be loaded through a nonuniform DXIL handle"]
     assert validator.ValidateIndexedMaterialDxil(dxil.replace("t1,space1", "t1,space0")) == [
         "MaterialTextures must be t1,space1 with 4096 typed DXIL descriptors"]
+
+@pytest.mark.parametrize("suffix", [".glsl", ".glsli"])
+def test_rejects_glsl_in_any_source_subdirectory(tmp_path, suffix):
+    validator = load_validator_module()
+    rejected = fixture_path(tmp_path, "nested/new_shader" + suffix)
+    rejected.write_text("", encoding="utf-8")
+    fixture_path(tmp_path, "nested/shared.hlsli").write_text("", encoding="utf-8")
+    issues = []
+    validator.RejectGlslSources(tmp_path, issues)
+    assert len(issues) == 1
+    assert str(rejected) in issues[0]
+
+
+def test_manifest_rejects_unpinned_compiler_even_for_valid_artifact(tmp_path):
+    validator = load_validator_module()
+    spirv = bytes([0x03, 0x02, 0x23, 0x07])
+    fixture_path(tmp_path, "compiled/mini.vert.spv").write_bytes(spirv)
+    fixture_path(tmp_path, "src/mini.vert.hlsl").write_text("", encoding="utf-8")
+    row = package_row("mini", "default", "vertex", "spirv", "compiled/mini.vert.spv", sha256_of(spirv))
+    write_package(tmp_path, [row.replace(validator.PINNED_COMPILER, "dxc.1.9.0.5180")])
+    issues = []
+    validator.ValidateShaderPackageManifest(tmp_path, issues)
+    assert len(issues) == 1
+    assert "package compiler must be" in issues[0]
+
+
+def test_stage_discovery_includes_graphics_and_compute_outside_product_domains(tmp_path):
+    validator = load_validator_module()
+    sources = [fixture_path(tmp_path, f"unlisted/simple.{stage}.hlsl") for stage in ("vert", "frag", "comp")]
+    for source in sources:
+        source.write_text("", encoding="utf-8")
+    fixture_path(tmp_path, "unlisted/common.hlsli").write_text("", encoding="utf-8")
+    assert validator.DiscoverHlslSources(tmp_path) == sorted(sources)

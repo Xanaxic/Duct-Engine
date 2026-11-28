@@ -1,4 +1,4 @@
-// Integration GPU smoke: ImGuiBackend real Vulkan window/device/swapchain path.
+// Integration GPU smoke: ImGuiBackend real window/device/swapchain path.
 //
 // Scope: initialize the public ImGuiBackend facade with the default E7 descriptor
 // budget (3: font + viewport + icon atlas), register one extra generated UI
@@ -23,6 +23,7 @@
 
 #include "tests/shared/rendering/gpu_test_helpers.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 
 #include <gtest/gtest.h>
 #include <imgui.h>
@@ -216,9 +217,7 @@ void DrawHostWindowWithTexture(duct::editor::UiFrameSession& session,
     ASSERT_TRUE(std::move(window).Unwrap().End().IsOk());
 }
 
-} // namespace
-
-TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
+void DrawOneFrameWithRegisteredTexture(duct::rhi::Backend backendKind) {
     duct::tests::rendering::InstallGpuTestCrashHandler();
     std::printf("[INFO] test_imgui_backend_gpu starting.\n");
 
@@ -232,6 +231,12 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     contextDesc.appName = "Duct Test - ImGui Backend GPU";
     contextDesc.probeAppName = "Duct Test - ImGui Backend GPU Probe";
     contextDesc.windowTitle = "ImGui Backend GPU Test";
+    contextDesc.preferredBackend = backendKind;
+    contextDesc.surfaceIntent = backendKind == duct::rhi::Backend::D3D12
+                                    ? duct::platform::WindowSurfaceIntent::NativeHandleOnly
+                                    : duct::platform::WindowSurfaceIntent::VulkanSurface;
+    contextDesc.validationPolicy = duct::rhi::ValidationPolicy::Required;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
     auto setup = duct::tests::rendering::CreateGpuWindowTestContext(contextDesc);
     if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
         std::printf("[SKIP] %s: %s\n", setup.step, setup.message.c_str());
@@ -242,6 +247,7 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     }
 
     auto& device = *setup.context.device;
+    validation.Arm(device, backendKind);
     auto& window = *setup.context.window;
     auto& gpuRuntime = *setup.context.gpuRuntime;
 
@@ -379,6 +385,7 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
             renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
             renderingInfo.renderWidth = acquired.info.width;
             renderingInfo.renderHeight = acquired.info.height;
+            renderingInfo.transitionPolicy = duct::rhi::RenderingTransitionPolicy::External;
 
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
             if (renderBegin.IsErr()) {
@@ -426,6 +433,18 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
 
     std::printf("[OK] ImGui backend GPU smoke rendered one frame with a registered texture.\n");
 }
+
+} // namespace
+
+TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
+    DrawOneFrameWithRegisteredTexture(duct::rhi::Backend::Vulkan);
+}
+
+#if defined(DUCT_TEST_IMGUI_D3D12)
+TEST(ImGuiBackendGpuIntegration, D3D12DrawsOneFrameWithRegisteredTexture) {
+    DrawOneFrameWithRegisteredTexture(duct::rhi::Backend::D3D12);
+}
+#endif
 
 TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifecycle) {
     duct::tests::rendering::InstallGpuTestCrashHandler();

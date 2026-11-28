@@ -1,25 +1,53 @@
-Texture2D sceneDepthTexture : register(t0, space0);
+#ifdef __spirv__
+[[vk::binding(0, 0), vk::combinedImageSampler]]
+#endif
+Texture2D uSceneDepth : register(t0, space0);
+#ifdef __spirv__
+[[vk::binding(0, 0), vk::combinedImageSampler]]
+#endif
 SamplerState sceneDepthSampler : register(s0, space0);
-Texture2D selectionDepthTexture : register(t1, space0);
+#ifdef __spirv__
+[[vk::binding(1, 0), vk::combinedImageSampler]]
+#endif
+Texture2D uSelectionDepth : register(t1, space0);
+#ifdef __spirv__
+[[vk::binding(1, 0), vk::combinedImageSampler]]
+#endif
 SamplerState selectionDepthSampler : register(s1, space0);
-Texture2D selectionClassTexture : register(t2, space0);
+#ifdef __spirv__
+[[vk::binding(2, 0), vk::combinedImageSampler]]
+#endif
+Texture2D uSelectionClass : register(t2, space0);
+#ifdef __spirv__
+[[vk::binding(2, 0), vk::combinedImageSampler]]
+#endif
 SamplerState selectionClassSampler : register(s2, space0);
 
-cbuffer SelectionOutlinePushConstants : register(b0, space1) {
+struct SelectionOutlinePushConstantsData {
     float4 visibleColor;
     float4 occludedColor;
     float4 viewportAndDepth;
     float4 sceneDepthJitter;
 };
 
+#ifdef __spirv__
+[[vk::push_constant]] ConstantBuffer<SelectionOutlinePushConstantsData> SelectionOutlinePushConstants;
+#else
+ConstantBuffer<SelectionOutlinePushConstantsData> SelectionOutlinePushConstants : register(b0, space1);
+#endif
+
 struct PixelInput {
     float4 position : SV_Position;
+#ifdef __spirv__
+[[vk::location(0)]]
+#endif
     float2 uv : TEXCOORD0;
 };
 
 float4 main(PixelInput input) : SV_Target0 {
+    // These single-mip attachments are sampled after divergent discards.
     const float centerSelectionClass =
-        selectionClassTexture.Sample(selectionClassSampler, input.uv).r;
+        uSelectionClass.SampleLevel(selectionClassSampler, input.uv, 0.0).r;
     if (centerSelectionClass >= 0.5) {
         discard;
     }
@@ -30,24 +58,24 @@ float4 main(PixelInput input) : SV_Target0 {
         float2(0.0, -1.0),
         float2(0.0, 1.0),
     };
-    const float2 visibleTexel = viewportAndDepth.xy * viewportAndDepth.z;
+    const float2 visibleTexel = SelectionOutlinePushConstants.viewportAndDepth.xy * SelectionOutlinePushConstants.viewportAndDepth.z;
     for (int index = 0; index < 4; ++index) {
         const float2 sampleUv = input.uv + offsets[index] * visibleTexel;
-        if (selectionClassTexture.Sample(selectionClassSampler, sampleUv).r >= 0.5 &&
-            selectionDepthTexture.Sample(selectionDepthSampler, sampleUv).r <=
-                sceneDepthTexture.Sample(sceneDepthSampler, saturate(sampleUv + sceneDepthJitter.xy)).r + viewportAndDepth.w) {
-            return visibleColor;
+        if (uSelectionClass.SampleLevel(selectionClassSampler, sampleUv, 0.0).r >= 0.5 &&
+            uSelectionDepth.SampleLevel(selectionDepthSampler, sampleUv, 0.0).r <=
+                uSceneDepth.SampleLevel(sceneDepthSampler, saturate(sampleUv + SelectionOutlinePushConstants.sceneDepthJitter.xy), 0.0).r + SelectionOutlinePushConstants.viewportAndDepth.w) {
+            return SelectionOutlinePushConstants.visibleColor;
         }
     }
 
-    const float occludedThickness = max(1.0, viewportAndDepth.z * 0.5);
-    const float2 occludedTexel = viewportAndDepth.xy * occludedThickness;
+    const float occludedThickness = max(1.0, SelectionOutlinePushConstants.viewportAndDepth.z * 0.5);
+    const float2 occludedTexel = SelectionOutlinePushConstants.viewportAndDepth.xy * occludedThickness;
     for (int index = 0; index < 4; ++index) {
         const float2 sampleUv = input.uv + offsets[index] * occludedTexel;
-        if (selectionClassTexture.Sample(selectionClassSampler, sampleUv).r >= 0.5 &&
-            selectionDepthTexture.Sample(selectionDepthSampler, sampleUv).r >
-                sceneDepthTexture.Sample(sceneDepthSampler, saturate(sampleUv + sceneDepthJitter.xy)).r + viewportAndDepth.w) {
-            return occludedColor;
+        if (uSelectionClass.SampleLevel(selectionClassSampler, sampleUv, 0.0).r >= 0.5 &&
+            uSelectionDepth.SampleLevel(selectionDepthSampler, sampleUv, 0.0).r >
+                uSceneDepth.SampleLevel(sceneDepthSampler, saturate(sampleUv + SelectionOutlinePushConstants.sceneDepthJitter.xy), 0.0).r + SelectionOutlinePushConstants.viewportAndDepth.w) {
+            return SelectionOutlinePushConstants.occludedColor;
         }
     }
 

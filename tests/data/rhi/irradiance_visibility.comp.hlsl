@@ -31,13 +31,13 @@ void main(uint3 id : SV_DispatchThreadID) {
     float3 normal = float3(0, 1, 0);
     if (queryCase == 0) {
         float3 p = float3(0, -.1, 0);
-        float3 a = SampleIrradianceVolume(p, normal, normal, float3(1, 0, 0), normal, 1, false).irradiance;
-        float3 b = SampleIrradianceVolume(p, normal, normal, float3(-1, 0, 0), normal, 1, false).irradiance;
+        float3 a = SampleIrradianceVolume(p, normal, normal, float3(1, 0, 0), normal, 1).irradiance;
+        float3 b = SampleIrradianceVolume(p, normal, normal, float3(-1, 0, 0), normal, 1).irradiance;
         output[id.x] = float4(a.x, b.x, 0, 0);
     } else if (queryCase == 1) {
         normal = float3(.8, .6, 0);
         output[id.x] = float4(SampleIrradianceVolume(float3(-.5, 0, 0), normal, normal,
-                                 float3(0, 0, 0), normal, 1, false).irradiance, 0);
+                                 float3(0, 0, 0), normal, 1).irradiance, 0);
     } else if (queryCase == 2) {
         output[id.x] = float4(IsInsideIrradianceVolume(float3(0, -1.01, 0)) ? 1 : 0,
                               0, 0, 0);
@@ -45,9 +45,9 @@ void main(uint3 id : SV_DispatchThreadID) {
         float3 p = float3(-.5, 0, 0);
         normal = float3(.8, .6, 0);
         float a = SampleIrradianceVolume(p, normal, normalize(float3(1, 1, 0)),
-            float3(0, 0, 0), normal, 1, false).irradiance.x;
+            float3(0, 0, 0), normal, 1).irradiance.x;
         float b = SampleIrradianceVolume(p, normal, normalize(float3(-1, -1, 0)),
-            float3(0, 0, 0), normal, 1, false).irradiance.x;
+            float3(0, 0, 0), normal, 1).irradiance.x;
         output[id.x] = float4(a, b, 0, 0);
     }
 }

@@ -410,7 +410,7 @@ const uint32_t bindlessSlots = std::min(profile_.maxBindlessSlots, kMaxBindlessT
 | Unit tests | None (CPU only) | GitHub Actions ubuntu-latest |
 | RHI validation tests | Vulkan 1.3 via SwiftShader | GitHub Actions + SwiftShader install |
 | Golden image tests | GPU with Vulkan 1.3 | Self-hosted runner with NVIDIA GPU (or cloud GPU with Vulkan support) |
-| Shader compilation tests | glslangValidator (CPU) | GitHub Actions ubuntu-latest |
+| Shader compilation tests | Pinned DXC and SPIR-V Tools (CPU) | GitHub Actions ubuntu-latest |
 | Performance benchmarks | GPU with Vulkan 1.3 | Dedicated benchmark machine (same hardware for reproducible results) |
 
 ### CI Matrix

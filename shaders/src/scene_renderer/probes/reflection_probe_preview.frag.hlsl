@@ -1,3 +1,6 @@
+#ifdef __spirv__
+[[vk::binding(0, 0)]]
+#endif
 cbuffer SceneFrameUniforms : register(b0, space0) {
     float4x4 viewProjection;
     float4x4 inverseViewProjection;
@@ -6,23 +9,44 @@ cbuffer SceneFrameUniforms : register(b0, space0) {
     float4 lightColorAmbient;
     uint4 environmentFlags;
 };
+#ifdef __spirv__
+[[vk::binding(0, 1), vk::combinedImageSampler]]
+#endif
 TextureCube reflectionCubemap : register(t0, space1);
+#ifdef __spirv__
+[[vk::binding(0, 1), vk::combinedImageSampler]]
+#endif
 SamplerState reflectionCubemapSampler : register(s0, space1);
-cbuffer ProbePreviewPush : register(b0, space2) {
+struct ProbePreviewPushData {
     float4 centerRadius;
     float4 bounds;
     float4 options;
 };
-struct Input { float4 position : SV_Position; float2 ndc : TEXCOORD0; };
-struct Output { float4 color : SV_Target0; float depth : SV_Depth; };
+
+#ifdef __spirv__
+[[vk::push_constant]] ConstantBuffer<ProbePreviewPushData> ProbePreviewPush;
+#else
+ConstantBuffer<ProbePreviewPushData> ProbePreviewPush : register(b0, space2);
+#endif
+struct Input {
+    float4 position : SV_Position;
+#ifdef __spirv__
+[[vk::location(0)]]
+#endif
+    float2 ndc : TEXCOORD0;
+};
+struct Output {
+    float4 color : SV_Target0;
+    float depth : SV_Depth;
+};
 Output main(Input input) {
     float4 nearH = mul(inverseViewProjection, float4(input.ndc, 0, 1));
     float4 farH = mul(inverseViewProjection, float4(input.ndc, 1, 1));
     float3 origin = nearH.xyz / nearH.w;
     float3 direction = normalize(farH.xyz / farH.w - origin);
-    float3 delta = origin - centerRadius.xyz;
+    float3 delta = origin - ProbePreviewPush.centerRadius.xyz;
     float b = dot(delta, direction);
-    float d = b * b - dot(delta, delta) + centerRadius.w * centerRadius.w;
+    float d = b * b - dot(delta, delta) + ProbePreviewPush.centerRadius.w * ProbePreviewPush.centerRadius.w;
     if (d < 0) discard;
     float t = -b - sqrt(d);
     if (t < 0) t = -b + sqrt(d);
@@ -31,10 +55,10 @@ Output main(Input input) {
     float4 clipPosition = mul(viewProjection, float4(hit, 1));
     float depth = clipPosition.z / clipPosition.w;
     if (depth < 0 || depth > 1) discard;
-    float3 normal = normalize(hit - centerRadius.xyz);
+    float3 normal = normalize(hit - ProbePreviewPush.centerRadius.xyz);
     Output output;
     float3 radiance;
-    [branch] if (options.x > 0.5)
+    [branch] if (ProbePreviewPush.options.x > 0.5)
         radiance = max(reflectionCubemap.SampleLevel(reflectionCubemapSampler,
             reflect(direction, normal), 0).rgb, 0.0.xxx);
     else {

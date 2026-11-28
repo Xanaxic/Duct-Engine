@@ -10,9 +10,19 @@ struct DispatchOrigin {
     uint4 firstCell;
 };
 
+#ifdef __spirv__
+[[vk::binding(0, 0)]]
+#endif
 RWStructuredBuffer<uint> lightTable : register(u0, space0);
+#ifdef __spirv__
+[[vk::binding(1, 0)]]
+#endif
 ConstantBuffer<ClusterView> clusterView : register(b1, space0);
+#ifdef __spirv__
+[[vk::push_constant]] ConstantBuffer<DispatchOrigin> dispatchOrigin;
+#else
 ConstantBuffer<DispatchOrigin> dispatchOrigin : register(b0, space1);
+#endif
 
 groupshared float4 planes[6];
 

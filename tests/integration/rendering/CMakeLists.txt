@@ -281,13 +281,14 @@ duct_add_gtest(duct_test_imgui_backend_gpu
     duct_gpu_runtime
     duct_imgui_backend
     duct_editor_app
-    LABELS "integration;vulkan;gpu;window;editor;imgui"
+    LABELS "integration;gpu;window;editor;imgui"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
 target_compile_definitions(duct_test_imgui_backend_gpu PRIVATE
     DUCT_REPO_ROOT="${PROJECT_SOURCE_DIR}"
+    $<$<BOOL:${DUCT_RHI_ENABLE_D3D12}>:DUCT_TEST_IMGUI_D3D12=1>
 )
 
 duct_add_gtest(duct_test_gpu_mesh_upload_integration

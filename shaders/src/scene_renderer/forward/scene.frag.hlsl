@@ -257,7 +257,7 @@ float3 SampleReflectionProbe(int slot, float3 ray, float lod) {
 #define DUCT_PROBE_SAMPLE(slot, ray, lod) SampleReflectionProbe(slot, ray, lod)
 #endif
 
-#define DUCT_FORWARD_COLOR_IRRADIANCE
+#define DUCT_FRAME_IRRADIANCE
 #include "../probes/irradiance_volume.hlsli"
 #ifdef DUCT_LIGHTMAP
 #ifdef __spirv__

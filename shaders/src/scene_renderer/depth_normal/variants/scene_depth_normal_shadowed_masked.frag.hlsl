@@ -1,3 +1,3 @@
 #define DUCT_CSM
 #define DUCT_DEPTH_NORMAL_MASK
-#include "../scene_depth_normal.frag.hlsl"
+#include "../scene_depth_normal_fragment.hlsli"

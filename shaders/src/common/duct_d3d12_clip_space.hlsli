@@ -9,4 +9,13 @@ float4 DuctLogicalClipToD3D12NativeClip(float4 logicalClip) {
     return logicalClip;
 }
 
+// Shared vertex stages consume logical clip coordinates; only D3D12 needs conversion.
+float4 DuctLogicalClipToNativeClip(float4 logicalClip) {
+#ifdef __spirv__
+    return logicalClip;
+#else
+    return DuctLogicalClipToD3D12NativeClip(logicalClip);
+#endif
+}
+
 #endif

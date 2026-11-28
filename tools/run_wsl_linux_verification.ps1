@@ -184,7 +184,7 @@ run_stage configure cmake --preset __CONFIGURE_PRESET__ -B __BUILD_DIR__ -DDUCT_
     -DCMAKE_JOB_POOL_COMPILE=compile -DCMAKE_JOB_POOL_LINK=link
 run_stage build cmake --build __BUILD_DIR__ --parallel __PARALLEL__
 # Explicitly build and run shader validation as a gate before any ctest.
-# If glslangValidator or spirv-val are missing the build step will fail here.
+# The shader gate requires pinned vcpkg DXC plus spirv-val and spirv-dis.
 run_stage shader-validation cmake --build __BUILD_DIR__ --target duct_validate_shaders --parallel __PARALLEL__
 run_stage include-boundaries python3 tools/check_include_boundaries.py --root .
 run_stage build-graph-audit python3 tools/build_test/audit_build_graph.py --root .

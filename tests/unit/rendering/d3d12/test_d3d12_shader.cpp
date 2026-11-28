@@ -164,7 +164,7 @@ TEST(D3D12Shader, ReflectsVertexShaderEntryWithoutResources) {
 
 TEST(D3D12Shader, ReflectsCheckedInTonemapPixelShaderPackage) {
     const std::vector<std::byte> bytecode =
-        ReadShaderPackage("compiled/postprocess/tonemap.ps.dxil");
+        ReadShaderPackage("compiled/postprocess/tonemap.frag.dxil");
     ASSERT_FALSE(bytecode.empty());
 
     auto result = ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Fragment, "main"));

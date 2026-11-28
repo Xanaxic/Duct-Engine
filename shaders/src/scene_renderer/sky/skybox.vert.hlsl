@@ -1,5 +1,8 @@
 #include "../../common/duct_d3d12_clip_space.hlsli"
 
+#ifdef __spirv__
+[[vk::binding(0, 0)]]
+#endif
 cbuffer SceneFrameUniforms : register(b0, space0) {
     float4x4 viewProjection;
     float4x4 inverseViewProjection;
@@ -11,6 +14,9 @@ cbuffer SceneFrameUniforms : register(b0, space0) {
 
 struct VertexOutput {
     float4 position : SV_Position;
+#ifdef __spirv__
+[[vk::location(0)]]
+#endif
     float3 direction : TEXCOORD0;
 };
 
@@ -31,6 +37,6 @@ VertexOutput main(uint vertexIndex : SV_VertexID) {
 
     VertexOutput output;
     output.direction = worldFar.xyz - cameraPosition.xyz;
-    output.position = DuctLogicalClipToD3D12NativeClip(float4(ndc, 0.0, 1.0));
+    output.position = DuctLogicalClipToNativeClip(float4(ndc, 0.0, 1.0));
     return output;
 }

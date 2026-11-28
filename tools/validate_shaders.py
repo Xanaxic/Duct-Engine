@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Validate shader sources, committed bytecode artifacts, and the package manifest.
 
-Checks cover three layers:
-  - GLSL sources are recompiled and compared against the committed SPIR-V disassembly.
-  - Selected HLSL sources are recompiled and compared against both backend disassemblies when
-    HLSL owns both artifacts. The shadow-depth family also checks the compiled graphics ABI.
+Checks cover committed bytecode, compiler reproduction, and declared interfaces:
+  - Stage HLSL sources are built with the pinned DXC and checked against committed SPIR-V and DXIL.
+    Graphics and compute families also have targeted ABI checks.
   - Committed DXIL artifacts are structural DXBC containers and match the manifest sha256.
   - Manifest reflection names match the shader source identifiers for every declared slot, and a
     manifest group name must map to a single declared descriptor set per stage source.
@@ -24,21 +23,9 @@ from pathlib import Path
 from typing import Iterable
 
 
-STAGE_SUFFIXES = (
-    (".vert.glsl", "vert"),
-    (".frag.glsl", "frag"),
-    (".comp.glsl", "comp"),
-    (".geom.glsl", "geom"),
-    (".tesc.glsl", "tesc"),
-    (".tese.glsl", "tese"),
-    (".task.glsl", "task"),
-    (".mesh.glsl", "mesh"),
-    (".rgen.glsl", "rgen"),
-    (".rchit.glsl", "rchit"),
-    (".rmiss.glsl", "rmiss"),
-)
-
 PACKAGE_MANIFEST = "shader_packages.ductshader"
+PINNED_COMPILER = "dxc.1.9.2602.24.d355aa836"
+HLSL_PROFILES = {"vert": "vs_6_0", "frag": "ps_6_0", "comp": "cs_6_0"}
 PACKAGE_STAGES = {
     "vertex",
     "fragment",
@@ -73,14 +60,9 @@ SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 DXBC_MAGIC = b"DXBC"
 DXBC_HEADER_SIZE = 32
 
-# Manifest reflection rows whose name intentionally does not match a GLSL identifier.
+# Manifest reflection rows declared by other stages in the shared skybox layout.
 # Each entry is (package, variant, stage, group, slot) with the reason it is exempt.
 SOURCE_MATCH_EXEMPTIONS = {
-    # The ImGui renderer owns this reflection contract and reads group/name/slot from
-    # the manifest (engine/ui/imgui_backend/imgui_rhi_renderer.cpp); the GLSL source
-    # declares uTexture instead. Renaming requires an engine/ui change outside this
-    # contract.
-    ("ui.imgui", "default", "fragment", "UiTexture", 0): "ImGui renderer reflection contract",
     # The skybox fragment shader samples only the environment cubemap at slot 1 and
     # reads no frame data; the Frame and remaining Environment declarations mirror the
     # shared scene descriptor ABI so the pipeline layout stays complete.
@@ -95,58 +77,6 @@ SOURCE_MATCH_EXEMPTIONS = {
     ("scene_renderer.skybox", "default", "fragment", "Environment", 4):
         "shared environment ABI is declared by the scene shader",
 }
-
-# Push constant rows that are fixed by a consumer contract rather than the GLSL block
-# name: the ImGui renderer validates the `Transform` push name directly.
-SOURCE_MATCH_PUSH_EXEMPTIONS = {
-    ("ui.imgui", "default", "vertex"): "ImGui renderer push constant contract",
-}
-
-GLSL_LAYOUT_BINDING_RE = re.compile(
-    r"layout\s*\(\s*set\s*=\s*(\d+)\s*,\s*binding\s*=\s*(\d+)\s*\)\s*([^\n]*)")
-GLSL_PUSH_BLOCK_RE = re.compile(r"layout\s*\(\s*push_constant\s*\)\s*uniform\s+([A-Za-z_]\w*)")
-GLSL_DECLARATION_QUALIFIERS = {
-    "uniform",
-    "buffer",
-    "readonly",
-    "writeonly",
-    "coherent",
-    "volatile",
-    "restrict",
-}
-GLSL_DECLARATION_TYPES_RE = re.compile(r"^(?:sampler|texture|image|subpassInput)")
-
-
-def ReadSource(path: Path) -> str:
-    text = path.read_text(encoding="utf-8")
-    return re.sub(r'^\s*#include\s+"([^"\n]+)"\s*$',
-                  lambda match: ReadSource(path.parent / match.group(1)),
-                  text, flags=re.MULTILINE)
-
-
-def ParseGlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]], set[str]]:
-    """Return (declared sampler/uniform names per (descriptor set, binding), push constant names)."""
-    declared: dict[tuple[int, int], set[str]] = {}
-    push_blocks: set[str] = set()
-    text = ReadSource(source)
-    for match in GLSL_LAYOUT_BINDING_RE.finditer(text):
-        descriptor_set = int(match.group(1))
-        binding = int(match.group(2))
-        name = None
-        for token in match.group(3).replace("{", " ").replace(";", " ").split():
-            clean = token.strip(",()[]").split("[", 1)[0]
-            if not clean or clean in GLSL_DECLARATION_QUALIFIERS:
-                continue
-            if GLSL_DECLARATION_TYPES_RE.match(clean):
-                continue
-            name = clean
-            break
-        if name is not None:
-            declared.setdefault((descriptor_set, binding), set()).add(name)
-    for match in GLSL_PUSH_BLOCK_RE.finditer(text):
-        push_blocks.add(match.group(1))
-    return declared, push_blocks
-
 
 def ReadHlslSources(source: Path) -> str:
     def Collect(path: Path, seen: set[Path]) -> str:
@@ -176,16 +106,21 @@ def ParseHlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]]
 
 
 def CompileHlsl(source: Path, output: Path, dxc: str, spirv: bool, issues: list[str],
-                requirement: str | None = None) -> bool:
+                requirement: str | None = None, options: tuple[str, ...] = (),
+                spirv_target: str | None = None) -> bool:
     output.parent.mkdir(parents=True, exist_ok=True)
-    profile = {"vert": "vs_6_0", "frag": "ps_6_0", "comp": "cs_6_0"}[source.name.split(".")[-2]]
-    command = [dxc, "-T", requirement or profile, "-E", "main", "-HV", "2021", "-O3", "-WX"]
+    profile = HLSL_PROFILES[source.name.split(".")[-2]]
+    command = [dxc, "-T", requirement or profile, "-E", "main", "-HV", "2021", "-O3", "-WX", *options]
     if spirv:
         # DXC targets OpKill before Vulkan 1.3. The device does not enable helper demotion.
         kills_fragments = profile == "ps_6_0" and re.search(
             r"\b(?:discard\s*;|clip\s*\()", ReadHlslSources(source))
-        target = "vulkan1.2" if requirement == "cs_6_5" or kills_fragments else "vulkan1.3"
+        target = spirv_target or (
+            "vulkan1.2" if requirement == "cs_6_5" or kills_fragments else "vulkan1.3")
         command += ["-spirv", f"-fspv-target-env={target}"]
+        if source.name == "wireframe.vert.hlsl":
+            # The wireframe PSO shares Forward's full mesh vertex layout.
+            command += ["-fspv-preserve-interface"]
         if requirement == "cs_6_5":
             command += ["-fspv-extension=SPV_KHR_ray_query"]
     command += [str(source), "-Fo", str(output)]
@@ -635,17 +570,21 @@ def ValidateIndexedGraphicsAbi(source: Path, extension: str, text: str,
 
 def ValidateHlsl(source: Path, src_root: Path, compiled_root: Path, build_dir: Path,
                  dxc: str, spirv_val: str, spirv_dis: str, issues: list[str],
-                 requirement: str | None = None) -> None:
-    # A companion GLSL source owns SPIR-V when the shader has separate backend entrypoints.
-    extensions = (".dxil",) if source.with_suffix(".glsl").is_file() else (".spv", ".dxil")
+                 requirement: str | None = None, *,
+                 extensions: tuple[str, ...] = (".spv", ".dxil"),
+                 artifact_stem: str | None = None, options: tuple[str, ...] = (),
+                 spirv_target: str | None = None) -> None:
     relative = source.relative_to(src_root)
+    if artifact_stem is not None:
+        relative = relative.with_name(artifact_stem + ".hlsl")
     for extension in extensions:
         committed = (compiled_root / relative).with_suffix(extension)
         compiled = (build_dir / "hlsl" / relative).with_suffix(extension)
         if not committed.is_file():
             issues.append(f"Missing committed HLSL artifact: {committed}")
             continue
-        if not CompileHlsl(source, compiled, dxc, extension == ".spv", issues, requirement):
+        if not CompileHlsl(source, compiled, dxc, extension == ".spv", issues, requirement,
+                           options, spirv_target):
             continue
         if extension == ".spv":
             if not (ValidateSpirv(committed, spirv_val, issues) and ValidateSpirv(compiled, spirv_val, issues)):
@@ -734,28 +673,15 @@ def ResolveTool(explicit_path: str | None, fallback_name: str) -> str | None:
     return shutil.which(fallback_name)
 
 
-def GetStage(source: Path) -> str | None:
-    name = source.name
-    for suffix, stage in STAGE_SUFFIXES:
-        if name.endswith(suffix):
-            return stage
-    return None
+def DiscoverHlslSources(src_root: Path) -> list[Path]:
+    return sorted(path for stage in HLSL_PROFILES for path in src_root.rglob(f"*.{stage}.hlsl")
+                  if path.is_file())
 
 
-def DiscoverShaderSources(shader_root: Path) -> list[Path]:
-    return sorted(path for path in shader_root.rglob("*.glsl") if path.is_file())
-
-
-def DiscoverGraphicsHlslSources(src_root: Path) -> list[Path]:
-    scene = src_root / "scene_renderer"
-    return sorted(
-        set((src_root / "postprocess").rglob("tonemap_*bloom.frag.hlsl"))
-        | set((scene / "motion").rglob("scene_motion_dynamic*.hlsl"))
-        | set((scene / "sky").glob("physical_sky.*.hlsl"))
-        | set((scene / "shadows").rglob("shadow_depth*.hlsl"))
-        | set((scene / "depth_normal" / "variants").glob("scene_depth_normal*.hlsl"))
-        | set((scene / "forward").rglob("*.hlsl"))
-    )
+def RejectGlslSources(source_root: Path, issues: list[str]) -> None:
+    for path in sorted(source_root.rglob("*")):
+        if path.is_file() and path.suffix.lower() in (".glsl", ".glsli"):
+            issues.append(f"{path}: GLSL sources are retired; use single-source DXC HLSL")
 
 
 def RunCommand(command: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
@@ -786,17 +712,6 @@ def AppendCommandFailure(issues: list[str], label: str, command: list[str],
         message.append("stderr:")
         message.append(result.stderr.rstrip())
     issues.append("\n".join(message))
-
-
-def CompileShader(source: Path, stage: str, output_spv: Path, glslang: str,
-                  issues: list[str]) -> bool:
-    output_spv.parent.mkdir(parents=True, exist_ok=True)
-    command = [glslang, "-V", "-S", stage, str(source), "-o", str(output_spv)]
-    result = RunCommand(command, cwd=source.parent)
-    if result.returncode != 0:
-        AppendCommandFailure(issues, f"compile {source}", command, result)
-        return False
-    return True
 
 
 def ValidateSpirv(spv_path: Path, spirv_val: str, issues: list[str]) -> bool:
@@ -849,43 +764,6 @@ def AppendDisassemblyDiff(issues: list[str], source: Path, committed_spv: Path,
         ]))
 
 
-def ValidateShader(source: Path, src_root: Path, compiled_root: Path, build_dir: Path,
-                   glslang: str, spirv_val: str, spirv_dis: str, issues: list[str]) -> None:
-    stage = GetStage(source)
-    if stage is None:
-        issues.append(
-            f"shader source has no recognized stage suffix: {source}\n"
-            "expected names like *.vert.glsl, *.frag.glsl, or *.comp.glsl")
-        return
-
-    relative = source.relative_to(src_root)
-    compiled_spv = (build_dir / "glsl" / relative).with_suffix(".spv")
-    committed_spv = (compiled_root / relative).with_suffix(".spv")
-
-    if not committed_spv.is_file():
-        issues.append(f"missing committed SPIR-V for {source}: expected {committed_spv}")
-        return
-
-    compiled_ok = CompileShader(source, stage, compiled_spv, glslang, issues)
-    committed_ok = ValidateSpirv(committed_spv, spirv_val, issues)
-
-    if compiled_ok:
-        ValidateSpirv(compiled_spv, spirv_val, issues)
-
-    if not compiled_ok or not committed_ok:
-        return
-
-    committed_disasm = Disassemble(committed_spv, spirv_dis, issues)
-    compiled_disasm = Disassemble(compiled_spv, spirv_dis, issues)
-    if committed_disasm is None or compiled_disasm is None:
-        return
-
-    ValidateVolumeImageInterface(source, ".spv", committed_disasm, issues)
-    if committed_disasm != compiled_disasm:
-        AppendDisassemblyDiff(issues, source, committed_spv, compiled_spv, committed_disasm,
-                              compiled_disasm)
-
-
 def ValidateArtifactHash(manifest: Path, line_number: int, artifact_path: Path,
                          declared_hash: str, issues: list[str]) -> None:
     if not SHA256_HEX_RE.match(declared_hash):
@@ -914,8 +792,7 @@ def ValidateReflectionNames(stage_sources: dict[tuple[str, str, str], Path],
             if source is None or not source.is_file():
                 declarations[key] = ({}, set())
             else:
-                declarations[key] = (ParseHlslDeclarations(source) if source.suffix == ".hlsl"
-                                     else ParseGlslDeclarations(source))
+                declarations[key] = ParseHlslDeclarations(source)
         return declarations[key]
 
     def SourceLabel(key: tuple[str, str, str]) -> str:
@@ -958,10 +835,8 @@ def ValidateReflectionNames(stage_sources: dict[tuple[str, str, str], Path],
         if (package_id, variant, stage, group, slot) in SOURCE_MATCH_EXEMPTIONS:
             continue
         if declared_names:
-            source = stage_sources[key]
-            language = "HLSL" if source.suffix == ".hlsl" else "GLSL"
             issues.append(
-                f"resource {group}|{name}|{slot} does not match the {language} declaration at line "
+                f"resource {group}|{name}|{slot} does not match the HLSL declaration at line "
                 f"{line_number} (found {sorted(declared_names)} in {SourceLabel(key)})")
         else:
             issues.append(
@@ -972,8 +847,6 @@ def ValidateReflectionNames(stage_sources: dict[tuple[str, str, str], Path],
         key = (package_id, variant, stage)
         _declared_bindings, push_blocks = SourceDeclarations(key)
         if name in push_blocks:
-            continue
-        if (package_id, variant, stage) in SOURCE_MATCH_PUSH_EXEMPTIONS:
             continue
         issues.append(
             f"push constant {name} at line {line_number} has no matching shader block in "
@@ -1037,8 +910,9 @@ def ValidateShaderPackageManifest(package_root: Path, issues: list[str]) -> dict
              compiler_version, artifact_sha256) = parts
             if not package_id or not variant or not entry:
                 issues.append(f"{manifest}:{line_number}: package id/variant/entry must be set")
-            if not compiler_version:
-                issues.append(f"{manifest}:{line_number}: package compiler version must be set")
+            if compiler_version != PINNED_COMPILER:
+                issues.append(f"{manifest}:{line_number}: package compiler must be "
+                              f"{PINNED_COMPILER}, found {compiler_version!r}")
             if not major.isdecimal() or not minor.isdecimal():
                 issues.append(f"{manifest}:{line_number}: package version must be numeric")
             if stage not in PACKAGE_STAGES:
@@ -1072,13 +946,10 @@ def ValidateShaderPackageManifest(package_root: Path, issues: list[str]) -> dict
                     issues.append(f"{manifest}:{line_number}: duplicate shadow-depth {bytecode_format} artifact")
                 artifacts[bytecode_format] = artifact_path
             if bytecode_format == "spirv":
-                glsl_source = (src_root / relative).with_suffix(".glsl")
-                hlsl_source = (src_root / relative).with_suffix(".hlsl")
-                stage_sources[key] = (
-                    hlsl_source if hlsl_source.is_file() and (
-                        not glsl_source.is_file() or compiler_version.startswith(("dxc.", "dxc-")))
-                    else glsl_source
-                )
+                source = (src_root / relative).with_suffix(".hlsl")
+                if not source.is_file():
+                    issues.append(f"{manifest}:{line_number}: missing HLSL source: {source}")
+                stage_sources[key] = source
             packages.add(key)
             continue
         if row == "resource":
@@ -1203,7 +1074,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Validate Duct Engine shader package artifacts")
     parser.add_argument("--root", default=None, help="Project root directory")
     parser.add_argument("--build-dir", default=None, help="Directory for generated validation files")
-    parser.add_argument("--glslang", default=None, help="Path to glslangValidator")
     parser.add_argument("--spirv-val", default=None, help="Path to spirv-val")
     parser.add_argument("--spirv-dis", default=None, help="Path to spirv-dis")
     parser.add_argument("--dxc", default=None, help="Fixed vcpkg directx-dxc executable")
@@ -1216,18 +1086,17 @@ def main() -> int:
     build_dir = (Path(args.build_dir).resolve()
                  if args.build_dir else root / "build" / "shader-validation")
 
-    glslang = ResolveTool(args.glslang, "glslangValidator")
     spirv_val = ResolveTool(args.spirv_val, "spirv-val")
     spirv_dis = ResolveTool(args.spirv_dis, "spirv-dis")
     dxc = ResolveTool(args.dxc, "dxc")
 
     missing_tools = [
-        name for name, value in (("glslangValidator", glslang), ("spirv-val", spirv_val),
+        name for name, value in (("spirv-val", spirv_val),
                                  ("spirv-dis", spirv_dis), ("dxc", dxc)) if value is None
     ]
     if missing_tools:
         print("Missing shader validation tool(s): " + ", ".join(missing_tools), file=sys.stderr)
-        print("Install Vulkan SDK or the platform packages that provide glslang/SPIR-V tools.",
+        print("Use the pinned vcpkg DXC and SPIR-V Tools from the Vulkan SDK or platform packages.",
               file=sys.stderr)
         return 2
 
@@ -1235,16 +1104,6 @@ def main() -> int:
         print(f"Shader source or compiled root not found under {package_root}", file=sys.stderr)
         return 2
 
-    sources = DiscoverShaderSources(src_root)
-    if not sources:
-        print(f"No GLSL shader sources found under {src_root}", file=sys.stderr)
-        return 2
-
-    compute_sources = sorted(src_root.rglob("*.comp.hlsl"))
-    graphics_hlsl = DiscoverGraphicsHlslSources(src_root)
-    print(f"Validating {len(sources)} GLSL source(s), {len(compute_sources)} HLSL compute source(s), "
-          f"and {len(graphics_hlsl)} HLSL graphics source(s)")
-    print(f"glslangValidator: {glslang}")
     print(f"spirv-val: {spirv_val}")
     print(f"spirv-dis: {spirv_dis}")
 
@@ -1255,14 +1114,34 @@ def main() -> int:
         return 2
     print(f"DXC: {version.stdout.strip()}")
     issues: list[str] = []
+    rhi_root = root / "tests" / "data" / "rhi"
+    RejectGlslSources(src_root, issues)
+    RejectGlslSources(rhi_root, issues)
+    sources = DiscoverHlslSources(src_root)
+    if not sources:
+        issues.append(f"No stage HLSL sources found under {src_root}")
+    fixtures = DiscoverHlslSources(rhi_root)
+    print(f"Validating {len(sources)} packaged and smoke HLSL sources and "
+          f"{len(fixtures)} RHI fixture HLSL sources; GLSL is prohibited")
     profiles = ValidateShaderPackageManifest(package_root, issues)
     ValidateLightmapArrayInterface(package_root, dxc, spirv_dis, issues)
     for source in sources:
-        ValidateShader(source, src_root, compiled_root, build_dir, glslang, spirv_val, spirv_dis,
-                       issues)
-    for source in compute_sources + graphics_hlsl:
+        # This fixture's only consumer is D3D12 FramePixelSrv. Its real Forward pixel shader
+        # is already checked independently for both backends.
+        extensions = ((".dxil",) if source.relative_to(src_root).as_posix() ==
+                      "tests/frame_pixel_srv.frag.hlsl" else (".spv", ".dxil"))
         ValidateHlsl(source, src_root, compiled_root, build_dir, dxc, spirv_val, spirv_dis, issues,
-                     profiles.get(source))
+                     profiles.get(source), extensions=extensions)
+
+    for source in fixtures:
+        options = ("-Zpr",) if source.name == "csm_filter.comp.hlsl" else ()
+        profile = "cs_6_5" if source.name == "ray_bake_hit_hw.comp.hlsl" else None
+        ValidateHlsl(source, rhi_root, rhi_root, build_dir / "rhi", dxc, spirv_val, spirv_dis,
+                     issues, profile, options=options,
+                     spirv_target="vulkan1.0" if source.name == "ray_bake_hit.comp.hlsl" else None)
+        if source.name == "bc_sample.frag.hlsl":
+            ValidateHlsl(source, rhi_root, rhi_root, build_dir / "rhi", dxc, spirv_val, spirv_dis,
+                         issues, artifact_stem="bc_sample_cube.frag", options=("-D", "SAMPLE_CUBE=1"))
 
     if issues:
         print()

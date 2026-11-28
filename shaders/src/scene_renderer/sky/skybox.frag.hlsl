@@ -1,8 +1,17 @@
+#ifdef __spirv__
+[[vk::binding(1, 2), vk::combinedImageSampler]]
+#endif
 TextureCube environmentCubemap : register(t1, space2);
+#ifdef __spirv__
+[[vk::binding(1, 2), vk::combinedImageSampler]]
+#endif
 SamplerState environmentCubemapSampler : register(s1, space2);
 
 struct PixelInput {
     float4 position : SV_Position;
+#ifdef __spirv__
+[[vk::location(0)]]
+#endif
     float3 direction : TEXCOORD0;
 };
 

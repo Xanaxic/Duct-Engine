@@ -14,7 +14,7 @@ struct IrradianceRegionUniforms {
 #endif
 cbuffer IrradianceVolumeUniforms : register(b13, space0) {
 #else
-#if defined(__spirv__) && defined(DUCT_FORWARD_COLOR_IRRADIANCE)
+#if defined(__spirv__) && defined(DUCT_FRAME_IRRADIANCE)
 [[vk::binding(1, 0)]]
 #endif
 cbuffer IrradianceVolumeUniforms : register(b1, space0) {
@@ -65,27 +65,27 @@ Texture2D irradianceProbeData : register(t16, space0);
 #endif
 SamplerState irradianceProbeDataSampler : register(s16, space0);
 #else
-#if defined(__spirv__) && defined(DUCT_FORWARD_COLOR_IRRADIANCE)
+#if defined(__spirv__) && defined(DUCT_FRAME_IRRADIANCE)
 [[vk::binding(2, 0), vk::combinedImageSampler]]
 #endif
 Texture2D irradianceEnergyAtlas : register(t2, space0);
-#if defined(__spirv__) && defined(DUCT_FORWARD_COLOR_IRRADIANCE)
+#if defined(__spirv__) && defined(DUCT_FRAME_IRRADIANCE)
 [[vk::binding(2, 0), vk::combinedImageSampler]]
 #endif
 SamplerState irradianceEnergyAtlasSampler : register(s2, space0);
-#if defined(__spirv__) && defined(DUCT_FORWARD_COLOR_IRRADIANCE)
+#if defined(__spirv__) && defined(DUCT_FRAME_IRRADIANCE)
 [[vk::binding(3, 0), vk::combinedImageSampler]]
 #endif
 Texture2D irradianceGeometryAtlas : register(t3, space0);
-#if defined(__spirv__) && defined(DUCT_FORWARD_COLOR_IRRADIANCE)
+#if defined(__spirv__) && defined(DUCT_FRAME_IRRADIANCE)
 [[vk::binding(3, 0), vk::combinedImageSampler]]
 #endif
 SamplerState irradianceGeometryAtlasSampler : register(s3, space0);
-#if defined(__spirv__) && defined(DUCT_FORWARD_COLOR_IRRADIANCE)
+#if defined(__spirv__) && defined(DUCT_FRAME_IRRADIANCE)
 [[vk::binding(4, 0), vk::combinedImageSampler]]
 #endif
 Texture2D irradianceProbeData : register(t4, space0);
-#if defined(__spirv__) && defined(DUCT_FORWARD_COLOR_IRRADIANCE)
+#if defined(__spirv__) && defined(DUCT_FRAME_IRRADIANCE)
 [[vk::binding(4, 0), vk::combinedImageSampler]]
 #endif
 SamplerState irradianceProbeDataSampler : register(s4, space0);

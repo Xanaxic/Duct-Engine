@@ -1,7 +1,13 @@
+#ifdef __spirv__
+[[vk::binding(0, 0)]]
+#endif
 StructuredBuffer<uint4> Records : register(t0, space0);
 
 struct PixelInput {
     float4 position : SV_Position;
+#ifdef __spirv__
+[[vk::location(0)]]
+#endif
     float2 uv : TEXCOORD0;
 };
 

@@ -1,4 +1,7 @@
 #include "../../common/duct_d3d12_clip_space.hlsli"
+#ifdef __spirv__
+[[vk::binding(0, 0)]]
+#endif
 cbuffer SceneFrameUniforms : register(b0, space0) {
     float4x4 viewProjection;
     float4x4 inverseViewProjection;
@@ -7,12 +10,25 @@ cbuffer SceneFrameUniforms : register(b0, space0) {
     float4 lightColorAmbient;
     uint4 environmentFlags;
 };
+#define DUCT_FRAME_IRRADIANCE
 #include "irradiance_volume.hlsli"
 struct Output {
     float4 position : SV_Position;
+#ifdef __spirv__
+[[vk::location(0)]]
+#endif
     float2 ndc : TEXCOORD0;
+#ifdef __spirv__
+[[vk::location(1)]]
+#endif
     nointerpolation float4 centerRadius : TEXCOORD1;
+#ifdef __spirv__
+[[vk::location(2)]]
+#endif
     nointerpolation uint index : TEXCOORD2;
+#ifdef __spirv__
+[[vk::location(3)]]
+#endif
     nointerpolation float valid : TEXCOORD3;
 };
 static const float2 corners[6] = {float2(0,0), float2(1,0), float2(1,1),
@@ -40,6 +56,6 @@ Output main(uint vertex : SV_VertexID, uint index : SV_InstanceID) {
     output.centerRadius = float4(center, radius);
     output.index = index;
     output.valid = data.w;
-    output.position = DuctLogicalClipToD3D12NativeClip(float4(output.ndc, 0, 1));
+    output.position = DuctLogicalClipToNativeClip(float4(output.ndc, 0, 1));
     return output;
 }

@@ -127,23 +127,32 @@ TEST(D3D12ForwardShaderContract, ProductVertexShadersAdaptDuctYDownClipSpace) {
     ASSERT_FALSE(adapter.empty()) << "Missing D3D12 clip-space adapter: " << adapterPath.string();
     EXPECT_NE(adapter.find("DuctLogicalClipToD3D12NativeClip"), std::string::npos);
     EXPECT_NE(adapter.find("logicalClip.y = -logicalClip.y"), std::string::npos);
+    EXPECT_NE(adapter.find("#ifdef __spirv__\n    return logicalClip;\n#else\n"
+                           "    return DuctLogicalClipToD3D12NativeClip(logicalClip);"),
+              std::string::npos);
 
-    const std::array productVertexSources{
+    const std::array dualTargetVertexSources{
         "imgui/imgui.vert.hlsl",
-        "scene_renderer/forward/scene_vertex.hlsli",
         "scene_renderer/sky/skybox.vert.hlsl",
         "postprocess/tonemap.vert.hlsl",
         "overlays/analytic_grid.vert.hlsl",
+        "overlays/editor_selection_outline.vert.hlsl",
+        "overlays/world_line.vert.hlsl",
         "pipelines/forward/indexed_object_mask.vert.hlsl",
+        "scene_renderer/probes/irradiance_probe_preview.vert.hlsl",
+        "scene_renderer/probes/reflection_probe_preview.vert.hlsl",
+        "scene_renderer/wireframe/wireframe.vert.hlsl",
     };
-    for (const char* relativePath : productVertexSources) {
+    for (const char* relativePath : dualTargetVertexSources) {
         const std::filesystem::path sourcePath = shaderRoot / relativePath;
         const std::string source = ReadTextFile(sourcePath);
         SCOPED_TRACE(sourcePath.string());
         ASSERT_FALSE(source.empty()) << "Missing product D3D12 vertex shader";
-        EXPECT_NE(source.find("DuctLogicalClipToD3D12NativeClip"), std::string::npos)
-            << "Every product D3D12 vertex shader must adapt Duct logical clip space";
+        EXPECT_NE(source.find("DuctLogicalClipToNativeClip("), std::string::npos)
+            << "Migrated vertex shaders must cross the one shared clip-space boundary";
     }
+    const auto forward = ReadTextFile(shaderRoot / "scene_renderer/forward/scene_vertex.hlsli");
+    EXPECT_NE(forward.find("DuctLogicalClipToD3D12NativeClip"), std::string::npos);
 }
 
 } // namespace

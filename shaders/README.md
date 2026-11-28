@@ -11,42 +11,25 @@ subtree; it does not load `src/`. The validator writes regenerated candidates to
   does not require a shader compiler.
 - Package rows carry a trailing `artifact_sha256` field after `compiler_version`. The runtime
   verifies the artifact sha256 while loading and rejects mismatches; the package rows keep their
-  existing keys. This repository uses `version|3`; the runtime also reads v2 packages.
+  existing keys. The product manifest uses `version|4`; the loader also reads v2 and v3 packages.
 - Package entries must declare the bytecode artifact and compiler version used to produce it.
 - Direct `.spv` / `.dxil` path loading is reserved for explicit tools, tests, samples, and
   migration bridges.
-- Every stage source uses an explicit suffix such as `.vert.glsl`, `.frag.glsl`, `.vert.hlsl`,
-  `.frag.hlsl`, or `.comp.hlsl`.
-- Every GLSL stage source must have a matching committed `.spv` at the mirrored path under `compiled/`. Product HLSL stage
-  sources that are consumed by `shader_packages.ductshader` must have a matching committed `.dxil`
-  package artifact. A single-source HLSL stage also supplies mirrored `.spv`; both are built by pinned DXC.
-- Manifest `resource` and `push` names are shader identifiers (`MaterialRecords`,
-  `ModelPushConstant`, ...). Validation cross-checks the language declarations and pins the indexed
-  `SceneResources` ABI for every Forward color variant, including actual non-uniform accesses. The manifest has no `set`
-  column: validation derives each group's descriptor set from the declarations of its named
-  bindings and rejects a group whose rows map to more than one set in the same stage source.
-  Names fixed by an external consumer contract (the ImGui renderer reflection shape) and the
-  skybox fragment rows that mirror the shared scene descriptor ABI are the only recorded
-  exceptions.
-- Committed `.spv` files must validate with `spirv-val`, match regenerated SPIR-V disassembly, and
-  be covered by the package manifest when consumed by product rendering. Committed `.dxil` files
-  must be generated with the manifest-declared DXC version, hash to the manifest value, match the
-  DXBC container structure, and be covered by the package manifest. Compute and designated graphics entries require regenerated DXIL disassembly to match.
-  Other graphics DXIL packages retain container and digest checks.
-- `glslang-committed-spirv-v1` is a repository label, not a pinned glslang release: validation takes
-  `glslangValidator` from `PATH` with no version pin, so the regenerated-disassembly comparison can
-  drift with the installed toolchain. Pinning a shader compiler toolchain is a recorded source gap.
-- `compiled/imgui/imgui.ps.dxil` declares `dxc-1.8.0.4806`; the analytic grid and box outline stages declare
-  `dxc-1.9.2602.24-5191-d355aa83`, from the shared vcpkg DXC toolchain. Other committed DXIL
-  artifacts retain their recorded producing compiler. The shared indirect-lighting scene fragments
-  use the shared vcpkg DXC toolchain; the tonemap fragment retains `dxc-1.8.0.4806`. Each row records
-  its compiler; manifest hashes and
-  DXBC container structure are validated.
+- Stage entrypoints end in `.vert.hlsl`, `.frag.hlsl`, or `.comp.hlsl`. Includes use `.hlsli`
+  or `.inc`. The pinned DXC builds mirrored SPIR-V and DXIL from each entrypoint, including
+  the raw triangle and textured-quad smokes. `frame_pixel_srv.frag.hlsl` is a DXIL-only
+  fixture for the D3D12 resource-contract test.
+- Manifest `resource` and `push` labels name HLSL declarations. The skybox fragment layout
+  also carries shared bindings declared by other stages. The manifest has no `set` column:
+  validation derives groups from the declared bindings and checks the indexed Forward ABI.
+- Every manifest package row records `dxc.1.9.2602.24.d355aa836`. The validator rejects GLSL
+  sources and other compiler identifiers, checks the exact artifact digests and containers,
+  validates SPIR-V, and compares regenerated SPIR-V and DXIL disassembly.
 
 ## Clip-space ABI
 
 Duct logical clip space is Vulkan-style: `X` grows right, `Y` grows down, and `Z` is `[0, 1]`.
-GLSL and HLSL compiled for Vulkan write logical clip coordinates directly. HLSL compiled for
+HLSL compiled for Vulkan writes logical clip coordinates directly. HLSL compiled for
 D3D12 crosses the boundary exactly once through
 `src/common/duct_d3d12_clip_space.hlsli::DuctLogicalClipToD3D12NativeClip`: the positive-height
 D3D12 viewport maps native NDC Y in the opposite direction. In single-source vertex shaders
@@ -76,8 +59,8 @@ Direct script entrypoint:
 python tools\validate_shaders.py --root .
 ```
 
-Both paths require Vulkan SDK or platform packages that provide `glslangValidator`, `spirv-val`,
-and `spirv-dis` on `PATH`, plus the baseline vcpkg `directx-dxc` tool.
+Both paths require `spirv-val` and `spirv-dis` from Vulkan SDK or SPIR-V Tools, and
+the pinned vcpkg `directx-dxc` tool. No second shader compiler is needed.
 
 Linux CI jobs configure with `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON`, so missing validation tools
 fail their configure step. Those jobs' CTest steps run `-L unit -LE tools`, which excludes
@@ -91,13 +74,9 @@ tracked as a pending gate decision.
 ## Compute
 
 Compute packages have a `.comp.hlsl` source and mirrored `.comp.spv` / `.comp.dxil` artifacts.
-When the backend entrypoints differ, a matching `.comp.glsl` owns SPIR-V and the HLSL source
-owns DXIL. The local-light cluster compute shader uses this route and shares its mask algorithm
-between the two entrypoints.
 Both rows use stage `compute` in the package manifest. A `storage_buffer` resource row
 represents a read/write structured buffer; no storage-image or new texture-format contract is added.
-For fragment reads, declare `read_only_storage_buffer|fragment` in the resource row, using a GLSL
-`readonly buffer` or an HLSL `StructuredBuffer<T>` at a `t` register. This is one descriptor table
+For fragment reads, declare `read_only_storage_buffer|fragment` in the resource row, using HLSL `StructuredBuffer<T>` at a `t` register. This is one descriptor table
 on D3D12, without a sampler, and a storage descriptor with fragment read visibility on Vulkan.
 
 DXC comes from the manifest's fixed vcpkg baseline: `directx-dxc` 2026-05-27,
@@ -108,24 +87,25 @@ commit `d355aa836`. The port supports Windows and Linux x64; Linux installs the 
 compile shaders at runtime. Missing DXC fails the validation target (and configure when validation
 tools are required).
 
-Both DXC outputs use `-T cs_6_0 -E main -HV 2021 -O3 -WX`; DXC SPIR-V additionally uses
-`-spirv -fspv-target-env=vulkan1.3`. For example, with the port's DXC executable:
+Ordinary vertex, fragment, and compute stages use `vs_6_0`, `ps_6_0`, and `cs_6_0`
+with `-E main -HV 2021 -O3 -WX`. SPIR-V targets Vulkan 1.3 by default. Fragments
+that discard target Vulkan 1.2 to emit `OpKill` rather than helper demotion.
+For example, with the port's DXC executable:
 
 ```powershell
 New-Item -ItemType Directory -Force build/shader-inspection | Out-Null
 dxc -T cs_6_0 -E main -HV 2021 -O3 -WX shaders/src/tests/storage_buffer.comp.hlsl -Fo build/shader-inspection/storage_buffer.comp.dxil
-dxc -T cs_6_0 -E main -HV 2021 -O3 -WX -spirv -fspv-target-env=vulkan1.3 shaders/src/tests/storage_buffer.comp.hlsl -Fo build/shader-inspection/storage_buffer.comp.spv
+dxc -T cs_6_0 -E main -HV 2021 -O3 -WX -spirv '-fspv-target-env=vulkan1.3' shaders/src/tests/storage_buffer.comp.hlsl -Fo build/shader-inspection/storage_buffer.comp.spv
 ```
 
-Run the examples from the repository root. A GLSL compute inspection similarly writes its
-`-o build/shader-inspection/<name>.comp.spv` explicitly.
+Run the examples from the repository root.
 
 Use `register(uN, spaceS)` for structured storage, explicit `vk::binding(N,S)` for Vulkan, and
 `vk::combinedImageSampler` on a texture/sampler pair sharing one RHI combined binding. Guard
 Vulkan attributes with `__spirv__`. A push constant uses `vk::push_constant` for Vulkan and the
 existing next-register-space constant-buffer convention for D3D12.
 
-`validate_shaders.py --dxc <port-tool>` and `duct_validate_shaders` recompile both compute artifacts,
+`validate_shaders.py --dxc <port-tool>` and `duct_validate_shaders` recompile graphics and compute,
 run spirv-val and compare SPIR-V disassembly, validate the committed artifact hashes/container,
 and compare DXIL instructions/reflection disassembly. The official Windows/Linux compilers embed
 different `llvm.ident` strings (`dxcoob` versus `dxc(private)`); only that identified metadata record

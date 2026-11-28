@@ -1,6 +1,15 @@
 
+#ifdef __spirv__
+[[vk::binding(0, 0), vk::combinedImageSampler]]
+#endif
 Texture2D<float> mapDepth : register(t0, space0);
+#ifdef __spirv__
+[[vk::binding(0, 0), vk::combinedImageSampler]]
+#endif
 SamplerState mapSampler : register(s0, space0);
+#ifdef __spirv__
+[[vk::binding(1, 0)]]
+#endif
 RWStructuredBuffer<float4> outputData : register(u1, space0);
 
 #define DUCT_CSM_PARAMS float4(0.0, .25, 4.0, 0.0)

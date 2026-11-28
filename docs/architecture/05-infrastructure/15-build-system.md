@@ -342,7 +342,7 @@ option(DUCT_BUILD_LABS "Build experimentation labs under labs/ (sandbox executab
 option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS "Require GLSL/SPIR-V validation tools during configure" OFF)
 ```
 
-`DUCT_REQUIRE_SHADER_VALIDATION_TOOLS` defaults to `OFF` for local Windows development where `glslangValidator` / `spirv-val` may not be installed. It is forced **`ON`** in:
+`DUCT_REQUIRE_SHADER_VALIDATION_TOOLS` defaults to `OFF` for local Windows development where pinned vcpkg DXC or SPIR-V Tools may not be installed. It is forced **`ON`** in:
 
 - All Linux CMake presets (`linux-gcc-vcpkg-env`, `linux-clang-vcpkg-env`, and sanitizer variants that inherit from them)
 - The WSL local verification script (`tools/run_wsl_linux_verification.ps1`)
@@ -350,7 +350,7 @@ option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS "Require GLSL/SPIR-V validation tool
 When `ON`, missing shader validation tools are a **configure-time fatal error**. The `duct_validate_shaders` target is also explicitly built and run before CTest in the WSL verification script.
 
 Shader validation is therefore a **local/WSL gate**: hosted CI runners do not provide pinned
-`glslangValidator`/`spirv-val` tools, so the CI CTest invocations keep `-LE tools` and skip the
+shader validation tools, so the CI CTest invocations keep `-LE tools` and skip the
 `duct_validate_shaders` CTest entry. Local runs of the daily test preset (which does not pass
 `-LE tools`) execute it when the tools are installed, and the WSL verification script explicitly
 builds and runs the target.
@@ -1348,7 +1348,7 @@ Preflight installs `clang-format` from `tools/clang-format-version.txt` and runs
 `python tools/check_clang_format.py --root . --version-only` before any compiler job.
 
 For each matrix entry:
-1. Install Linux host packages for Ninja, GCC/Clang, Vulkan loader development files, SDL window headers, Wayland/X11 headers, `glslangValidator`, and SPIR-V tools.
+1. Install Linux host packages for Ninja, GCC/Clang, Vulkan loader development files, SDL window headers, Wayland/X11 headers, and SPIR-V Tools. Shader validation also requires the pinned vcpkg DXC.
 2. Configure with the compiler-specific Linux preset (`linux-gcc-vcpkg-env` or `linux-clang-vcpkg-env`) and `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON`.
 3. Build with the matching build preset.
 4. Run `tools/check_include_boundaries.py --root .`.

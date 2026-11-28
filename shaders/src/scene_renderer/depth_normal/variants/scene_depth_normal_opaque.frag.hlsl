@@ -1,1 +1,1 @@
-#include "../scene_depth_normal.frag.hlsl"
+#include "../scene_depth_normal_fragment.hlsli"

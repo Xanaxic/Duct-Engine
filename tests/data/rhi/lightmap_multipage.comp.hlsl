@@ -1,5 +1,14 @@
+#ifdef __spirv__
+[[vk::binding(0, 0), vk::combinedImageSampler]]
+#endif
 Texture2DArray<float4> atlas : register(t0, space0);
+#ifdef __spirv__
+[[vk::binding(0, 0), vk::combinedImageSampler]]
+#endif
 SamplerState atlasSampler : register(s0, space0);
+#ifdef __spirv__
+[[vk::binding(1, 0)]]
+#endif
 RWStructuredBuffer<float4> values : register(u1, space0);
 #define F2 float2
 #define F3 float3

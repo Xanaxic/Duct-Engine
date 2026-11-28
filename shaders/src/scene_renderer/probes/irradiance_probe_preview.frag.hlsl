@@ -1,3 +1,6 @@
+#ifdef __spirv__
+[[vk::binding(0, 0)]]
+#endif
 cbuffer SceneFrameUniforms : register(b0, space0) {
     float4x4 viewProjection;
     float4x4 inverseViewProjection;
@@ -6,15 +9,31 @@ cbuffer SceneFrameUniforms : register(b0, space0) {
     float4 lightColorAmbient;
     uint4 environmentFlags;
 };
+#define DUCT_FRAME_IRRADIANCE
 #include "irradiance_volume.hlsli"
 struct Input {
     float4 position : SV_Position;
+#ifdef __spirv__
+[[vk::location(0)]]
+#endif
     float2 ndc : TEXCOORD0;
+#ifdef __spirv__
+[[vk::location(1)]]
+#endif
     nointerpolation float4 centerRadius : TEXCOORD1;
+#ifdef __spirv__
+[[vk::location(2)]]
+#endif
     nointerpolation uint index : TEXCOORD2;
+#ifdef __spirv__
+[[vk::location(3)]]
+#endif
     nointerpolation float valid : TEXCOORD3;
 };
-struct Output { float4 color : SV_Target0; float depth : SV_Depth; };
+struct Output {
+    float4 color : SV_Target0;
+    float depth : SV_Depth;
+};
 Output main(Input input) {
     irradianceRegion = irradianceCountPreview.y;
     float4 nearH = mul(inverseViewProjection, float4(input.ndc, 0, 1));
