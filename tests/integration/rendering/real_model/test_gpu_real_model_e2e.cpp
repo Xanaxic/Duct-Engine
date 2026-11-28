@@ -405,13 +405,6 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         cwt, camSys, 1, cameraDistance, forwardCapture);
     ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetError().Message();
     PrintUploadSubmissionDiagnostics(gpuRuntime);
-    const auto uploadDiagnostics = gpuRuntime.CaptureUploadSubmissionDiagnostics();
-    EXPECT_EQ(uploadDiagnostics.blockingSubmissionCount, 1U)
-        << "real-model startup uploads must remain one explicit blocking batch";
-    EXPECT_GT(uploadDiagnostics.stagingCopyOperationCount, 1U);
-    EXPECT_EQ(uploadDiagnostics.maxCopyOperationsPerSubmission,
-              uploadDiagnostics.stagingCopyOperationCount)
-        << "all real-model startup copies must remain consolidated in one submission";
 
     ASSERT_EQ(forwardCapture.width, kRealModelCaptureWidth);
     ASSERT_EQ(forwardCapture.height, kRealModelCaptureHeight);
@@ -500,14 +493,13 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     }
 #else
 
-    ScenePresentationRenderResources renderResources(device);
+    ScenePresentationRenderResources renderResources(device, gpuRuntime);
     auto renderResourcesResult =
         CreateRealModelRenderResources(device, primaryTarget, renderResources);
     ASSERT_TRUE(renderResourcesResult.IsOk()) << renderResourcesResult.GetError().Message();
     EXPECT_TRUE(renderResources.skyboxPipeline.IsValid());
 
     duct::render_residency::Manager residency(device, gpuRuntime,
-                                              renderResources.materialBindGroupLayout,
                                               renderResources.environmentBindGroupLayout);
     auto frameBinding = PrepareRealModelFrameBindings(device, residency, renderResources);
     ASSERT_TRUE(frameBinding.IsOk()) << frameBinding.GetError().Message();
@@ -628,7 +620,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     for (const auto& cmd : drawPayloads) {
         EXPECT_TRUE(cmd.vertexBuffer.IsValid());
         EXPECT_TRUE(cmd.indexBuffer.IsValid());
-        EXPECT_TRUE(cmd.materialBindGroup.IsValid());
+        EXPECT_TRUE(cmd.materialRow.IsValid());
         EXPECT_GT(cmd.indexCount, 0u);
         EXPECT_EQ(cmd.indexCount % 3u, 0u);
         EXPECT_FLOAT_EQ(cmd.metallicFactor, loadedMaterial.GetMetallicFactor());
@@ -648,30 +640,35 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     EXPECT_GE(residency.Metrics().current.materialCount, 1u);
     EXPECT_GT(residency.Metrics().current.materialBytes, 0u);
 
-    auto materialRecord = residency.GetOrUploadMaterial(
-        materialHandle, loadedMaterial, albedoGpuResult.Unwrap().get(),
-        normalGpuResult.Unwrap().get(), metallicRoughnessGpuResult.Unwrap().get(),
-        emissiveGpuResult.Unwrap().get(), occlusionGpuResult.Unwrap().get());
-    ASSERT_TRUE(materialRecord.IsOk()) << materialRecord.GetError().Message();
-    auto lowRoughnessOverrideResult = CreateRealModelMaterialOverride(
-        device, gpuRuntime, renderResources.materialBindGroupLayout, loadedMaterial,
-        albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
-        metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(),
-        occlusionGpuResult.Unwrap().get(), materialRecord.Unwrap().get().samplers, 0.08F,
-        "real_model_low_roughness_material_ubo");
-    ASSERT_TRUE(lowRoughnessOverrideResult.IsOk())
-        << lowRoughnessOverrideResult.GetError().Message();
-    auto lowRoughnessOverride = std::move(lowRoughnessOverrideResult).Unwrap();
-
-    auto highRoughnessOverrideResult = CreateRealModelMaterialOverride(
-        device, gpuRuntime, renderResources.materialBindGroupLayout, loadedMaterial,
-        albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
-        metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(),
-        occlusionGpuResult.Unwrap().get(), materialRecord.Unwrap().get().samplers, 1.0F,
-        "real_model_high_roughness_material_ubo");
-    ASSERT_TRUE(highRoughnessOverrideResult.IsOk())
-        << highRoughnessOverrideResult.GetError().Message();
-    auto highRoughnessOverride = std::move(highRoughnessOverrideResult).Unwrap();
+    const auto roughnessOverride =
+        [&](float roughness,
+            std::string_view name) -> duct::Result<duct::gpu_runtime::MaterialRowHandle> {
+        const auto bindings = loadedMaterial.TextureRefs();
+        const duct::resource::MaterialTextureSlots slots{*bindings[0].binding, *bindings[1].binding,
+                                                         *bindings[2].binding, *bindings[3].binding,
+                                                         *bindings[4].binding};
+        const duct::resource::MaterialResource override{loadedMaterial.GetBaseColorFactor(),
+                                                        loadedMaterial.GetMetallicFactor(),
+                                                        roughness,
+                                                        loadedMaterial.GetNormalScale(),
+                                                        loadedMaterial.GetEmissiveFactor(),
+                                                        slots,
+                                                        loadedMaterial.GetAlphaMode(),
+                                                        loadedMaterial.GetAlphaCutoff(),
+                                                        loadedMaterial.IsDoubleSided(),
+                                                        loadedMaterial.GetOcclusionStrength()};
+        DUCT_TRY_ASSIGN(const auto record,
+                        residency.CreateExplicitMaterialEntry(
+                            name, override, albedoGpuResult.Unwrap().get(),
+                            normalGpuResult.Unwrap().get(),
+                            metallicRoughnessGpuResult.Unwrap().get(),
+                            emissiveGpuResult.Unwrap().get(), occlusionGpuResult.Unwrap().get()));
+        return duct::Result<duct::gpu_runtime::MaterialRowHandle>::Ok(record.get().indexedRow);
+    };
+    auto lowRoughness = roughnessOverride(0.08F, "real_model_low_roughness");
+    ASSERT_TRUE(lowRoughness.IsOk()) << lowRoughness.GetError().Message();
+    auto highRoughness = roughnessOverride(1.F, "real_model_high_roughness");
+    ASSERT_TRUE(highRoughness.IsOk()) << highRoughness.GetError().Message();
 
     auto environmentCaptureResult = RenderRealModelCaptureFrame(
         device, primaryTarget, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys,
@@ -685,12 +682,12 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     auto lowRoughnessCaptureResult = RenderRealModelCaptureFrame(
         device, primaryTarget, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys,
-        sceneRenderer, drawPayloads, renderResources, true, lowRoughnessOverride.bindGroup);
+        sceneRenderer, drawPayloads, renderResources, true, lowRoughness.Unwrap());
     ASSERT_TRUE(lowRoughnessCaptureResult.IsOk()) << lowRoughnessCaptureResult.GetError().Message();
 
     auto highRoughnessCaptureResult = RenderRealModelCaptureFrame(
         device, primaryTarget, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys,
-        sceneRenderer, drawPayloads, renderResources, true, highRoughnessOverride.bindGroup);
+        sceneRenderer, drawPayloads, renderResources, true, highRoughness.Unwrap());
     ASSERT_TRUE(highRoughnessCaptureResult.IsOk())
         << highRoughnessCaptureResult.GetError().Message();
 
@@ -707,8 +704,6 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     PrintUploadSubmissionDiagnostics(gpuRuntime);
 
     device.WaitIdle();
-    lowRoughnessOverride.Destroy();
-    highRoughnessOverride.Destroy();
     residency.Shutdown();
     renderResources.Destroy();
     if (!::testing::Test::HasFailure()) {

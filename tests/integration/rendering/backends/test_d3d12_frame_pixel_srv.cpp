@@ -1,3 +1,4 @@
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "tests/shared/rendering/d3d12_device_test_access.h"
 
@@ -13,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <span>
 #include <sstream>
 #include <utility>
@@ -45,6 +47,16 @@ struct QueueGate {
 
 class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
   protected:
+    void SetUp() override {
+        RequireIndexedTable();
+        RhiResourceContract::SetUp();
+        if (HasFatalFailure())
+            return;
+        auto gpu = gpu_runtime::Runtime::Create({.device = device_.get()});
+        ASSERT_TRUE(gpu.IsOk()) << FormatError(gpu.GetError());
+        gpu_ = std::make_unique<gpu_runtime::Runtime>(std::move(gpu).Unwrap());
+    }
+
     struct Version {
         BindGroupHandle group;
         std::array<TextureHandle, 4> images;
@@ -91,7 +103,7 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
         auto reflection = fragment.reflection;
         reflection.pushConstants = vertex.reflection.pushConstants;
         const auto descriptor = shader::BuildPipelineLayoutDescriptor(reflection);
-        constexpr std::array<std::string_view, 4> order{"Frame", "Material", "Environment",
+        constexpr std::array<std::string_view, 4> order{"Frame", "SceneResources", "Environment",
                                                         "Shadow"};
         for (std::size_t index = 0; index < order.size(); ++index) {
             const auto group = std::ranges::find_if(descriptor.groups, [&](const auto& candidate) {
@@ -105,7 +117,15 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
                 bindings_[index].push_back({.binding = resource.slot,
                                             .type = resource.type,
                                             .stages = resource.stages,
-                                            .count = resource.count});
+                                            .count = resource.count,
+                                            .sampledView = resource.sampledView});
+            }
+            if (index == 1) {
+                using gpu_runtime::MaterialRowHandle;
+                DUCT_TRY_ASSIGN(groupLayouts_[index],
+                                gpu_->EnsureIndexedMaterialTable(MaterialRowHandle::kStride,
+                                                                 MaterialRowHandle::kCapacity));
+                continue;
             }
             DUCT_TRY_ASSIGN(groupLayouts_[index],
                             device_->CreateBindGroupLayout({.bindings = bindings_[index]}));
@@ -139,12 +159,22 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
                                    .stride = rect->stride,
                                    .attributes = rectAttributes,
                                    .stepMode = rect->stepMode}};
+        const std::array selectorAttributes{VertexAttributeDesc{.location = 7,
+                                                                .format = VertexFormat::UInt32,
+                                                                .semanticName = "TEXCOORD",
+                                                                .semanticIndex = 3}};
+        const std::array indexedLayouts{
+            vertexLayouts[0], vertexLayouts[1],
+            VertexBufferLayoutDesc{.binding = 2,
+                                   .stride = 4,
+                                   .attributes = selectorAttributes,
+                                   .stepMode = VertexStepMode::PerInstance}};
         DUCT_TRY_ASSIGN(pipeline_,
                         device_->CreateGraphicsPipeline({.vertexShader = vertexShader,
                                                          .fragmentShader = pixelShader,
                                                          .pipelineLayout = layout_,
                                                          .colorAttachmentFormat = kFormat,
-                                                         .vertexBuffers = vertexLayouts,
+                                                         .vertexBuffers = indexedLayouts,
                                                          .cullMode = CullMode::None}));
         pipelines_.push_back(pipeline_);
 
@@ -162,7 +192,7 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
             .fragmentShader = forwardPixel,
             .pipelineLayout = layout_,
             .colorAttachmentFormat = Format::R16G16B16A16_SFloat,
-            .vertexBuffers = vertexLayouts,
+            .vertexBuffers = indexedLayouts,
             .depthStencil = {.depthTestEnable = true,
                              .depthCompareOp = CompareOp::Equal,
                              .depthAttachmentFormat = Format::D32_SFloat}};
@@ -170,8 +200,9 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
         pipelines_.push_back(main);
         DUCT_TRY_ASSIGN(
             auto prepass,
-            library.FindVariantStage({{"scene_renderer.depth_normal"}, "shadowed_masked", {"main"}},
-                                     shader::Stage::Fragment, Backend::D3D12));
+            library.FindVariantStage(
+                {{"scene_renderer.depth_normal"}, "shadowed_lightmapped_masked", {"main"}},
+                shader::Stage::Fragment, Backend::D3D12));
         DUCT_TRY_ASSIGN(geometry.fragmentShader, loadFragment(prepass));
         const auto& frame = bindings_[0];
         const auto ubo = std::ranges::find(frame, 0U, &BindGroupLayoutEntry::binding);
@@ -195,6 +226,16 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
         DUCT_TRY_ASSIGN(auto depthNormal, device_->CreateGraphicsPipeline(geometry));
         pipelines_.push_back(depthNormal);
         return Result<void>::Ok();
+    }
+
+    void TearDown() override {
+        if (indexed_.Group().IsValid())
+            gpu_->CancelIndexedVersion(std::move(indexed_));
+        if (gpu_) {
+            device_->WaitIdle();
+            gpu_.reset();
+        }
+        RhiResourceContract::TearDown();
     }
 
     [[nodiscard]] auto Texture(const TextureDesc& desc) -> Result<TextureHandle> {
@@ -236,10 +277,7 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
         upload_ = Buffer({.size = pitch_,
                           .usage = BufferUsage::TransferSrc,
                           .memoryUsage = MemoryUsage::CpuToGpu});
-        const auto uniform = Buffer(
-            {.size = 256, .usage = BufferUsage::Uniform, .memoryUsage = MemoryUsage::CpuToGpu});
         const std::array<float, 64> zero{};
-        DUCT_TRY(device_->WriteBuffer(uniform, 0, std::as_bytes(std::span{zero})));
         frameUniform_ = Buffer(
             {.size = 256, .usage = BufferUsage::Uniform, .memoryUsage = MemoryUsage::CpuToGpu});
         auto frame = zero;
@@ -266,6 +304,21 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
         DUCT_TRY_ASSIGN(sampler_, device_->CreateSampler({}));
         samplers_.push_back(sampler_);
         DUCT_TRY_ASSIGN(auto sampled, Sampled(std::array{0U}));
+        using gpu_runtime::BindlessResourceKind;
+        DUCT_TRY_ASSIGN(auto textureSlot,
+                        gpu_->AllocateBindlessSlot({.kind = BindlessResourceKind::SampledTexture}));
+        DUCT_TRY_ASSIGN(auto samplerSlot,
+                        gpu_->AllocateBindlessSlot({.kind = BindlessResourceKind::Sampler}));
+        DUCT_TRY_ASSIGN(auto sampler, gpu_->AcquireSampler({}));
+        DUCT_TRY(gpu_->UpdateBindlessSlot(textureSlot, {sampled}));
+        DUCT_TRY(gpu_->UpdateSamplerPair(samplerSlot, sampler, sampler));
+        std::array<std::uint32_t, gpu_runtime::MaterialRowHandle::kStride / sizeof(std::uint32_t)>
+            row{};
+        std::fill_n(row.begin() + 56, 5, textureSlot.index);
+        std::fill_n(row.begin() + 61, 5, samplerSlot.index);
+        const std::array dependencies{textureSlot, samplerSlot};
+        DUCT_TRY_ASSIGN(material_, gpu_->AllocateIndexedRow());
+        DUCT_TRY(gpu_->WriteIndexedRow(material_, std::as_bytes(std::span{row}), dependencies));
         DUCT_TRY_ASSIGN(auto cube, Texture({.width = 1,
                                             .height = 1,
                                             .arrayLayers = 6,
@@ -285,7 +338,7 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
             Buffer({.size = 16, .usage = BufferUsage::Storage | BufferUsage::TransferDst});
         DUCT_TRY(device_->WriteBuffer(upload_, 0, std::as_bytes(std::span{shadowZeros}).first(16)));
         DUCT_TRY(device_->CopyBuffer(upload_, emptyShadowMetadata, 0, 0, 16));
-        for (std::size_t i = 1; i < groupLayouts_.size(); ++i) {
+        for (std::size_t i = 2; i < groupLayouts_.size(); ++i) {
             DUCT_TRY_ASSIGN(fixedGroups_[i - 1], Group(i));
             std::vector<BindGroupWrite> writes;
             for (const auto& binding : bindings_[i]) {
@@ -296,8 +349,7 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
                     write.arrayElement = n;
                     write.type = binding.type;
                     if (binding.type == BindingType::UniformBuffer) {
-                        write.buffer = {.buffer = i == 3 ? shadowUniform : uniform,
-                                        .range = i == 3 ? 512U : 256U};
+                        write.buffer = {.buffer = shadowUniform, .range = 512U};
                     } else if (i == 3 && binding.type == BindingType::ReadOnlyStorageBuffer) {
                         write.buffer = {.buffer = emptyShadowMetadata, .range = 16, .stride = 4};
                     } else if (i == 3) {
@@ -358,6 +410,20 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
 
     [[nodiscard]] auto Record(CommandList& cmd, const Version& left, const Version& right,
                               BufferHandle readback = {}) -> Result<void> {
+        DUCT_TRY_ASSIGN(const auto frame, device_->GetFrameResourceContext());
+        DUCT_TRY_ASSIGN(const auto buffers, gpu_->GetIndexedVersionBuffers(frame));
+        DUCT_TRY_ASSIGN(indexed_, gpu_->PrepareIndexedVersion(frame));
+        ResourceBarrierDesc materialBarrier{.kind = ResourceBarrierKind::Buffer,
+                                            .buffer = buffers.records,
+                                            .before = writtenSlots_.contains(frame.frameSlot)
+                                                          ? ResourceState::ShaderRead
+                                                          : ResourceState::Common,
+                                            .after = ResourceState::CopyDst};
+        DUCT_TRY(cmd.TransitionResources({&materialBarrier, 1}));
+        DUCT_TRY(gpu_->EncodeIndexedCopies(indexed_, cmd));
+        materialBarrier.before = ResourceState::CopyDst;
+        materialBarrier.after = ResourceState::ShaderRead;
+        DUCT_TRY(cmd.TransitionResources({&materialBarrier, 1}));
         const RenderingInfo shadow{
             .hasColor = false,
             .hasDepth = true,
@@ -386,7 +452,10 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
         DUCT_TRY(cmd.SetPipeline(pipeline_));
         DUCT_TRY(cmd.SetVertexBuffer(mesh_));
         DUCT_TRY(cmd.SetVertexBufferAt(1, rect_, 0));
-        for (std::uint32_t slot = 1; slot < groupLayouts_.size(); ++slot) {
+        DUCT_TRY(cmd.SetVertexBufferAt(2, gpu_->IndexedSelectorBuffer(),
+                                       std::uint64_t{material_.index} * sizeof(std::uint32_t)));
+        DUCT_TRY(cmd.SetBindGroup(1, layout_, indexed_.Group()));
+        for (std::uint32_t slot = 2; slot < groupLayouts_.size(); ++slot) {
             DUCT_TRY(cmd.SetBindGroup(slot, layout_, fixedGroups_[slot - 1]));
         }
         for (std::uint32_t i = 0; i < 2; ++i) {
@@ -469,6 +538,10 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
     std::array<BindGroupLayoutHandle, 4> groupLayouts_;
     std::array<BindGroupHandle, 3> fixedGroups_;
     PipelineHandle layout_, pipeline_;
+    std::unique_ptr<gpu_runtime::Runtime> gpu_;
+    gpu_runtime::IndexedVersionLease indexed_;
+    gpu_runtime::MaterialRowHandle material_;
+    std::set<std::uint32_t> writtenSlots_;
     PipelineHandle prepassLayout_{};
     BufferHandle frameUniform_, mesh_, rect_, upload_;
     SamplerHandle sampler_;
@@ -520,6 +593,7 @@ TEST_F(D3D12FramePixelSrv, FullForwardLayoutIsolatesInstancesAndRetiresTableVers
     auto aborted = device_->AbortPresentationBatch(std::move(*batch_));
     batch_.reset();
     ASSERT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
+    gpu_->CancelIndexedVersion(std::move(indexed_));
     Free(c.Unwrap());
     constexpr auto kFrameViewDescriptors = 9U;
     EXPECT_EQ(FreeViews(), beforeCancel + kFrameViewDescriptors);
@@ -546,6 +620,11 @@ TEST_F(D3D12FramePixelSrv, FullForwardLayoutIsolatesInstancesAndRetiresTableVers
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto* submission = std::get_if<SubmittedPresentationBatch>(&result.Unwrap());
     ASSERT_NE(submission, nullptr);
+    ASSERT_TRUE(
+        gpu_->SubmitIndexedVersion(std::move(indexed_), {.progress = submission->Progress(),
+                                                         .frameSerial = frame.Unwrap().frameSerial})
+            .IsOk());
+    writtenSlots_.insert(frame.Unwrap().frameSlot);
     EXPECT_FALSE(device_->IsGpuProgressRetired(submission->Progress()));
     const auto pending = FreeViews();
     Free(a.Unwrap());
@@ -571,7 +650,12 @@ TEST_F(D3D12FramePixelSrv, FullForwardLayoutIsolatesInstancesAndRetiresTableVers
     result = device_->SubmitAndPresent(std::move(*batch_), *cmd);
     batch_.reset();
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    ASSERT_NE(std::get_if<SubmittedPresentationBatch>(&result.Unwrap()), nullptr);
+    submission = std::get_if<SubmittedPresentationBatch>(&result.Unwrap());
+    ASSERT_NE(submission, nullptr);
+    ASSERT_TRUE(
+        gpu_->SubmitIndexedVersion(std::move(indexed_), {.progress = submission->Progress(),
+                                                         .frameSerial = frame.Unwrap().frameSerial})
+            .IsOk());
     const auto switchedDone = device_->WaitForFrameCompletion(frame.Unwrap());
     ASSERT_TRUE(switchedDone.IsOk()) << switchedDone.GetError().Message();
     ReadPixels(readback, b.Unwrap(), c.Unwrap(), "frame-bc.csv");

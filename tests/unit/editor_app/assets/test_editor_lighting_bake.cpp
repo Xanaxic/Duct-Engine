@@ -1855,6 +1855,7 @@ namespace {
 class LightingClear : public testing::Test {
   protected:
     void SetUp() override {
+        device.EnableIndexedMaterials();
         ASSERT_TRUE(resources.Initialize().IsOk());
         ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
         auto createdGpu = gpu_runtime::Runtime::Create({.device = &device});

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/rendering/render_core/material_color_metrics.h"
+
 #include "engine/rendering/pipelines/forward/geometry/forward_lightmap_binding.h"
 
 #include "engine/core/error/result.h"
@@ -71,7 +73,6 @@ struct DrawCommand {
     std::int32_t vertexOffset = 0;
     math::float4x4 model = math::float4x4::Identity();
     std::optional<scene::LightmapSurface> lightmap;
-    rhi::BindGroupHandle materialBindGroup{};
     rhi::PipelineHandle pipeline{};
     rhi::PipelineHandle depthNormalPipeline{};
     rhi::PipelineHandle clippedShadowPipeline{};
@@ -81,6 +82,7 @@ struct DrawCommand {
     bool doubleSided = false;
     bool reflected = false;
     gpu_runtime::MaterialRowHandle indexedMaterial{};
+    bool alphaMasked = false;
     bool useMaterialBias = false;
 };
 #if defined(_MSC_VER)
@@ -99,6 +101,8 @@ struct GeometryDraws {
     std::vector<bool> clippedShadowCasters;
     std::vector<IndexedGeometryRecord> geometry;
     rhi::BindGroupHandle indexedMaterials{};
+    mutable render::MaterialColorCommands opaqueColor;
+    mutable render::MaterialColorCommands transparentColor;
 };
 
 [[nodiscard]] auto MaterialSelectorInput(std::uint32_t location) -> rhi::VertexBufferLayoutDesc;
@@ -113,15 +117,16 @@ void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBo
 
 class GeometryPass final {
   public:
-    static auto Create(
-        rhi::Device& device, const shader::Package& vertexPackage,
-        const shader::Package& fragmentPackage, rhi::BindGroupLayoutHandle frameLayout,
-        rhi::BindGroupLayoutHandle wireframeFrameLayout, rhi::BindGroupLayoutHandle materialLayout,
-        rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
-        rhi::Format depthFormat, std::span<const shader::PushConstantRange> pushConstants,
-        const shader::Library& shaderLibrary, rhi::BindGroupLayoutHandle indexedLayout,
-        rhi::BufferHandle materialSelector, bool localReflections = false, bool clustered = false,
-        bool lightmapped = false) -> Result<std::unique_ptr<GeometryPass>>;
+    static auto
+    Create(rhi::Device& device, const shader::Package& vertexPackage,
+           const shader::Package& fragmentPackage, rhi::BindGroupLayoutHandle frameLayout,
+           rhi::BindGroupLayoutHandle wireframeFrameLayout,
+           rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
+           rhi::Format depthFormat, std::span<const shader::PushConstantRange> pushConstants,
+           const shader::Library& shaderLibrary, rhi::BindGroupLayoutHandle indexedLayout,
+           rhi::BufferHandle materialSelector, bool localReflections = false,
+           bool clustered = false, bool lightmapped = false)
+        -> Result<std::unique_ptr<GeometryPass>>;
 
     ~GeometryPass();
 
@@ -158,8 +163,8 @@ class GeometryPass final {
             std::span<const scene_renderer::RenderItem> shadowCasters = {}, bool shadowed = false,
             render::IndirectLightingView indirectView = render::IndirectLightingView::Normal,
             const scene_renderer::ViewReflectionProbes* reflectionProbes = nullptr,
-            bool depthPrepassed = false, bool useMipBias = false, bool volumetric = false)
-        -> Result<void>;
+            bool depthPrepassed = false, bool useMipBias = false, bool volumetric = false,
+            bool lit = true) -> Result<void>;
 
     [[nodiscard]] auto RecordDepthNormal(rhi::CommandList& commandList, const GeometryDraws& draws,
                                          rhi::BindGroupHandle frameBindGroup,
@@ -197,17 +202,25 @@ class GeometryPass final {
                                        rhi::BindGroupLayoutHandle frameLayout,
                                        const rhi::GraphicsPipelineDesc& opaqueDesc) -> Result<void>;
 
-    [[nodiscard]] static auto
-    DrawCommands(rhi::CommandList& commandList, rhi::PipelineHandle pipelineLayout,
-                 std::span<const DrawCommand> draws, const ViewShading& shading,
-                 rhi::BindGroupHandle frameBindGroup, rhi::BindGroupHandle environmentBindGroup,
-                 rhi::BindGroupHandle shadowBindGroup = {},
-                 const ForwardLightmapBinding* lightmap = nullptr) -> Result<void>;
+    struct ColorBindings;
+    [[nodiscard]] auto DrawCommands(
+        rhi::CommandList& commandList, rhi::PipelineHandle pipelineLayout,
+        std::span<const DrawCommand> draws, const ViewShading& shading,
+        rhi::BindGroupHandle frameBindGroup, rhi::BindGroupHandle environmentBindGroup,
+        rhi::BindGroupHandle shadowBindGroup = {}, const ForwardLightmapBinding* lightmap = nullptr,
+        render::MaterialColorCommands* color = nullptr, rhi::BindGroupHandle indexedMaterials = {},
+        ColorBindings* cache = nullptr) -> Result<void>;
+
+    struct ColorBindings {
+        rhi::PipelineHandle pipeline;
+        rhi::BindGroupHandle environment;
+        bool materials = false;
+    };
 
     struct DepthNormalPrograms {
         rhi::PipelineHandle layout{};
         std::array<rhi::ShaderHandle, 2> fragments{};
-        rhi::ShaderHandle maskedVertex{};
+        std::array<rhi::ShaderHandle, 2> vertices{};
         std::array<rhi::PipelineHandle, 8> pipelines{};
     };
     std::array<DepthNormalPrograms, 2> depthNormalPrograms_{};

@@ -99,7 +99,7 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
         drawPayloads.push_back(RealModelDrawPayload{
             .vertexBuffer = meshBuffers.vertexBuffer,
             .indexBuffer = meshBuffers.indexBuffer,
-            .materialBindGroup = materialEntry.bindGroup,
+            .materialRow = materialEntry.indexedRow,
             .model = item.worldFromLocal,
             .firstIndex = item.firstIndex,
             .indexCount = item.indexCount,
@@ -395,7 +395,7 @@ auto RenderRealModelFrame(duct::rhi::Device& device,
                           ScenePresentationRenderResources& resources,
                           const RealModelRenderTarget* requestedTarget = nullptr,
                           bool enableMaterialEnvironmentLighting = true,
-                          duct::rhi::BindGroupHandle materialBindGroupOverride = {})
+                          duct::gpu_runtime::MaterialRowHandle materialOverride = {})
     -> duct::Result<void> {
     auto beginResult = duct::tests::rendering::BeginPresentationFrame(device, primaryTarget);
     if (beginResult.IsErr()) {
@@ -403,7 +403,11 @@ auto RenderRealModelFrame(duct::rhi::Device& device,
     }
     auto active = std::move(beginResult).Unwrap();
 
-    auto abortWith = [&device, &active](std::string_view step, auto& result) -> duct::Result<void> {
+    gpu_runtime::IndexedVersionLease indexed;
+    auto& gpu = *resources.gpu;
+    auto abortWith = [&](std::string_view step, auto& result) -> duct::Result<void> {
+        if (indexed.Group().IsValid())
+            gpu.CancelIndexedVersion(std::move(indexed));
         auto failure = std::move(result).TakeError().WithContext(std::string(step));
         auto abort = device.AbortPresentationBatch(std::move(active.batch));
         if (abort.IsErr()) {
@@ -488,6 +492,35 @@ auto RenderRealModelFrame(duct::rhi::Device& device,
     auto recordBegin = commandList->Begin();
     if (recordBegin.IsErr()) {
         return abortWith("CommandList::Begin", recordBegin);
+    }
+
+    auto frame = device.GetFrameResourceContext();
+    if (frame.IsErr())
+        return abortWith("GetFrameResourceContext", frame);
+    const auto& frameContext = frame.Unwrap();
+    auto buffers = gpu.GetIndexedVersionBuffers(frameContext);
+    if (buffers.IsErr())
+        return abortWith("GetIndexedVersionBuffers", buffers);
+    auto version = gpu.PrepareIndexedVersion(frameContext);
+    if (version.IsErr())
+        return abortWith("PrepareIndexedVersion", version);
+    indexed = std::move(version).Unwrap();
+    if (const auto& buffer = buffers.Unwrap(); buffer.hasDirtyRows) {
+        auto copyRows = [&]() -> Result<void> {
+            rhi::ResourceBarrierDesc barrier{.kind = rhi::ResourceBarrierKind::Buffer,
+                                             .buffer = buffer.records,
+                                             .before = buffer.recordsInitialized
+                                                           ? rhi::ResourceState::ShaderRead
+                                                           : rhi::ResourceState::Common,
+                                             .after = rhi::ResourceState::CopyDst};
+            DUCT_TRY(commandList->TransitionResources({&barrier, 1}));
+            DUCT_TRY(gpu.EncodeIndexedCopies(indexed, *commandList));
+            barrier.before = rhi::ResourceState::CopyDst;
+            barrier.after = rhi::ResourceState::ShaderRead;
+            return commandList->TransitionResources({&barrier, 1});
+        }();
+        if (copyRows.IsErr())
+            return abortWith("Upload indexed material rows", copyRows);
     }
 
     duct::rhi::RenderingInfo renderingInfo;
@@ -577,6 +610,9 @@ auto RenderRealModelFrame(duct::rhi::Device& device,
         return failInPass("SetPipeline(scene)", pipelineSet);
     }
 
+    auto bound = commandList->SetBindGroup(1, resources.pipelineLayout, indexed.Group());
+    if (bound.IsErr())
+        return failInPass("SetBindGroup(SceneResources)", bound);
     for (const auto& draw : drawPayloads) {
         auto vertexBufferSet = commandList->SetVertexBuffer(draw.vertexBuffer);
         if (vertexBufferSet.IsErr()) {
@@ -588,14 +624,12 @@ auto RenderRealModelFrame(duct::rhi::Device& device,
             return failInPass("SetIndexBuffer", indexBufferSet);
         }
 
-        const auto materialBindGroup = materialBindGroupOverride.IsValid()
-                                           ? materialBindGroupOverride
-                                           : draw.materialBindGroup;
-        auto materialBind =
-            commandList->SetBindGroup(1, resources.pipelineLayout, materialBindGroup);
-        if (materialBind.IsErr()) {
-            return failInPass("SetBindGroup(material)", materialBind);
-        }
+        const auto row = materialOverride.IsValid() ? materialOverride : draw.materialRow;
+        DUCT_ASSERT(row.IsValid(), "Real-model draw requires an indexed material row");
+        auto materialBind = commandList->SetVertexBufferAt(
+            2, gpu.IndexedSelectorBuffer(), std::uint64_t{row.index} * sizeof(std::uint32_t));
+        if (materialBind.IsErr())
+            return failInPass("SetVertexBufferAt(material selector)", materialBind);
 
         auto modelBytes = std::as_bytes(std::span{&draw.model, 1});
         auto pushResult = commandList->PushConstants(
@@ -650,8 +684,16 @@ auto RenderRealModelFrame(duct::rhi::Device& device,
         return abortWith("CommandList::End", recordEnd);
     }
 
+    const auto beforeSubmit = device.GetLastSubmittedGpuProgress();
     auto submitResult = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
         device.SubmitAndPresent(std::move(active.batch), *commandList));
+    const auto submitted = device.GetLastSubmittedGpuProgress();
+    if (submitted > beforeSubmit) {
+        DUCT_TRY(gpu.SubmitIndexedVersion(
+            std::move(indexed), {.progress = submitted, .frameSerial = frameContext.frameSerial}));
+    } else {
+        gpu.CancelIndexedVersion(std::move(indexed));
+    }
     if (submitResult.IsErr()) {
         return PrefixError("SubmitAndPresent", std::move(submitResult));
     }
@@ -794,7 +836,7 @@ auto ReadRealModelCaptureImage(duct::rhi::Device& device,
     duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
     duct::scene_renderer::SceneRenderer& sceneRenderer,
     std::span<const RealModelDrawPayload> drawPayloads, ScenePresentationRenderResources& resources,
-    bool enableMaterialEnvironmentLighting, duct::rhi::BindGroupHandle materialBindGroupOverride)
+    bool enableMaterialEnvironmentLighting, duct::gpu_runtime::MaterialRowHandle materialOverride)
     -> duct::Result<RealModelCaptureImage> {
     auto captureResourcesResult = CreateRealModelCaptureResources(device, resources);
     if (captureResourcesResult.IsErr()) {
@@ -806,7 +848,7 @@ auto ReadRealModelCaptureImage(duct::rhi::Device& device,
     auto renderResult = RenderRealModelFrame(
         device, primaryTarget, world, cameraSystem, renderCameraSystem, renderLightingSystem,
         renderEnvironmentSystem, sceneRenderer, drawPayloads, resources, &captureTarget,
-        enableMaterialEnvironmentLighting, materialBindGroupOverride);
+        enableMaterialEnvironmentLighting, materialOverride);
     if (renderResult.IsErr()) {
         return duct::Result<RealModelCaptureImage>::Err(std::move(renderResult).TakeError());
     }

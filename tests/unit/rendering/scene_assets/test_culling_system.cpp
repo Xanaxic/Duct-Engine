@@ -55,6 +55,7 @@ TEST(CullingSystem, FrontObjectVisible) {
     ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap().IsClassifiedVisible(entity));
     EXPECT_FALSE(result.Unwrap().IsCulled(entity));
+    EXPECT_EQ(jobs.SlotCount(), 0U);
     EXPECT_TRUE(jobs.Shutdown().IsOk());
 }
 
@@ -148,6 +149,7 @@ TEST(CullingSystem, ParallelMatchesOracle) {
     CullingSystem culling(jobs);
     auto result = culling.Run(view, candidates);
     ASSERT_TRUE(result.IsOk());
+    EXPECT_GT(jobs.SlotCount(), 0U);
     const auto visibility = std::move(result).Unwrap();
     for (std::size_t i = 0; i < candidates.size(); ++i) {
         EXPECT_EQ(visibility.IsClassifiedVisible(candidates[i].entity), oracleMask[i] != 0)

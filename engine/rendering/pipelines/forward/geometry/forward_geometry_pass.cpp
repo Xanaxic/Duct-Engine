@@ -43,6 +43,10 @@ auto MaterialSelectorInput(std::uint32_t location) -> rhi::VertexBufferLayoutDes
 
 auto BindMaterialSelector(rhi::CommandList& commands, rhi::BufferHandle selector,
                           const DrawCommand& draw) -> Result<void> {
+    if (!draw.indexedMaterial.IsValid() || !selector.IsValid())
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Forward draw requires an indexed material selector",
+                                 ErrorSubsystem::Rendering);
     const auto index = draw.indexedMaterial.index +
                        (draw.useMaterialBias ? gpu_runtime::MaterialRowHandle::kCapacity : 0U);
     return commands.SetVertexBufferAt(2, selector, std::uint64_t{index} * sizeof(std::uint32_t));
@@ -205,37 +209,51 @@ auto GeometryPass::DrawCommands(rhi::CommandList& commandList, rhi::PipelineHand
                                 rhi::BindGroupHandle frameBindGroup,
                                 rhi::BindGroupHandle environmentBindGroup,
                                 rhi::BindGroupHandle shadowBindGroup,
-                                const ForwardLightmapBinding* lightmap) -> Result<void> {
+                                const ForwardLightmapBinding* lightmap,
+                                render::MaterialColorCommands* color,
+                                rhi::BindGroupHandle indexedMaterials, ColorBindings* cache)
+    -> Result<void> {
     return std::visit(
         [&](const auto& mode) -> Result<void> {
             using Shading = std::decay_t<decltype(mode)>;
-            rhi::PipelineHandle boundPipeline{};
-            rhi::BindGroupHandle boundEnvironment{};
+            ColorBindings local;
+            auto& bound = cache ? *cache : local;
             for (const auto& draw : draws) {
                 if constexpr (std::is_same_v<Shading, ViewLitShading>) {
-                    if (boundPipeline != draw.pipeline) {
+                    if (bound.pipeline != draw.pipeline) {
                         DUCT_TRY(commandList.SetPipeline(draw.pipeline));
                         DUCT_TRY(commandList.SetBindGroup(0, pipelineLayout, frameBindGroup));
-                        boundEnvironment.Reset();
+                        bound.environment.Reset();
                         if (shadowBindGroup.IsValid()) {
                             DUCT_TRY(commandList.SetBindGroup(3, pipelineLayout, shadowBindGroup));
                         }
-                        boundPipeline = draw.pipeline;
+                        bound.pipeline = draw.pipeline;
                     }
                 }
                 if constexpr (std::is_same_v<Shading, ViewLitShading>) {
                     const auto binding = draw.environmentBindGroup.IsValid()
                                              ? draw.environmentBindGroup
                                              : environmentBindGroup;
-                    if (boundEnvironment != binding) {
+                    if (bound.environment != binding) {
                         DUCT_TRY(commandList.SetBindGroup(2, pipelineLayout, binding));
-                        boundEnvironment = binding;
+                        bound.environment = binding;
                     }
                 }
                 DUCT_TRY(commandList.SetVertexBuffer(draw.vertexBuffer));
                 DUCT_TRY(commandList.SetIndexBuffer(draw.indexBuffer));
                 if constexpr (std::is_same_v<Shading, ViewLitShading>) {
-                    DUCT_TRY(commandList.SetBindGroup(1, pipelineLayout, draw.materialBindGroup));
+                    if (!bound.materials) {
+                        if (!indexedMaterials.IsValid())
+                            return Result<void>::Err(
+                                ErrorCode::InvalidState,
+                                "Forward color requires an indexed material version",
+                                ErrorSubsystem::Rendering);
+                        DUCT_TRY(commandList.SetBindGroup(1, pipelineLayout, indexedMaterials));
+                        bound.materials = true;
+                        ++color->materialGroupBinds;
+                    }
+                    DUCT_TRY(BindMaterialSelector(commandList, materialSelector_, draw));
+                    ++color->selectorVbBinds;
                     DUCT_TRY(PushModel(commandList, pipelineLayout, draw, lightmap));
                 } else {
                     const WireframePushConstants push{draw.model, mode.color};
@@ -246,6 +264,8 @@ auto GeometryPass::DrawCommands(rhi::CommandList& commandList, rhi::PipelineHand
                 }
                 DUCT_TRY(commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex,
                                                  draw.vertexOffset));
+                if (color)
+                    ++color->colorDraws;
             }
             return Result<void>::Ok();
         },
@@ -285,15 +305,17 @@ auto SortTransparentRenderItems(std::span<const scene_renderer::RenderItem> item
     return Result<std::vector<std::size_t>>::Ok(std::move(order));
 }
 
-auto GeometryPass::Create(
-    rhi::Device& device, const shader::Package& vertexPackage,
-    const shader::Package& fragmentPackage, rhi::BindGroupLayoutHandle frameLayout,
-    rhi::BindGroupLayoutHandle wireframeFrameLayout, rhi::BindGroupLayoutHandle materialLayout,
-    rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat, rhi::Format depthFormat,
-    std::span<const shader::PushConstantRange> pushConstants, const shader::Library& shaderLibrary,
-    rhi::BindGroupLayoutHandle indexedLayout, rhi::BufferHandle materialSelector,
-    bool localReflections, bool clustered, bool lightmapped)
-    -> Result<std::unique_ptr<GeometryPass>> {
+auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPackage,
+                          const shader::Package& fragmentPackage,
+                          rhi::BindGroupLayoutHandle frameLayout,
+                          rhi::BindGroupLayoutHandle wireframeFrameLayout,
+                          rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
+                          rhi::Format depthFormat,
+                          std::span<const shader::PushConstantRange> pushConstants,
+                          const shader::Library& shaderLibrary,
+                          rhi::BindGroupLayoutHandle indexedLayout,
+                          rhi::BufferHandle materialSelector, bool localReflections, bool clustered,
+                          bool lightmapped) -> Result<std::unique_ptr<GeometryPass>> {
     // Keep the creation-time lookup results; diagnostics are required only when selected.
     const auto find = [&](const char* id, const char* variant,
                           shader::Stage stage) -> Result<shader::Package> {
@@ -308,7 +330,7 @@ auto GeometryPass::Create(
     pass->materialSelector_ = materialSelector;
     pass->clustered_ = clustered || lightmapped;
     pass->lightmapped_ = lightmapped;
-    pass->baseLayouts_ = {frameLayout, materialLayout, environmentLayout};
+    pass->baseLayouts_ = {frameLayout, indexedLayout, environmentLayout};
     if (!pass->clustered_) {
         pass->indirectFragmentPackages_.emplace(std::array{
             find("scene_renderer.forward",
@@ -352,7 +374,7 @@ auto GeometryPass::Create(
     }
     pass->fragmentShader_ = fragmentResult.Unwrap();
 
-    std::array<rhi::BindGroupLayoutHandle, 3> bindGroupLayouts{frameLayout, materialLayout,
+    std::array<rhi::BindGroupLayoutHandle, 3> bindGroupLayouts{frameLayout, indexedLayout,
                                                                environmentLayout};
     std::vector<rhi::PushConstantRange> pushConstantRanges;
     pushConstantRanges.reserve(pushConstants.size());
@@ -461,8 +483,10 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
         desc.fragmentShader = shader;
     }
     desc.pipelineLayout = shadowed ? shadowedLayout_ : pipelineLayout_;
-    const std::array layouts{vertices, LightmapRectLayout()};
-    desc.vertexBuffers = std::span{layouts}.first(lightmapped_ ? 2 : 1);
+    std::array layouts{vertices, LightmapRectLayout(), MaterialSelectorInput(7)};
+    if (!lightmapped_)
+        layouts[1] = layouts[2];
+    desc.vertexBuffers = std::span{layouts}.first(lightmapped_ ? 3 : 2);
     desc.colorAttachmentFormat = colorFormat_;
     desc.depthStencil = state.depthStencil;
     desc.colorBlend = state.colorBlend;
@@ -509,21 +533,24 @@ auto GeometryPass::GetOrCreateDepthNormalPipeline(bool masked, bool doubleSided,
                                           shader::Stage::Fragment, device_->GetBackend()));
         DUCT_TRY_ASSIGN(fragment, LoadShaderModule(*device_, package, "scene_depth_normal_frag"));
     }
-    if (masked && !programs.maskedVertex.IsValid()) {
+    auto& vertex = programs.vertices[masked];
+    const char* vertexVariant =
+        lightmapped_ && !masked ? (shadowed ? "shadowed_lightmapped_opaque" : "lightmapped_opaque")
+                                : variant;
+    if (!vertex.IsValid()) {
         DUCT_TRY_ASSIGN(auto vertexPackage, shaderLibrary_->FindVariantStage(
                                                 {.shader = {"scene_renderer.depth_normal"},
-                                                 .variant = variant,
+                                                 .variant = vertexVariant,
                                                  .entryPoint = {"main"}},
                                                 shader::Stage::Vertex, device_->GetBackend()));
-        DUCT_TRY_ASSIGN(programs.maskedVertex,
+        DUCT_TRY_ASSIGN(vertex,
                         LoadShaderModule(*device_, vertexPackage, "scene_depth_normal_vert"));
     }
     const rhi::VertexBufferLayoutDesc vertices{.binding = 0,
                                                .stride = sizeof(resource::StaticMeshVertex),
                                                .attributes = kStaticVertexAttributes};
     rhi::GraphicsPipelineDesc desc;
-    desc.vertexShader =
-        masked ? programs.maskedVertex : (shadowed ? shadowedVertexShader_ : vertexShader_);
+    desc.vertexShader = vertex;
     desc.fragmentShader = fragment;
     desc.pipelineLayout = programs.layout;
     std::array layouts{vertices, LightmapRectLayout(), MaterialSelectorInput(7)};
@@ -753,7 +780,7 @@ auto GeometryPass::RecordShadowFace(rhi::CommandList& commandList, const Geometr
                 lastIndexBuffer.Reset();
             }
         }
-        if (draw.indexedMaterial.IsValid()) {
+        if (draw.alphaMasked) {
             if (!indexedBound) {
                 DUCT_TRY(commandList.SetBindGroup(1, layout, draws.indexedMaterials));
                 indexedBound = true;
@@ -831,7 +858,9 @@ void GeometryPass::Destroy() noexcept {
         device_->DestroyPipelineLayout(programs.layout);
         for (auto fragment : programs.fragments)
             device_->DestroyShaderModule(fragment);
-        device_->DestroyShaderModule(programs.maskedVertex);
+        for (const auto vertex : programs.vertices)
+            if (vertex.IsValid())
+                device_->DestroyShaderModule(vertex);
     }
     device_->DestroyGraphicsPipeline(wireframePipeline_);
     wireframePipeline_.Reset();
@@ -889,7 +918,10 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                            std::span<const scene_renderer::RenderItem> shadowCasters, bool shadowed,
                            render::IndirectLightingView indirectView,
                            const scene_renderer::ViewReflectionProbes* reflectionProbes,
-                           bool depthPrepassed, bool useMipBias, bool volumetric) -> Result<void> {
+                           bool depthPrepassed, bool useMipBias, bool volumetric, bool lit)
+    -> Result<void> {
+    draws.opaqueColor = {};
+    draws.transparentColor = {};
     draws.opaque.clear();
     draws.alphaTest.clear();
     draws.transparent.clear();
@@ -899,11 +931,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         return Result<void>::Ok();
     }
 
-    auto fallbacksResult = CreateStandardPBRFallbackTextures(residency, upload);
-    if (fallbacksResult.IsErr()) {
-        return Result<void>::Err(std::move(fallbacksResult).TakeError());
-    }
-    const auto fallbacks = fallbacksResult.Unwrap();
+    std::optional<MaterialTextureFallbacks> fallbacks;
 
     draws.opaque.reserve(items.size());
     draws.alphaTest.reserve(items.size());
@@ -952,38 +980,49 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         const auto& meshGpu = meshGpuResult.Unwrap().get();
 
         const bool caster = item.queue == scene_renderer::RenderQueue::ShadowCaster;
-        auto materialResult = ResolveItemMaterial(assets, resources, residency, diagnostics, item,
-                                                  fallbacks, upload, useMipBias && !caster);
-        if (materialResult.IsErr()) {
-            return Result<void>::Err(std::move(materialResult).TakeError());
+        DUCT_TRY_ASSIGN(const auto asset, resources.Get(item.resolvedMaterial));
+        const auto& material = asset.get();
+        const bool alphaMasked = material.GetAlphaMode() == resource::MaterialAlphaMode::Mask;
+        gpu_runtime::MaterialRowHandle row;
+        if ((lit && !caster) || (caster && alphaMasked)) {
+            if (!fallbacks) {
+                DUCT_TRY_ASSIGN(auto resolved,
+                                CreateStandardPBRFallbackTextures(residency, upload));
+                fallbacks = std::move(resolved);
+            }
+            DUCT_TRY_ASSIGN(const auto* resident,
+                            ResolveItemMaterial(assets, resources, residency, diagnostics, item,
+                                                material, *fallbacks, upload));
+            row = resident->indexedRow;
         }
-        const auto* material = materialResult.Unwrap();
 
-        const bool depthNormal =
-            depthPrepassed && (item.queue == scene_renderer::RenderQueue::Opaque ||
-                               item.queue == scene_renderer::RenderQueue::AlphaTest);
-        auto pipelineResult =
-            caster ? GetOrCreateShadowPipeline(material->alphaMode ==
-                                                   resource::MaterialAlphaMode::Mask,
-                                               material->doubleSided, item.worldFromLocal)
-                   : GetOrCreatePipeline(item.queue, material->doubleSided, item.worldFromLocal,
-                                         shadowed,
-                                         indirectView != render::IndirectLightingView::Normal,
-                                         depthNormal, volumetric);
-        DUCT_TRY_ASSIGN(auto pipeline, std::move(pipelineResult));
+        const bool depthNormal = lit && depthPrepassed &&
+                                 (item.queue == scene_renderer::RenderQueue::Opaque ||
+                                  item.queue == scene_renderer::RenderQueue::AlphaTest);
+        rhi::PipelineHandle pipeline;
+        if (caster) {
+            DUCT_TRY_ASSIGN(pipeline,
+                            GetOrCreateShadowPipeline(alphaMasked, material.IsDoubleSided(),
+                                                      item.worldFromLocal));
+        } else if (lit) {
+            DUCT_TRY_ASSIGN(
+                pipeline,
+                GetOrCreatePipeline(item.queue, material.IsDoubleSided(), item.worldFromLocal,
+                                    shadowed, indirectView != render::IndirectLightingView::Normal,
+                                    depthNormal, volumetric));
+        }
         rhi::PipelineHandle depthNormalPipeline;
         if (depthNormal) {
             DUCT_TRY_ASSIGN(depthNormalPipeline,
                             GetOrCreateDepthNormalPipeline(
                                 item.queue == scene_renderer::RenderQueue::AlphaTest,
-                                material->doubleSided, item.worldFromLocal, shadowed));
+                                material.IsDoubleSided(), item.worldFromLocal, shadowed));
         }
         rhi::PipelineHandle clippedShadowPipeline;
         if (clipped) {
-            DUCT_TRY_ASSIGN(
-                clippedShadowPipeline,
-                GetOrCreateShadowPipeline(material->alphaMode == resource::MaterialAlphaMode::Mask,
-                                          material->doubleSided, item.worldFromLocal, true));
+            DUCT_TRY_ASSIGN(clippedShadowPipeline,
+                            GetOrCreateShadowPipeline(alphaMasked, material.IsDoubleSided(),
+                                                      item.worldFromLocal, true));
         }
         outCommands.push_back(DrawCommand{
             .vertexBuffer = meshGpu.vertexBuffer,
@@ -993,9 +1032,6 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             .vertexOffset = 0,
             .model = item.worldFromLocal,
             .lightmap = item.lightmap,
-            .materialBindGroup = caster && material->alphaMode != resource::MaterialAlphaMode::Mask
-                                     ? rhi::BindGroupHandle{}
-                                     : material->bindGroup,
             .pipeline = pipeline,
             .depthNormalPipeline = depthNormalPipeline,
             .clippedShadowPipeline = clippedShadowPipeline,
@@ -1008,9 +1044,10 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                               mesh.GetAsset().submeshes[item.submeshIndex].bounds.aabb))
                     : 0,
             .entity = item.sourceRuntimeEntity,
-            .doubleSided = material->doubleSided,
+            .doubleSided = material.IsDoubleSided(),
             .reflected = IsReflectedTransform(item.worldFromLocal),
-            .indexedMaterial = material->indexedRow,
+            .indexedMaterial = row,
+            .alphaMasked = alphaMasked,
             .useMaterialBias = useMipBias && !caster,
         });
         if (caster)
@@ -1099,13 +1136,13 @@ auto GeometryPass::RecordDepthNormal(rhi::CommandList& commandList, const Geomet
             if (bound != draw.depthNormalPipeline) {
                 DUCT_TRY(commandList.SetPipeline(draw.depthNormalPipeline));
                 DUCT_TRY(commandList.SetBindGroup(0, layout, frameBindGroup));
-                if (draw.indexedMaterial.IsValid())
+                if (draw.alphaMasked)
                     DUCT_TRY(commandList.SetBindGroup(1, layout, draws.indexedMaterials));
                 DUCT_TRY(commandList.PushConstants(layout, rhi::ShaderStageMask::Fragment, 64,
                                                    std::as_bytes(std::span{rows})));
                 bound = draw.depthNormalPipeline;
             }
-            if (draw.indexedMaterial.IsValid())
+            if (draw.alphaMasked)
                 DUCT_TRY(BindMaterialSelector(commandList, materialSelector_, draw));
             DUCT_TRY(commandList.SetVertexBuffer(draw.vertexBuffer));
             DUCT_TRY(commandList.SetIndexBuffer(draw.indexBuffer));
@@ -1123,13 +1160,16 @@ auto GeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
                                             rhi::BindGroupHandle frameBindGroup,
                                             rhi::BindGroupHandle environmentBindGroup,
                                             rhi::BindGroupHandle shadowBindGroup) -> Result<void> {
+    ColorBindings cache;
     DUCT_TRY(DrawCommands(commandList,
                           shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_,
                           draws.opaque, ViewLitShading{}, frameBindGroup, environmentBindGroup,
-                          shadowBindGroup, lightmapped_ ? &draws.lightmap : nullptr));
+                          shadowBindGroup, lightmapped_ ? &draws.lightmap : nullptr,
+                          &draws.opaqueColor, draws.indexedMaterials, &cache));
     return DrawCommands(commandList, shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_,
                         draws.alphaTest, ViewLitShading{}, frameBindGroup, environmentBindGroup,
-                        shadowBindGroup, lightmapped_ ? &draws.lightmap : nullptr);
+                        shadowBindGroup, lightmapped_ ? &draws.lightmap : nullptr,
+                        &draws.opaqueColor, draws.indexedMaterials, &cache);
 }
 
 auto GeometryPass::RecordWireframe(rhi::CommandList& commandList, const GeometryDraws& draws,
@@ -1154,7 +1194,8 @@ auto GeometryPass::RecordTransparent(rhi::CommandList& commandList, const Geomet
                                      rhi::BindGroupHandle shadowBindGroup) -> Result<void> {
     return DrawCommands(commandList, shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_,
                         draws.transparent, ViewLitShading{}, frameBindGroup, environmentBindGroup,
-                        shadowBindGroup, lightmapped_ ? &draws.lightmap : nullptr);
+                        shadowBindGroup, lightmapped_ ? &draws.lightmap : nullptr,
+                        &draws.transparentColor, draws.indexedMaterials);
 }
 
 } // namespace duct::render_pipeline_forward

@@ -550,7 +550,7 @@ TEST(ForwardRenderPipeline, SuccessfulPrepareRecordsCombinedGpuDiagnostics) {
     EXPECT_GE(diagnostics.extraction.generatedRenderItemCount, 1U);
     EXPECT_EQ(diagnostics.extraction.hardResourceErrorCount, 0U);
     EXPECT_EQ(diagnostics.hardGpuErrorCount, 0U);
-    EXPECT_GE(diagnostics.materialEntryCount, 1U);
+    EXPECT_GE(diagnostics.materialBindings.activeMaterialRows, 1U);
     EXPECT_GT(diagnostics.materialResidentBytes, 0U);
     EXPECT_GE(diagnostics.residency.current.meshCount, 1U);
     EXPECT_GT(diagnostics.residency.current.residentBytes, 0U);
@@ -1075,8 +1075,11 @@ TEST_F(ForwardProductTest, CompletedViewBindingsRetireBeforePreparingReplacement
     ASSERT_TRUE(physicalized.IsOk()) << FormatError(physicalized.GetError());
     const auto binding = device.GetLastAllocatedBindGroup();
     ASSERT_TRUE(binding.IsValid());
-    ASSERT_TRUE(pipeline->SubmitPhysicalizedFrame(frame, completed.Unwrap()).IsOk());
+    auto retirement = completed.Unwrap();
+    retirement.frameSerial = frame.frameSerial;
+    auto submitted = pipeline->SubmitPhysicalizedFrame(frame, retirement);
     ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
+    ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
     ASSERT_NO_FATAL_FAILURE(End());
     EXPECT_FALSE(device.GetBindGroupFreed(binding.index));
     const auto waits = device.GetWaitIdleCount();
@@ -1396,7 +1399,7 @@ TEST(ForwardRenderPipeline, AcceptsDoubleSidedAfterResidentMaterialsExist) {
     ASSERT_TRUE(capture.IsOk()) << capture.GetError().Message();
     auto firstTick = ExtractPublishedFrame(*instance.Unwrap());
     ASSERT_TRUE(firstTick.IsOk()) << firstTick.GetError().Message();
-    EXPECT_GE(instance.Unwrap()->GetFrameDiagnostics().materialEntryCount, 1U);
+    EXPECT_GE(instance.Unwrap()->GetFrameDiagnostics().materialBindings.activeMaterialRows, 1U);
 
     const auto materialAssetId = duct::core::AssetId{0x5555555555555555ULL, 0x6666666666666666ULL};
     duct::resource::MaterialResource doubleSided(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f,
@@ -1962,7 +1965,6 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
 
     const auto frameGroup = duct::shader::BindingGroupId{.value = "Frame"};
-    const auto materialGroup = duct::shader::BindingGroupId{.value = "Material"};
     duct::shader::PipelineLayoutDescriptor sceneLayout;
     sceneLayout.groups.push_back(duct::shader::PipelineLayoutGroup{
         .group = frameGroup,
@@ -1975,19 +1977,6 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
                     .type = duct::rhi::BindingType::UniformBuffer,
                     .stages =
                         duct::rhi::ShaderStageMask::Vertex | duct::rhi::ShaderStageMask::Fragment,
-                },
-            },
-    });
-    sceneLayout.groups.push_back(duct::shader::PipelineLayoutGroup{
-        .group = materialGroup,
-        .resources =
-            {
-                duct::shader::ResourceBinding{
-                    .group = materialGroup,
-                    .name = "material_uniforms",
-                    .slot = 0,
-                    .type = duct::rhi::BindingType::UniformBuffer,
-                    .stages = duct::rhi::ShaderStageMask::Fragment,
                 },
             },
     });
@@ -2016,7 +2005,6 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
     ASSERT_TRUE(bound.IsOk()) << bound.GetError().Message();
     const auto frameBindGroup = bound.Unwrap();
     const auto frameLayout = bindings->FrameLayout();
-    const auto materialLayout = bindings->MaterialLayout();
     const auto progressBefore = device.GetLastSubmittedGpuProgress();
     const auto destroyedBuffersBefore = device.GetDestroyedCount();
 
@@ -2029,7 +2017,6 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
     EXPECT_EQ(device.GetDestroyedCount(), destroyedBuffersBefore);
     EXPECT_FALSE(device.GetBindGroupFreed(frameBindGroup.index));
     EXPECT_FALSE(device.GetLayoutDestroyed(frameLayout.index));
-    EXPECT_FALSE(device.GetLayoutDestroyed(materialLayout.index));
 }
 
 TEST(ForwardEnvironment, NoLocalPayloadAndStableMaskBindingsOnlyWriteChangedInputs) {
@@ -2064,7 +2051,7 @@ TEST(ForwardEnvironment, NoLocalPayloadAndStableMaskBindingsOnlyWriteChangedInpu
     resource::AssetRegistry assets;
     resource::Registry resources(vfs);
     {
-        render_residency::Manager residency(device, runtime, {}, environment->Layout());
+        render_residency::Manager residency(device, runtime, environment->Layout());
         auto prepared = environment->Prepare({}, assets, resources, residency, nullptr);
         ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
         EXPECT_FALSE(prepared.Unwrap().local);
@@ -2247,7 +2234,7 @@ TEST(ForwardReflectionProbePreview, PreparationAcrossProbeAndViewCounts) {
     auto handle =
         resources.RegisterLoaded("/prepare/cube", resource::ReflectionProbeResource{desc});
     ASSERT_TRUE(handle.IsOk());
-    render_residency::Manager residency(fixture.device, *fixture.gpu, {}, {});
+    render_residency::Manager residency(fixture.device, *fixture.gpu, {});
     for (std::uint64_t count : {10U, 100U, 1000U}) {
         scene_renderer::RenderSceneFrame frame;
         frame.view.camera.cameraPosition = {0, 0, 5};

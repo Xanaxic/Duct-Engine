@@ -63,10 +63,6 @@ void ScenePresentationRenderResources::Destroy() noexcept {
         device->DestroyPipelineLayout(pipelineLayout);
         pipelineLayout.Reset();
     }
-    if (materialBindGroupLayout.IsValid()) {
-        device->DestroyBindGroupLayout(materialBindGroupLayout);
-        materialBindGroupLayout.Reset();
-    }
     if (environmentBindGroupLayout.IsValid()) {
         device->DestroyBindGroupLayout(environmentBindGroupLayout);
         environmentBindGroupLayout.Reset();
@@ -143,129 +139,6 @@ auto LoadSceneShader(duct::rhi::Device& device, const char* relativePath,
     desc.bytecode = std::span<const std::byte>(spirv);
     desc.debugName = debugName;
     return device.CreateShaderModule(desc);
-}
-
-[[nodiscard, maybe_unused]] auto CreateRealModelMaterialOverride(
-    duct::rhi::Device& device, duct::gpu_runtime::Runtime& gpuRuntime,
-    duct::rhi::BindGroupLayoutHandle materialBindGroupLayout,
-    const duct::resource::MaterialResource& material,
-    const duct::render_residency::TextureRecord& albedoTexture,
-    const duct::render_residency::TextureRecord& normalTexture,
-    const duct::render_residency::TextureRecord& metallicRoughnessTexture,
-    const duct::render_residency::TextureRecord& emissiveTexture,
-    const duct::render_residency::TextureRecord& occlusionTexture,
-    const std::array<duct::rhi::SamplerHandle, 5>& samplers, float roughnessFactor,
-    const char* debugName) -> duct::Result<RealModelMaterialOverride> {
-    RealModelMaterialOverride materialOverride(device);
-
-    RealModelMaterialUniforms uniforms{
-        .baseColorFactor = material.GetBaseColorFactor(),
-        .emissiveAndNormalScale = {material.GetEmissiveFactor().x, material.GetEmissiveFactor().y,
-                                   material.GetEmissiveFactor().z, material.GetNormalScale()},
-        .metallicRoughnessPadding = {material.GetMetallicFactor(), roughnessFactor,
-                                     material.GetOcclusionStrength(),
-                                     normalTexture.format == duct::rhi::Format::BC5_UNorm ? 1.F
-                                                                                          : 0.F},
-        .alphaParams = {material.GetAlphaCutoff(), static_cast<float>(material.GetAlphaMode()), 0,
-                        0},
-    };
-
-    for (const auto& entry : material.TextureRefs()) {
-        const auto& t = entry.binding->sampling.transform;
-        const float c = std::cos(t.rotation);
-        const float s = std::sin(t.rotation);
-        const auto row = static_cast<std::size_t>(entry.slot) * 2;
-        uniforms.uvRows[row] = {c * t.scale.x, -s * t.scale.y, t.offset.x,
-                                entry.binding->sampling.texCoord == 1 ? 1.0F : 0.0F};
-        uniforms.uvRows[row + 1] = {s * t.scale.x, c * t.scale.y, t.offset.y, 0};
-    }
-
-    duct::rhi::BufferDesc uboDesc;
-    uboDesc.size = sizeof(RealModelMaterialUniforms);
-    uboDesc.usage = duct::rhi::BufferUsage::Uniform;
-    uboDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
-    uboDesc.debugName = debugName;
-
-    auto uboResult = device.CreateBuffer(uboDesc);
-    if (uboResult.IsErr()) {
-        return duct::Result<RealModelMaterialOverride>::Err(std::move(uboResult).TakeError());
-    }
-    materialOverride.materialUBO = uboResult.Unwrap();
-
-    duct::gpu_runtime::BufferUploadRequest upload;
-    upload.dst = materialOverride.materialUBO;
-    upload.data = std::as_bytes(std::span{&uniforms, 1});
-    auto uploadResult = gpuRuntime.UploadBuffer(upload);
-    if (uploadResult.IsErr()) {
-        return duct::Result<RealModelMaterialOverride>::Err(std::move(uploadResult).TakeError());
-    }
-    auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
-    if (consumeResult.IsErr()) {
-        return duct::Result<RealModelMaterialOverride>::Err(std::move(consumeResult).TakeError());
-    }
-
-    auto bindGroupResult = device.AllocateBindGroup(materialBindGroupLayout);
-    if (bindGroupResult.IsErr()) {
-        return duct::Result<RealModelMaterialOverride>::Err(std::move(bindGroupResult).TakeError());
-    }
-    materialOverride.bindGroup = bindGroupResult.Unwrap();
-
-    std::array<duct::rhi::BindGroupWrite, 6> writes{{
-        duct::rhi::BindGroupWrite{
-            .bindGroup = materialOverride.bindGroup,
-            .binding = 0,
-            .type = duct::rhi::BindingType::UniformBuffer,
-            .buffer =
-                duct::rhi::BufferBinding{
-                    .buffer = materialOverride.materialUBO,
-                    .offset = 0,
-                    .range = sizeof(RealModelMaterialUniforms),
-                },
-        },
-        duct::rhi::BindGroupWrite{
-            .bindGroup = materialOverride.bindGroup,
-            .binding = 1,
-            .type = duct::rhi::BindingType::CombinedImageSampler,
-            .image = duct::rhi::CombinedImageSamplerBinding{.texture = albedoTexture.texture,
-                                                            .sampler = samplers[0]},
-        },
-        duct::rhi::BindGroupWrite{
-            .bindGroup = materialOverride.bindGroup,
-            .binding = 2,
-            .type = duct::rhi::BindingType::CombinedImageSampler,
-            .image = duct::rhi::CombinedImageSamplerBinding{.texture = normalTexture.texture,
-                                                            .sampler = samplers[1]},
-        },
-        duct::rhi::BindGroupWrite{
-            .bindGroup = materialOverride.bindGroup,
-            .binding = 3,
-            .type = duct::rhi::BindingType::CombinedImageSampler,
-            .image =
-                duct::rhi::CombinedImageSamplerBinding{.texture = metallicRoughnessTexture.texture,
-                                                       .sampler = samplers[2]},
-        },
-        duct::rhi::BindGroupWrite{
-            .bindGroup = materialOverride.bindGroup,
-            .binding = 4,
-            .type = duct::rhi::BindingType::CombinedImageSampler,
-            .image = duct::rhi::CombinedImageSamplerBinding{.texture = emissiveTexture.texture,
-                                                            .sampler = samplers[3]},
-        },
-        duct::rhi::BindGroupWrite{
-            .bindGroup = materialOverride.bindGroup,
-            .binding = 5,
-            .type = duct::rhi::BindingType::CombinedImageSampler,
-            .image = duct::rhi::CombinedImageSamplerBinding{.texture = occlusionTexture.texture,
-                                                            .sampler = samplers[4]},
-        },
-    }};
-
-    auto updateResult = device.UpdateBindGroup(writes);
-    if (updateResult.IsErr()) {
-        return duct::Result<RealModelMaterialOverride>::Err(std::move(updateResult).TakeError());
-    }
-
-    return duct::Result<RealModelMaterialOverride>::Ok(std::move(materialOverride));
 }
 
 auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironmentData& data)
@@ -450,25 +323,6 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
                         device, *frame, "real_model_scene_frame_layout"));
 
     {
-        std::array<duct::rhi::BindGroupLayoutEntry, 6> bindings{{
-            {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
-            {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-            {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-            {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-            {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-            {5, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        }};
-        duct::rhi::BindGroupLayoutDesc desc;
-        desc.bindings = bindings;
-        desc.debugName = "real_model_scene_material_layout";
-        auto layoutResult = device.CreateBindGroupLayout(desc);
-        if (layoutResult.IsErr()) {
-            return duct::Result<void>::Err(std::move(layoutResult).TakeError());
-        }
-        resources.materialBindGroupLayout = layoutResult.Unwrap();
-    }
-
-    {
         auto layoutResult =
             duct::render_residency::Manager::CreateEnvironmentBindGroupLayout(device);
         if (layoutResult.IsErr()) {
@@ -477,9 +331,12 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
         resources.environmentBindGroupLayout = layoutResult.Unwrap();
     }
 
+    using gpu_runtime::MaterialRowHandle;
+    DUCT_TRY_ASSIGN(const auto indexedLayout,
+                    resources.gpu->EnsureIndexedMaterialTable(MaterialRowHandle::kStride,
+                                                              MaterialRowHandle::kCapacity));
     std::array<duct::rhi::BindGroupLayoutHandle, 3> bindGroupLayouts{
-        resources.frameBindGroupLayout, resources.materialBindGroupLayout,
-        resources.environmentBindGroupLayout};
+        resources.frameBindGroupLayout, indexedLayout, resources.environmentBindGroupLayout};
     duct::rhi::PushConstantRange pushConstantRange;
     pushConstantRange.stages = duct::rhi::ShaderStageMask::Vertex;
     pushConstantRange.offset = 0;
@@ -528,8 +385,16 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
     pipelineDesc.pipelineLayout = resources.pipelineLayout;
     pipelineDesc.colorAttachmentFormat = resources.presentationFormat;
     pipelineDesc.topology = duct::rhi::PrimitiveTopology::TriangleList;
-    pipelineDesc.vertexBuffers =
-        std::span<const duct::rhi::VertexBufferLayoutDesc>(&vertexLayout, 1);
+    const rhi::VertexAttributeDesc selector{.location = 7,
+                                            .format = rhi::VertexFormat::UInt32,
+                                            .semanticName = "TEXCOORD",
+                                            .semanticIndex = 3};
+    const std::array vertexLayouts{
+        vertexLayout, rhi::VertexBufferLayoutDesc{.binding = 2,
+                                                  .stride = sizeof(std::uint32_t),
+                                                  .attributes = std::span{&selector, 1},
+                                                  .stepMode = rhi::VertexStepMode::PerInstance}};
+    pipelineDesc.vertexBuffers = vertexLayouts;
     pipelineDesc.depthStencil.depthTestEnable = true;
     pipelineDesc.depthStencil.depthWriteEnable = true;
     pipelineDesc.depthStencil.depthCompareOp = duct::rhi::CompareOp::Less;

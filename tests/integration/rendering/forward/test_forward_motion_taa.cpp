@@ -766,9 +766,15 @@ TEST_F(ForwardTaa, MaterialMipBiasDoesNotLeakIntoOtherViewsAndReleasesOnDisable)
         return ids;
     };
     const auto off = sample({lit, capture});
+    // Populate both frame slots before checking that a bank switch does not upload rows.
+    EXPECT_EQ(sample({lit, capture}), off);
+    const auto rowCopies = gpu.CaptureLedgerSnapshot().indexedMaterialRowCopies;
+    const auto stagedBefore = gpu.CaptureUploadSubmissionDiagnostics().stagingCopyBytes;
     runtime.SetTemporalAntiAliasing({config::AntiAliasingMode::TAA, .5F, -.5F});
     const auto biased = sample({lit, capture});
     const auto unbiasedCapture = sample({capture, lit});
+    EXPECT_EQ(gpu.CaptureLedgerSnapshot().indexedMaterialRowCopies, rowCopies);
+    EXPECT_EQ(gpu.CaptureUploadSubmissionDiagnostics().stagingCopyBytes, stagedBefore);
     std::printf("[Mip bias] Off RGB=%.3f %.3f %.3f TAA RGB=%.3f %.3f %.3f\n", off[0], off[1],
                 off[2], biased[0], biased[1], biased[2]);
     EXPECT_GT(off[1], .9F);
@@ -783,6 +789,8 @@ TEST_F(ForwardTaa, MaterialMipBiasDoesNotLeakIntoOtherViewsAndReleasesOnDisable)
     }
     runtime.SetTemporalAntiAliasing({});
     EXPECT_EQ(sample({lit, capture}), off);
+    EXPECT_EQ(gpu.CaptureLedgerSnapshot().indexedMaterialRowCopies, rowCopies);
+    EXPECT_EQ(gpu.CaptureUploadSubmissionDiagnostics().stagingCopyBytes, stagedBefore);
     gpu.CollectRetired();
     EXPECT_LT(samplers().size(), warmed.size());
     ASSERT_TRUE(scene_->Shutdown().IsOk());

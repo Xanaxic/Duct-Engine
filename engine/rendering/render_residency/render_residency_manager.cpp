@@ -150,9 +150,8 @@ auto UploadTransaction::GetState() const noexcept -> UploadTransactionState {
 }
 
 Manager::Manager(rhi::Device& device, gpu_runtime::Runtime& gpuRuntime,
-                 rhi::BindGroupLayoutHandle materialBindGroupLayout,
                  rhi::BindGroupLayoutHandle environmentBindGroupLayout)
-    : device_(&device), gpuRuntime_(&gpuRuntime), materialBindGroupLayout_(materialBindGroupLayout),
+    : device_(&device), gpuRuntime_(&gpuRuntime),
       environmentBindGroupLayout_(environmentBindGroupLayout) {}
 
 Manager::~Manager() {
@@ -358,11 +357,6 @@ void Manager::Shutdown() noexcept {
     }
 
     lastShutdownDestroyOrder_.push_back(DestroyKind::Material);
-    for (auto& [key, record] : indexedMaterials_) {
-        (void)key;
-        DestroyIndexedMaterial(record);
-    }
-    indexedMaterials_.clear();
     for (auto& [key, record] : materials_) {
         (void)key;
         DestroyMaterialRecord(record);
@@ -484,6 +478,21 @@ auto Manager::Metrics() const noexcept -> const render::ResidencyMetrics& {
     return metrics_;
 }
 
+auto Manager::MaterialBindings() const noexcept -> render::MaterialBindingCounts {
+    auto result = render::MaterialBindingCounts{
+        .activeMaterialRows = metrics_.current.materialCount,
+        .activeMaterialTextureSlots = indexedTextures_.size(),
+        .activeBaseSamplerPairs = indexedSamplers_.size(),
+    };
+    if (!deviceLost_ && gpuRuntime_) {
+        const auto [buffers, groups] = gpuRuntime_->CountNamedBindings(
+            "render_residency_material_ubo", "render_residency_material_bind_group");
+        result.livePerMaterialUbos = buffers;
+        result.livePerMaterialBindGroups = groups;
+    }
+    return result;
+}
+
 auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> std::uint32_t {
     AbandonGenerationIfDeviceLost();
     if (!DeviceAvailable() || activeUploadTransactionIdentity_ != nullptr) {
@@ -519,18 +528,6 @@ auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> s
             ++released;
         }
     };
-    for (auto it = indexedMaterials_.begin(); it != indexedMaterials_.end();) {
-        const auto& key = it->first;
-        if (!resources.IsValid(key.material) || usesUnloadedTexture(key.albedoTexture) ||
-            usesUnloadedTexture(key.normalTexture) ||
-            usesUnloadedTexture(key.metallicRoughnessTexture) ||
-            usesUnloadedTexture(key.emissiveTexture) || usesUnloadedTexture(key.occlusionTexture)) {
-            DestroyIndexedMaterial(it->second);
-            it = indexedMaterials_.erase(it);
-        } else {
-            ++it;
-        }
-    }
     eraseMatching(
         materials_,
         [&](const MaterialRecord& record) {
@@ -633,8 +630,6 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
     // the inert environment live outside these cache maps and are hard-pinned.
     evictOldest(materials_, &Manager::DestroyMaterialRecord,
                 [](const MaterialRecord&) { return true; });
-    evictOldest(indexedMaterials_, &Manager::DestroyIndexedMaterial,
-                [](const IndexedMaterialRecord&) { return true; });
     evictOldest(explicitMaterials_, &Manager::DestroyMaterialRecord,
                 [](const MaterialRecord&) { return true; });
     evictOldest(environments_, &Manager::DestroyEnvironmentRecord,
@@ -661,13 +656,6 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
     for (const auto& [key, record] : explicitMaterials_) {
         (void)key;
         collectReferencedTextures(record);
-    }
-    for (const auto& [key, record] : indexedMaterials_) {
-        (void)record;
-        referencedTextures.insert(referencedTextures.end(),
-                                  {key.albedoTexture, key.normalTexture,
-                                   key.metallicRoughnessTexture, key.emissiveTexture,
-                                   key.occlusionTexture});
     }
 
     std::vector<rhi::TextureHandle> sharedBrdfLuts;

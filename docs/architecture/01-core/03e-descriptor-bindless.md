@@ -40,13 +40,13 @@ standards:
 | Vulkan | 常规组继续使用有界池。材质表使用独立的 UPDATE_AFTER_BIND pool/layout，每设备帧槽一个 set。准入分别检查非统一索引、部分绑定、sampled-image update-after-bind 与普通 / UAB 描述符限额。 |
 | D3D12 | 同一 shader-visible heap 上分出常规区和材质表版本区。常规区保持 4096 view / 1024 sampler；N 个材质表版本另占 4097N view / 256N sampler。Tier 3、RS 1.1 和 SM 6.0 是本表门槛，不依赖 DXR。 |
 | GPU Runtime | 持有材质表 layout、各物理版本的 group、GPU-only SSBO、staging 和唯一静态 selector。Render Residency 持有逻辑材质行与对应纹理视图、两档采样器的驻留关系。 |
-| Forward | 初始化硬性要求材质表，不回退到逐材质 MASK。CSM/局部 shadow depth、矩形灯 clipped depth、depth-normal 和 dynamic motion 的 MASK 分支共用该表。Opaque 辅助 pass 不访问它，颜色 pass 保留原显式 Material 组（28 combined / 25 root DWORD）。 |
-| Shader ABI | ShaderSystem manifest v4 定义 `SceneResources` 为 Fragment set / space 1。图形 MASK 入口用同份 HLSL 生成 SPIR-V 和 DXIL；DXIL 反射检查实际 SRV / sampler 与 selector 寄存器，SPIR-V 校验类型、访问链和 `OpKill`。 |
+| Forward | 初始化要求材质表，不再有显式逐材质组。Opaque / MASK / BLEND 颜色 pass 与 CSM、局部及 clipped 阴影、depth-normal、dynamic motion 的 MASK 分支使用同一表。Opaque 辅助 pass 无 selector，不读表。普通 combined 配额最多 23（无 Lightmap 时 22），D3D12 最重颜色布局仍是 25 root DWORD。 |
+| Shader ABI | ShaderSystem manifest v4 定义 `SceneResources` 为 Fragment set / space 1。颜色与图形 MASK 入口用同份 HLSL 生成 SPIR-V 和 DXIL；DXIL 反射检查实际 SRV / sampler 与 selector 寄存器，SPIR-V 校验类型、访问链和 `OpKill`。 |
 
 `SceneResources` 的 binding 0 / t0 提供 16,384 行只读材质，每行 272 B（共 4,456,448 B）。
 binding 1 / t1 提供 4,096 个 Float2D 纹理；binding 2 / s2 提供 256 个材质 sampler，
 按无偏置和 TAA mip bias 分为两组 128。独立 sampler 不占用 D3D12 SRV register。
-4 B per-instance selector 以低位选行、最高位选择 sampler bank。CPU 行不因视图启用偏置而复制。
+4 B per-instance selector 以低位选行、最高位选择 sampler bank。CPU 行按有代际的材质和五个解析后纹理视图缓存，不因视图启用偏置而复制。颜色 selector 是 IA binding 2 / location 7，顶点到片元为 flat location 9（DXIL TEXCOORD8）。
 
 Extract 收集逻辑材质行。FrameGraph 根据实际帧槽声明该版本的材质缓冲读取，
 物理化时封存版本，并在图中用一次 Transfer 写入合并后的相邻脏行。仅成功提交后

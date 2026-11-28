@@ -45,6 +45,7 @@ class EditorAssetThumbnails : public testing::Test {
         ASSERT_TRUE(window.IsOk());
         window_.emplace(std::move(window).Unwrap());
         device_.SetBackend(rhi::Backend::D3D12);
+        device_.EnableIndexedMaterials();
         device_.SetPrimaryPresentationTarget(640, 480, rhi::Format::B8G8R8A8_UNorm, window_->Id());
         ASSERT_TRUE(resources_.Initialize().IsOk());
         ASSERT_TRUE(jobs_.Initialize({.workerCount = 1}).IsOk());

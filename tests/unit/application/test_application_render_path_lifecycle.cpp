@@ -1958,6 +1958,7 @@ struct SceneAdapterHarness {
         : resources(vfs), sceneWorld(world), transforms(world), cameraSystem(world) {}
 
     [[nodiscard]] auto Create(OutputKind outputKind = OutputKind::Swapchain) -> bool {
+        device.EnableIndexedMaterials();
         device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
         if (!jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk()) {
             ADD_FAILURE() << "JobSystem initialize failed";

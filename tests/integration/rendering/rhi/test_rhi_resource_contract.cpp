@@ -1349,7 +1349,15 @@ TEST_F(RhiResourceContract, BcTailUploadPreservesLogicalImageHeight) {
 #endif
 
 #if defined(DUCT_RESOURCE_TEST_D3D12)
-TEST_F(RhiResourceContract, ForwardShadowedReflectionsRootSignatureAdmitsOneStructuredSrv) {
+class ForwardIndexedResourceContract : public RhiResourceContract {
+    void SetUp() override {
+        RequireIndexedTable();
+        RhiResourceContract::SetUp();
+    }
+};
+
+TEST_F(ForwardIndexedResourceContract,
+       ForwardShadowedReflectionsRootSignatureAdmitsOneStructuredSrv) {
     namespace shader = duct::shader;
     auto library = shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
@@ -1390,7 +1398,7 @@ TEST_F(RhiResourceContract, ForwardShadowedReflectionsRootSignatureAdmitsOneStru
     auto descriptor = shader::BuildPipelineLayoutDescriptor(reflection);
     ASSERT_EQ(descriptor.groups.size(), 4U);
     // Use the same group order as GeometryPass::EnsureShadows.
-    constexpr std::array<std::string_view, 4> groupOrder{"Frame", "Material", "Environment",
+    constexpr std::array<std::string_view, 4> groupOrder{"Frame", "SceneResources", "Environment",
                                                          "Shadow"};
     std::array<BindGroupLayoutHandle, groupOrder.size()> ordered{};
     for (std::size_t index = 0; index < groupOrder.size(); ++index) {
@@ -1403,9 +1411,13 @@ TEST_F(RhiResourceContract, ForwardShadowedReflectionsRootSignatureAdmitsOneStru
             bindings.push_back({.binding = resource.slot,
                                 .type = resource.type,
                                 .stages = resource.stages,
-                                .count = resource.count});
+                                .count = resource.count,
+                                .sampledView = resource.sampledView});
         }
-        auto layout = device_->CreateBindGroupLayout({.bindings = bindings});
+        auto layout = device_->CreateBindGroupLayout(
+            {.bindings = bindings,
+             .mode =
+                 index == 1 ? DescriptorLayoutMode::Indexed : DescriptorLayoutMode::Conventional});
         ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
         ordered[index] = layout.Unwrap();
         bindGroupLayouts_.push_back(layout.Unwrap());

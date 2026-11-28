@@ -73,19 +73,6 @@ SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 DXBC_MAGIC = b"DXBC"
 DXBC_HEADER_SIZE = 32
 
-# Product passes that consume shader reflection names. Material texture slots 1-4 are
-# pinned here so manifest drift fails the
-# gate; every pinned name must also be declared by the GLSL source.
-REQUIRED_SAMPLED_SLOT_NAMES = {
-    ("scene_renderer.forward", "standard_pbr", "fragment"): {
-        ("Material", 1): "albedoTexture",
-        ("Material", 2): "normalTexture",
-        ("Material", 3): "metallicRoughnessTexture",
-        ("Material", 4): "emissiveTexture",
-        ("Material", 5): "occlusionTexture",
-    },
-}
-
 # Manifest reflection rows whose name intentionally does not match a GLSL identifier.
 # Each entry is (package, variant, stage, group, slot) with the reason it is exempt.
 SOURCE_MATCH_EXEMPTIONS = {
@@ -181,7 +168,7 @@ def ParseHlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]]
     text = re.sub(r"^\s*#.*$", "", text, flags=re.MULTILINE)
     declared: dict[tuple[int, int], set[str]] = {}
     pattern = (r"\[\[vk::binding\((\d+),\s*(\d+)\).*?\]\]\s*"
-               r"(?:(?:RW)?StructuredBuffer|RWTexture\w*|Texture\w*|SamplerState|ConstantBuffer|RaytracingAccelerationStructure|cbuffer)(?:<[^>]+>)?\s+(\w+)")
+               r"(?:(?:RW)?StructuredBuffer|RWTexture\w*|Texture\w*|SamplerState|ConstantBuffer|RaytracingAccelerationStructure|ShadowCombined|cbuffer)(?:<[^>]+>)?\s+(\w+)")
     for match in re.finditer(pattern, text, flags=re.DOTALL):
         declared.setdefault((int(match[2]), int(match[1])), set()).add(match[3])
     push = set(re.findall(r"\[\[vk::push_constant\]\]\s*ConstantBuffer<\w+>\s+(\w+)", text))
@@ -278,15 +265,21 @@ def ValidateVolumeImageInterface(source: Path, extension: str, text: str,
                           f"set/space 0 slot {binding}")
 
 
-def ValidateLightmapArrayInterface(compiled_root: Path, dxc: str, spirv_dis: str,
+def ValidateLightmapArrayInterface(package_root: Path, dxc: str, spirv_dis: str,
                                   issues: list[str]) -> None:
+    artifacts = {}
+    for line in (package_root / PACKAGE_MANIFEST).read_text(encoding="utf-8").splitlines():
+        parts = line.split("|")
+        if (len(parts) == PACKAGE_FIELDS and parts[:2] == ["package", "scene_renderer.forward"]
+                and parts[5] == "fragment"):
+            artifacts[(parts[2], parts[7])] = package_root / parts[8]
     for suffix in ("", "_froxel"):
-        variants = compiled_root / "scene_renderer" / "forward" / "variants"
-        if suffix:
-            variants /= "froxel"
-        stem = variants / (
-            "scene_shadowed_local_reflections_lightmapped" + suffix)
-        spv = stem.with_suffix(".frag.spv")
+        variant = "shadowed_local_reflections_lightmapped" + suffix
+        spv = artifacts.get((variant, "spirv"))
+        dxil = artifacts.get((variant, "dxil"))
+        if not spv or not dxil:
+            issues.append(f"{variant}: missing Forward Lightmap artifact")
+            continue
         disassembly = Disassemble(spv, spirv_dis, issues)
         if disassembly is not None:
             definitions = dict(re.findall(r"(%\S+)\s*=\s*(Op\w+[^\r\n]*)", disassembly))
@@ -303,10 +296,10 @@ def ValidateLightmapArrayInterface(compiled_root: Path, dxc: str, spirv_dis: str
                 value = fields[operand] if valid else ""
             fields = definitions.get(value, "").split()
             if not (valid and len(fields) == 8 and fields[0] == "OpTypeImage"
-                    and fields[2:] == ["2D", "0", "1", "0", "1", "Unknown"]):
+                    and fields[2] == "2D" and fields[3] in ("0", "2")
+                    and fields[4:] == ["1", "0", "1", "Unknown"]):
                 issues.append(f"{spv}: t6 must be one combined sampled 2D array texture")
 
-        dxil = stem.with_suffix(".frag.dxil" if suffix else ".ps.dxil")
         disassembly = DisassembleDxil(dxil, dxc, issues)
         if disassembly is not None and not all(re.search(pattern, disassembly) for pattern in (
                 r"(?m)^;\s+lightmapAtlas\s+texture\s+\S+\s+2darray\s+\S+\s+t6\s+1\s*$",
@@ -403,10 +396,13 @@ def ValidateIndexedMaterialDxil(text: str) -> list[str]:
                              rf"\s+{binding},space1\s+{count}\s*$", text)
         if not resource:
             issues.append(f"{name} must be {binding},space1 with {count} typed DXIL descriptors")
-        elif resource_class is not None and not re.search(
+        elif resource_class is not None:
+            uses = re.findall(
                 rf"call .*@dx\.op\.createHandle\(i32 57, i8 {resource_class}, i32 {resource[1]}, "
-                r"i32 %\w+, i1 true\)", text):
-            issues.append(f"{name} must be loaded through a nonuniform DXIL handle")
+                r"i32 ([^,]+), i1 (true|false)\)", text)
+            if not uses or any(not idx.startswith("%") or nonuniform != "true"
+                               for idx, nonuniform in uses):
+                issues.append(f"{name} must be loaded through a nonuniform DXIL handle")
     if (not re.search(r"\$Element;\s+; Offset:\s*0 Size:\s*272\b", text) or
             any(not re.search(rf"\b{name}(?:\[10\])?;\s+; Offset:\s*{offset}\b", text)
                 for name, offset in MATERIAL_FIELDS)):
@@ -590,11 +586,17 @@ def ValidateRequiredInterface(source: Path, extension: str, text: str, requireme
 def ValidateIndexedGraphicsAbi(source: Path, extension: str, text: str,
                                requirement: str | None, issues: list[str]) -> None:
     vertex = source.name.endswith(".vert.hlsl")
+    vertex_source = ReadHlslSources(source) if vertex else ""
     indexed = requirement == "ps_6_0" or (
-        vertex and ("_masked.vert." in source.name or
-                    source.name in ("shadow_depth_mask.vert.hlsl",
-                                    "shadow_depth_clipped_mask.vert.hlsl")))
+        bool(re.search(r"\buint\s+materialSelector\s*:\s*TEXCOORD3\b", vertex_source))
+        and bool(re.search(r"(?m)^\s*#define\s+(?:DUCT_MATERIAL_SELECTOR|DUCT_INDEXED_\w+|"
+                           r"DUCT_ALPHA_TEST|CLIPPED_SHADOW_MASK)\b",
+                           vertex_source)))
     depth_normal = source.name.startswith("scene_depth_normal_")
+    color = "forward" in source.parts
+    if extension == ".spv" and vertex and depth_normal and not indexed:
+        if "OpDecorate %in_var_TEXCOORD3 Location 7" in text:
+            issues.append(f"{source}: opaque depth-normal vertex must not declare a selector")
     if extension == ".spv" and indexed:
         direction = "out" if vertex else "in"
         varying = f"%{direction}_var_TEXCOORD8"
@@ -606,7 +608,7 @@ def ValidateIndexedGraphicsAbi(source: Path, extension: str, text: str,
         ]
         if vertex:
             required.extend((
-                f"OpDecorate %in_var_TEXCOORD3 Location {7 if depth_normal else 4}",
+                f"OpDecorate %in_var_TEXCOORD3 Location {7 if depth_normal or color else 4}",
                 "%in_var_TEXCOORD3 = OpVariable %_ptr_Input_uint Input",
             ))
         if any(item not in text for item in required):
@@ -752,7 +754,7 @@ def DiscoverGraphicsHlslSources(src_root: Path) -> list[Path]:
         | set((scene / "sky").glob("physical_sky.*.hlsl"))
         | set((scene / "shadows").rglob("shadow_depth*.hlsl"))
         | set((scene / "depth_normal" / "variants").glob("scene_depth_normal*.hlsl"))
-        | set((scene / "forward" / "variants" / "froxel").glob("scene*_froxel.frag.hlsl"))
+        | set((scene / "forward").rglob("*.hlsl"))
     )
 
 
@@ -922,32 +924,6 @@ def ValidateReflectionNames(stage_sources: dict[tuple[str, str, str], Path],
             return "no SPIR-V package row"
         return str(source)
 
-    rows_by_stage: dict[tuple[str, str, str], dict[tuple[str, int], tuple[str, str, int]]] = {}
-    for line_number, package_id, variant, stage, group, name, slot, resource_type in resource_rows:
-        rows_by_stage.setdefault((package_id, variant, stage), {})[(group, slot)] = (
-            name, resource_type, line_number)
-
-    for key, required in REQUIRED_SAMPLED_SLOT_NAMES.items():
-        if key not in packages:
-            continue
-        rows = rows_by_stage.get(key, {})
-        for (group, slot), expected_name in required.items():
-            row = rows.get((group, slot))
-            if row is None:
-                issues.append(
-                    f"{key[0]}/{key[1]}/{key[2]}: missing required {group} sampled slot {slot} "
-                    f"named {expected_name}")
-                continue
-            name, resource_type, line_number = row
-            if name != expected_name:
-                issues.append(
-                    f"{key[0]}/{key[1]}/{key[2]}:{line_number}: {group} slot {slot} must be named "
-                    f"{expected_name}, found {name}")
-            if resource_type != "combined_image_sampler":
-                issues.append(
-                    f"{key[0]}/{key[1]}/{key[2]}:{line_number}: {group} slot {slot} must be a "
-                    "combined_image_sampler")
-
     group_sets: dict[tuple[str, str, str, str], tuple[set[int], int]] = {}
     for line_number, package_id, variant, stage, group, name, slot, _type in resource_rows:
         key = (package_id, variant, stage)
@@ -1099,7 +1075,8 @@ def ValidateShaderPackageManifest(package_root: Path, issues: list[str]) -> dict
                 glsl_source = (src_root / relative).with_suffix(".glsl")
                 hlsl_source = (src_root / relative).with_suffix(".hlsl")
                 stage_sources[key] = (
-                    hlsl_source if not glsl_source.is_file() and hlsl_source.is_file()
+                    hlsl_source if hlsl_source.is_file() and (
+                        not glsl_source.is_file() or compiler_version.startswith(("dxc.", "dxc-")))
                     else glsl_source
                 )
             packages.add(key)
@@ -1194,6 +1171,13 @@ def ValidateShaderPackageManifest(package_root: Path, issues: list[str]) -> dict
     if indexed_resources.keys() != indexed_stages or any(
             slots != SCENE_RESOURCES.keys() for slots in indexed_resources.values()):
         issues.append(f"{manifest}: indexed_material_table requires all three SceneResources bindings")
+    for key in packages:
+        if key[0] == "scene_renderer.forward" and key[2] == "fragment":
+            if key not in indexed_stages:
+                issues.append(f"{manifest}: {key}: Forward color requires indexed_material_table")
+    for line_number, package_id, variant, stage, group, _, _, _ in resource_rows:
+        if package_id == "scene_renderer.forward" and stage == "fragment" and group == "Material":
+            issues.append(f"{manifest}:{line_number}: {variant} must not declare Material")
     ValidateReflectionNames(stage_sources, packages, resource_rows, push_rows, issues)
     for key, artifacts in shadow_artifacts.items():
         source = stage_sources.get(key)
@@ -1272,7 +1256,7 @@ def main() -> int:
     print(f"DXC: {version.stdout.strip()}")
     issues: list[str] = []
     profiles = ValidateShaderPackageManifest(package_root, issues)
-    ValidateLightmapArrayInterface(compiled_root, dxc, spirv_dis, issues)
+    ValidateLightmapArrayInterface(package_root, dxc, spirv_dis, issues)
     for source in sources:
         ValidateShader(source, src_root, compiled_root, build_dir, glslang, spirv_val, spirv_dis,
                        issues)

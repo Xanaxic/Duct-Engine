@@ -1,3 +1,6 @@
+#ifdef __spirv__
+[[vk::binding(0, 0)]]
+#endif
 cbuffer SceneFrameUniforms : register(b0, space0) {
     float4x4 viewProjection;
     float4x4 inverseViewProjection;
@@ -19,17 +22,35 @@ cbuffer SceneFrameUniforms : register(b0, space0) {
 };
 
 #ifdef DUCT_CLUSTERED_LIGHTS
+#ifdef __spirv__
+[[vk::binding(5, 0)]]
+#endif
 StructuredBuffer<uint> lightTable : register(t5, space0);
 #endif
 
-#include "../shared/scene_material_coverage.hlsli"
+#include "../shared/scene_material.hlsli"
 
+#ifdef __spirv__
+[[vk::binding(7, 0), vk::combinedImageSampler]]
+#endif
 Texture2D gtaoTexture : register(t7, space0);
+#ifdef __spirv__
+[[vk::binding(7, 0), vk::combinedImageSampler]]
+#endif
 SamplerState gtaoSampler : register(s7, space0);
 #ifdef DUCT_FROXEL_MEDIUM
+#ifdef __spirv__
+[[vk::binding(8, 0), vk::combinedImageSampler]]
+#endif
 Texture3D<float4> integratedFog : register(t8, space0);
 #else
+#ifdef __spirv__
+[[vk::binding(8, 0), vk::combinedImageSampler]]
+#endif
 Texture2D<float4> sceneViewNormal : register(t8, space0);
+#endif
+#ifdef __spirv__
+[[vk::binding(8, 0), vk::combinedImageSampler]]
 #endif
 SamplerState sceneViewNormalSampler : register(s8, space0);
 
@@ -47,15 +68,10 @@ SamplerState sceneViewNormalSampler : register(s8, space0);
 #endif
 #include "../fog/camera_medium.inc"
 
-Texture2D normalTexture : register(t2, space1);
-SamplerState normalSampler : register(s2, space1);
-Texture2D metallicRoughnessTexture : register(t3, space1);
-SamplerState metallicRoughnessSampler : register(s3, space1);
-Texture2D emissiveTexture : register(t4, space1);
-SamplerState emissiveSampler : register(s4, space1);
-Texture2D occlusionTexture : register(t5, space1);
-SamplerState occlusionSampler : register(s5, space1);
 
+#ifdef __spirv__
+[[vk::binding(0, 2)]]
+#endif
 cbuffer EnvironmentUniforms : register(b0, space2) {
     float4 environmentParams;
 #ifdef DUCT_LOCAL_REFLECTIONS
@@ -65,13 +81,37 @@ cbuffer EnvironmentUniforms : register(b0, space2) {
 #endif
 };
 
+#ifdef __spirv__
+[[vk::binding(1, 2), vk::combinedImageSampler]]
+#endif
 TextureCube environmentCubemap : register(t1, space2);
+#ifdef __spirv__
+[[vk::binding(1, 2), vk::combinedImageSampler]]
+#endif
 SamplerState environmentCubemapSampler : register(s1, space2);
+#ifdef __spirv__
+[[vk::binding(2, 2), vk::combinedImageSampler]]
+#endif
 TextureCube irradianceCubemap : register(t2, space2);
+#ifdef __spirv__
+[[vk::binding(2, 2), vk::combinedImageSampler]]
+#endif
 SamplerState irradianceSampler : register(s2, space2);
+#ifdef __spirv__
+[[vk::binding(3, 2), vk::combinedImageSampler]]
+#endif
 TextureCube prefilterCubemap : register(t3, space2);
+#ifdef __spirv__
+[[vk::binding(3, 2), vk::combinedImageSampler]]
+#endif
 SamplerState prefilterSampler : register(s3, space2);
+#ifdef __spirv__
+[[vk::binding(4, 2), vk::combinedImageSampler]]
+#endif
 Texture2D brdfLutTexture : register(t4, space2);
+#ifdef __spirv__
+[[vk::binding(4, 2), vk::combinedImageSampler]]
+#endif
 SamplerState brdfLutSampler : register(s4, space2);
 
 float2 EnvironmentLutSize() {
@@ -124,29 +164,75 @@ float3 FresnelSchlickRoughness(float cosTheta, float3 f0, float roughness) {
     return f0 + (max((1.0 - roughness).xxx, f0) - f0) * pow(saturate(1.0 - cosTheta), 5.0);
 }
 
+#define DUCT_MATERIAL_SELECTOR
 #include "../shared/scene_vertex_output.hlsli"
 
-float2 TransformUv(VertexOutput input, uint slot) {
-    return MaterialUv(input.uv, input.uv1, slot);
-}
 
 
 #ifdef DUCT_LOCAL_REFLECTIONS
+#ifdef __spirv__
+[[vk::binding(5, 2), vk::combinedImageSampler]]
+#endif
 TextureCube reflectionProbe0 : register(t5, space2);
+#ifdef __spirv__
+[[vk::binding(5, 2), vk::combinedImageSampler]]
+#endif
 SamplerState reflectionProbeSampler0 : register(s5, space2);
+#ifdef __spirv__
+[[vk::binding(6, 2), vk::combinedImageSampler]]
+#endif
 TextureCube reflectionProbe1 : register(t6, space2);
+#ifdef __spirv__
+[[vk::binding(6, 2), vk::combinedImageSampler]]
+#endif
 SamplerState reflectionProbeSampler1 : register(s6, space2);
+#ifdef __spirv__
+[[vk::binding(7, 2), vk::combinedImageSampler]]
+#endif
 TextureCube reflectionProbe2 : register(t7, space2);
+#ifdef __spirv__
+[[vk::binding(7, 2), vk::combinedImageSampler]]
+#endif
 SamplerState reflectionProbeSampler2 : register(s7, space2);
+#ifdef __spirv__
+[[vk::binding(8, 2), vk::combinedImageSampler]]
+#endif
 TextureCube reflectionProbe3 : register(t8, space2);
+#ifdef __spirv__
+[[vk::binding(8, 2), vk::combinedImageSampler]]
+#endif
 SamplerState reflectionProbeSampler3 : register(s8, space2);
+#ifdef __spirv__
+[[vk::binding(9, 2), vk::combinedImageSampler]]
+#endif
 TextureCube reflectionProbe4 : register(t9, space2);
+#ifdef __spirv__
+[[vk::binding(9, 2), vk::combinedImageSampler]]
+#endif
 SamplerState reflectionProbeSampler4 : register(s9, space2);
+#ifdef __spirv__
+[[vk::binding(10, 2), vk::combinedImageSampler]]
+#endif
 TextureCube reflectionProbe5 : register(t10, space2);
+#ifdef __spirv__
+[[vk::binding(10, 2), vk::combinedImageSampler]]
+#endif
 SamplerState reflectionProbeSampler5 : register(s10, space2);
+#ifdef __spirv__
+[[vk::binding(11, 2), vk::combinedImageSampler]]
+#endif
 TextureCube reflectionProbe6 : register(t11, space2);
+#ifdef __spirv__
+[[vk::binding(11, 2), vk::combinedImageSampler]]
+#endif
 SamplerState reflectionProbeSampler6 : register(s11, space2);
+#ifdef __spirv__
+[[vk::binding(12, 2), vk::combinedImageSampler]]
+#endif
 TextureCube reflectionProbe7 : register(t12, space2);
+#ifdef __spirv__
+[[vk::binding(12, 2), vk::combinedImageSampler]]
+#endif
 SamplerState reflectionProbeSampler7 : register(s12, space2);
 float3 SampleReflectionProbe(int slot, float3 ray, float lod) {
     switch (slot) {
@@ -171,9 +257,16 @@ float3 SampleReflectionProbe(int slot, float3 ray, float lod) {
 #define DUCT_PROBE_SAMPLE(slot, ray, lod) SampleReflectionProbe(slot, ray, lod)
 #endif
 
+#define DUCT_FORWARD_COLOR_IRRADIANCE
 #include "../probes/irradiance_volume.hlsli"
 #ifdef DUCT_LIGHTMAP
+#ifdef __spirv__
+[[vk::binding(6, 0), vk::combinedImageSampler]]
+#endif
 Texture2DArray<float4> lightmapAtlas : register(t6, space0);
+#ifdef __spirv__
+[[vk::binding(6, 0), vk::combinedImageSampler]]
+#endif
 SamplerState lightmapSampler : register(s6, space0);
 #define DUCT_LM_F2 float2
 #define DUCT_LM_F3 float3
@@ -219,25 +312,28 @@ float3 EvaluateDirectLight(float3 normal, float3 viewDir, float3 lightDir, float
 #endif
 
 float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
-    const float4 albedoSample = albedoTexture.Sample(albedoSampler, TransformUv(input, 0));
-    const float3 albedo = albedoSample.rgb * baseColorFactor.rgb * input.color.rgb;
-    const float alpha = MaterialBaseAlpha(albedoSample.a, input.color.a);
-    if (MaterialAlphaRejected(alpha)) {
+    const MaterialUvGradients gradients = ComputeMaterialUvGradients(input.uv, input.uv1);
+    const uint bank = input.materialSelector >> 31u;
+    const GpuMaterial material = MaterialRecords[input.materialSelector & 0x7fffffffu];
+    const float4 albedoSample = SampleMaterial(material, bank, 0u, input.uv, input.uv1, gradients);
+    const float3 albedo = albedoSample.rgb * material.baseColorFactor.rgb * input.color.rgb;
+    const float alpha = MaterialBaseAlpha(material, albedoSample.a, input.color.a);
+    if (MaterialAlphaRejected(material, alpha)) {
         discard;
     }
 #ifndef DUCT_FROXEL_MEDIUM
-    if ((environmentFlags.w & 1u) != 0u && alphaParams.y < 1.5 &&
+    if ((environmentFlags.w & 1u) != 0u && material.alphaParams.y < 1.5 &&
         input.position.z >= 65534.0 / 65535.0) {
         if (sceneViewNormal.Load(int3(int2(input.position.xy), 0)).a < 0.5)
             discard;
     }
 #endif
 
-    float3 normalSample = normalTexture.Sample(normalSampler, TransformUv(input, 1)).xyz * 2.0 - 1.0;
-    if (metallicRoughnessPadding.w > 0.5) {
+    float3 normalSample = SampleMaterial(material, bank, 1u, input.uv, input.uv1, gradients).xyz * 2.0 - 1.0;
+    if (material.metallicRoughnessPadding.w > 0.5) {
         normalSample.z = sqrt(max(0.0, 1.0 - dot(normalSample.xy, normalSample.xy)));
     }
-    normalSample.xy *= emissiveAndNormalScale.w;
+    normalSample.xy *= material.emissiveAndNormalScale.w;
     normalSample = normalize(normalSample);
 
     float3 geometricNormal = normalize(input.worldNormal);
@@ -250,12 +346,12 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
         geometricNormal = -geometricNormal;
     }
 
-    const float4 mr = metallicRoughnessTexture.Sample(metallicRoughnessSampler, TransformUv(input, 2));
-    const float metallic = saturate(mr.b * metallicRoughnessPadding.x);
-    const float roughness = clamp(mr.g * metallicRoughnessPadding.y, kMinRoughness, 1.0);
+    const float4 mr = SampleMaterial(material, bank, 2u, input.uv, input.uv1, gradients);
+    const float metallic = saturate(mr.b * material.metallicRoughnessPadding.x);
+    const float roughness = clamp(mr.g * material.metallicRoughnessPadding.y, kMinRoughness, 1.0);
 
-    const float3 emissiveSample = emissiveTexture.Sample(emissiveSampler, TransformUv(input, 3)).rgb;
-    const float3 emissive = emissiveSample * emissiveAndNormalScale.rgb;
+    const float3 emissiveSample = SampleMaterial(material, bank, 3u, input.uv, input.uv1, gradients).rgb;
+    const float3 emissive = emissiveSample * material.emissiveAndNormalScale.rgb;
 
     const float3 viewVector = cameraPosition.xyz - input.worldPosition;
     const float3 lightVector = lightDirectionIntensity.xyz;
@@ -315,12 +411,12 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
 #endif
     }
 
-    const float materialAO = lerp(1.0, occlusionTexture.Sample(occlusionSampler, TransformUv(input, 4)).r, metallicRoughnessPadding.z);
+    const float materialAO = lerp(1.0, SampleMaterial(material, bank, 4u, input.uv, input.uv1, gradients).r, material.metallicRoughnessPadding.z);
     float aoOnly = materialAO;
     float indirectOcclusion = materialAO;
     float3 ambient = indirectDiffuse + indirectSpecular;
 #ifndef DUCT_FROXEL_MEDIUM
-    if ((environmentFlags.w & 2u) != 0u && alphaParams.y < 1.5) {
+    if ((environmentFlags.w & 2u) != 0u && material.alphaParams.y < 1.5) {
         const float gtao = gtaoTexture.Load(int3(int2(input.position.xy), 0)).r;
         aoOnly = min(materialAO, gtao);
         ambient = ApplyScreenSpaceOcclusion(indirectDiffuse, indirectSpecular, albedo, aoOnly,
@@ -329,10 +425,15 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
     }
 #endif
 #ifdef DUCT_CSM
-    float csm = SampleShadowCSM(input.worldPosition, geometricNormal, lightDir, input.position.xy);
-    if ((environmentFlags.w & 4u) != 0u && alphaParams.y < 1.5)
-        csm = min(csm, gtaoTexture.Load(int3(int2(input.position.xy), 0)).g);
-    direct *= csm;
+    // The directional shadow only attenuates this term; local lights are added below.
+    [branch]
+    if (any(direct != 0.0)) {
+        float csm =
+            SampleShadowCSM(input.worldPosition, geometricNormal, lightDir, input.position.xy);
+        if ((environmentFlags.w & 4u) != 0u && material.alphaParams.y < 1.5)
+            csm = min(csm, gtaoTexture.Load(int3(int2(input.position.xy), 0)).g);
+        direct *= csm;
+    }
 #endif
 #ifdef DUCT_CLUSTERED_LIGHTS
     if (viewLengthSq > kVectorEpsilon && lightGrid.w != 0u) {
@@ -351,7 +452,7 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
 #endif
     float3 color = ComposeIndirectLighting(ambient, indirectOcclusion, aoOnly, direct, emissive,
                                                  environmentFlags.y);
-    if (alphaParams.y >= 1.5 && (mediumFlags.x | mediumFlags.y) != 0u)
+    if (material.alphaParams.y >= 1.5 && (mediumFlags.x | mediumFlags.y) != 0u)
         color = ApplyTransparentMedium(color, input.position.xy, input.worldPosition);
     return float4(max(color, 0.0.xxx), alpha);
 }

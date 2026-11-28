@@ -177,69 +177,10 @@ struct AverageRgb {
     double b = 0.0;
 };
 
-struct RealModelMaterialUniforms {
-    duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
-    duct::math::float4 emissiveAndNormalScale{0.0f, 0.0f, 0.0f, 1.0f};
-    duct::math::float4 metallicRoughnessPadding{0.0f, 0.5f, 0.0f, 0.0f};
-    duct::math::float4 alphaParams{0.5F, 0, 0, 0};
-    std::array<duct::math::float4, 10> uvRows{};
-};
-
-static_assert(sizeof(RealModelMaterialUniforms) == 224);
-static_assert(alignof(RealModelMaterialUniforms) == 16);
-
-struct RealModelMaterialOverride {
-    RealModelMaterialOverride() = default;
-    explicit RealModelMaterialOverride(duct::rhi::Device& rhiDevice) : device(&rhiDevice) {}
-    ~RealModelMaterialOverride() { Destroy(); }
-
-    RealModelMaterialOverride(const RealModelMaterialOverride&) = delete;
-    auto operator=(const RealModelMaterialOverride&) -> RealModelMaterialOverride& = delete;
-
-    RealModelMaterialOverride(RealModelMaterialOverride&& other) noexcept { MoveFrom(other); }
-
-    auto operator=(RealModelMaterialOverride&& other) noexcept -> RealModelMaterialOverride& {
-        if (this != &other) {
-            Destroy();
-            MoveFrom(other);
-        }
-        return *this;
-    }
-
-    void Destroy() noexcept {
-        if (device == nullptr) {
-            return;
-        }
-        if (bindGroup.IsValid()) {
-            device->FreeBindGroup(bindGroup);
-            bindGroup.Reset();
-        }
-        if (materialUBO.IsValid()) {
-            device->DestroyBuffer(materialUBO);
-            materialUBO.Reset();
-        }
-        device = nullptr;
-    }
-
-    [[nodiscard]] auto IsValid() const noexcept -> bool { return bindGroup.IsValid(); }
-
-    duct::rhi::Device* device = nullptr;
-    duct::rhi::BufferHandle materialUBO{};
-    duct::rhi::BindGroupHandle bindGroup{};
-
-  private:
-    void MoveFrom(RealModelMaterialOverride& other) noexcept {
-        device = other.device;
-        materialUBO = other.materialUBO;
-        bindGroup = other.bindGroup;
-        other.device = nullptr;
-        other.materialUBO.Reset();
-        other.bindGroup.Reset();
-    }
-};
-
 struct ScenePresentationRenderResources {
-    explicit ScenePresentationRenderResources(duct::rhi::Device& rhiDevice) : device(&rhiDevice) {}
+    explicit ScenePresentationRenderResources(duct::rhi::Device& rhiDevice,
+                                              duct::gpu_runtime::Runtime& runtime)
+        : device(&rhiDevice), gpu(&runtime) {}
 
     ~ScenePresentationRenderResources() { Destroy(); }
 
@@ -250,6 +191,7 @@ struct ScenePresentationRenderResources {
     void Destroy() noexcept;
 
     duct::rhi::Device* device = nullptr;
+    duct::gpu_runtime::Runtime* gpu = nullptr;
     duct::rhi::ShaderHandle vertShader;
     duct::rhi::ShaderHandle fragShader;
     duct::rhi::ShaderHandle skyboxVertShader;
@@ -257,7 +199,6 @@ struct ScenePresentationRenderResources {
     duct::rhi::PipelineHandle skyboxPipeline;
     duct::rhi::PipelineHandle captureSkyboxPipeline;
     duct::rhi::BindGroupLayoutHandle frameBindGroupLayout;
-    duct::rhi::BindGroupLayoutHandle materialBindGroupLayout;
     duct::rhi::BindGroupLayoutHandle environmentBindGroupLayout;
     duct::rhi::PipelineHandle pipelineLayout;
     duct::rhi::PipelineHandle pipeline;
@@ -288,7 +229,7 @@ struct ScenePresentationRenderResources {
 struct RealModelDrawPayload {
     duct::rhi::BufferHandle vertexBuffer{};
     duct::rhi::BufferHandle indexBuffer{};
-    duct::rhi::BindGroupHandle materialBindGroup{};
+    duct::gpu_runtime::MaterialRowHandle materialRow{};
     duct::math::float4x4 model = duct::math::float4x4::Identity();
     std::uint32_t firstIndex = 0;
     std::uint32_t indexCount = 0;
@@ -355,18 +296,6 @@ auto ResolveEngineResourceRootForRealModelTest() -> duct::Result<std::filesystem
 void PrintUploadSubmissionDiagnostics(const duct::gpu_runtime::Runtime& gpuRuntime);
 
 auto ReadBinaryFileBytes(const std::filesystem::path& path) -> duct::Result<std::vector<std::byte>>;
-
-[[nodiscard, maybe_unused]] auto CreateRealModelMaterialOverride(
-    duct::rhi::Device& device, duct::gpu_runtime::Runtime& gpuRuntime,
-    duct::rhi::BindGroupLayoutHandle materialBindGroupLayout,
-    const duct::resource::MaterialResource& material,
-    const duct::render_residency::TextureRecord& albedoTexture,
-    const duct::render_residency::TextureRecord& normalTexture,
-    const duct::render_residency::TextureRecord& metallicRoughnessTexture,
-    const duct::render_residency::TextureRecord& emissiveTexture,
-    const duct::render_residency::TextureRecord& occlusionTexture,
-    const std::array<duct::rhi::SamplerHandle, 5>& samplers, float roughnessFactor,
-    const char* debugName) -> duct::Result<RealModelMaterialOverride>;
 
 auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironmentData& data)
     -> duct::Result<void>;
@@ -454,7 +383,7 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
     duct::scene_renderer::SceneRenderer& sceneRenderer,
     std::span<const RealModelDrawPayload> drawPayloads, ScenePresentationRenderResources& resources,
     bool enableMaterialEnvironmentLighting,
-    duct::rhi::BindGroupHandle materialBindGroupOverride = {})
+    duct::gpu_runtime::MaterialRowHandle materialOverride = {})
     -> duct::Result<RealModelCaptureImage>;
 
 [[maybe_unused]] auto

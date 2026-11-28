@@ -9,6 +9,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -674,6 +675,9 @@ class Runtime {
     void CollectRetired();
 
     [[nodiscard]] auto CaptureLedgerSnapshot() const -> LedgerSnapshot;
+    [[nodiscard]] auto CountNamedBindings(std::string_view bufferName,
+                                          std::string_view bindGroupName) const noexcept
+        -> std::pair<std::size_t, std::size_t>;
     [[nodiscard]] auto CaptureUploadSubmissionDiagnostics() const -> UploadSubmissionDiagnostics;
     [[nodiscard]] auto CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot;
     [[nodiscard]] auto CapturePressureDiagnostics() const -> PressureDiagnostics;

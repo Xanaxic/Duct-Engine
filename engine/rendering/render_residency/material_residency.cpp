@@ -195,172 +195,7 @@ auto Manager::MaterialKeyHash::operator()(const MaterialKey& key) const noexcept
                                  key.emissiveTexture.index);
     hash = CombineHash(hash, (static_cast<std::size_t>(key.occlusionTexture.generation) << 32U) |
                                  key.occlusionTexture.index);
-    return CombineHash(hash, std::hash<float>{}(key.mipLodBias));
-}
-
-auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
-                                   const TextureRecord& albedoTexture,
-                                   const TextureRecord& normalTexture,
-                                   const TextureRecord& metallicRoughnessTexture,
-                                   const TextureRecord& emissiveTexture,
-                                   const TextureRecord& occlusionTexture, float mipLodBias)
-    -> Result<MaterialRecord> {
-    MaterialRecord record;
-    record.state = State::Resident;
-    record.albedoTexture = albedoTexture.handle;
-    record.normalTexture = normalTexture.handle;
-    record.metallicRoughnessTexture = metallicRoughnessTexture.handle;
-    record.emissiveTexture = emissiveTexture.handle;
-    record.occlusionTexture = occlusionTexture.handle;
-    record.baseColorFactor = material.GetBaseColorFactor();
-    record.emissiveFactor = material.GetEmissiveFactor();
-    record.normalScale = material.GetNormalScale();
-    record.metallicFactor = material.GetMetallicFactor();
-    record.roughnessFactor = material.GetRoughnessFactor();
-    record.alphaMode = material.GetAlphaMode();
-    record.alphaCutoff = material.GetAlphaCutoff();
-    record.doubleSided = material.IsDoubleSided();
-    const std::uint64_t materialUniformRange =
-        AlignUniformBindingRange(*gpuRuntime_, sizeof(MaterialUniforms));
-    record.residentByteSize = static_cast<std::size_t>(materialUniformRange);
-
-    const auto uniforms = PackMaterialUniforms(material, normalTexture.format);
-
-    rhi::BufferDesc uboDesc{};
-    uboDesc.size = materialUniformRange;
-    uboDesc.usage = rhi::BufferUsage::Uniform;
-    uboDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
-    uboDesc.debugName = "render_residency_material_ubo";
-    auto uboResult = gpuRuntime_->CreateBuffer(uboDesc);
-    if (uboResult.IsErr()) {
-        return Result<MaterialRecord>::Err(std::move(uboResult).TakeError());
-    }
-    record.materialUBO = std::move(uboResult).Unwrap();
-
-    gpu_runtime::BufferUploadRequest upload;
-    upload.dst = record.materialUBO;
-    upload.data = std::as_bytes(std::span{&uniforms, 1});
-    auto uploadResult = gpuRuntime_->UploadBuffer(upload);
-    if (uploadResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
-            *gpuRuntime_, record.materialUBO, "render_residency_material_error");
-        return Result<MaterialRecord>::Err(AttachCleanupFailure(std::move(uploadResult).TakeError(),
-                                                                std::move(retireResult),
-                                                                "render_residency_material_error"));
-    }
-    auto consumeResult = gpuRuntime_->ConsumeUpload(uploadResult.Unwrap());
-    if (consumeResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
-            *gpuRuntime_, record.materialUBO, "render_residency_material_error");
-        return Result<MaterialRecord>::Err(
-            AttachCleanupFailure(std::move(consumeResult).TakeError(), std::move(retireResult),
-                                 "render_residency_material_error"));
-    }
-
-    auto bindGroupResult = gpuRuntime_->AllocateBindGroup(gpu_runtime::BindGroupDesc{
-        .layout = materialBindGroupLayout_,
-        .scope = gpu_runtime::DescriptorScope::Global,
-        .kind = gpu_runtime::DescriptorKind::SampledTexture,
-        .debugName = "render_residency_material_bind_group",
-    });
-    if (bindGroupResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
-            *gpuRuntime_, record.materialUBO, "render_residency_material_error");
-        return Result<MaterialRecord>::Err(
-            AttachCleanupFailure(std::move(bindGroupResult).TakeError(), std::move(retireResult),
-                                 "render_residency_material_error"));
-    }
-    record.bindGroup = std::move(bindGroupResult).Unwrap();
-    const auto fail = [&](Error error) -> Result<MaterialRecord> {
-        error = AttachCleanupFailure(
-            std::move(error),
-            gpu_runtime::RetireAfterCompletedWork(*gpuRuntime_, record.bindGroup,
-                                                  "render_residency_material_bind_group_error"),
-            "render_residency_material_bind_group_error");
-        error = AttachCleanupFailure(
-            std::move(error),
-            gpu_runtime::RetireAfterCompletedWork(*gpuRuntime_, record.materialUBO,
-                                                  "render_residency_material_error"),
-            "render_residency_material_error");
-        for (const auto sampler : record.samplers) {
-            if (sampler.IsValid()) {
-                error = AttachCleanupFailure(
-                    std::move(error),
-                    gpu_runtime::RetireAfterCompletedWork(
-                        *gpuRuntime_, sampler, "render_residency_material_sampler_error"),
-                    "render_residency_material_sampler_error");
-            }
-        }
-        return Result<MaterialRecord>::Err(std::move(error));
-    };
-
-    const std::array textures{&albedoTexture, &normalTexture, &metallicRoughnessTexture,
-                              &emissiveTexture, &occlusionTexture};
-    for (const auto& entry : material.TextureRefs()) {
-        const auto slot = static_cast<std::size_t>(entry.slot);
-        const auto desc = MaterialSampler(
-            entry.binding->sampling.sampler, textures[slot]->mipLevels,
-            gpuRuntime_->GetDevice().GetFeatureProfile().limits.maxSamplerAnisotropy, mipLodBias);
-        auto sampler = gpuRuntime_->AcquireSampler(desc);
-        if (sampler.IsErr()) {
-            return fail(std::move(sampler).TakeError());
-        }
-        record.samplers[slot] = sampler.Unwrap();
-    }
-
-    std::array<rhi::BindGroupWrite, 6> writes{{
-        rhi::BindGroupWrite{
-            .bindGroup = record.bindGroup,
-            .binding = 0,
-            .type = rhi::BindingType::UniformBuffer,
-            .buffer =
-                rhi::BufferBinding{
-                    .buffer = record.materialUBO,
-                    .offset = 0,
-                    .range = materialUniformRange,
-                },
-        },
-        rhi::BindGroupWrite{
-            .bindGroup = record.bindGroup,
-            .binding = 1,
-            .type = rhi::BindingType::CombinedImageSampler,
-            .image = rhi::CombinedImageSamplerBinding{.texture = albedoTexture.texture,
-                                                      .sampler = record.samplers[0]},
-        },
-        rhi::BindGroupWrite{
-            .bindGroup = record.bindGroup,
-            .binding = 2,
-            .type = rhi::BindingType::CombinedImageSampler,
-            .image = rhi::CombinedImageSamplerBinding{.texture = normalTexture.texture,
-                                                      .sampler = record.samplers[1]},
-        },
-        rhi::BindGroupWrite{
-            .bindGroup = record.bindGroup,
-            .binding = 3,
-            .type = rhi::BindingType::CombinedImageSampler,
-            .image = rhi::CombinedImageSamplerBinding{.texture = metallicRoughnessTexture.texture,
-                                                      .sampler = record.samplers[2]},
-        },
-        rhi::BindGroupWrite{
-            .bindGroup = record.bindGroup,
-            .binding = 4,
-            .type = rhi::BindingType::CombinedImageSampler,
-            .image = rhi::CombinedImageSamplerBinding{.texture = emissiveTexture.texture,
-                                                      .sampler = record.samplers[3]},
-        },
-        rhi::BindGroupWrite{
-            .bindGroup = record.bindGroup,
-            .binding = 5,
-            .type = rhi::BindingType::CombinedImageSampler,
-            .image = rhi::CombinedImageSamplerBinding{.texture = occlusionTexture.texture,
-                                                      .sampler = record.samplers[4]},
-        },
-    }};
-    auto updateResult = gpuRuntime_->UpdateBindGroup(writes);
-    if (updateResult.IsErr()) {
-        return fail(std::move(updateResult).TakeError());
-    }
-    return Result<MaterialRecord>::Ok(std::move(record));
+    return hash;
 }
 
 auto Manager::SetMaterialTextureMipLodBias(float bias) -> Result<void> {
@@ -372,23 +207,6 @@ auto Manager::SetMaterialTextureMipLodBias(float bias) -> Result<void> {
     const float next = std::clamp(bias, -limit, limit);
     if (std::abs(next - materialMipLodBias_) <= 1e-4F)
         return Result<void>::Ok();
-    rhi::GpuRetirementToken token{.progress = device.GetLastSubmittedGpuProgress()};
-    bool released = false;
-    for (auto it = materials_.begin(); it != materials_.end();) {
-        if (it->first.mipLodBias == 0.F) {
-            ++it;
-            continue;
-        }
-        if (!token.IsValid()) {
-            DUCT_TRY_ASSIGN(token, device.IssueCompletedRetirementToken(
-                                       rhi::GpuQueueClass::Graphics, "material_mip_bias"));
-        }
-        DUCT_TRY(RetireMaterialRecord(it->second, token));
-        it = materials_.erase(it);
-        released = true;
-    }
-    if (released)
-        RecomputeMetrics();
     DUCT_TRY(RefreshIndexedSamplerBias(next));
     materialMipLodBias_ = next;
     return Result<void>::Ok();
@@ -478,17 +296,28 @@ auto Manager::RefreshIndexedSamplerBias(float bias) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto Manager::EnsureIndexedMaterial(const MaterialKey& key,
-                                    const resource::MaterialResource& material,
-                                    const std::array<const TextureRecord*, 5>& textures,
-                                    UploadTransaction* transaction) -> Result<MaterialRowHandle> {
-    if (const auto cached = indexedMaterials_.find(key); cached != indexedMaterials_.end()) {
-        cached->second.lastUseFrame = frameIndex_;
-        return Result<MaterialRowHandle>::Ok(cached->second.row);
-    }
+auto Manager::CreateIndexedMaterialRecord(const resource::MaterialResource& material,
+                                          const std::array<const TextureRecord*, 5>& textures)
+    -> Result<MaterialRecord> {
     auto& gpu = *gpuRuntime_;
-    IndexedMaterialRecord entry{.state = transaction ? State::Uploading : State::Resident,
-                                .lastUseFrame = frameIndex_};
+    MaterialRecord entry{
+        .state = State::Resident,
+        .lastUseFrame = frameIndex_,
+        .albedoTexture = textures[0]->handle,
+        .normalTexture = textures[1]->handle,
+        .metallicRoughnessTexture = textures[2]->handle,
+        .emissiveTexture = textures[3]->handle,
+        .occlusionTexture = textures[4]->handle,
+        .baseColorFactor = material.GetBaseColorFactor(),
+        .emissiveFactor = material.GetEmissiveFactor(),
+        .normalScale = material.GetNormalScale(),
+        .metallicFactor = material.GetMetallicFactor(),
+        .roughnessFactor = material.GetRoughnessFactor(),
+        .alphaMode = material.GetAlphaMode(),
+        .alphaCutoff = material.GetAlphaCutoff(),
+        .doubleSided = material.IsDoubleSided(),
+        .residentByteSize = sizeof(GpuMaterial),
+    };
     auto initialize = [&]() -> Result<void> {
         std::array<BindlessSlotHandle, 10> dependencies{};
         for (const auto& ref : material.TextureRefs()) {
@@ -509,59 +338,30 @@ auto Manager::EnsureIndexedMaterial(const MaterialKey& key,
             }
             dependencies[i] = slot->second;
             DUCT_TRY_ASSIGN(
-                entry.samplers[i],
+                entry.indexedSamplers[i],
                 AcquireIndexedSampler(MaterialSampler(
                     ref.binding->sampling.sampler, texture.mipLevels,
                     gpu.GetDevice().GetFeatureProfile().limits.maxSamplerAnisotropy, 0.F)));
-            dependencies[5 + i] = entry.samplers[i];
+            dependencies[5 + i] = entry.indexedSamplers[i];
         }
-        DUCT_TRY_ASSIGN(entry.row, gpu.AllocateIndexedRow());
+        DUCT_TRY_ASSIGN(entry.indexedRow, gpu.AllocateIndexedRow());
         const GpuMaterial row{
             .uniforms = PackMaterialUniforms(material, textures[1]->format),
             .textures0123 = {dependencies[0].index, dependencies[1].index, dependencies[2].index,
                              dependencies[3].index},
-            .texture4Samplers012 = {dependencies[4].index, entry.samplers[0].index,
-                                    entry.samplers[1].index, entry.samplers[2].index},
-            .samplers34Padding = {entry.samplers[3].index, entry.samplers[4].index, 0, 0},
+            .texture4Samplers012 = {dependencies[4].index, entry.indexedSamplers[0].index,
+                                    entry.indexedSamplers[1].index, entry.indexedSamplers[2].index},
+            .samplers34Padding = {entry.indexedSamplers[3].index, entry.indexedSamplers[4].index, 0,
+                                  0},
         };
-        return gpu.WriteIndexedRow(entry.row, std::as_bytes(std::span{&row, 1}), dependencies);
+        return gpu.WriteIndexedRow(entry.indexedRow, std::as_bytes(std::span{&row, 1}),
+                                   dependencies);
     }();
     if (initialize.IsErr()) {
-        DestroyIndexedMaterial(entry);
-        return Result<MaterialRowHandle>::Err(std::move(initialize).TakeError());
+        DestroyMaterialRecord(entry);
+        return Result<MaterialRecord>::Err(std::move(initialize).TakeError());
     }
-    const auto row = entry.row;
-    indexedMaterials_.emplace(key, std::move(entry));
-    if (transaction)
-        RegisterTransactionEntryActions(*transaction, indexedMaterials_, key,
-                                        &Manager::DestroyIndexedMaterial);
-    return Result<MaterialRowHandle>::Ok(row);
-}
-
-void Manager::DestroyIndexedMaterial(IndexedMaterialRecord& record) noexcept {
-    AbandonGenerationIfDeviceLost();
-    if (deviceLost_)
-        return;
-    auto& gpu = *gpuRuntime_;
-    if (record.row.IsValid()) {
-        auto result = gpu.FreeIndexedRow(record.row);
-        if (result.IsErr())
-            Fatal("RenderResidency", std::move(result).TakeError());
-    }
-    for (auto slot : record.samplers) {
-        if (!slot.IsValid())
-            continue;
-        auto sampler = std::ranges::find(indexedSamplers_, slot, &IndexedSampler::slot);
-        if (--sampler->references != 0)
-            continue;
-        auto result = gpu.FreeBindlessSlot(slot, {});
-        if (result.IsErr())
-            Fatal("RenderResidency", std::move(result).TakeError());
-        RetireOrFatal(gpu, sampler->biased, "indexed_sampler_bias_retire");
-        RetireOrFatal(gpu, sampler->base, "indexed_sampler_base_retire");
-        indexedSamplers_.erase(sampler);
-    }
-    record = {};
+    return Result<MaterialRecord>::Ok(std::move(entry));
 }
 
 void Manager::ReleaseIndexedTexture(TextureHandle handle) noexcept {
@@ -578,7 +378,7 @@ auto Manager::GetOrUploadMaterial(
     resource::Handle<resource::MaterialResource> handle, const resource::MaterialResource& material,
     const TextureRecord& albedoTexture, const TextureRecord& normalTexture,
     const TextureRecord& metallicRoughnessTexture, const TextureRecord& emissiveTexture,
-    const TextureRecord& occlusionTexture, UploadTransaction* transaction, bool useMipBias)
+    const TextureRecord& occlusionTexture, UploadTransaction* transaction)
     -> Result<std::reference_wrapper<const MaterialRecord>> {
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
@@ -600,44 +400,19 @@ auto Manager::GetOrUploadMaterial(
             std::move(layoutValidation).TakeError());
     }
 
-    float bias = 0.F;
-    if (useMipBias && materialMipLodBias_ != 0.F) {
-        const std::array textures{&albedoTexture, &normalTexture, &metallicRoughnessTexture,
-                                  &emissiveTexture, &occlusionTexture};
-        if (std::ranges::any_of(material.TextureRefs(), [&](const auto& entry) {
-                return textures[static_cast<std::size_t>(entry.slot)]->mipLevels > 1 &&
-                       UsesMaterialMips(entry.binding->sampling.sampler.minFilter);
-            })) {
-            bias = materialMipLodBias_;
-        }
-    }
-    MaterialKey key{.material = handle,
-                    .albedoTexture = albedoTexture.handle,
-                    .normalTexture = normalTexture.handle,
-                    .metallicRoughnessTexture = metallicRoughnessTexture.handle,
-                    .emissiveTexture = emissiveTexture.handle,
-                    .occlusionTexture = occlusionTexture.handle,
-                    .mipLodBias = bias};
-    MaterialRowHandle indexedRow;
-    if (material.GetAlphaMode() == resource::MaterialAlphaMode::Mask &&
-        gpuRuntime_->IndexedSelectorBuffer().IsValid()) {
-        auto indexedKey = key;
-        indexedKey.mipLodBias = 0.F;
-        DUCT_TRY_ASSIGN(indexedRow, EnsureIndexedMaterial(indexedKey, material,
-                                                          {&albedoTexture, &normalTexture,
-                                                           &metallicRoughnessTexture,
-                                                           &emissiveTexture, &occlusionTexture},
-                                                          transaction));
-    }
-    auto it = materials_.find(key);
-    if (it != materials_.end()) {
+    const MaterialKey key{.material = handle,
+                          .albedoTexture = albedoTexture.handle,
+                          .normalTexture = normalTexture.handle,
+                          .metallicRoughnessTexture = metallicRoughnessTexture.handle,
+                          .emissiveTexture = emissiveTexture.handle,
+                          .occlusionTexture = occlusionTexture.handle};
+    if (auto it = materials_.find(key); it != materials_.end()) {
         it->second.lastUseFrame = frameIndex_;
-        it->second.indexedRow = indexedRow;
         return Result<std::reference_wrapper<const MaterialRecord>>::Ok(std::cref(it->second));
     }
-    auto record =
-        CreateMaterialRecord(material, albedoTexture, normalTexture, metallicRoughnessTexture,
-                             emissiveTexture, occlusionTexture, key.mipLodBias);
+    auto record = CreateIndexedMaterialRecord(material, {&albedoTexture, &normalTexture,
+                                                         &metallicRoughnessTexture,
+                                                         &emissiveTexture, &occlusionTexture});
     if (record.IsErr()) {
         ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
@@ -645,7 +420,6 @@ auto Manager::GetOrUploadMaterial(
     }
     auto value = std::move(record).Unwrap();
     value.resourceHandle = handle;
-    value.indexedRow = indexedRow;
     value.lastUseFrame = frameIndex_;
     if (transaction != nullptr) {
         value.state = State::Uploading;
@@ -697,8 +471,9 @@ auto Manager::CreateExplicitMaterialEntry(
         return Result<std::reference_wrapper<const MaterialRecord>>::Ok(
             std::cref(existing->second));
     }
-    auto record = CreateMaterialRecord(material, albedoTexture, normalTexture,
-                                       metallicRoughnessTexture, emissiveTexture, occlusionTexture);
+    auto record = CreateIndexedMaterialRecord(material, {&albedoTexture, &normalTexture,
+                                                         &metallicRoughnessTexture,
+                                                         &emissiveTexture, &occlusionTexture});
     if (record.IsErr()) {
         ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
@@ -719,40 +494,27 @@ auto Manager::CreateExplicitMaterialEntry(
     return Result<std::reference_wrapper<const MaterialRecord>>::Ok(std::cref(emplacedIt->second));
 }
 
-auto Manager::RetireMaterialRecord(MaterialRecord& record, rhi::GpuRetirementToken token)
-    -> Result<void> {
-    if (record.bindGroup.IsValid()) {
-        DUCT_TRY(gpuRuntime_->RetireBindGroup(record.bindGroup, token));
-        record.bindGroup.Reset();
-    }
-    if (record.materialUBO.IsValid()) {
-        DUCT_TRY(gpuRuntime_->RetireBuffer(record.materialUBO, token));
-        record.materialUBO.Reset();
-    }
-    for (auto& sampler : record.samplers) {
-        if (sampler.IsValid()) {
-            DUCT_TRY(gpuRuntime_->ReleaseSampler(sampler, token));
-            sampler.Reset();
-        }
-    }
-    return Result<void>::Ok();
-}
-
 void Manager::DestroyMaterialRecord(MaterialRecord& record) noexcept {
     AbandonGenerationIfDeviceLost();
-    if (!deviceLost_ && gpuRuntime_ != nullptr) {
-        if (record.bindGroup.IsValid()) {
-            RetireOrFatal(*gpuRuntime_, record.bindGroup, "render_residency_material_bind_group");
+    if (!deviceLost_ && gpuRuntime_) {
+        auto& gpu = *gpuRuntime_;
+        if (record.indexedRow.IsValid()) {
+            auto freed = gpu.FreeIndexedRow(record.indexedRow);
+            if (freed.IsErr())
+                Fatal("RenderResidency", std::move(freed).TakeError());
         }
-        if (record.materialUBO.IsValid()) {
-            RetireOrFatal(*gpuRuntime_, record.materialUBO, "render_residency_material_ubo");
-        }
-    }
-    if (!deviceLost_ && gpuRuntime_ != nullptr) {
-        for (const auto sampler : record.samplers) {
-            if (sampler.IsValid()) {
-                RetireOrFatal(*gpuRuntime_, sampler, "render_residency_material_sampler");
-            }
+        for (const auto slot : record.indexedSamplers) {
+            if (!slot.IsValid())
+                continue;
+            auto sampler = std::ranges::find(indexedSamplers_, slot, &IndexedSampler::slot);
+            if (--sampler->references != 0)
+                continue;
+            auto freed = gpu.FreeBindlessSlot(slot, {});
+            if (freed.IsErr())
+                Fatal("RenderResidency", std::move(freed).TakeError());
+            RetireOrFatal(gpu, sampler->biased, "indexed_sampler_bias_retire");
+            RetireOrFatal(gpu, sampler->base, "indexed_sampler_base_retire");
+            indexedSamplers_.erase(sampler);
         }
     }
     record = {};

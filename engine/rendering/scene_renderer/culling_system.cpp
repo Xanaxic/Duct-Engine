@@ -47,25 +47,29 @@ auto CullingSystem::Run(const RenderViewData& view, std::span<const CullingCandi
 
     const auto frustum = duct::math::BuildFrustumFromViewProjection(view.viewProjectionMatrix);
     std::vector<EntityVisibility> classifications(candidates.size());
-    jobs::ParallelForDesc desc;
-    desc.count = static_cast<std::uint32_t>(candidates.size());
-    desc.grainSize = 64;
-    desc.debugName = "FrustumCull";
-    auto* classified = classifications.data();
-    desc.body = [candidates, classified, frustum](jobs::JobContext&, std::uint32_t begin,
-                                                  std::uint32_t end) {
-        DUCT_PROFILE_SCOPE("FrustumCull", duct::profiler::Owner::Scene);
+    constexpr std::uint32_t kCullGrainSize = 64;
+    const auto classify = [candidates, classified = classifications.data(),
+                           frustum](std::uint32_t begin, std::uint32_t end) {
+        DUCT_PROFILE_SCOPE("FrustumCull", profiler::Owner::Scene);
         for (std::uint32_t i = begin; i < end; ++i) {
             classified[i] = {candidates[i].entity, AabbVisible(candidates[i].worldBounds, frustum)};
         }
     };
-    auto submit = jobSystem_->ParallelFor(std::move(desc));
-    if (submit.IsErr()) {
-        return duct::Result<ViewCullingResult>::Err(std::move(submit).TakeError());
-    }
-    {
-        DUCT_PROFILE_SCOPE("Cull wait", duct::profiler::Owner::Scene);
-        DUCT_TRY(jobSystem_->Wait(submit.Unwrap()));
+
+    const auto count = static_cast<std::uint32_t>(candidates.size());
+    // A single grain has no useful parallelism. Avoid queueing it only to wait in this view.
+    if (candidates.size() <= kCullGrainSize && jobSystem_->IsInitialized()) {
+        classify(0, count);
+    } else {
+        DUCT_TRY_ASSIGN(auto counter,
+                        jobSystem_->ParallelFor(
+                            {.count = count,
+                             .body = [classify](jobs::JobContext&, std::uint32_t begin,
+                                                std::uint32_t end) { classify(begin, end); },
+                             .grainSize = kCullGrainSize,
+                             .debugName = "FrustumCull"}));
+        DUCT_PROFILE_SCOPE("Cull wait", profiler::Owner::Scene);
+        DUCT_TRY(jobSystem_->Wait(counter));
     }
 
     return duct::Result<ViewCullingResult>::Ok(

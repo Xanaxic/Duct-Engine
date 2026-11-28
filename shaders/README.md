@@ -19,10 +19,10 @@ subtree; it does not load `src/`. The validator writes regenerated candidates to
   `.frag.hlsl`, or `.comp.hlsl`.
 - Every GLSL stage source must have a matching committed `.spv` at the mirrored path under `compiled/`. Product HLSL stage
   sources that are consumed by `shader_packages.ductshader` must have a matching committed `.dxil`
-  package artifact.
-- Manifest `resource` and `push` names are the shader source identifiers (`albedoTexture`,
-  `MaterialUniforms`, `ModelPushConstant`, ...). Validation cross-checks them against the GLSL graphics or HLSL compute
-  declarations and pins the standard PBR material sampled slots 1-4. The manifest has no `set`
+  package artifact. A single-source HLSL stage also supplies mirrored `.spv`; both are built by pinned DXC.
+- Manifest `resource` and `push` names are shader identifiers (`MaterialRecords`,
+  `ModelPushConstant`, ...). Validation cross-checks the language declarations and pins the indexed
+  `SceneResources` ABI for every Forward color variant, including actual non-uniform accesses. The manifest has no `set`
   column: validation derives each group's descriptor set from the declarations of its named
   bindings and rejects a group whose rows map to more than one set in the same stage source.
   Names fixed by an external consumer contract (the ImGui renderer reflection shape) and the

@@ -130,7 +130,7 @@ TEST(D3D12ForwardShaderContract, ProductVertexShadersAdaptDuctYDownClipSpace) {
 
     const std::array productVertexSources{
         "imgui/imgui.vert.hlsl",
-        "scene_renderer/forward/scene.vert.hlsl",
+        "scene_renderer/forward/scene_vertex.hlsli",
         "scene_renderer/sky/skybox.vert.hlsl",
         "postprocess/tonemap.vert.hlsl",
         "overlays/analytic_grid.vert.hlsl",

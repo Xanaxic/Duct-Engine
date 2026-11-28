@@ -601,7 +601,7 @@ TEST_F(LightingBakeGpu, RayBuildMeshLeasePinsNativeBuffersUnderResidencyPressure
     auto made = gpu_runtime::Runtime::Create({.device = device_.get()});
     ASSERT_TRUE(made.IsOk()) << FormatError(made.GetError());
     auto& gpu = made.Unwrap();
-    render_residency::Manager residency(*device_, gpu, {}, {});
+    render_residency::Manager residency(*device_, gpu, {});
     const resource::MeshResource mesh{{{{0, 0, 0}}, {{1, 0, 0}}, {{0, 1, 0}}}, {0, 1, 2}};
     const resource::Handle<resource::MeshResource> pinned{22, 1}, evictable{23, 1};
     auto acquired = residency.AcquireRayBuildMesh(pinned, mesh);

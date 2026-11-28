@@ -20,6 +20,8 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,6 +41,12 @@ constexpr auto Halton(std::uint32_t index, std::uint32_t base) noexcept -> float
         place *= reciprocal;
     }
     return value;
+}
+
+auto HasMaskedShadowCasters(const GeometryDraws& draws, std::span<const std::size_t> casters)
+    -> bool {
+    return std::ranges::any_of(
+        casters, [&](std::size_t index) { return draws.shadowCasters[index].alphaMasked; });
 }
 
 // Called exactly once after a successful BeginRendering, including failed draw/setup paths.
@@ -288,7 +296,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                     return EndRendering(ctx.commandList, std::move(draw));
                 },
                 {.owner = profiler::Owner::Scene, .displayName = "Shadow depth " + suffix}));
-            if (indexedMaterialRecords_ != frame_graph::kInvalidResourceHandle)
+            if (HasMaskedShadowCasters(view.draws, view.draws.cascadeCasters[cascade]))
                 DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
                                       frame_graph::FrameAccessStage::FragmentShader,
                                       frame_graph::FrameQueueIntent::Graphics));
@@ -623,6 +631,12 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     DUCT_TRY(readLightTable());
     DUCT_TRY(readShadows());
     DUCT_TRY(skyReads.Declare(builder, view.environment.drawSkybox));
+    if (std::holds_alternative<ViewLitShading>(view.settings.shading) &&
+        (!view.draws.opaque.empty() || !view.draws.alphaTest.empty())) {
+        DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
+                              frame_graph::FrameAccessStage::FragmentShader,
+                              frame_graph::FrameQueueIntent::Graphics));
+    }
     auto sceneColorAttachment =
         builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Clear, rhi::StoreOp::Store);
     if (sceneColorAttachment.IsErr()) {
@@ -835,6 +849,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         }
         DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::FragmentShader));
         DUCT_TRY(readLightTable());
+        DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
+                              frame_graph::FrameAccessStage::FragmentShader,
+                              frame_graph::FrameQueueIntent::Graphics));
         DUCT_TRY(skyReads.Declare(builder, false));
         DUCT_TRY(readShadows());
         auto transparentColorAttachment =
@@ -1086,10 +1103,17 @@ auto PipelineInstance::AppendLocalShadowAtlas(frame_graph::Graph& graph, render:
         {.hasSideEffects = true,
          .owner = profiler::Owner::Scene,
          .displayName = "Local shadow atlas"}));
-    if (world->casterView && indexedMaterialRecords_ != frame_graph::kInvalidResourceHandle)
-        DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
-                              frame_graph::FrameAccessStage::FragmentShader,
-                              frame_graph::FrameQueueIntent::Graphics));
+    if (world->casterView && indexedMaterialRecords_ != frame_graph::kInvalidResourceHandle) {
+        const auto& draws = world->casterView->draws;
+        auto faces = draws.localShadowFaceCasters |
+                     std::views::filter([](const auto& face) { return !face.empty(); }) |
+                     std::views::drop(skip) | std::views::take(count);
+        if (std::ranges::any_of(
+                faces, [&](const auto& face) { return HasMaskedShadowCasters(draws, face); }))
+            DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
+                                  frame_graph::FrameAccessStage::FragmentShader,
+                                  frame_graph::FrameQueueIntent::Graphics));
+    }
     DUCT_TRY(builder.SetDepthAttachment(atlas, load, rhi::StoreOp::Store));
     if (capture)
         capture->recording =

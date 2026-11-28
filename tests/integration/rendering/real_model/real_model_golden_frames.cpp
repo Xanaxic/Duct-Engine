@@ -341,6 +341,13 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
                                     "Forward golden RenderRuntimeInstance::Create failed");
     }
     auto runtime = std::move(runtimeResult).Unwrap();
+    const auto startupUploads = gpuRuntime.CaptureUploadSubmissionDiagnostics();
+    if (!bakeLighting) {
+        EXPECT_TRUE(gpuRuntime.IndexedSelectorBuffer().IsValid());
+        EXPECT_EQ(startupUploads.blockingSubmissionCount, 1U)
+            << "cold runtime initialization only uploads the shared selector";
+        EXPECT_EQ(startupUploads.stagingCopyOperationCount, 1U);
+    }
     const auto shutdownRuntime = [&] {
         if (bake) {
             auto closed = bake->Shutdown();
@@ -1084,6 +1091,15 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
     if (jobShutdown.IsErr()) {
         return duct::PropagateError(std::move(jobShutdown).TakeError(),
                                     "Forward golden JobSystem::Shutdown failed");
+    }
+    if (!bakeLighting) {
+        const auto totals = gpuRuntime.CaptureUploadSubmissionDiagnostics();
+        EXPECT_EQ(totals.blockingSubmissionCount, startupUploads.blockingSubmissionCount + 1U)
+            << "real-model frame uploads must remain one blocking batch";
+        EXPECT_GT(totals.stagingCopyOperationCount, startupUploads.stagingCopyOperationCount + 1U);
+        EXPECT_EQ(totals.maxCopyOperationsPerSubmission,
+                  totals.stagingCopyOperationCount - startupUploads.stagingCopyOperationCount)
+            << "all real-model frame copies must be consolidated in that submission";
     }
     return duct::Result<void>::Ok();
 }

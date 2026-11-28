@@ -33,6 +33,7 @@
 namespace {
 
 using duct::ErrorCode;
+using duct::gpu_runtime::MaterialRowHandle;
 using duct::render_residency::EnvironmentPolicy;
 using duct::render_residency::Manager;
 using duct::render_residency::State;
@@ -49,7 +50,7 @@ using duct::rhi::GpuMemoryHeapBudget;
 using duct::rhi::GpuMemoryPressureLevel;
 using duct::tests::rendering::MockDevice;
 
-constexpr std::size_t kMaterialResidentBytesPerEntry = 224;
+constexpr std::size_t kMaterialResidentBytesPerEntry = 272;
 
 [[nodiscard]] auto MakeTriangleMesh() -> MeshResource {
     return MeshResource(
@@ -107,19 +108,41 @@ struct ResidencyHarness {
     MockDevice device;
     std::unique_ptr<duct::gpu_runtime::Runtime> gpuRuntime;
     std::unique_ptr<Manager> manager;
+    std::uint64_t samplerInspectionSerial = 0;
 
     explicit ResidencyHarness(
         std::uint64_t stagingCapacity = duct::gpu_runtime::CreateDesc{}.stagingRingCapacityBytes) {
         device.SetPrimaryPresentationTarget(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
+        device.EnableIndexedMaterials();
         auto runtimeResult = duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{
             .device = &device, .stagingRingCapacityBytes = stagingCapacity});
         EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
         gpuRuntime =
             std::make_unique<duct::gpu_runtime::Runtime>(std::move(runtimeResult).Unwrap());
-        auto materialLayout = duct::tests::rendering::CreateMockMaterialBindGroupLayout(device);
         auto environmentLayout = Manager::CreateEnvironmentBindGroupLayout(device);
-        manager = std::make_unique<Manager>(device, *gpuRuntime, materialLayout,
-                                            environmentLayout.Unwrap());
+        manager = std::make_unique<Manager>(device, *gpuRuntime, environmentLayout.Unwrap());
+    }
+
+    auto MaterialSampler(const duct::render_residency::MaterialRecord& record, std::size_t slot)
+        -> duct::rhi::SamplerHandle {
+        auto lease = gpuRuntime->PrepareIndexedVersion(
+            {.frameSlot = 0,
+             .framesInFlight = device.GetFeatureProfile().limits.indexedTableVersions,
+             .frameSerial = ++samplerInspectionSerial});
+        if (!lease.IsOk()) {
+            ADD_FAILURE() << lease.GetError().Message();
+            return {};
+        }
+        const auto& writes = device.GetBindGroupWrites(lease.Unwrap().Group());
+        const auto selected = std::ranges::find_if(writes, [&](const auto& write) {
+            return write.type == duct::rhi::BindingType::Sampler &&
+                   write.arrayElement == record.indexedSamplers[slot].index;
+        });
+        EXPECT_NE(selected, writes.end());
+        const auto sampler =
+            selected == writes.end() ? duct::rhi::SamplerHandle{} : selected->sampler.sampler;
+        gpuRuntime->CancelIndexedVersion(std::move(lease).Unwrap());
+        return sampler;
     }
 };
 
@@ -342,6 +365,9 @@ struct SlottedFallbackTextures {
 
 [[nodiscard]] auto MakeSlottedFallbackTextures(ResidencyHarness& harness, std::string_view prefix)
     -> SlottedFallbackTextures {
+    auto table = harness.gpuRuntime->EnsureIndexedMaterialTable(MaterialRowHandle::kStride,
+                                                                MaterialRowHandle::kCapacity);
+    EXPECT_TRUE(table.IsOk()) << table.GetError().Message();
     using Slot = duct::resource::MaterialTextureSlot;
     auto make = [&](Slot slot, const char* suffix) {
         auto resource = duct::render_assets::material::MakeStandardPBRFallbackTexture(slot);
@@ -772,20 +798,20 @@ TEST(RenderResidencyManager, MaterialResidencyKeyIncludesMaterialAndSelectedText
         materialHandle, material, fallbacks.albedo, fallbacks.normal, fallbacks.metallicRoughness,
         fallbacks.emissive, fallbacks.metallicRoughness);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
-    const auto firstBindGroup = first.Unwrap().get().bindGroup;
+    const auto firstRow = first.Unwrap().get().indexedRow;
     auto second = harness.manager->GetOrUploadMaterial(
         materialHandle, material, uploadedSnapshot, fallbacks.normal, fallbacks.metallicRoughness,
         fallbacks.emissive, fallbacks.metallicRoughness);
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
-    const auto secondBindGroup = second.Unwrap().get().bindGroup;
+    const auto secondRow = second.Unwrap().get().indexedRow;
     const auto secondNormalTexture = second.Unwrap().get().normalTexture;
     auto third = harness.manager->GetOrUploadMaterial(
         materialHandle, material, uploadedSnapshot, uploadedNormalSnapshot,
         fallbacks.metallicRoughness, fallbacks.emissive, fallbacks.metallicRoughness);
     ASSERT_TRUE(third.IsOk()) << third.GetError().Message();
 
-    EXPECT_NE(firstBindGroup, secondBindGroup);
-    EXPECT_NE(secondBindGroup, third.Unwrap().get().bindGroup);
+    EXPECT_NE(firstRow, secondRow);
+    EXPECT_NE(secondRow, third.Unwrap().get().indexedRow);
     EXPECT_NE(secondNormalTexture, third.Unwrap().get().normalTexture);
     EXPECT_EQ(harness.manager->Metrics().current.materialCount, 3U);
     const auto expectedResidentBytes = harness.manager->Metrics().current.textureBytes +
@@ -876,12 +902,12 @@ TEST(RenderResidencyManager, DoubleSidedStandardPBRUploadsWhenGpuLayoutIsValid) 
         materialHandle, doubleSided, fallbacks.albedo, fallbacks.normal,
         fallbacks.metallicRoughness, fallbacks.emissive, fallbacks.metallicRoughness);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
-    const auto firstBindGroup = first.Unwrap().get().bindGroup;
+    const auto firstRow = first.Unwrap().get().indexedRow;
     auto second = harness.manager->GetOrUploadMaterial(
         materialHandle, doubleSided, fallbacks.albedo, fallbacks.normal,
         fallbacks.metallicRoughness, fallbacks.emissive, fallbacks.metallicRoughness);
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
-    EXPECT_EQ(second.Unwrap().get().bindGroup, firstBindGroup);
+    EXPECT_EQ(second.Unwrap().get().indexedRow, firstRow);
     EXPECT_EQ(harness.manager->Metrics().current.materialCount, 1U);
 }
 
@@ -1360,7 +1386,7 @@ TEST(RenderResidencyEviction, MaterialEvictionCascadesToItsTexturesOnly) {
         liveMaterialHandle, material, liveAlbedo.Unwrap().get(), fallbacks.normal,
         fallbacks.metallicRoughness, fallbacks.emissive, fallbacks.metallicRoughness);
     ASSERT_TRUE(liveMaterial.IsOk()) << liveMaterial.GetError().Message();
-    const auto liveBindGroup = liveMaterial.Unwrap().get().bindGroup;
+    const auto liveRow = liveMaterial.Unwrap().get().indexedRow;
 
     EXPECT_EQ(harness.manager
                   ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Normal), 250)
@@ -1387,7 +1413,7 @@ TEST(RenderResidencyEviction, MaterialEvictionCascadesToItsTexturesOnly) {
         liveMaterialHandle, material, liveAlbedo.Unwrap().get(), fallbacks.normal,
         fallbacks.metallicRoughness, fallbacks.emissive, fallbacks.metallicRoughness);
     ASSERT_TRUE(liveAgain.IsOk()) << liveAgain.GetError().Message();
-    EXPECT_EQ(liveAgain.Unwrap().get().bindGroup, liveBindGroup);
+    EXPECT_EQ(liveAgain.Unwrap().get().indexedRow, liveRow);
 }
 
 TEST(RenderResidencyEviction, EvictedTextureCanBeRequestedAgainWithoutImmediateReEviction) {
@@ -1441,7 +1467,7 @@ TEST(RenderResidencyEviction, DeviceLostSkipsEvictionWithoutDestroyingRecords) {
         Handle<MaterialResource>{151, 1}, MaterialResource{}, fallbacks.albedo, fallbacks.normal,
         fallbacks.metallicRoughness, fallbacks.emissive, fallbacks.metallicRoughness);
     ASSERT_TRUE(material.IsOk()) << material.GetError().Message();
-    const auto gpuSampler = material.Unwrap().get().samplers[0];
+    const auto gpuSampler = harness.MaterialSampler(material.Unwrap().get(), 0);
     const auto progressBefore = harness.device.GetLastSubmittedGpuProgress();
 
     harness.device.NotifyDeviceLost();
@@ -1620,7 +1646,7 @@ TEST(RenderResidencyManager, DeviceLostShutdownAbandonsRecordsWithoutDestroyingO
         Handle<MaterialResource>{14, 1}, MaterialResource{}, fallbacks.albedo, fallbacks.normal,
         fallbacks.metallicRoughness, fallbacks.emissive, fallbacks.metallicRoughness);
     ASSERT_TRUE(material.IsOk()) << material.GetError().Message();
-    const auto samplerHandle = material.Unwrap().get().samplers[0];
+    const auto samplerHandle = harness.MaterialSampler(material.Unwrap().get(), 0);
 
     harness.device.NotifyDeviceLost();
     harness.manager->Shutdown();
@@ -1769,24 +1795,24 @@ TEST(RenderResidencyManager, MaterialSamplerPreservesExplicitFilterAndCachesEffe
         textures.metallicRoughness, textures.emissive, textures.metallicRoughness);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     const auto& record = first.Unwrap().get();
-    const auto& explicitDesc = h.device.GetSamplerDesc(record.samplers[0]);
+    const auto& explicitDesc = h.device.GetSamplerDesc(h.MaterialSampler(record, 0));
     EXPECT_EQ(explicitDesc.maxLod, 0);
     EXPECT_EQ(explicitDesc.maxAnisotropy, 1);
     EXPECT_EQ(explicitDesc.addressU, duct::rhi::AddressMode::MirroredRepeat);
     EXPECT_EQ(explicitDesc.addressV, duct::rhi::AddressMode::ClampToEdge);
-    const auto& defaultDesc = h.device.GetSamplerDesc(record.samplers[1]);
+    const auto& defaultDesc = h.device.GetSamplerDesc(h.MaterialSampler(record, 1));
     EXPECT_EQ(defaultDesc.mipFilter, duct::rhi::FilterMode::Linear);
     EXPECT_EQ(defaultDesc.maxLod, 1);
     EXPECT_EQ(defaultDesc.maxAnisotropy, 16);
-    EXPECT_EQ(record.samplers[1], record.samplers[2]);
-    EXPECT_EQ(record.samplers[1], record.samplers[3]);
-    EXPECT_EQ(record.samplers[1], record.samplers[4]);
+    EXPECT_EQ(record.indexedSamplers[1], record.indexedSamplers[2]);
+    EXPECT_EQ(record.indexedSamplers[1], record.indexedSamplers[3]);
+    EXPECT_EQ(record.indexedSamplers[1], record.indexedSamplers[4]);
     EXPECT_EQ(h.device.GetSamplerCreateCount(), 2U);
     auto second = h.manager->GetOrUploadMaterial(
         Handle<MaterialResource>{403, 1}, material, textures.albedo, textures.normal,
         textures.metallicRoughness, textures.emissive, textures.metallicRoughness);
     ASSERT_TRUE(second.IsOk());
-    EXPECT_EQ(second.Unwrap().get().samplers, record.samplers);
+    EXPECT_EQ(second.Unwrap().get().indexedSamplers, record.indexedSamplers);
     EXPECT_EQ(h.device.GetSamplerCreateCount(), 2U);
     limits.maxSamplerAnisotropy = 8;
     h.device.SetDeviceLimits(limits);
@@ -1794,8 +1820,8 @@ TEST(RenderResidencyManager, MaterialSamplerPreservesExplicitFilterAndCachesEffe
         Handle<MaterialResource>{404, 1}, material, textures.albedo, textures.normal,
         textures.metallicRoughness, textures.emissive, textures.metallicRoughness);
     ASSERT_TRUE(third.IsOk());
-    EXPECT_NE(third.Unwrap().get().samplers[1], record.samplers[1]);
-    EXPECT_EQ(h.device.GetSamplerDesc(third.Unwrap().get().samplers[1]).maxAnisotropy, 8);
+    EXPECT_NE(third.Unwrap().get().indexedSamplers[1], record.indexedSamplers[1]);
+    EXPECT_EQ(h.device.GetSamplerDesc(h.MaterialSampler(third.Unwrap().get(), 1)).maxAnisotropy, 8);
     EXPECT_EQ(h.device.GetSamplerCreateCount(), 3U);
 }
 
@@ -1817,7 +1843,7 @@ TEST(RenderResidencyManager, NearestMipFiltersDoNotEnableAnisotropy) {
         textures.metallicRoughness, textures.emissive, textures.metallicRoughness);
     ASSERT_TRUE(result.IsOk());
     for (std::size_t i = 0; i < 3; ++i) {
-        const auto& desc = h.device.GetSamplerDesc(result.Unwrap().get().samplers[i]);
+        const auto& desc = h.device.GetSamplerDesc(h.MaterialSampler(result.Unwrap().get(), i));
         EXPECT_EQ(desc.maxAnisotropy, 1);
         EXPECT_EQ(desc.mipFilter, duct::rhi::FilterMode::Nearest);
     }
@@ -1840,19 +1866,19 @@ TEST(RenderResidencyManager, MixedNearestFiltersKeepLinearMipWithoutAnisotropy) 
         Handle<MaterialResource>{407, 1}, material, textures.albedo, textures.normal,
         textures.metallicRoughness, textures.emissive, textures.metallicRoughness);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    const auto& minNearest = h.device.GetSamplerDesc(result.Unwrap().get().samplers[0]);
+    const auto& minNearest = h.device.GetSamplerDesc(h.MaterialSampler(result.Unwrap().get(), 0));
     EXPECT_EQ(minNearest.minFilter, duct::rhi::FilterMode::Nearest);
     EXPECT_EQ(minNearest.magFilter, duct::rhi::FilterMode::Linear);
     EXPECT_EQ(minNearest.mipFilter, duct::rhi::FilterMode::Linear);
     EXPECT_FLOAT_EQ(minNearest.maxAnisotropy, 1);
-    const auto& magNearest = h.device.GetSamplerDesc(result.Unwrap().get().samplers[1]);
+    const auto& magNearest = h.device.GetSamplerDesc(h.MaterialSampler(result.Unwrap().get(), 1));
     EXPECT_EQ(magNearest.minFilter, duct::rhi::FilterMode::Linear);
     EXPECT_EQ(magNearest.magFilter, duct::rhi::FilterMode::Nearest);
     EXPECT_EQ(magNearest.mipFilter, duct::rhi::FilterMode::Linear);
     EXPECT_FLOAT_EQ(magNearest.maxAnisotropy, 1);
 }
 
-TEST(RenderResidencyManager, MaterialSamplerFailurePreservesRootAndRetirementFailure) {
+TEST(RenderResidencyManager, MaterialSamplerFailureDoesNotPublishOrRequestRetirement) {
     ResidencyHarness h;
     auto textures = MakeSlottedFallbackTextures(h, "sampler_failure");
     h.device.SetFailNextCreateSampler(true);
@@ -1863,11 +1889,14 @@ TEST(RenderResidencyManager, MaterialSamplerFailurePreservesRootAndRetirementFai
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(result.GetError().Message(), "mock");
-    ASSERT_EQ(result.GetError().RelatedErrors().size(), 1U);
-    EXPECT_EQ(result.GetError().RelatedErrors()[0].Code(), ErrorCode::BackendFailure);
-    EXPECT_NE(
-        result.GetError().RelatedErrors()[0].Message().find("completed token creation failed"),
-        std::string_view::npos);
+    EXPECT_TRUE(result.GetError().RelatedErrors().empty());
+    // The first sampler failed before a native material object or table row was allocated.
+    const auto retirement =
+        h.device.IssueCompletedRetirementToken(duct::rhi::GpuQueueClass::Graphics, 0);
+    ASSERT_TRUE(retirement.IsErr());
+    EXPECT_EQ(retirement.GetError().Code(), ErrorCode::BackendFailure);
+    EXPECT_NE(retirement.GetError().Message().find("completed token creation failed"),
+              std::string_view::npos);
     EXPECT_EQ(h.manager->Metrics().current.materialCount, 0U);
     EXPECT_EQ(h.manager->Metrics().cumulative.failedRequests, 1U);
 }

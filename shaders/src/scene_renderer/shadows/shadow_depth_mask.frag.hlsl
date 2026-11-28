@@ -1,4 +1,4 @@
-#include "../shared/scene_indexed_material_coverage.hlsli"
+#include "../shared/scene_material.hlsli"
 
 struct PixelInput {
 #ifndef __spirv__

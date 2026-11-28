@@ -52,16 +52,16 @@ non-null missing/corrupt texture references are hard extract errors.
 
 Lit PSO 由 GeometryPass 按实际使用组合懒创建：Opaque（包含 MASK）/Transparent ×
 Back/None × CounterClockwise/Clockwise。单面 Back、双面 None；world 3×3 determinant < 0
-选择 Clockwise。双面背面按 GLSL gl_FrontFacing / HLSL SV_IsFrontFace 翻转最终着色法线，
-与选中的 FrontFace 一致。MASK 沿用 alpha uniform discard，BLEND 沿用透明队列与原排序，
-不增加宏变体。AO sampler 是 Material binding 5，R 通道按 strength 与 1 插值，
+选择 Clockwise。双面背面按 `SV_IsFrontFace` 翻转最终着色法线，
+与选中的 FrontFace 一致。MASK 仅在 alpha 小于 cutoff 时 discard，BLEND 沿用透明队列与原排序，
+不增加宏变体。第五材质槽是 AO，R 通道按 strength 与 1 插值，
 只乘间接光（IBL diffuse + specular），直接光与 emissive 不受影响。空 AO 使用 1。
 emissiveFactor 可大于 1；导入器把 KHR_materials_emissive_strength 乘入该因子。
 KHR_materials_transmission 不支持，导入通过 sidecar warning 明确报告。
 
-BC5 normals use the actual resident texture format carried in the existing Material UBO:
-`metallicRoughnessPadding.w` is 1 for BC5 and 0 otherwise; the UBO stays 224 bytes.
-All GLSL/HLSL Forward fragment variants reconstruct positive Z from sampled XY first, then apply
+BC5 normals use the actual resident texture format in the indexed material row:
+`metallicRoughnessPadding.w` is 1 for BC5 and 0 otherwise.
+All Forward color variants reconstruct positive Z from sampled XY first, then apply
 normalScale to XY and normalize. RGBA8 normals retain their XYZ path, including fallback textures.
 Normal decoding does not require a separate binding or bind group.
 
@@ -231,20 +231,25 @@ TAA restart at phase 0. A cut keeps phase 0 pending until the next successful su
 Committed views then cycle 1–64. Halton uses `phase % 8 + 1` so it retains
 the original eight offsets; the full phase rotates both CSM and local shadow kernels. Views without TAA use SceneColor directly.
 
-Material residency selects a biased sampler variant only for eligible views. The bias is clamped
-to the device limit and affects only mipmapped 2D material textures. A normal TAA view can share
-a frame with an unbiased capture or diagnostic view; shadow caster draws and non-material
-samplers remain unbiased. The zero-bias binding stays reusable, and obsolete biased bindings
-and samplers retire after the last GPU submission. CAS reuses a uniform buffer and bind group
+Each draw selects a sampler bank while retaining the same material row. Bias is clamped to the
+device limit and affects only eligible mipmapped 2D material textures. A TAA viewport and a
+reflection capture in the same frame can select bank 1 and bank 0 respectively. Shadow casters
+select bank 0. Changing bias does not upload rows or duplicate texture views; overwritten sampler
+references retire with the table versions that use them. CAS reuses a uniform buffer and bind group
 per output and frame slot; disabling it or removing the output retires those slots.
 
 A sudden disocclusion can soften briefly. Fast camera motion can leave mild lag on translucent
 surfaces that do not write depth or velocity. CAS increases local contrast without correcting
 those reprojection cases.
 
-The full Forward variant uses 28 fragment sampled images and 28 samplers; the shared D3D12 root
-tables keep it at 25 DWORD. Local reflection admission checks the descriptor counts of the selected
-fragment layout, including arrays and shadow bindings.
+The heaviest color variant uses 23 ordinary fragment combined image samplers (22 without a Lightmap),
+plus the indexed `SceneResources` group. D3D12 root tables remain 25 DWORD. Ordinary and indexed
+descriptor limits are checked separately. Opaque, MASK and BLEND share the same 28 fragment variants;
+the color pass binds group 1 once per layout and active table version, and changes material per draw
+by setting the selector stream offset. BLEND remains sorted far-to-near.
+
+Extraction classifies one culling grain on the caller instead of queueing a job and immediately
+waiting for it. Larger candidate sets keep the same parallel classification and sort.
 
 An editor composited view with an unassigned HDRI slot draws no sky and uses no global IBL;
 it still extracts the authored exposure, AO, bloom and fog. If several Environments are active,
@@ -319,7 +324,7 @@ cap opacity once. Representable in-scattering survives half-precision rounding o
 to 1 unless the opacity cap is zero. In this mode the AP compute pass writes one
 256×256 atlas (radiance over optical depth); transparent variants sample it in Frame[7] and the
 3D fog image in Frame[8]. Orthographic views keep analytic fog. The maximum Forward layout
-remains 28 sampled-image/sampler pairs and 25 D3D12 root DWORDs.
+uses 23 ordinary combined bindings plus `SceneResources`, with 25 D3D12 root DWORDs.
 
 Diagnostic shading modes, wireframe, and lighting captures bypass camera media. Fog,
 aerial perspective and per-light volumetric scattering do not participate in any offline
@@ -469,7 +474,7 @@ use the same DLM0 v2 layout and Forward bindings.
 
 ## Indirect lighting query and views
 
-GLSL/HLSL share `shaders/src/common/indirect_lighting.inc`. The query selects diffuse E from the
+Forward shares `shaders/src/common/indirect_lighting.inc` across its HLSL variants. The query selects diffuse E from the
 valid volume containing the shading point, otherwise from global irradiance. Coverage expresses
 availability, not RGB brightness: valid black E replaces constant ambient. With neither volume nor
 global diffuse, the existing constant ambient fallback remains. GI capture returns zero indirect
@@ -591,7 +596,8 @@ Lit views with Ready probes lazily use the `local_reflections` shader/layout pro
 shadowed/indirect_debug combinations). The original Environment group gains eight individually
 named cube bindings 5–12; binding 0 extends the existing UBO to 400 bytes. Frame is 256 bytes,
 including the 64-byte clustered suffix; model push remains 64 bytes, and no bind group is added.
-The shadowed local profile requires 27 fragment samplers/images, or 28 with a Lightmap.
+The shadowed local profile requires 22 ordinary fragment combined bindings, or 23 with a Lightmap.
+Both use the same indexed material group.
 Root-signature admission retains the RHI's 64-DWORD limit. Actual Vulkan limits and D3D12 binding tier populate the
 RHI limits; profile admission runs only when local reflections are enabled. No-probe/NotBaked Lit
 views use the global-lighting variants. Wireframe uses a Frame[0]-only layout and bind group and
@@ -745,7 +751,7 @@ Point/Spot 用 16 tap Vogel PCF；Rectangle 先用 16 tap 搜寻遮挡，再按�
 | `forward_frame_uniforms.h`, `frame/forward_frame_uniforms.cpp` | `FrameUniforms` GPU ABI (192-byte base with a 64-byte clustered suffix) and `BuildFrameUniforms`. |
 | `forward_frame_target_manager.h`, `frame/forward_frame_target_manager.cpp` | Scene/viewport target declaration, persistent ViewportColor (`OutputTexture`), and this-graph SceneColor/SceneDepth/display bindings. Does not own Tonemap bytecode or Tonemap GPU state. |
 | `forward_material_support.h`, `geometry/forward_material_support.cpp` | Forward StandardPBR support policy: schema plus supported model, alpha mode, and single-/double-sided. Called before GPU cache lookup on the prepare path. |
-| `forward_material_bindings.h`, `geometry/forward_material_bindings.cpp` | Unique owner of shared frame and material bind-group layouts, the frame UBO, and StandardPBR texture/material resolve used by geometry prepare. Geometry and sky borrow layouts/values only. |
+| `forward_material_bindings.h`, `geometry/forward_material_bindings.cpp` | Owns frame, shadow and wireframe bindings; resolves StandardPBR texture views and material rows for geometry prepare. GPU Runtime owns the physical indexed group; residency owns rows and shared slots. |
 | `forward_geometry_pass.h`, `geometry/forward_geometry_pass.cpp` | Indexed geometry: draw lists, shared DrawIndexed recording, Lit opaque/alpha-test/transparent PSOs and optional Wireframe PSO/layout, and prepared geometry records consumed by the object mask. Does not own camera, world, output, or tonemap. |
 | `indexed_object_mask_pass.h`, `geometry/indexed_object_mask_pass.cpp` | Geometry-owned ObjectMask: draws selected Opaque StaticMesh into this-graph D32 selection depth and UNORM class. Empty request or no supported objects declare no GPU work. Overlay composite consumes the typed bindings. |
 | `geometry/forward_lightmap_binding.h/.cpp`; `forward_shader_layout.h`, `geometry/forward_shader_layout.cpp` | Lightmap stream binding and Forward shader layout helpers. |
@@ -802,7 +808,7 @@ while the primary is temporarily unavailable, and its scene views still build no
 and format; an auxiliary image must never substitute for it.
 
 StaticPBR 顶点读取 UV0/UV1 和线性 COLOR_0；五个材质槽分别选择 UV 集再应用 SRT，
-224 字节 Material UBO 的每槽首个 UV row.w 保存 UV1 选择（0/1），布局大小不变。
+272 B 材质行的每槽首个 UV row.w 保存 UV1 选择（0/1）。片元先求 UV0/UV1 导数，再将各槽 UV 与梯度交给显式 `SampleGrad`。
 颜色乘入 baseColor，包括 alpha；缺失颜色默认为白色。
 透明队列的深度来自每个 submesh 局部 AABB 中心，经 worldFromLocal 和 viewMatrix 变换，
 按 view z 从远到近；同深度保留既有确定性 tie-break。不透明排序不变，不执行逐三角形排序或 OIT。

@@ -13,6 +13,7 @@ set(duct_forward_test_sources
     bake/test_forward_reflection_capture.cpp
     bake/test_forward_irradiance_isolation.cpp
     bake/test_forward_ray_lightmaps.cpp
+    bake/test_forward_material_color.cpp
     bake/test_forward_irradiance_publication.cpp
     bake/test_forward_sponza_lighting.cpp
     bake/test_forward_reflection_bake.cpp

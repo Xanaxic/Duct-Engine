@@ -49,6 +49,9 @@ ToRuntimeDiagnostics(const render_pipeline_forward::PipelineFrameDiagnostics& di
         .preparedGeometryCount = diagnostics.preparedGeometryCount,
         .objectMask = diagnostics.objectMask,
         .residency = diagnostics.residency,
+        .materialBindings = diagnostics.materialBindings,
+        .submittedColorMaterials = diagnostics.submittedColorMaterials,
+        .canceledColorMaterials = diagnostics.canceledColorMaterials,
     };
 }
 

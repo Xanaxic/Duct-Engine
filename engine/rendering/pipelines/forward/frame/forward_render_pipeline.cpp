@@ -330,8 +330,7 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
     auto geometry = GeometryPass::Create(
         rhiDevice, sceneVertPackage.Unwrap(), sceneFragPackage.Unwrap(),
         instance->materialBindings_->FrameLayout(),
-        instance->materialBindings_->WireframeFrameLayout(),
-        instance->materialBindings_->MaterialLayout(), instance->environment_->Layout(),
+        instance->materialBindings_->WireframeFrameLayout(), instance->environment_->Layout(),
         instance->targetConfig_.sceneColorFormat, instance->targetConfig_.sceneDepthFormat,
         sceneLayout.pushConstants, *instance->localShaderLibrary_, instance->indexedMaterialLayout_,
         desc.device.gpuRuntime->IndexedSelectorBuffer());
@@ -386,8 +385,7 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
     }
 
     instance->residency_ = std::make_unique<render_residency::Manager>(
-        rhiDevice, *desc.device.gpuRuntime, instance->materialBindings_->MaterialLayout(),
-        instance->environment_->Layout());
+        rhiDevice, *desc.device.gpuRuntime, instance->environment_->Layout());
 
     log::Write(log::Level::Info, kLogCategory, "Forward render pipeline created (%ux%u)",
                targetInfo.width, targetInfo.height);
@@ -566,9 +564,10 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
     auto build = Result<void>::Ok();
     indexedMaterialRecords_ = frame_graph::kInvalidResourceHandle;
     const auto usesMaterial = [](const auto* view) {
-        return !view->draws.alphaTest.empty() ||
-               std::ranges::any_of(view->draws.shadowCasters,
-                                   [](const auto& draw) { return draw.indexedMaterial.IsValid(); });
+        return (std::holds_alternative<ViewLitShading>(view->settings.shading) &&
+                (!view->draws.opaque.empty() || !view->draws.alphaTest.empty() ||
+                 !view->draws.transparent.empty())) ||
+               std::ranges::any_of(view->draws.shadowCasters, &DrawCommand::alphaMasked);
     };
     if (std::ranges::any_of(activeViews_, usesMaterial)) {
         if (!frameResource_)
@@ -691,6 +690,19 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
         return endFrame;
     }
     activeFrameSerial_.reset();
+    auto& color = context.submitted ? frameDiagnostics_.submittedColorMaterials
+                                    : frameDiagnostics_.canceledColorMaterials;
+    color.serial = context.serial;
+    color.views.clear();
+    for (const auto* view : activeViews_) {
+        if (view->draws.opaqueColor.colorDraws != 0)
+            color.views.push_back({view->settings.outputId,
+                                   render::MaterialColorPass::OpaqueAndMask,
+                                   view->draws.opaqueColor});
+        if (view->draws.transparentColor.colorDraws != 0)
+            color.views.push_back({view->settings.outputId, render::MaterialColorPass::Transparent,
+                                   view->draws.transparentColor});
+    }
     const auto temporalToken =
         context.submitted
             ? rhi::GpuRetirementToken{.progress = device_.rhiDevice->GetLastSubmittedGpuProgress()}
@@ -869,6 +881,7 @@ auto PipelineInstance::GetFrameDiagnostics() const noexcept -> PipelineFrameDiag
         // Owner-thread read of the residency manager's cached counters. The
         // caller receives a value copy and no reference to residency state.
         diagnostics.residency = residency_->Metrics();
+        diagnostics.materialBindings = residency_->MaterialBindings();
     }
     return diagnostics;
 }

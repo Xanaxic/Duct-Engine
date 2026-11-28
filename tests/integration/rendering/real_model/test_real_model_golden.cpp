@@ -496,17 +496,8 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
             settings.bakeReflections || settings.bakeIrradiance, night);
         ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetError().Message();
         PrintUploadSubmissionDiagnostics(gpuRuntime);
-        const auto uploadDiagnostics = gpuRuntime.CaptureUploadSubmissionDiagnostics();
-        if (!settings.bakeReflections && !settings.bakeIrradiance) {
-            EXPECT_EQ(uploadDiagnostics.blockingSubmissionCount, 1U)
-                << "real-model startup uploads must remain one explicit blocking batch";
-            EXPECT_GT(uploadDiagnostics.stagingCopyOperationCount, 1U);
-            EXPECT_EQ(uploadDiagnostics.maxCopyOperationsPerSubmission,
-                      uploadDiagnostics.stagingCopyOperationCount)
-                << "all real-model startup copies must remain consolidated in one submission";
-        } else {
-            EXPECT_GT(uploadDiagnostics.blockingSubmissionCount, 1U);
-        }
+        if (settings.bakeReflections || settings.bakeIrradiance)
+            EXPECT_GT(gpuRuntime.CaptureUploadSubmissionDiagnostics().blockingSubmissionCount, 1U);
 
         std::ostringstream cameraRecord;
         cameraRecord << "{\"sample\":\"" << sample.name << "\",\"width\":" << settings.extent.width

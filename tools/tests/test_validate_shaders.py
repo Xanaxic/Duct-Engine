@@ -212,7 +212,7 @@ def test_dxil_container_rejects_part_offset_inside_header():
     assert any("overlaps the header" in issue for issue in issues)
 
 
-def test_manifest_requires_standard_pbr_material_sampler_slots(tmp_path):
+def test_manifest_rejects_per_material_slots_in_forward_color(tmp_path):
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])
     fixture_path(tmp_path, "compiled/scene.frag.spv").write_bytes(spirv)
@@ -236,8 +236,8 @@ def test_manifest_requires_standard_pbr_material_sampler_slots(tmp_path):
     issues = []
     validator.ValidateShaderPackageManifest(tmp_path, issues)
 
-    assert len(issues) == 1
-    assert "missing required Material sampled slot 4" in issues[0]
+    assert sum("must not declare Material" in issue for issue in issues) == 4
+    assert any("requires indexed_material_table" in issue for issue in issues)
 
 
 def test_compute_manifest_uses_hlsl_and_rejects_resource_name_drift(tmp_path):
@@ -515,6 +515,10 @@ def test_indexed_dxil_requires_nonuniform_handles_for_both_reflected_ranges():
 ; } $Element; ; Offset: 0 Size: 272
 """
     assert validator.ValidateIndexedMaterialDxil(dxil) == []
+    # A correct access does not hide a later access to the same range with a missing flag.
+    mixed = dxil + "%t2 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 0, i32 1, i32 %ti, i1 false)\n"
+    assert validator.ValidateIndexedMaterialDxil(mixed) == [
+        "MaterialTextures must be loaded through a nonuniform DXIL handle"]
     assert validator.ValidateIndexedMaterialDxil(dxil.replace("%si, i1 true", "%si, i1 false")) == [
         "MaterialSamplers must be loaded through a nonuniform DXIL handle"]
     assert validator.ValidateIndexedMaterialDxil(dxil.replace("t1,space1", "t1,space0")) == [

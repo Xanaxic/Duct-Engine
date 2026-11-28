@@ -1,12 +1,12 @@
 #ifdef DUCT_DEPTH_NORMAL_MASK
-#define DUCT_INDEXED_DEPTH_NORMAL
+#define DUCT_MATERIAL_SELECTOR
 #endif
 #include "../shared/scene_vertex_output.hlsli"
 #define DUCT_VIEW_NORMAL_HLSL
 #include "../shared/scene_view_normal.inc"
 
 #ifdef DUCT_DEPTH_NORMAL_MASK
-#include "../shared/scene_indexed_material_coverage.hlsli"
+#include "../shared/scene_material.hlsli"
 #endif
 
 #ifdef __spirv__

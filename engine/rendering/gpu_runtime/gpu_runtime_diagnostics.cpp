@@ -2,6 +2,19 @@
 
 namespace duct::gpu_runtime {
 
+auto Runtime::CountNamedBindings(std::string_view bufferName,
+                                 std::string_view bindGroupName) const noexcept
+    -> std::pair<std::size_t, std::size_t> {
+    assert(state_ && state_->device != nullptr);
+    std::lock_guard lock(state_->mutex);
+    const auto buffers = std::ranges::count_if(
+        state_->buffers, [&](const auto& buffer) { return buffer.debugName == bufferName; });
+    const auto groups = std::ranges::count_if(state_->bindGroups, [&](const auto& group) {
+        return group.debugName && group.debugName == bindGroupName;
+    });
+    return {static_cast<std::size_t>(buffers), static_cast<std::size_t>(groups)};
+}
+
 auto Runtime::CaptureLedgerSnapshot() const -> LedgerSnapshot {
     assert(state_ && state_->device != nullptr);
     std::lock_guard lock(state_->mutex);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/rendering/render_core/material_color_metrics.h"
 #include "engine/rendering/render_core/render_pipeline.h"
 #include "engine/rendering/render_core/residency_metrics.h"
 
@@ -236,9 +237,6 @@ struct MaterialRecord {
     TextureHandle metallicRoughnessTexture{};
     TextureHandle emissiveTexture{};
     TextureHandle occlusionTexture{};
-    std::array<rhi::SamplerHandle, 5> samplers{};
-    rhi::BufferHandle materialUBO{};
-    rhi::BindGroupHandle bindGroup{};
     math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
     math::float3 emissiveFactor{0.0f, 0.0f, 0.0f};
     float normalScale = 1.0f;
@@ -249,6 +247,7 @@ struct MaterialRecord {
     bool doubleSided = false;
     std::size_t residentByteSize = 0;
     gpu_runtime::MaterialRowHandle indexedRow{};
+    std::array<gpu_runtime::BindlessSlotHandle, 5> indexedSamplers{};
 };
 
 #if defined(_MSC_VER)
@@ -326,7 +325,6 @@ enum class DestroyKind : std::uint8_t {
 class Manager {
   public:
     Manager(rhi::Device& device, gpu_runtime::Runtime& gpuRuntime,
-            rhi::BindGroupLayoutHandle materialBindGroupLayout,
             rhi::BindGroupLayoutHandle environmentBindGroupLayout);
     ~Manager();
 
@@ -364,9 +362,9 @@ class Manager {
                         const TextureRecord& albedoTexture, const TextureRecord& normalTexture,
                         const TextureRecord& metallicRoughnessTexture,
                         const TextureRecord& emissiveTexture, const TextureRecord& occlusionTexture,
-                        UploadTransaction* transaction = nullptr, bool useMipBias = false)
+                        UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const MaterialRecord>>;
-    // Call before preparing frame materials. Non-TAA views still use the zero-bias records.
+    // Updates the biased sampler bank without changing resident material rows.
     [[nodiscard]] auto SetMaterialTextureMipLodBias(float bias) -> Result<void>;
     [[nodiscard]] auto CreateExplicitMaterialEntry(
         std::string_view policyKey, const resource::MaterialResource& material,
@@ -419,6 +417,7 @@ class Manager {
     void Shutdown() noexcept;
 
     [[nodiscard]] auto Metrics() const noexcept -> const render::ResidencyMetrics&;
+    [[nodiscard]] auto MaterialBindings() const noexcept -> render::MaterialBindingCounts;
     // Owner-thread, frame-boundary release of records whose CPU resources were unloaded.
     // Compares Registry::GetUnloadedCount() and skips the scan when nothing was unloaded.
     [[nodiscard]] auto ReleaseUnloadedResources(const resource::Registry& resources)
@@ -466,7 +465,6 @@ class Manager {
         TextureHandle metallicRoughnessTexture{};
         TextureHandle emissiveTexture{};
         TextureHandle occlusionTexture{};
-        float mipLodBias = 0.F;
         bool operator==(const MaterialKey&) const = default;
     };
 
@@ -474,41 +472,25 @@ class Manager {
         std::size_t operator()(const MaterialKey& key) const noexcept;
     };
 
-    struct IndexedMaterialRecord {
-        State state = State::Resident;
-        std::uint64_t lastUseFrame = 0;
-        gpu_runtime::MaterialRowHandle row{};
-        std::array<gpu_runtime::BindlessSlotHandle, 5> samplers{};
-        std::size_t residentByteSize = 0;
-    };
     struct IndexedSampler {
         rhi::SamplerDesc baseDesc{};
         rhi::SamplerHandle base{}, biased{};
         gpu_runtime::BindlessSlotHandle slot{};
         std::uint32_t references = 0;
     };
-    [[nodiscard]] auto EnsureIndexedMaterial(const MaterialKey& key,
-                                             const resource::MaterialResource& material,
-                                             const std::array<const TextureRecord*, 5>& textures,
-                                             UploadTransaction* transaction)
-        -> Result<gpu_runtime::MaterialRowHandle>;
+    [[nodiscard]] auto
+    CreateIndexedMaterialRecord(const resource::MaterialResource& material,
+                                const std::array<const TextureRecord*, 5>& textures)
+        -> Result<MaterialRecord>;
     [[nodiscard]] auto AcquireIndexedSampler(rhi::SamplerDesc baseDesc)
         -> Result<gpu_runtime::BindlessSlotHandle>;
     [[nodiscard]] auto RefreshIndexedSamplerBias(float bias) -> Result<void>;
-    void DestroyIndexedMaterial(IndexedMaterialRecord& record) noexcept;
     void ReleaseIndexedTexture(TextureHandle handle) noexcept;
 
     [[nodiscard]] auto CreateTextureRecord(resource::Handle<resource::TextureResource> handle,
                                            const resource::TextureResource& texture,
                                            std::string_view debugName, TexturePolicy policy,
                                            UploadTransaction* transaction) -> Result<TextureRecord>;
-    [[nodiscard]] auto CreateMaterialRecord(const resource::MaterialResource& material,
-                                            const TextureRecord& albedoTexture,
-                                            const TextureRecord& normalTexture,
-                                            const TextureRecord& metallicRoughnessTexture,
-                                            const TextureRecord& emissiveTexture,
-                                            const TextureRecord& occlusionTexture,
-                                            float mipLodBias = 0.F) -> Result<MaterialRecord>;
     [[nodiscard]] auto CreateEnvironmentRecord(const resource::EnvironmentResource& environment,
                                                const TextureRecord& brdfLut, EnvironmentKey handle,
                                                UploadTransaction* transaction)
@@ -524,8 +506,6 @@ class Manager {
     void DestroyMeshRecord(MeshRecord& record) noexcept;
     void DestroyTextureRecord(TextureRecord& record) noexcept;
     void DestroyMaterialRecord(MaterialRecord& record) noexcept;
-    [[nodiscard]] auto RetireMaterialRecord(MaterialRecord& record, rhi::GpuRetirementToken token)
-        -> Result<void>;
     void DestroyEnvironmentRecord(EnvironmentRecord& record) noexcept;
     void DestroyReflectionProbeRecord(ReflectionProbeRecord& record) noexcept;
     void DestroyIrradianceVolumeRecord(IrradianceVolumeRecord& record) noexcept;
@@ -538,7 +518,6 @@ class Manager {
 
     rhi::Device* device_ = nullptr;
     gpu_runtime::Runtime* gpuRuntime_ = nullptr;
-    rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
     rhi::BindGroupLayoutHandle environmentBindGroupLayout_{};
     std::uint32_t nextTextureHandleIndex_ = 1;
     std::uint64_t frameIndex_ = 0;
@@ -556,7 +535,6 @@ class Manager {
     std::unordered_map<TextureKey, TextureRecord, TextureKeyHash> textures_;
     std::unordered_map<std::string, TextureRecord> explicitTextures_;
     std::unordered_map<MaterialKey, MaterialRecord, MaterialKeyHash> materials_;
-    std::unordered_map<MaterialKey, IndexedMaterialRecord, MaterialKeyHash> indexedMaterials_;
     std::unordered_map<std::uint64_t, gpu_runtime::BindlessSlotHandle> indexedTextures_;
     std::vector<IndexedSampler> indexedSamplers_;
     std::unordered_map<std::string, MaterialRecord> explicitMaterials_;

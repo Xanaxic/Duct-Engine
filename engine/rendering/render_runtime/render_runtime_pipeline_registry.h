@@ -9,6 +9,7 @@
 #include "engine/core/identity/asset_id.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/render_core/frame_context.h"
+#include "engine/rendering/render_core/material_color_metrics.h"
 #include "engine/rendering/render_core/object_mask.h"
 #include "engine/rendering/render_core/render_output_content.h"
 #include "engine/rendering/render_core/render_output_texture.h"
@@ -118,6 +119,9 @@ struct FrameDiagnostics {
     std::size_t preparedGeometryCount = 0;
     render::ObjectMaskFrameDiagnostics objectMask{};
     render::ResidencyMetrics residency{};
+    render::MaterialBindingCounts materialBindings;
+    render::MaterialColorFrame submittedColorMaterials;
+    render::MaterialColorFrame canceledColorMaterials;
 };
 
 class PipelineControls {

@@ -177,21 +177,10 @@ auto ResolveItemMaterial(resource::AssetRegistry& assets, resource::Registry& re
                          render_residency::Manager& residency,
                          PipelineFrameDiagnostics& diagnostics,
                          const scene_renderer::RenderItem& item,
+                         const resource::MaterialResource& material,
                          const MaterialTextureFallbacks& fallbacks,
-                         render_residency::UploadTransaction* upload, bool useMipBias)
+                         render_residency::UploadTransaction* upload)
     -> Result<const render_residency::MaterialRecord*> {
-    if (item.resolvedMaterial.IsNull()) {
-        return Result<const render_residency::MaterialRecord*>::Err(
-            ErrorCode::InvalidData, "Forward RenderItem is missing resolvedMaterial",
-            duct::ErrorSubsystem::Rendering);
-    }
-
-    auto materialResult = resources.Get<resource::MaterialResource>(item.resolvedMaterial);
-    if (materialResult.IsErr()) {
-        return duct::PropagateError(std::move(materialResult).TakeError(),
-                                    "Forward material lookup failed for RenderItem");
-    }
-    const auto& material = materialResult.Unwrap().get();
     auto materialValidation = ValidateStandardPBRMaterial(material);
     if (materialValidation.IsErr()) {
         return duct::PropagateError(std::move(materialValidation).TakeError(),
@@ -236,7 +225,7 @@ auto ResolveItemMaterial(resource::AssetRegistry& assets, resource::Registry& re
 
     auto uploadResult = residency.GetOrUploadMaterial(
         item.resolvedMaterial, material, *albedo.Unwrap(), *normal.Unwrap(),
-        *metallicRoughness.Unwrap(), *emissive.Unwrap(), *occlusion.Unwrap(), upload, useMipBias);
+        *metallicRoughness.Unwrap(), *emissive.Unwrap(), *occlusion.Unwrap(), upload);
     if (uploadResult.IsErr()) {
         return duct::PropagateError(std::move(uploadResult).TakeError(),
                                     "Forward material upload failed");
@@ -277,18 +266,6 @@ auto MaterialBindings::Create(rhi::Device& device, gpu_runtime::Runtime& gpuRunt
         if (wireframeLayout.IsErr())
             return failError(std::move(wireframeLayout).TakeError());
         bindings->wireframeFrameLayout_ = wireframeLayout.Unwrap();
-    }
-    {
-        auto groupResult = FindLayoutGroup(sceneLayout, "Material");
-        if (groupResult.IsErr()) {
-            return failError(std::move(groupResult).TakeError());
-        }
-        auto layoutResult =
-            CreateBindGroupLayout(device, *groupResult.Unwrap(), "scene_material_layout");
-        if (layoutResult.IsErr()) {
-            return failError(std::move(layoutResult).TakeError());
-        }
-        bindings->materialBindGroupLayout_ = layoutResult.Unwrap();
     }
 
     rhi::SamplerDesc sampler;
@@ -363,13 +340,8 @@ void MaterialBindings::Destroy() noexcept {
             device_->DestroyBindGroupLayout(frameBindGroupLayout_);
             frameBindGroupLayout_.Reset();
         }
-        if (materialBindGroupLayout_.IsValid()) {
-            device_->DestroyBindGroupLayout(materialBindGroupLayout_);
-            materialBindGroupLayout_.Reset();
-        }
     } else {
         frameBindGroupLayout_.Reset();
-        materialBindGroupLayout_.Reset();
     }
     device_ = nullptr;
     gpuRuntime_ = nullptr;

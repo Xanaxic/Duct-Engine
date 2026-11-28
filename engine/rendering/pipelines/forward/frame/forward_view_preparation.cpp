@@ -114,15 +114,15 @@ auto PipelineInstance::EnsureGeometry(bool localReflections, bool clustered, boo
     }
     if (localReflections)
         DUCT_TRY(environment_->EnsureLocalLayout(layout));
-    DUCT_TRY_ASSIGN(
-        geometry,
-        GeometryPass::Create(
-            *device_.rhiDevice, vertex, fragment, frameLayout,
-            materialBindings_->WireframeFrameLayout(), materialBindings_->MaterialLayout(),
-            localReflections ? environment_->LocalLayout() : environment_->Layout(),
-            targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat, layout.pushConstants,
-            *localShaderLibrary_, indexedMaterialLayout_,
-            device_.gpuRuntime->IndexedSelectorBuffer(), localReflections, clustered, lightmapped));
+    DUCT_TRY_ASSIGN(geometry,
+                    GeometryPass::Create(
+                        *device_.rhiDevice, vertex, fragment, frameLayout,
+                        materialBindings_->WireframeFrameLayout(),
+                        localReflections ? environment_->LocalLayout() : environment_->Layout(),
+                        targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat,
+                        layout.pushConstants, *localShaderLibrary_, indexedMaterialLayout_,
+                        device_.gpuRuntime->IndexedSelectorBuffer(), localReflections, clustered,
+                        lightmapped));
     return Result<GeometryPass*>::Ok(geometry.get());
 }
 
@@ -658,7 +658,8 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             prepareCasters ? frame.visibility.items.GetShadowCasterItems()
                            : std::span<const scene_renderer::RenderItem>{},
             view.shadowsEnabled, settings.indirectLightingView, &probes,
-            view.settings.enableDepthNormalPrepass, view.taa, view.fogGrid.has_value());
+            view.settings.enableDepthNormalPrepass, view.taa, view.fogGrid.has_value(),
+            std::holds_alternative<ViewLitShading>(view.settings.shading));
         if (geometry.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
@@ -803,8 +804,6 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             frameDiagnostics_.localShadows.push_back({id, world->plan.stats});
     auto submitted = residency_->SubmitUploadTransaction(upload);
     const auto& metrics = residency_->Metrics();
-    frameDiagnostics_.materialEntryCount = metrics.current.materialCount;
-    frameDiagnostics_.materialBindGroupCount = metrics.current.materialCount;
     frameDiagnostics_.materialResidentBytes =
         static_cast<std::size_t>(metrics.current.materialBytes);
     if (submitted.IsErr()) {

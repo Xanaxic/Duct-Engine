@@ -59,12 +59,11 @@ struct MaterialTextureFallbacks {
                                                      render_residency::UploadTransaction* upload)
     -> Result<MaterialTextureFallbacks>;
 
-[[nodiscard]] auto
-ResolveItemMaterial(resource::AssetRegistry& assets, resource::Registry& resources,
-                    render_residency::Manager& residency, PipelineFrameDiagnostics& diagnostics,
-                    const scene_renderer::RenderItem& item,
-                    const MaterialTextureFallbacks& fallbacks,
-                    render_residency::UploadTransaction* upload, bool useMipBias = false)
+[[nodiscard]] auto ResolveItemMaterial(
+    resource::AssetRegistry& assets, resource::Registry& resources,
+    render_residency::Manager& residency, PipelineFrameDiagnostics& diagnostics,
+    const scene_renderer::RenderItem& item, const resource::MaterialResource& material,
+    const MaterialTextureFallbacks& fallbacks, render_residency::UploadTransaction* upload)
     -> Result<const render_residency::MaterialRecord*>;
 
 class MaterialBindings final {
@@ -85,9 +84,6 @@ class MaterialBindings final {
     }
     [[nodiscard]] auto WireframeFrameLayout() const noexcept -> rhi::BindGroupLayoutHandle {
         return wireframeFrameLayout_;
-    }
-    [[nodiscard]] auto MaterialLayout() const noexcept -> rhi::BindGroupLayoutHandle {
-        return materialBindGroupLayout_;
     }
     [[nodiscard]] auto
     BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
@@ -140,7 +136,6 @@ class MaterialBindings final {
     rhi::BindGroupLayoutHandle lightmappedFrameLayout_{};
     rhi::BufferHandle emptyLocalLightTable_{};
     rhi::BindGroupLayoutHandle wireframeFrameLayout_{};
-    rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
     rhi::SamplerHandle atlasSampler_{};
     rhi::SamplerHandle viewNormalSampler_{};
     struct FrameBinding {

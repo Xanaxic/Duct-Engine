@@ -2,7 +2,7 @@
 #include "scene_motion.hlsli"
 
 #ifdef DUCT_ALPHA_TEST
-#include "../shared/scene_indexed_material_coverage.hlsli"
+#include "../shared/scene_material.hlsli"
 #endif
 
 float2 main(MotionVertex input) : SV_Target0 {

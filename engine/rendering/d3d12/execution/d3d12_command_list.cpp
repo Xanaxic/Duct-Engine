@@ -1503,7 +1503,8 @@ auto Device::Impl::CommandList::SetPipeline(PipelineHandle pipeline) -> Result<v
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    commandList_.SetGraphicsRootSignature(layoutRecord.rootSignature.Native());
+    if (boundPipelineLayout_ != pipelineRecord.pipelineLayout)
+        commandList_.SetGraphicsRootSignature(layoutRecord.rootSignature.Native());
     commandList_.SetPipelineState(pipelineRecord.pipeline.Native());
     commandList_.IASetPrimitiveTopology(topology);
     TrackGraphicsPipelineUse(pipeline);

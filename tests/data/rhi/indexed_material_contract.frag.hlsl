@@ -1,4 +1,4 @@
-#include "../../../shaders/src/scene_renderer/shared/scene_indexed_material_coverage.hlsli"
+#include "../../../shaders/src/scene_renderer/shared/scene_material.hlsli"
 
 struct Input {
     float4 position : SV_Position;

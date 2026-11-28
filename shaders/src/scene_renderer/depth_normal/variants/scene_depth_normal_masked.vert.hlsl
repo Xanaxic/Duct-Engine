@@ -1,2 +1,2 @@
-#define DUCT_INDEXED_DEPTH_NORMAL
-#include "../../forward/scene.vert.hlsl"
+#define DUCT_MATERIAL_SELECTOR
+#include "../../forward/scene_vertex.hlsli"

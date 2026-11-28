@@ -694,7 +694,8 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
     namespace shader = duct::shader;
     const auto library = shader::Library::LoadFromPackageRoot(DUCT_TEST_SHADER_PACKAGES);
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
-    constexpr std::array<std::string_view, 4> names{"Frame", "Material", "Environment", "Shadow"};
+    constexpr std::array<std::string_view, 4> names{"Frame", "SceneResources", "Environment",
+                                                    "Shadow"};
     const auto baseline = library.Unwrap().FindVariantStage(
         {.shader = {"scene_renderer.forward"}, .variant = "standard_pbr", .entryPoint = {"main"}},
         shader::Stage::Vertex, duct::rhi::Backend::D3D12);
@@ -712,18 +713,24 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
             pkg.bytecode.format != ShaderBytecodeFormat::Dxil)
             continue;
         SCOPED_TRACE(pkg.variant);
+        EXPECT_TRUE(shader::HasSceneResourcesAbi(pkg.reflection.resources));
         ++checked;
         std::array<std::vector<BindGroupLayoutEntry>, names.size()> entries;
         for (const auto& res : pkg.reflection.resources) {
             const auto it = std::ranges::find(names, res.group.value);
             ASSERT_NE(it, names.end());
-            entries[it - names.begin()].push_back(
-                {.binding = res.slot, .type = res.type, .stages = res.stages, .count = res.count});
+            entries[it - names.begin()].push_back({.binding = res.slot,
+                                                   .type = res.type,
+                                                   .stages = res.stages,
+                                                   .count = res.count,
+                                                   .sampledView = res.sampledView});
         }
         std::vector<BindGroupLayoutDesc> groups;
-        for (const auto& group : entries) {
-            if (!group.empty())
-                groups.push_back({.bindings = group});
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            if (!entries[i].empty())
+                groups.push_back({.bindings = entries[i],
+                                  .mode = i == 1 ? duct::rhi::DescriptorLayoutMode::Indexed
+                                                 : duct::rhi::DescriptorLayoutMode::Conventional});
         }
         const auto plan = BuildRootSignaturePlan(
             {.bindGroupLayouts = groups, .pushConstantRanges = std::span{pushes}.first(1)});
@@ -784,7 +791,7 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
                 if (entry.type == BindingType::CombinedImageSampler &&
                     HasAnyFlag(entry.stages, ShaderStageMask::Fragment))
                     combined += entry.count;
-        EXPECT_EQ(combined, 28U);
+        EXPECT_EQ(combined, 23U);
         if (froxel)
             continue;
         const auto frameUbo = std::ranges::find(entries[0], 0U, &BindGroupLayoutEntry::binding);
@@ -817,7 +824,7 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
                 EXPECT_EQ(prepass.Unwrap().rootDwordCost, 35U) << variant;
         }
     }
-    EXPECT_GT(checked, 1U);
+    EXPECT_EQ(checked, 28U);
     EXPECT_EQ(worstVariants, 2U);
     EXPECT_EQ(froxelVariants, 12U);
 }

@@ -4,12 +4,14 @@ Forward scene shaders with alpha-aware PBR, vertex attributes, skybox and IBL su
 
 ## Source Files
 
-- `forward/scene.vert.glsl` -- Vertex shader: reads `SceneFrameUniforms` (set=0), reads push constant `model` matrix, computes world position, transforms normals/tangents for normal mapping, and forwards PBR inputs to the fragment shader.
-- `forward/scene.frag.glsl` -- Fragment shader: reads the full material UBO, material samplers, and environment set=2 data; evaluates Cook-Torrance GGX direct lighting plus active-environment irradiance/prefilter/BRDF LUT contribution.
+- `forward/scene.vert.hlsl` and `forward/scene_vertex.hlsli` -- Four color vertex entrypoints share the
+  model/affine and clip-space path. Color adds a flat material selector; opaque depth-normal does not.
+- `forward/scene.frag.hlsl` -- Common PBR program for all 28 color variants. Loads one material row
+  from `SceneResources`, then samples its five texture slots and independent samplers.
 - `local_lighting/rect_light.inc` -- One-sided rectangular emitter using Heitz et al. (2016) LTC. It clips
   the solid angle to the surface horizon, then clips the transformed polygon to the LTC horizon.
   The two 64×64 tables share Environment binding 4 with the split-sum BRDF LUT, sampled at LOD 0.
-- `forward/variants/scene_shadowed.frag.glsl` / `forward/variants/scene_shadowed.frag.hlsl` -- Shadow-enabled scene variants.
+- `forward/variants/scene_shadowed.frag.hlsl` -- Shadow-enabled scene variants.
   `../common/csm_shadows.inc` reads raw cascade depth with one 2×2 gather per continuous tap.
   Each texel gets its own receiver-plane reference. Zero diameter uses one bilinear compare;
   positive diameter uses 16 weighted Vogel blocker taps and 16 PCSS filter taps. The penumbra
@@ -27,8 +29,9 @@ Forward scene shaders with alpha-aware PBR, vertex attributes, skybox and IBL su
   `../common/shadow_rotation.inc` shares viewport IGN/PCG rotation with CSM. TAA cycles through
   64 committed phases while projection jitter keeps its eight Halton offsets. Phase zero is
   static. Captures ignore temporal phase and hash quantized world (CSM) or light space (local).
-- `shadows/shadow_depth.vert.glsl` / `shadows/shadow_depth.vert.hlsl`, `shadows/shadow_depth_mask.frag.glsl` / `shadows/shadow_depth_mask.frag.hlsl` -- Depth-only opaque and alpha-mask caster shaders.
-- `shared/material_uniforms.glsli` / `shared/material_uniforms.hlsli` -- Shared 224-byte material declaration for scene shading and MASK depth; pass-specific texture declarations remain at each entry.
+- `shadows/shadow_depth.vert.hlsl` and `shadows/shadow_depth_mask.frag.hlsl` -- Depth-only opaque and alpha-mask caster shaders.
+- `shared/scene_material.hlsli` -- The 272 B material row, UV selection and gradients, and MASK
+  alpha test used by Forward color, motion, depth-normal, and both shadow families.
 - `sky/skybox.vert.glsl` -- Fullscreen triangle vertex shader: reconstructs world-space view directions from `inverseViewProjection`.
 - `sky/skybox.frag.glsl` -- Fragment shader: samples the active environment cubemap from set=2 binding 1.
 
@@ -41,7 +44,7 @@ Poly Haven's CC0 Kiara 1 Dawn HDRI. Resource provenance and regeneration command
 | Set | Stage | Binding 0 | Binding 1 | Binding 2 | Binding 3 | Binding 4 | Binding 5 | Purpose |
 |-----|-------|-----------|-----------|-----------|-----------|-----------|-----------|---------|
 | 0 | Vertex, Fragment | `SceneFrameUniforms { mat4 viewProjection; mat4 inverseViewProjection; vec4 cameraPosition; vec4 lightDirectionIntensity; vec4 lightColorAmbient; uvec4 environmentFlags; }` | - | - | - | - | - | Per-frame camera, light, and environment flags |
-| 1 | Fragment | `MaterialUniforms { vec4 baseColorFactor; vec4 emissiveAndNormalScale; vec4 metallicRoughnessPadding; vec4 alphaParams; vec4 textureUvRows[10]; }` | `sampler2D albedoTexture` | `sampler2D normalTexture` | `sampler2D metallicRoughnessTexture` | `sampler2D emissiveTexture` | `sampler2D occlusionTexture` | Per-material PBR data |
+| 1 | Fragment | `MaterialRecords` (272 B structured rows) | `MaterialTextures[4096]` | `MaterialSamplers[256]` | - | - | - | Indexed color and MASK material data |
 | 2 | Fragment | `EnvironmentUniforms { vec4 params; }` | `samplerCube environmentCubemap` | `samplerCube irradianceCubemap` | `samplerCube prefilterCubemap` | `sampler2D brdfLutTexture` | - | Per-active-environment skybox and IBL data |
 | 3 | Fragment (shadowed variants) | `ShadowUniforms` (368 bytes) | `sampler2D uShadowMaps[4]` | - | - | - | `uLocalShadowAtlas` | Nearest ClampToEdge, no comparison on either depth binding. Slot 6 binds read-only local face records. |
 | - | Vertex | push constant `ModelPushConstant { mat4 model; }` | - | - | - | - | - | Per-draw transform |
@@ -53,12 +56,12 @@ schema 3 defaults to 0.53°.
 
 ## Depth and view-normal variants
 
-The prepass uses the exact same invariant GLSL / precise HLSL Forward VS as scene color, including
-the lightmapped model push. Its fragment shader reads the view rotation from three float4 rows in
+The prepass and color VS share precise HLSL position evaluation and the lightmapped model push.
+Vulkan sums the position terms in a fixed order across the two PSOs. Its fragment shader reads the view rotation from three float4 rows in
 the 48 B fragment push at offset 64. Native D3D12 push register spaces are 4 (unshadowed) and 5
 (shadowed); Vulkan uses one fragment block at offset 64. The Mask variant uses the same
-`scene_material_coverage` functions and base-color texture as scene shading. Opaque does not
-sample material textures.
+`scene_material` functions and base-color texture as scene shading. Opaque does not
+sample material textures or consume a material selector.
 
 `shared/scene_view_normal.inc` packs two 12-bit octahedral coordinates in RGB; A is 255 for coverage.
 The normal is Duct RH view space (−Z forward, +Y up), from the interpolated vertex normal with a
@@ -79,14 +82,21 @@ opaque/masked fragments at depths ≥ 65534/65535 when `environmentFlags.w` bit 
 | 4 | Float32x2 | 48 | `inTexCoord1` |
 | 5 | Float32x4 | 56 | `inColor` |
 
-Stride: 72 bytes, matching `StaticMeshVertex`.
+Mesh stream stride is 72 B. Lightmaps add a 16 B rectangle at binding 1 / location 6. Color and
+masked depth-normal use the 4 B per-instance selector at binding 2 / location 7. The fragment input
+is flat location 9 (`TEXCOORD8`); its top bit selects the sampler bank.
 
-Each material slot selects UV0 or UV1, then applies its UV transform. The first UV row.w is the UV1 selector.
-Linear COLOR_0 multiplies base-color RGB and alpha. Material UBO is 224 bytes with alpha/AO parameters and ten UV rows.
+Both UV derivative pairs are evaluated before any discard or branch. Per slot, the matching UV set
+and its transformed gradients feed `SampleGrad`; XY gradients use only the linear UV matrix. The
+albedo sample supplies both RGB and alpha. MASK uses strict less-than cutoff; BLEND retains alpha and
+sorted order, and Opaque does not test its alpha. Linear COLOR_0 multiplies base-color RGB and alpha.
 
-## Pre-compiled SPIR-V
+## Packaged shaders
 
-The `.spv` files are compiled from the `.glsl` sources above. They live under `../../compiled/scene_renderer/` so the engine can load shaders without a compiler toolchain.
+DXC generates mirrored `.spv` and `.dxil` from the Forward HLSL sources. The CSM array in
+`shadows/shadow_sampling.hlsl` is the Vulkan source exception: pinned DXC cannot apply the combined
+annotation to a resource array, so the shader directly emits the same four sampled-image descriptors
+and red gather. GLSL skybox stages still build with glslang. Artifacts are in `../../compiled/scene_renderer/`.
 
 ## Validate And Regenerate
 
@@ -102,10 +112,10 @@ Manual inspection from the repository root (leaves committed bytecode untouched)
 
 ```powershell
 New-Item -ItemType Directory -Force build/shader-inspection | Out-Null
-glslangValidator -V shaders/src/scene_renderer/forward/scene.vert.glsl -o build/shader-inspection/scene.vert.spv
+dxc -T vs_6_0 -E main -HV 2021 -O3 -WX -spirv -fspv-target-env=vulkan1.3 shaders/src/scene_renderer/forward/scene.vert.hlsl -Fo build/shader-inspection/scene.vert.spv
 spirv-val build/shader-inspection/scene.vert.spv
 spirv-dis build/shader-inspection/scene.vert.spv -o build/shader-inspection/scene.vert.spvasm
-glslangValidator -V shaders/src/scene_renderer/forward/scene.frag.glsl -o build/shader-inspection/scene.frag.spv
+dxc -T ps_6_0 -E main -HV 2021 -O3 -WX -spirv -fspv-target-env=vulkan1.2 shaders/src/scene_renderer/forward/scene.frag.hlsl -Fo build/shader-inspection/scene.frag.spv
 spirv-val build/shader-inspection/scene.frag.spv
 spirv-dis build/shader-inspection/scene.frag.spv -o build/shader-inspection/scene.frag.spvasm
 glslangValidator -V shaders/src/scene_renderer/sky/skybox.vert.glsl -o build/shader-inspection/skybox.vert.spv
@@ -118,9 +128,10 @@ spirv-dis build/shader-inspection/skybox.frag.spv -o build/shader-inspection/sky
 
 ## Notes
 
-- Vulkan GLSL 4.50 (`#version 450`), matching Vulkan 1.3.
-- The vertex shader uses set=0 frame data and push constants for transform; normals use the inverse-transpose model basis, tangents use the model linear basis, are re-orthogonalized, and fall back to a stable tangent when degenerate, so non-uniform scale is supported for the B24 path.
-- Directional lighting is disabled by setting `lightDirectionIntensity.w` to zero; there is no separate shader-side `hasLight` flag in B24.
+- Fragment HLSL that kills fragments uses the Vulkan 1.2 target to retain `OpKill`;
+  the Vulkan device does not enable helper demotion.
+- The vertex shader uses set=0 frame data and push constants for transform; normals use the inverse-transpose model basis, tangents use the model linear basis, are re-orthogonalized, and fall back to a stable tangent when degenerate, so non-uniform scale is supported.
+- Directional lighting is disabled by setting `lightDirectionIntensity.w` to zero; there is no separate shader-side `hasLight` flag.
 - Metallic-roughness textures follow glTF ORM convention: roughness in G, metallic in B. Material occlusion is read from R. With Frame flags W bit 1 clear, material AO multiplies the original sum of indirect diffuse and specular. With bit 1 set, opaque and masked geometry read Frame binding 7 by integer pixel, use `min(materialAO, gtao)`, and apply Jimenez and Lagarde separately to indirect diffuse and specular. Transparency, direct lighting and emissive are unchanged. AOOnly returns the applicable scalar.
 - Emissive contributes self-illumination only. Alpha MASK/BLEND and double-sided materials are supported; transparency sorts submesh bounds centers. Directional CSM is optional and defaults off; bloom/glow is deferred. The [Forward contract](../../../docs/architecture/01-core/03k-render-pipeline-forward.md) owns shadow coverage, uniforms and caster rules.
 - Environment lighting is enabled only when `environmentFlags.x != 0`; callers must still bind set=2 with an inert entry when no active environment exists so descriptor ABI stays complete without pretending an environment loaded.
@@ -130,8 +141,7 @@ spirv-dis build/shader-inspection/skybox.frag.spv -o build/shader-inspection/sky
 ## Directional Lightmap
 
 The fragment shaders sample the L0 and L1 pages at mip 0, with UVs clamped inside each page.
-`../common/indirect_lighting.inc` supplies the L0 coverage test and L1 direction gain for both
-HLSL and GLSL; the L0 diffuse term retains the same Lambert and material factors.
+`../common/indirect_lighting.inc` supplies the L0 coverage test and L1 direction gain to the Forward variants; the L0 diffuse term retains the same Lambert and material factors.
 
 ## XeGTAO
 

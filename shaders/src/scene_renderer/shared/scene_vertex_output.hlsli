@@ -43,7 +43,7 @@ struct VertexOutput {
 #endif
     nointerpolation uint4 lightmapPageGrid : TEXCOORD7;
 #endif
-#ifdef DUCT_INDEXED_DEPTH_NORMAL
+#ifdef DUCT_MATERIAL_SELECTOR
 #ifdef __spirv__
     [[vk::location(9)]]
 #endif

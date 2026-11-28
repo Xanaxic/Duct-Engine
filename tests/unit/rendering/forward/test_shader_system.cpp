@@ -159,7 +159,7 @@ TEST(ShaderLibrary, LooksUpSpecificStageWithoutPathContract) {
               fragmentPackage.Unwrap().bytecode.contentHash);
 }
 
-TEST(ShaderLibrary, StandardPbrMaterialSamplersMatchForwardShaderContract) {
+TEST(ShaderLibrary, StandardPbrIndexedMaterialBindingsMatchForwardShaderContract) {
     auto library = Library::LoadFromPackageRoot(RepoShaderRoot());
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
@@ -172,24 +172,26 @@ TEST(ShaderLibrary, StandardPbrMaterialSamplersMatchForwardShaderContract) {
     ASSERT_TRUE(fragmentPackage.IsOk()) << fragmentPackage.GetError().Message();
     const auto& resources = fragmentPackage.Unwrap().reflection.resources;
 
-    struct ExpectedSampler {
+    struct ExpectedBinding {
         const char* name;
         std::uint32_t slot;
+        rhi::BindingType type;
+        std::uint32_t count;
     };
-    const std::array<ExpectedSampler, 4> expected{{
-        {"albedoTexture", 1},
-        {"normalTexture", 2},
-        {"metallicRoughnessTexture", 3},
-        {"emissiveTexture", 4},
+    const std::array<ExpectedBinding, 3> expected{{
+        {"MaterialRecords", 0, rhi::BindingType::ReadOnlyStorageBuffer, 1},
+        {"MaterialTextures", 1, rhi::BindingType::SampledTexture, 4096},
+        {"MaterialSamplers", 2, rhi::BindingType::Sampler, 256},
     }};
-    for (const ExpectedSampler& sampler : expected) {
+    for (const auto& resource : expected) {
         const auto it = std::find_if(
-            resources.begin(), resources.end(), [&sampler](const ResourceBinding& binding) {
-                return binding.group.value == "Material" && binding.slot == sampler.slot;
+            resources.begin(), resources.end(), [&resource](const ResourceBinding& binding) {
+                return binding.group.value == "SceneResources" && binding.slot == resource.slot;
             });
-        ASSERT_NE(it, resources.end()) << sampler.name;
-        EXPECT_EQ(it->name, sampler.name);
-        EXPECT_EQ(it->type, rhi::BindingType::CombinedImageSampler);
+        ASSERT_NE(it, resources.end()) << resource.name;
+        EXPECT_EQ(it->name, resource.name);
+        EXPECT_EQ(it->type, resource.type);
+        EXPECT_EQ(it->count, resource.count);
         EXPECT_TRUE(rhi::HasAllFlags(it->stages, rhi::ShaderStageMask::Fragment));
     }
 }

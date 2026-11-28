@@ -40,6 +40,7 @@
 #include "engine/rendering/overlays/editor_selection_outline.h"
 #include "engine/rendering/overlays/world_line_overlay.h"
 #include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
+#include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward/local_shadow_atlas.h"
 #include "engine/rendering/pipelines/forward/scene_view_normal.h"
@@ -180,7 +181,7 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
         ASSERT_TRUE(context.adapter.has_value());
         EXPECT_NE(context.adapter->type, AdapterType::Software);
         std::cout << "Forward AO adapter: " << context.adapter->name << '\n';
-        context.gpuRuntime.reset();
+        gpu_ = std::move(context.gpuRuntime);
         platform_ = std::move(context.platform);
         window_ = std::move(context.window);
         device_ = std::move(context.device);
@@ -190,6 +191,16 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
             EXPECT_TRUE(device_->GetValidationDiagnostics()->CaptureReport().HasFacility(
                 ValidationFacility::D3D12GpuBasedValidation));
         }
+    }
+
+    void TearDown() override {
+        if (lease_.Group().IsValid())
+            gpu_->CancelIndexedVersion(std::move(lease_));
+        if (gpu_) {
+            device_->WaitIdle();
+            gpu_.reset();
+        }
+        RhiResourceContract::TearDown();
     }
 
     auto Render(std::span<const Sample> samples, std::size_t greyIndex) -> Result<Readback> {
@@ -214,7 +225,7 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
         auto reflection = fs.reflection;
         reflection.pushConstants = vs.reflection.pushConstants;
         const auto layout = shader::BuildPipelineLayoutDescriptor(reflection);
-        constexpr std::array<std::string_view, 3> groups{"Frame", "Material", "Environment"};
+        constexpr std::array<std::string_view, 3> groups{"Frame", "SceneResources", "Environment"};
         std::array<const shader::PipelineLayoutGroup*, groups.size()> schemas{};
         for (std::size_t i = 0; i < groups.size(); ++i) {
             const auto found = std::ranges::find_if(
@@ -224,6 +235,14 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
                                              "Missing Forward test bind group",
                                              ErrorSubsystem::Rendering);
             schemas[i] = &*found;
+            if (i == 1) {
+                using gpu_runtime::MaterialRowHandle;
+                DUCT_TRY_ASSIGN(auto table,
+                                gpu_->EnsureIndexedMaterialTable(MaterialRowHandle::kStride,
+                                                                 MaterialRowHandle::kCapacity));
+                tableLayout_ = table;
+                continue;
+            }
             std::vector<BindGroupLayoutEntry> entries;
             for (const auto& r : found->resources)
                 entries.push_back(
@@ -231,10 +250,11 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
             DUCT_TRY_ASSIGN(auto group, device_->CreateBindGroupLayout({.bindings = entries}));
             bindGroupLayouts_.push_back(group);
         }
+        const std::array drawLayouts{bindGroupLayouts_[0], tableLayout_, bindGroupLayouts_[1]};
         const PushConstantRange push{.stages = ShaderStageMask::Vertex, .size = 64};
         DUCT_TRY_ASSIGN(const auto bindings,
-                        device_->CreatePipelineLayout({.bindGroupLayouts = bindGroupLayouts_,
-                                                       .pushConstantRanges = {&push, 1}}));
+                        device_->CreatePipelineLayout(
+                            {.bindGroupLayouts = drawLayouts, .pushConstantRanges = {&push, 1}}));
         layouts_.push_back(bindings);
         constexpr std::array attributes{
             VertexAttributeDesc{.location = 0, .format = VertexFormat::Float32x3, .offset = 0},
@@ -243,14 +263,16 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
             VertexAttributeDesc{.location = 3, .format = VertexFormat::Float32x4, .offset = 32},
             VertexAttributeDesc{.location = 4, .format = VertexFormat::Float32x2, .offset = 48},
             VertexAttributeDesc{.location = 5, .format = VertexFormat::Float32x4, .offset = 56}};
-        const VertexBufferLayoutDesc vertexLayout{.stride = 72, .attributes = attributes};
+        const std::array vertexLayouts{
+            VertexBufferLayoutDesc{.stride = 72, .attributes = attributes},
+            render_pipeline_forward::MaterialSelectorInput(7)};
         const auto createPipeline = [&](Format format) -> Result<PipelineHandle> {
             DUCT_TRY_ASSIGN(auto pipeline,
                             device_->CreateGraphicsPipeline({.vertexShader = vertex,
                                                              .fragmentShader = fragment,
                                                              .pipelineLayout = bindings,
                                                              .colorAttachmentFormat = format,
-                                                             .vertexBuffers = {&vertexLayout, 1},
+                                                             .vertexBuffers = vertexLayouts,
                                                              .cullMode = CullMode::None}));
             pipelines_.push_back(pipeline);
             return Result<PipelineHandle>::Ok(pipeline);
@@ -299,19 +321,23 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
         DUCT_TRY_ASSIGN(const auto whiteCube, sampled(0xffffffffU, 1, true));
         DUCT_TRY_ASSIGN(const auto lut, sampled(0xff00ff00U)); // Specular BRDF is f*0+1.
         DUCT_TRY_ASSIGN(const auto sampler,
-                        device_->CreateSampler({.addressU = AddressMode::ClampToEdge,
-                                                .addressV = AddressMode::ClampToEdge}));
-        samplers_.push_back(sampler);
+                        gpu_->AcquireSampler({.addressU = AddressMode::ClampToEdge,
+                                              .addressV = AddressMode::ClampToEdge}));
+        constexpr auto uniformBytes = [](std::size_t bytes) {
+            constexpr std::size_t alignment = 256; // D3D12 CBV alignment.
+            return (bytes + alignment - 1) / alignment * alignment;
+        };
         const auto uniform = [&](const auto& value) -> Result<BufferHandle> {
-            const auto buffer = Buffer(
-                {.size = 256, .usage = BufferUsage::Uniform, .memoryUsage = MemoryUsage::CpuToGpu});
+            const auto buffer = Buffer({.size = uniformBytes(sizeof(value)),
+                                        .usage = BufferUsage::Uniform,
+                                        .memoryUsage = MemoryUsage::CpuToGpu});
             DUCT_TRY(device_->WriteBuffer(buffer, 0, std::as_bytes(std::span{&value, 1})));
             return Result<BufferHandle>::Ok(buffer);
         };
         DUCT_TRY_ASSIGN(const auto zero, uniform(std::array<float, 64>{}));
         const auto group = [&](std::size_t index, BufferHandle ubo,
                                auto images) -> Result<BindGroupHandle> {
-            DUCT_TRY_ASSIGN(auto handle, device_->AllocateBindGroup(bindGroupLayouts_[index]));
+            DUCT_TRY_ASSIGN(auto handle, device_->AllocateBindGroup(drawLayouts[index]));
             bindGroups_.push_back(handle);
             std::vector<BindGroupWrite> writes;
             for (const auto& r : schemas[index]->resources) {
@@ -320,7 +346,11 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
                 w.binding = r.slot;
                 w.type = r.type;
                 if (r.type == BindingType::UniformBuffer)
-                    w.buffer = {.buffer = r.slot == 0 ? ubo : zero, .range = 256};
+                    w.buffer = {
+                        .buffer = r.slot == 0 ? ubo : zero,
+                        .range = index == 0 && r.slot == 0
+                                     ? uniformBytes(sizeof(render_pipeline_forward::FrameUniforms))
+                                     : 256};
                 else
                     w.image = {.texture = images(r.slot), .sampler = sampler};
             }
@@ -331,7 +361,28 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
                             return slot == 3 ? whiteCube : (slot == 4 ? lut : blackCube);
                         }));
 
-        std::vector<std::array<BindGroupHandle, 2>> draws;
+        using gpu_runtime::BindlessResourceKind;
+        using gpu_runtime::MaterialRowHandle;
+        DUCT_TRY_ASSIGN(auto whiteSlot,
+                        gpu_->AllocateBindlessSlot({.kind = BindlessResourceKind::SampledTexture}));
+        DUCT_TRY_ASSIGN(auto aoSlot,
+                        gpu_->AllocateBindlessSlot({.kind = BindlessResourceKind::SampledTexture}));
+        DUCT_TRY_ASSIGN(auto samplerSlot,
+                        gpu_->AllocateBindlessSlot({.kind = BindlessResourceKind::Sampler}));
+        DUCT_TRY(gpu_->UpdateBindlessSlot(whiteSlot, {white}));
+        DUCT_TRY(gpu_->UpdateBindlessSlot(aoSlot, {ao}));
+        DUCT_TRY(gpu_->UpdateSamplerPair(samplerSlot, sampler, sampler));
+        const std::array dependencies{whiteSlot, aoSlot, samplerSlot};
+        struct Draw {
+            BindGroupHandle frame;
+            MaterialRowHandle material;
+        };
+        struct MaterialRow {
+            std::array<math::float4, 14> uniforms{};
+            std::array<std::uint32_t, 12> indices{};
+        };
+        static_assert(sizeof(MaterialRow) == MaterialRowHandle::kStride);
+        std::vector<Draw> draws;
         for (const auto& s : samples) {
             render_pipeline_forward::FrameUniforms frame;
             frame.cameraPosition = {std::sqrt(15.0F), 0, 1, 0}; // At clip centre NdotV = .25.
@@ -341,20 +392,22 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
             frame.environmentFlags[1] = static_cast<std::uint32_t>(s.mode);
             frame.environmentFlags[3] =
                 s.screenAO ? render_pipeline_forward::kHasScreenSpaceAO : 0U;
-            std::array<math::float4, 14> material{};
-            material[0] = s.albedo;
-            material[1] = {s.emissive, s.emissive, s.emissive, 0.0F};
-            material[2] = {0.0F, s.roughness, 1.0F, 0.0F};
-            material[3].y = s.transparent ? 2.0F : 0.0F;
+            MaterialRow material;
+            material.uniforms[0] = s.albedo;
+            material.uniforms[1] = {s.emissive, s.emissive, s.emissive, 0.0F};
+            material.uniforms[2] = {0.0F, s.roughness, 1.0F, 0.0F};
+            material.uniforms[3].y = s.transparent ? 2.0F : 0.0F;
+            std::fill_n(material.indices.begin(), 4, whiteSlot.index);
+            material.indices[4] = aoSlot.index;
+            std::fill_n(material.indices.begin() + 5, 5, samplerSlot.index);
+            DUCT_TRY_ASSIGN(auto row, gpu_->AllocateIndexedRow());
+            DUCT_TRY(
+                gpu_->WriteIndexedRow(row, std::as_bytes(std::span{&material, 1}), dependencies));
             DUCT_TRY_ASSIGN(const auto frameUbo, uniform(frame));
-            DUCT_TRY_ASSIGN(const auto materialUbo, uniform(material));
             DUCT_TRY_ASSIGN(const auto f, group(0, frameUbo, [&](std::uint32_t slot) {
                                 return slot == 7 ? gtao : white;
                             }));
-            DUCT_TRY_ASSIGN(const auto m, group(1, materialUbo, [&](std::uint32_t slot) {
-                                return slot == 5 ? ao : white;
-                            }));
-            draws.push_back({f, m});
+            draws.push_back({f, row});
         }
         std::array<std::array<float, 18>, 3> verts{};
         verts[0][0] = verts[0][1] = -1.0F;
@@ -393,10 +446,21 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
             return Result<Readback>::Err(ErrorCode::InvalidState,
                                          "AO fixture could not begin commands",
                                          ErrorSubsystem::Rendering);
+        DUCT_TRY_ASSIGN(const auto active, device_->GetFrameResourceContext());
+        DUCT_TRY_ASSIGN(const auto buffers, gpu_->GetIndexedVersionBuffers(active));
+        DUCT_TRY_ASSIGN(lease_, gpu_->PrepareIndexedVersion(active));
+        ResourceBarrierDesc barrier{.kind = ResourceBarrierKind::Buffer,
+                                    .buffer = buffers.records,
+                                    .before = ResourceState::Common,
+                                    .after = ResourceState::CopyDst};
+        DUCT_TRY(cmd->TransitionResources({&barrier, 1}));
+        DUCT_TRY(gpu_->EncodeIndexedCopies(lease_, *cmd));
+        barrier.before = ResourceState::CopyDst;
+        barrier.after = ResourceState::ShaderRead;
+        DUCT_TRY(cmd->TransitionResources({&barrier, 1}));
         const auto model = math::float4x4::Identity();
-        const auto record =
-            [&](TextureHandle textureHandle, Format format, PipelineHandle pipeline,
-                std::span<const std::array<BindGroupHandle, 2>> drawGroups) -> Result<void> {
+        const auto record = [&](TextureHandle textureHandle, Format format, PipelineHandle pipeline,
+                                std::span<const Draw> drawGroups) -> Result<void> {
             DUCT_TRY(cmd->BeginRendering(
                 {.colorAttachment = {.target = {.kind = RenderingAttachmentTargetKind::Texture,
                                                 .texture = textureHandle},
@@ -406,6 +470,7 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
                  .renderHeight = 1}));
             DUCT_TRY(cmd->SetPipeline(pipeline));
             DUCT_TRY(cmd->SetVertexBuffer(mesh));
+            DUCT_TRY(cmd->SetBindGroup(1, bindings, lease_.Group()));
             DUCT_TRY(cmd->SetBindGroup(2, bindings, environment));
             DUCT_TRY(cmd->PushConstants(bindings, ShaderStageMask::Vertex, 0,
                                         std::as_bytes(std::span{&model, 1})));
@@ -413,8 +478,10 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
                 DUCT_TRY(cmd->SetViewport({.x = static_cast<float>(x), .width = 1, .height = 1}));
                 DUCT_TRY(
                     cmd->SetScissor({.x = static_cast<std::int32_t>(x), .width = 1, .height = 1}));
-                DUCT_TRY(cmd->SetBindGroup(0, bindings, drawGroups[x][0]));
-                DUCT_TRY(cmd->SetBindGroup(1, bindings, drawGroups[x][1]));
+                DUCT_TRY(cmd->SetBindGroup(0, bindings, drawGroups[x].frame));
+                DUCT_TRY(cmd->SetVertexBufferAt(2, gpu_->IndexedSelectorBuffer(),
+                                                std::uint64_t{drawGroups[x].material.index} *
+                                                    sizeof(std::uint32_t)));
                 DUCT_TRY(cmd->Draw(3));
             }
             return cmd->EndRendering();
@@ -437,6 +504,9 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
         auto submitted = device_->SubmitAndPresent(std::move(*batch_), *cmd);
         batch_.reset();
         DUCT_TRY(tests::rendering::ConsumeSubmitAndPresentOutcome(std::move(submitted)));
+        DUCT_TRY(gpu_->SubmitIndexedVersion(std::move(lease_),
+                                            {.progress = device_->GetLastSubmittedGpuProgress(),
+                                             .frameSerial = active.frameSerial}));
         device_->WaitIdle();
         Readback result{.scalar = std::vector<float>(width)};
         DUCT_TRY(device_->ReadBuffer(scalarReadback, 0,
@@ -447,6 +517,11 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
             result.grey[channel] = math::HalfBitsToFloat(half[channel]);
         return Result<Readback>::Ok(std::move(result));
     }
+
+  private:
+    std::unique_ptr<gpu_runtime::Runtime> gpu_;
+    gpu_runtime::IndexedVersionLease lease_;
+    BindGroupLayoutHandle tableLayout_;
 };
 
 TEST_F(ForwardScreenOcclusion, RealFragmentShaderReadbackSeparatesIndirectAndDirectTerms) {
