@@ -42,11 +42,11 @@ standards:
 | Backing/placed seam | Public RHI 已定义 backend-neutral backing block、placed buffer/texture seam 与 `GetPlacedBufferRequirements` / `GetPlacedTextureRequirements` preflight query，并保留 RHI 作为唯一 native allocator owner；上层只能请求 RHI requirements、backing block 和 placed resource，不能直接持有或分配 native allocator object。Vulkan production backend 已通过 VMA backing allocation + aliasing buffer/image 支持该 seam，并用 Vulkan buffer/image memory requirements 返回 public `PlacedResourceRequirements`；D3D12 已通过 D3D12MA allocator setup/metadata 边界接通 public backing/placed buffer/texture path，并用 D3D12 allocation info 返回 requirements。`memoryCompatibilityMask` 是 backend-specific compatibility key：Vulkan 当前等于 native `memoryTypeBits`，D3D12 使用 domain/resource-family 私有 mask；上层必须 round-trip 并精确校验，不能解释为跨 backend heap index。两端都用 explicit validation 拒绝 incompatible backing/resource kind、alignment、size 或 memory compatibility contract。 |
 | GPU Runtime ledger | `duct_gpu_runtime` 已定义 runtime-only allocation domain/usage/resource-kind vocabulary、generation-safe `GpuAllocationHandle`、`GpuAllocationDesc`、deterministic `GpuRuntimeLedgerSnapshot` 和 split `GpuRuntimeLeakReport`。该 ledger 只统计 runtime-controlled records（pool allocations、descriptor allocations、bindless slots、upload/readback tickets、staging/readback occupancy、transient suballocations），不 mirror 每个 committed RHI buffer/texture（只以 `committedRhiResourceMirrorCount` 与 `committedRhiMirrorBytes` 汇总镜像数与估算字节，单独成项，不与 runtime allocation 字节相加）。读数按 live/retiring、count/capacity/bytes 分项：allocation 计数区分 live 与 retiring；staging 分开标注 CPU 元数据记录数、容器容量与这些范围的 in-flight 逻辑字节，两类口径不能相加。 |
 | Future allocation seams | Public RHI/GPU Runtime 已命名 RF-10.10 future seams：acceleration-structure 与 scratch memory domains/resource kinds、DeviceAddressable usage + buffer-device-address/GPU virtual-address capability、texture compression profile/block layout metadata、sparse/tiled binding 作为独立 allocation strategy、以及 defrag relocation record（backing block relocation + descriptor rebind required）。这些是 setup-time observable contracts；RT execution、live sparse binding、virtual texture streaming 和 live defrag execution 仍未实现。 |
-| Budget/pressure diagnostics | Public RHI 拥有 backend-neutral `GpuMemoryBudgetSnapshot`、heap budget、pressure level 和 diagnostic record 类型。`Device::CaptureMemoryBudget()` 已把 Vulkan VMA heap budgets 与 D3D12MA `GetBudget` local/non-local sample 映射为 finalized public snapshot（`FinalizeBudgetSnapshot`/`EvaluateGpuMemoryPressure` 语义）；缺失能力或扩展返回 unsupported diagnostic 且 pressure 保持 Normal，不伪造零 budget。`duct_gpu_runtime` 可消费 deterministic fake budget provider，在无真实 GPU 时测试 pressure levels，并产出 memory budget、descriptor pool、upload staging ring pressure diagnostics；`duct_render_residency` 将 budget pressure 转成 owner-visible eviction request signal 和 candidate list，并在 residency 内实现有界淘汰策略（`ApplyMemoryPressure`，帧边界、budget 信号驱动、pin/滞回/批量）；forward 产品管线已在每帧入口（含 Normal）调用该 pass 以推进 last-use 时钟，但生产预算 provider 仍未接线，pressure 恒 Normal，产品路径暂不淘汰，淘汰计数也未进 frame sampling；生产 provider 接线与 transient budget 接真值属 R15.4b。 |
+| Budget/pressure diagnostics | `Device::CaptureMemoryBudget()` publishes a backend-neutral snapshot. Application supplies it to GPU Runtime, which refreshes at most once per second on the render owner thread. Forward advances residency aging every frame, but only valid device-local heaps drive eviction. Editor samples report the same pressure, limiting heap usage/budget/headroom, sample revision and cumulative residency evictions. |
 | RHI leak diagnostics | `Device::CaptureResourceLeakReport()` 分开报告 committed buffer/texture resource ledger 与 backing block ledger；记录 owner、handle kind、debug name、bytes、handle generation 和 late-destroy 标志。GPU Runtime 的 pool/descriptor/ticket/transient ledger 与 RHI committed/backing ledger 是两个独立报告，不能互相 mirror。 |
-| Backend allocator diagnostics | `vulkan::GpuAllocator` 记录 live allocation count、live bytes、按 domain 聚合的 live bytes、budget class、VMA heap budget/usage 采样、非首选 heap placement diagnostic 和 pressure escalation；当 `VK_EXT_memory_budget` 可用时通过 VMA 采样 heap budget/usage，缺失时返回显式 unsupported diagnostic，不伪造 zero budget。`d3d12::GpuAllocator` 记录 D3D12MA metadata/budget capability、live allocation ledger 与 residency-risk placement diagnostics，并由 public D3D12 resource/backing/placed path 消费。两端 private sample 经 `Device::CaptureMemoryBudget()` 映射到公共 snapshot，backend-private budget 形状保持独立。 |
+| Backend allocator diagnostics | Vulkan reads `VK_EXT_memory_budget` directly with `vkGetPhysicalDeviceMemoryProperties2`. D3D12 reads the local and non-local segments separately with `IDXGIAdapter3::QueryVideoMemoryInfo`; a failed non-local query does not discard a valid local result. VMA and D3D12MA still allocate resources; their estimates are not the OS budget. Missing capability or an invalid local sample is diagnosed as unavailable. |
 | Owner/reset contract | `vulkan::GpuAllocator::Reset()` 在存在 live allocations 时返回错误并保留 release path；对 valid allocation 的 `Release()` 若 allocator 已无 device，会记录错误并触发 debug assert，不会静默丢弃 token。 |
-| Transient/aliasing | RF-11.2 已把 FrameGraph transient texture/buffer physicalization 接到 RHI placed-resource seam：`BuildPhysicalizationPlan` 查询真实 requirements，`duct_render_transient_runtime` 通过 concrete pipeline-owned `TransientResourcePool` 创建/复用 backing block 与 placed resources，并用 GPU Runtime ledger 绑定 submit/abort/retirement。AS/scratch native backing、packed transient budget/suballocation、async queue ownership 和 product debug UI 仍未完成。 |
+| Transient/aliasing | `BuildPhysicalizationPlan` queries real requirements. Forward owns the placed-backing pool and admits only fresh backing against local headroom before allocating. The GPU Runtime ledger still owns submit/abort/retirement accounting. Packed suballocation and separate queue ownership are distinct work. |
 | Upload staging | `duct_gpu_runtime` 已拥有 RF-10.6 固定容量 logical staging ring 合同：alignment、in-flight bytes、retire records、ring-full retry diagnostics、direct-write last-use retired gate、non-coherent flush/invalidate range 计算、padded rowPitch copy execution 和 resident ticket consume contract。当前物理上传仍是每次 upload 创建 RHI staging buffer、写入、同步 submit+wait 后释放；persistent mapped physical staging chunks / suballocation / flush-range reuse 仍未实现。logical ring 记录在同步完成证明或 retired GPU progress 后于完成/失败边界回收，不保留无范围的历史记录；未完成或未证完成的范围保持占用。 |
 
 ---
@@ -85,23 +85,16 @@ VMA 和 D3D12MA 是 backend-private allocator dependency，不进入 RHI public 
 
 ### 3. Budget 与 Pressure
 
-GPU memory tracker 每帧或按节流周期采样 heap budget，并用
-`rhi::GpuMemoryBudgetSnapshot` 表达 deterministic 或 backend-provided sample：
+产品在帧事务前按单调时钟刷新，直接驱动 Forward 的入口使用同一个 1 Hz gate。
+采样不依赖 Editor 的内存记录开关。只统计有效的本地 heap，压力取最高档
+（80% Warning、90% Critical、100% OutOfBudget），余量取各本地 heap 的最小值，
+不把多个 heap 或 non-local 余量相加。零 usage 可以有效；预算不可用或设备丢失时，
+停止按旧压力驱逐。
 
-| Pressure | 条件 | 行为 |
-|----------|------|------|
-| Normal | 低于 warning threshold | 只记录 stats。 |
-| Warning | 接近预算 | 发出协作式 eviction signal；上层可降低 mip/LOD。 |
-| Critical | 接近硬预算或 allocation 失败风险高 | 发出 critical signal；Frame Graph transient budget 可收缩。 |
-| OutOfBudget | allocation 失败或 usage 超过 budget | 创建 API 返回 `Result` 错误；不得创建占位资源。 |
-
-L2 只发出 memory pressure/diagnostic/eviction-request signal，不选择也不执行资产卸载；
-记录持有者 `render_residency::Manager` 在自身记录范围内执行有界淘汰策略
-（`ApplyMemoryPressure`：帧边界、budget 信号驱动 LRU、pin/最短年龄/滞回/批量上限、
-Material→Texture 级联，R15.4a）；forward 产品管线在每帧入口（含 Normal）调用该 pass，
-Normal 下只推进 last-use 时钟、不淘汰。生产 budget provider 尚未接线，pressure 恒 Normal，
-产品路径暂不淘汰，淘汰计数未进 frame sampling；资产 streaming 与可见性策略仍由
-Resource/Scene/renderer 上层决定。生产预算接线与 transient budget 接真值属 R15.4b。
+Forward 每帧调用 residency owner，Normal 只推进时钟。Warning 每 tick 至多淘汰一项，
+Critical/OutOfBudget 至多四项，最短年龄 300 帧。硬 pin、活动上传事务和录制中材质版本
+保护其引用。候选沿 Graphics 已提交前沿退休；没有有效提交前沿时保留原记录，本路径不等待 GPU。
+帧内 diagnostics 和采样都保留已知零与不可用的区别。
 Descriptor pool、upload staging ring 和 backend non-preferred/residency-risk placement 都必须作为
 diagnostic 可观测，不能作为静默成功隐藏。
 
@@ -134,9 +127,11 @@ RF-11.2 texture/buffer physical aliasing 已满足并启用以下基础条件：
 - pass 编译结果能证明 aliased resources 生命周期不重叠。
 - alias transition 产生明确 barrier，并由 sync contract 验证。
 
-后续 packed transient allocator、budget 收缩、AS/scratch physicalization、queue ownership transfer
-和多队列 timeline 精度仍必须继续沿用这些前置条件，不能用 size-only pool key、magic heap
-选择或默认资源替代。
+静态整图上限与动态增长上限独立：兼容缓存命中不花新余量，整槽替换不算复用；
+同一预算 revision 的新 backing 跨槽扣账，直到安全点真正释放才归还该 revision 的额度。
+已退休但尚未释放或回滚待释放的 backing 仍占账；先前 revision 的释放不改新样本。
+Critical/OutOfBudget 只把当前退休槽不再需要的缓存送入既有安全释放队列，不清空恒定热图。
+工作集淘汰不等于 Mipmap Streaming、Sparse 驻留或在线 Defrag。
 
 ---
 

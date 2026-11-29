@@ -41,7 +41,7 @@ standards:
 | D3D12 | 同一 shader-visible heap 上分出常规区和材质表版本区。常规区保持 4096 view / 1024 sampler；N 个材质表版本另占 4097N view / 256N sampler。Tier 3、RS 1.1 和 SM 6.0 是本表门槛，不依赖 DXR。 |
 | GPU Runtime | 持有材质表 layout、各物理版本的 group、GPU-only SSBO、staging 和唯一静态 selector。Render Residency 持有逻辑材质行与对应纹理视图、两档采样器的驻留关系。 |
 | Forward | 初始化要求材质表，不再有显式逐材质组。Opaque / MASK / BLEND 颜色 pass 与 CSM、局部及 clipped 阴影、depth-normal、dynamic motion 的 MASK 分支使用同一表。Opaque 辅助 pass 无 selector，不读表。普通 combined 配额最多 23（无 Lightmap 时 22），D3D12 最重颜色布局仍是 25 root DWORD。 |
-| Shader ABI | ShaderSystem manifest v4 定义 `SceneResources` 为 Fragment set / space 1。颜色与图形 MASK 入口用同份 HLSL 生成 SPIR-V 和 DXIL；DXIL 反射检查实际 SRV / sampler 与 selector 寄存器，SPIR-V 校验类型、访问链和 `OpKill`。 |
+| Shader ABI | ShaderSystem manifest v4 定义 `SceneResources` 为 Fragment set / space 1。生产与受检 RHI 夹具均用单源 DXC HLSL 生成对应 SPIR-V/DXIL，已退役 GLSL/glslang；颜色与图形 MASK 入口继续共享材质表 ABI；DXIL 反射检查实际 SRV / sampler 与 selector 寄存器，SPIR-V 校验类型、访问链和 `OpKill`。 |
 
 `SceneResources` 的 binding 0 / t0 提供 16,384 行只读材质，每行 272 B（共 4,456,448 B）。
 binding 1 / t1 提供 4,096 个 Float2D 纹理；binding 2 / s2 提供 256 个材质 sampler，
@@ -51,6 +51,8 @@ binding 1 / t1 提供 4,096 个 Float2D 纹理；binding 2 / s2 提供 256 个�
 Extract 收集逻辑材质行。FrameGraph 根据实际帧槽声明该版本的材质缓冲读取，
 物理化时封存版本，并在图中用一次 Transfer 写入合并后的相邻脏行。仅成功提交后
 把已录制引用交给实际 GPU retirement token；取消不发布，切偏置只更新 sampler 绑定。
+压力淘汰跳过尚在录制的版本引用；对已提交工作，按单一 Graphics 前沿挂起回收，
+先退逻辑行，再退不再共享的 slot，最后释放原生对象。等待完成不属于驱逐操作。
 
 D3D12 的 Forward Frame 布局把连续像素 SRV（`t2–t5, space0`，含图集的验收布局扩至
 `t6`）映射到一张根描述符表。各逻辑绑定与 sampler register 保持不变。绑定组把各 SRV

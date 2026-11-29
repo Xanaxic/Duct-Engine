@@ -124,8 +124,10 @@ Frame-local 指针、bind group、mapped slice 和 command list 都不能跨 fra
 - 每次 submit 分配一个 signal value；frame slot、upload chunk、descriptor reset、deferred destroy 都记录该 value。
 - CPU 只在需要复用资源或限制 frames-in-flight 时等待 timeline/fence。
 
-当前 fence-based path 可以保留为 v0；最小 deferred destruction 已经可用，并解锁后续 cache eviction
-实现，但所有新资源生命周期文档仍应以 timeline retirement 为长期目标。
+当前两后端以实际提交的 Graphics progress 退休。压力驱逐取同一次已提交前沿，
+不会申请一个假定已完成的 token，也不会阻塞队列；记录中的未提交材质表引用仍然 pin。
+FrameGraph 只从本次取得的已退休槽回收失配的临时缓存，经既有 safe point 销毁，
+退休通知本身不发出 RHI destroy。用于创建失败回滚的完成证明维持独立。
 
 ### 3. Frame 生命周期
 

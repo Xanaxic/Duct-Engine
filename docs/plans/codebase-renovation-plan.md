@@ -1300,7 +1300,7 @@ R17.2 | 已实现、待提交与用户验收 | 死聚合头与后端私有头命
 ```
 
 ```text
-R15.4b（第一步+第二步） | 已提交 `5f634e73`/`f2370a68`、待用户验收 | 公共预算查询 + provider 接线 + 采样计数（2026-09-18）
+R15.4b（2026-09-18 历史落点） | 已提交 `5f634e73`/`f2370a68` | 公共预算查询 + provider 接线 + 采样计数；现行接口、策略与验证见下方 R15.4
 实现：`rhi::Device::CaptureMemoryBudget()` 公共只读查询（`GpuMemoryBudgetSnapshot`，`FinalizeBudgetSnapshot` 语义；能力缺失走显式 unsupported 诊断、pressure 保持 Normal、不造 0）；D3D12 用 D3D12MA `GetBudget`（local/nonLocal）、Vulkan 用 VMA `vmaGetHeapBudgets`（缺 `VK_EXT_memory_budget` = unsupported 诊断），两套私有 snapshot 不合并，`gpu_runtime` 不 include 后端；Application 创建 GpuRuntime 时设 `budgetProvider = [device]{ device->CaptureMemoryBudget(); }`（owner 线程、生命周期先于 runtime 销毁；不改 BeginFrame 频率）；采样在 `ResidencyReadings`/`VisitReadings`/editor fill 接入 `evictionsPerformed/evictedBytes`（诊断此前已接）。
 验证：4b 目标批 151 步构建通过；ctest 177/177（rhi_backing、d3d12/vulkan allocator、memory_sampling、editor_app_services、forward_pipeline、residency）。
 缺口：**GPU 淘汰门并入 B9**（直建 runtime 注入 Warning ≥301 帧断言 `evictionsPerformed>0`+resident 下降+pin 保持）；C38 单独评估，不与首次真淘汰同提交。
@@ -1334,14 +1334,21 @@ A6 改名交互 | 已提交 `72cb7a45`、待用户人工复验 | 文件夹与资
 **R15.4 施工裁定（2026-09-18，负责判断者）：**
 - **拆分**：**R15.4a** 淘汰策略/执行/pin/churn/计数（预算可注入、单测可证，不新增 RHI API）；**R15.4b** 生产预算接线（D3D12/Vulkan 预算查询 + application provider + GPU 门用例）。避免先留下无生产消费者的策略代码。
 - **所有者**：策略归 `render_residency::Manager`（记录持有者），沿用 `03g-gpu-memory.md` 的“L2 发信号、上层选资产”，不新建 app 级 policy owner；新增 owner 线程、帧边界调用的 `ApplyMemoryPressure(snapshot, frameIndex)`。
-- **触发**：**每帧 `BeginFrame`（含 Normal）**调用 `ApplyMemoryPressure` 推进 last-use 时钟；**1 Hz 采样只做观测、不驱动淘汰**；不接后端事件（D3D12 trim 通知、Vulkan 轮询作为 R15.4b 记录项）。
+- **当前触发**：产品和直接驱动入口共用 Runtime 的 1 Hz OS 预算刷新；每帧 `BeginFrame` 读取有效 local pressure，Normal 仍推进 last-use 时钟。Editor 内存采样不驱动淘汰。
 - **资格与 pin**：命中 `GetOrUpload*`/`CreateExplicit*` 时 stamp `lastUseFrame`（touch-on-request，零调用方改动）；硬 pin：fallback 纹理、inert environment、共享 brdfLut；**Material 先于其 texture 淘汰，texture 仅当无 material 引用**；不淘汰本帧被请求者。
-- **执行**：帧边界、device 未 lost 时用现有 `Destroy*Record`（completed token 路径）；每 tick 批量上限（Warning ≤1、Critical ≤4）避免停顿；不做帧内销毁。
+- **当前执行**：压力 tick 使用同一已提交 Graphics 前沿非阻塞排队；录制中的材质版本仍 pin，无合法前沿不改候选。Warning 每 tick 至多 1 项，Critical/OutOfBudget 至多 4 项；GPU 实际退休后才回收。
 - **churn 防护**：最短年龄（300 帧）、压力滞回（≥Warning 才淘汰，≤Normal 停）、批量上限；`evictionsPerformed`/`evictedBytes` 进 metrics 与采样字段。
-- **范围**：本轮只做 residency 记录；transient budget 恒 0 与 `TransientBudgetInput` 接真值随 R15.4b；device lost 沿用 M2c Abandon（跳过淘汰）。
+- **当前范围**：R15.4b 按实际 local 余量准入 transient 净增长，跨帧槽扣同一 revision 的新 backing，安全释放后只归还原 revision 的扣账。Critical 仅裁当前退休槽的闲置缓存；DeviceLost 沿用 Abandon。
 - **验证**：MockDevice + 注入 budget 单测（LRU 顺序、pin、material→texture 级联、淘汰后重取、三档触发、lost）；GPU manifest 淘汰用例列入 R15.4b。
 
 验收：预算变化/trim 触发可解释；使用中资源不被淘汰；淘汰后重取不 churn；不提前释放、不吞错误；device lost 沿用 M2c 合同。
+
+**R15.4b 执行证据**：Vulkan/D3D12 在 RTX 5060 Ti 上以各自 OS 接口为已加载的
+Sponza/Bistro 场景返回了非零预算和 usage；两端 Ray-build mesh lease 压力回归通过。
+双后端真机的受控 Graphics 前沿在压力调用前后均未退休；三次重新显示与无压力基线
+逐字节一致。另有关闭验证层的 20 对稳态/刷新 CPU 采样和净增长准入负例。
+本机报告及原始日志位于 `build/verification/r15-4b/REPORT.md`。
+验证开关、时序覆盖和未签项分列于报告，不以单测代替真实在途测试。
 
 ```text
 R00.1 | 已验收 | HEAD 85426b2b / 本文件 §7.1

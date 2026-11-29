@@ -44,6 +44,7 @@
 #include "engine/rendering/pipelines/forward/local_shadow_atlas.h"
 #include "engine/rendering/pipelines/forward/scene_view_normal.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
+#include "engine/rendering/postprocess/bloom_pass.h"
 #include "engine/rendering/postprocess/exposure_pass.h"
 #include "engine/rendering/postprocess/post_chain.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
@@ -377,6 +378,251 @@ class ForwardAutoExposure : public ForwardIndirectLighting {
     std::uint64_t environmentCount_ = 0;
 };
 
+// Read the two actual Tonemap inputs without changing texture usage or bypassing production Bloom.
+class BloomTonemapInputs {
+  public:
+    using Pixel = std::array<std::uint32_t, 4>;
+
+    struct Image {
+        duct::render::Extent2D extent;
+        duct::rhi::BindGroupHandle bindings;
+        duct::rhi::BufferHandle staging;
+        std::vector<Pixel> pixels;
+
+        [[nodiscard]] auto At(int x, int y, unsigned component) const -> float {
+            x = std::clamp(x, 0, int(extent.width) - 1);
+            y = std::clamp(y, 0, int(extent.height) - 1);
+            return std::bit_cast<float>(pixels[y * extent.width + x][component]);
+        }
+    };
+
+    explicit BloomTonemapInputs(duct::rhi::Device& device) : device_(device) {}
+    BloomTonemapInputs(const BloomTonemapInputs&) = delete;
+    auto operator=(const BloomTonemapInputs&) -> BloomTonemapInputs& = delete;
+    ~BloomTonemapInputs() {
+        for (const auto* image : {&scene, &bloom}) {
+            if (image->bindings.IsValid())
+                device_.FreeBindGroup(image->bindings);
+            if (image->staging.IsValid())
+                device_.DestroyBuffer(image->staging);
+        }
+        if (pipeline_.IsValid())
+            device_.DestroyComputePipeline(pipeline_);
+        if (layout_.IsValid())
+            device_.DestroyPipelineLayout(layout_);
+        if (bindingLayout_.IsValid())
+            device_.DestroyBindGroupLayout(bindingLayout_);
+        if (shader_.IsValid())
+            device_.DestroyShaderModule(shader_);
+        if (sampler_.IsValid())
+            device_.DestroySampler(sampler_);
+    }
+
+    auto Append(duct::frame_graph::Builder& graph, const duct::render::OutputId& output,
+                const duct::shader::Library& library, duct::render::Extent2D extent,
+                const duct::scene::EnvironmentComponent& environment) -> duct::Result<void> {
+        using namespace duct;
+        const auto& declarations = graph.GetDeclarations();
+        const auto tonemap = std::ranges::find(declarations, "tonemap/" + output.value,
+                                               &frame_graph::Builder::PassDeclaration::name);
+        if (tonemap == declarations.end())
+            return Result<void>::Err(ErrorCode::InvalidState, "Missing viewport Tonemap",
+                                     ErrorSubsystem::Rendering);
+        const postprocess::BloomSettings settings{.enabled = environment.bloomEnabled,
+                                                  .intensity = environment.bloomIntensity,
+                                                  .threshold = environment.bloomThreshold,
+                                                  .softKnee = environment.bloomSoftKnee,
+                                                  .filterRadius = environment.bloomFilterRadius};
+        DUCT_TRY_ASSIGN(const auto pyramid, postprocess::PlanBloomPyramid(extent, settings));
+        if (pyramid.count <= 1)
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Expected a reconstructed Bloom pyramid",
+                                     ErrorSubsystem::Rendering);
+        scale = settings.intensity / float(pyramid.count);
+        exposure =
+            scene::ComputeExposureMultiplier(environment.manualEV, environment.compensationEV);
+        scene.extent = extent;
+        bloom.extent = pyramid.extents.front();
+
+        auto hdrInput = frame_graph::kInvalidResourceHandle;
+        auto bloomInput = frame_graph::kInvalidResourceHandle;
+        for (const auto& use : tonemap->uses) {
+            const auto* declaration = graph.FindResourceDeclarationFor(use.resource);
+            if (use.state != rhi::ResourceState::ShaderRead || !declaration ||
+                declaration->desc.format != rhi::Format::R16G16B16A16_SFloat)
+                continue;
+            const auto& desc = declaration->desc;
+            if (desc.width == extent.width && desc.height == extent.height)
+                hdrInput = use.resource;
+            if (declaration->name == "BloomUp" && desc.width == bloom.extent.width &&
+                desc.height == bloom.extent.height)
+                bloomInput = use.resource;
+        }
+        if (hdrInput == frame_graph::kInvalidResourceHandle ||
+            bloomInput == frame_graph::kInvalidResourceHandle)
+            return Result<void>::Err(ErrorCode::InvalidState, "Missing RGBA16F Tonemap inputs",
+                                     ErrorSubsystem::Rendering);
+
+        DUCT_TRY_ASSIGN(auto kernel,
+                        library.FindVariantStage({.shader = {"test.scene_depth_normal_read"},
+                                                  .variant = "default",
+                                                  .entryPoint = {"main"}},
+                                                 shader::Stage::Compute, device_.GetBackend()));
+        DUCT_TRY_ASSIGN(shader_, device_.CreateShaderModule({.format = kernel.bytecode.format,
+                                                             .stage = rhi::ShaderStage::Compute,
+                                                             .bytecode = kernel.bytecode.bytes}));
+        const auto reflected = shader::BuildPipelineLayoutDescriptor(kernel.reflection);
+        std::vector<rhi::BindGroupLayoutEntry> entries;
+        for (const auto& resource : reflected.groups.front().resources)
+            entries.push_back(
+                {.binding = resource.slot, .type = resource.type, .stages = resource.stages});
+        DUCT_TRY_ASSIGN(bindingLayout_, device_.CreateBindGroupLayout({.bindings = entries}));
+        const auto& push = kernel.reflection.pushConstants.front();
+        const rhi::PushConstantRange range{
+            .stages = push.stages, .offset = push.offset, .size = push.size};
+        DUCT_TRY_ASSIGN(layout_, device_.CreatePipelineLayout(
+                                     {.bindGroupLayouts = std::span{&bindingLayout_, 1},
+                                      .pushConstantRanges = std::span{&range, 1}}));
+        DUCT_TRY_ASSIGN(pipeline_, device_.CreateComputePipeline(
+                                       {.computeShader = shader_, .pipelineLayout = layout_}));
+        DUCT_TRY_ASSIGN(sampler_,
+                        device_.CreateSampler({.addressU = rhi::AddressMode::ClampToEdge,
+                                               .addressV = rhi::AddressMode::ClampToEdge}));
+        DUCT_TRY(AppendRead(graph, hdrInput, scene, "test SceneColor"));
+        return AppendRead(graph, bloomInput, bloom, "test BloomOutput");
+    }
+
+    auto Read() -> duct::Result<void> {
+        for (auto* image : {&scene, &bloom}) {
+            image->pixels.resize(image->extent.width * image->extent.height);
+            DUCT_TRY(device_.ReadBuffer(image->staging, 0,
+                                        std::as_writable_bytes(std::span{image->pixels})));
+            const auto finite = [](const Pixel& pixel) {
+                return std::isfinite(std::bit_cast<float>(pixel[0])) &&
+                       std::isfinite(std::bit_cast<float>(pixel[2])) &&
+                       std::isfinite(std::bit_cast<float>(pixel[3]));
+            };
+            const auto bad = std::ranges::find_if_not(image->pixels, finite);
+            if (bad != image->pixels.end()) {
+                return duct::Result<void>::Err(
+                    duct::ErrorCode::InvalidData,
+                    std::string(image == &scene ? "SceneColor" : "BloomOutput") +
+                        " has non-finite HDR data at texel " +
+                        std::to_string(bad - image->pixels.begin()),
+                    duct::ErrorSubsystem::Rendering);
+            }
+        }
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto UnditheredCode(int x, int y, unsigned component) const -> int {
+        const float u =
+            (float(x) + 0.5F) * (float(bloom.extent.width) / float(scene.extent.width)) - 0.5F;
+        const float v =
+            (float(y) + 0.5F) * (float(bloom.extent.height) / float(scene.extent.height)) - 0.5F;
+        const int bx = int(std::floor(u)), by = int(std::floor(v));
+        const float top =
+            std::lerp(bloom.At(bx, by, component), bloom.At(bx + 1, by, component), u - bx);
+        const float bottom =
+            std::lerp(bloom.At(bx, by + 1, component), bloom.At(bx + 1, by + 1, component), u - bx);
+        const float linear = scene.At(x, y, component);
+        const float hdr = std::clamp(linear * exposure, 0.0F, 65000.0F) +
+                          (std::max)(std::lerp(top, bottom, v - by), 0.0F) * scale;
+        const float aces = std::clamp(
+            hdr * (2.51F * hdr + 0.03F) / (hdr * (2.43F * hdr + 0.59F) + 0.14F), 0.0F, 1.0F);
+        const float srgb =
+            aces <= 0.0031308F ? 12.92F * aces : 1.055F * std::pow(aces, 1.0F / 2.4F) - 0.055F;
+        return int(std::lround(255.0F * srgb));
+    }
+
+  private:
+    auto AppendRead(duct::frame_graph::Builder& builder, duct::frame_graph::ResourceHandle source,
+                    Image& image, const char* label) -> duct::Result<void> {
+        using namespace duct;
+        namespace fg = frame_graph;
+        const auto [width, height] = image.extent;
+        const auto bytes = std::uint64_t{width} * height * sizeof(Pixel);
+        DUCT_TRY_ASSIGN(image.bindings, device_.AllocateBindGroup(bindingLayout_));
+        DUCT_TRY_ASSIGN(image.staging,
+                        device_.CreateBuffer({.size = bytes,
+                                              .usage = rhi::BufferUsage::TransferDst,
+                                              .memoryUsage = rhi::MemoryUsage::GpuToCpu}));
+        DUCT_TRY_ASSIGN(const auto unpacked,
+                        builder.CreateBuffer(
+                            {.sizeBytes = bytes,
+                             .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::TransferSrc,
+                             .memoryUsage = rhi::MemoryUsage::GpuOnly,
+                             .debugName = label}));
+        const auto readback =
+            builder.ImportBuffer(label, image.staging,
+                                 {.sizeBytes = bytes,
+                                  .usage = rhi::BufferUsage::TransferDst,
+                                  .memoryUsage = rhi::MemoryUsage::GpuToCpu,
+                                  .initialState = rhi::ResourceState::CopyDst,
+                                  .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                                  .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+        DUCT_TRY(builder.BeginPass(
+            std::string("Read ") + label, fg::PassType::Compute,
+            [this, source, unpacked, bytes, width, height,
+             group = image.bindings](fg::ExecuteContext& ctx) -> Result<void> {
+                DUCT_TRY_ASSIGN(auto texture,
+                                ctx.ResolveTexture(source, fg::FrameAccessIntent::Read));
+                DUCT_TRY_ASSIGN(auto buffer,
+                                ctx.ResolveBuffer(unpacked, fg::FrameAccessIntent::Write));
+                const auto sample =
+                    rhi::CombinedImageSamplerBinding{.texture = texture, .sampler = sampler_};
+                const std::array writes{
+                    rhi::BindGroupWrite{.bindGroup = group,
+                                        .binding = 0,
+                                        .type = rhi::BindingType::CombinedImageSampler,
+                                        .image = sample},
+                    rhi::BindGroupWrite{.bindGroup = group,
+                                        .binding = 1,
+                                        .type = rhi::BindingType::CombinedImageSampler,
+                                        .image = sample},
+                    rhi::BindGroupWrite{
+                        .bindGroup = group,
+                        .binding = 2,
+                        .type = rhi::BindingType::StorageBuffer,
+                        .buffer = {.buffer = buffer, .range = bytes, .stride = sizeof(Pixel)}}};
+                DUCT_TRY(device_.UpdateBindGroup(writes));
+                DUCT_TRY(ctx.commandList.SetComputePipeline(pipeline_));
+                DUCT_TRY(ctx.commandList.SetComputeBindGroup(0, layout_, group));
+                const std::array push{width, height, 0U, 0U};
+                DUCT_TRY(ctx.commandList.PushConstants(layout_, rhi::ShaderStageMask::Compute, 0,
+                                                       std::as_bytes(std::span{push})));
+                return ctx.commandList.Dispatch((width + 7U) / 8U, (height + 7U) / 8U, 1);
+            }));
+        DUCT_TRY(builder.Read(source, rhi::ResourceState::ShaderRead,
+                              fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics));
+        DUCT_TRY(builder.Write(unpacked, rhi::ResourceState::ShaderWrite,
+                               fg::FrameAccessStage::ComputeShader,
+                               fg::FrameQueueIntent::Graphics));
+        DUCT_TRY(builder.BeginPass(
+            std::string("Copy ") + label, fg::PassType::Copy,
+            [unpacked, readback, bytes](fg::ExecuteContext& ctx) -> Result<void> {
+                DUCT_TRY_ASSIGN(auto from,
+                                ctx.ResolveBuffer(unpacked, fg::FrameAccessIntent::Read));
+                DUCT_TRY_ASSIGN(auto to, ctx.ResolveBuffer(readback, fg::FrameAccessIntent::Write));
+                return ctx.commandList.CopyBufferRegion(from, 0, to, 0, bytes);
+            },
+            {.hasSideEffects = true}));
+        DUCT_TRY(builder.Read(unpacked, rhi::ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                              fg::FrameQueueIntent::Graphics));
+        return builder.Write(readback, rhi::ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
+                             fg::FrameQueueIntent::Graphics);
+    }
+
+    duct::rhi::Device& device_;
+    Image scene, bloom;
+    float exposure = 1.0F, scale = 0.0F;
+    duct::rhi::ShaderHandle shader_;
+    duct::rhi::SamplerHandle sampler_;
+    duct::rhi::BindGroupLayoutHandle bindingLayout_;
+    duct::rhi::PipelineHandle layout_;
+    duct::rhi::PipelineHandle pipeline_;
+};
+
 class ForwardBloom : public ForwardAutoExposure {
   protected:
     void SetUp() override {
@@ -437,17 +683,19 @@ class ForwardBloom : public ForwardAutoExposure {
     using InspectPyramids = std::function<void(duct::rhi::FrameResourceContext, PyramidHandles)>;
 
     auto Draw(std::vector<duct::render_runtime::ViewRequest> views, std::size_t bloomPasses,
-              duct::app::GpuFrameTimer* timer = nullptr, const InspectPyramids& inspect = {})
-        -> duct::Result<ViewportReadback> {
+              duct::app::GpuFrameTimer* timer = nullptr, const InspectPyramids& inspect = {},
+              BloomTonemapInputs* tonemapInputs = nullptr) -> duct::Result<ViewportReadback> {
         using namespace duct;
         auto& context = setup_->context;
         std::vector<frame_graph::ResourceHandle> pyramids;
-        return RenderAndReadViewport(
+        const auto extent = views.front().extent;
+        const auto outputId = views.front().outputId;
+        auto viewport = RenderAndReadViewport(
             *context.platform, *context.device, context.primaryPresentationTarget, *scene_->runtime,
             *scene_->lifecycle, MakeExternalCameraView().Unwrap(), {}, std::move(views), nullptr,
             {}, nullptr, {},
             [&](frame_graph::Graph& graph) -> Result<void> {
-                const auto& builder = graph.GetBuilder();
+                auto& builder = graph.GetBuilder();
                 const auto passes =
                     std::ranges::count_if(builder.GetDeclarations(), [](const auto& pass) {
                         return pass.name.starts_with("bloom_");
@@ -463,6 +711,9 @@ class ForwardBloom : public ForwardAutoExposure {
                         if (resource.name == "BloomDown" || resource.name == "BloomUp")
                             pyramids.push_back(resource.handle);
                 }
+                if (tonemapInputs)
+                    return tonemapInputs->Append(builder, outputId, *scene_->shaderLibrary, extent,
+                                                 *exposure_);
                 return Result<void>::Ok();
             },
             1.0F / 60.0F, timer,
@@ -477,6 +728,10 @@ class ForwardBloom : public ForwardAutoExposure {
                 }
                 inspect(frame, std::move(handles));
             });
+        if (viewport.IsOk() && tonemapInputs) {
+            DUCT_TRY(tonemapInputs->Read());
+        }
+        return viewport;
     }
 
     static auto PatternPixels(duct::render::Extent2D extent, float gray)
@@ -546,7 +801,8 @@ TEST_F(ForwardBloom, SymmetricPulseWidensWithRadiusAndKeepsEnergyAcrossPixelMoti
     auto narrow = Draw({view}, 11);
     ASSERT_TRUE(narrow.IsOk()) << FormatError(narrow.GetError());
     exposure_->bloomFilterRadius = 2.0F;
-    auto wide = Draw({view}, 11);
+    BloomTonemapInputs tonemap(*setup_->context.device);
+    auto wide = Draw({view}, 11, nullptr, {}, &tonemap);
     ASSERT_TRUE(wide.IsOk()) << FormatError(wide.GetError());
     const auto metrics = [&](const ViewportReadback& image) {
         double sum = 0, secondMoment = 0;
@@ -564,11 +820,15 @@ TEST_F(ForwardBloom, SymmetricPulseWidensWithRadiusAndKeepsEnergyAcrossPixelMoti
     int symmetry = 0;
     for (std::uint32_t y = 0; y < extent.height; ++y) {
         for (std::uint32_t x = 0; x < extent.width; ++x) {
-            const auto& image = wide.Unwrap();
-            const int r = ReadPixel(image, x, y).r;
-            symmetry = (std::max)({symmetry, std::abs(r - ReadPixel(image, 2 * center - x, y).r),
-                                   std::abs(r - ReadPixel(image, x, 2 * center - y).r),
-                                   std::abs(r - ReadPixel(image, y, x).r)});
+            // The read shader stores RGB in words 0, 2 and 3; word 1 is the packed normal.
+            for (const unsigned channel : {0U, 2U, 3U}) {
+                const int code = tonemap.UnditheredCode(x, y, channel);
+                symmetry =
+                    (std::max)({symmetry,
+                                std::abs(code - tonemap.UnditheredCode(2 * center - x, y, channel)),
+                                std::abs(code - tonemap.UnditheredCode(x, 2 * center - y, channel)),
+                                std::abs(code - tonemap.UnditheredCode(y, x, channel))});
+            }
         }
     }
     EXPECT_LE(symmetry, 1);
@@ -596,8 +856,9 @@ TEST_F(ForwardBloom, SymmetricPulseWidensWithRadiusAndKeepsEnergyAcrossPixelMoti
         ASSERT_TRUE(file.good());
     }
 
-    std::printf("[Bloom pulse] symmetry=%d/255 radius %.2f -> %.2f px; centered energy %.0f\n",
-                symmetry, narrowRadius, wideRadius, wideEnergy);
+    std::printf(
+        "[Bloom pulse] undithered symmetry=%d/255 radius %.2f -> %.2f px; centered energy %.0f\n",
+        symmetry, narrowRadius, wideRadius, wideEnergy);
     for (float shift : {0.5F, 1.0F}) {
         SCOPED_TRACE(shift);
         // A fractional translation splits the same subpixel source energy across its two texels.
