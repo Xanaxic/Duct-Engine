@@ -405,10 +405,14 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
                        use.state == rhi::ResourceState::ShaderRead;
             });
         });
+    auto& gpu = *device_.gpuRuntime;
+    const auto local = gpu.GetLocalVramBudget();
     frame_graph::TransientBudgetInput budget{
         .transientBudgetBytes = 0,
         .enableAliasing = true,
         .debugNamePrefix = "forward_transient",
+        .localGrowthBudgetBytes = gpu.RemainingTransientGrowth(local.revision),
+        .sampleRevision = local.revision,
     };
     auto physicalizationPlan =
         frame_graph::BuildPhysicalizationPlan(compilePlan, *device_.rhiDevice, budget);
@@ -417,7 +421,19 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
                                     "ForwardRenderPipeline BuildPhysicalizationPlan failed");
     }
     const auto& plan = physicalizationPlan.Unwrap();
+    const auto slot = render::FrameSlot{.value = frameResource.frameSlot};
+    const bool trim = local.pressure == rhi::GpuMemoryPressureLevel::Critical ||
+                      local.pressure == rhi::GpuMemoryPressureLevel::OutOfBudget;
+    auto& memory = frameDiagnostics_.transientMemory.emplace();
     if (plan.aliasGroups.empty() && plan.allocations.empty()) {
+        memory = {.sampleRevision = budget.sampleRevision,
+                  .growthBudgetBytes = budget.localGrowthBudgetBytes};
+        if (trim && transientPool_ && transientPool_->SlotCount() != 0 && rollbackToken.IsValid()) {
+            DUCT_TRY_ASSIGN(memory.trimmedCachedBytes,
+                            transientPool_->QueueUnusedCachedResources(slot, {}));
+            if (transientPool_->HasQueuedResources())
+                queuedReleaseToken_ = rollbackToken;
+        }
         if (readsIndexedMaterials)
             DUCT_TRY(PrepareFrameIndexedMaterials(frameResource));
         return Result<frame_graph::Physicalization>::Ok({});
@@ -430,6 +446,7 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
         .replaceIncompatibleCachedSlot = true,
         .deferRhiResourceRelease = true,
         .debugNamePrefix = "forward_transient",
+        .trimUnusedCachedEntries = trim,
     };
     if (!rollbackToken.IsValid()) {
         return Result<frame_graph::Physicalization>::Err(
@@ -437,9 +454,9 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
             "ForwardRenderPipeline physicalization requires a valid rollback token",
             duct::ErrorSubsystem::Rendering);
     }
-    auto result = render_transient_runtime::Physicalize(
-        compilePlan, plan, *transientPool_, *device_.rhiDevice, *ledgerSink_,
-        render::FrameSlot{.value = frameResource.frameSlot}, rollbackToken, policy);
+    auto result = render_transient_runtime::Physicalize(compilePlan, plan, *transientPool_,
+                                                        *device_.rhiDevice, *ledgerSink_, slot,
+                                                        rollbackToken, policy, &memory);
     if (result.IsErr()) {
         if (transientPool_->HasQueuedResources()) {
             queuedReleaseToken_ = rollbackToken;

@@ -537,6 +537,54 @@ TEST(GpuRuntimeContracts, LocalBudgetUsesOneProviderCallPerSecondAndNeverReusesF
     EXPECT_FALSE(runtime.CaptureMemoryBudgetSnapshot().diagnostics.empty());
 }
 
+TEST(GpuRuntimeContracts, TransientGrowthIsSharedAcrossSlotAllocationsUntilTheNextSample) {
+    using namespace std::chrono_literals;
+    MockDevice device;
+    auto runtime = Runtime::Create({.device = &device,
+                                    .budgetProvider =
+                                        [] {
+                                            duct::rhi::GpuMemoryBudgetSnapshot snapshot;
+                                            snapshot.heaps = {{.usageBytes = 20,
+                                                               .budgetBytes = 100,
+                                                               .budgetSupported = true}};
+                                            return snapshot;
+                                        }})
+                       .Unwrap();
+    const auto start = std::chrono::steady_clock::time_point{};
+    runtime.RefreshMemoryBudgetIfDue(start);
+    const auto first = runtime.GetLocalVramBudget();
+    ASSERT_TRUE(first.available);
+    const auto allocate = [&](std::uint64_t bytes) {
+        return device
+            .AllocateBackingBlock({.size = bytes,
+                                   .requiredResourceSize = bytes,
+                                   .memoryTypeBits = 1,
+                                   .allowedResourceKinds = duct::rhi::PlacedResourceKind::Buffer})
+            .Unwrap();
+    };
+    EXPECT_EQ(runtime.RemainingTransientGrowth(first.revision), 80u);
+    const auto slot0 = allocate(48);
+    runtime.AccountTransientBacking(first.revision, 48); // Slot 0.
+    runtime.AccountTransientBacking(first.revision, 0);  // Slot 1, all cache hits.
+    EXPECT_EQ(runtime.RemainingTransientGrowth(first.revision), 32u);
+    const auto slot1 = allocate(32);
+    runtime.AccountTransientBacking(first.revision, 32); // Slot 1, fresh allocation.
+    runtime.TrackTransientBackingRelease(slot0, first.revision, 48);
+    EXPECT_EQ(runtime.RemainingTransientGrowth(first.revision), 0u);
+    device.ReleaseBackingBlock(slot0);
+    EXPECT_EQ(runtime.RemainingTransientGrowth(first.revision), 48u);
+    EXPECT_EQ(runtime.RemainingTransientGrowth(first.revision), 48u);
+    EXPECT_EQ(runtime.GetLocalVramBudget().growthHeadroomBytes, 80u);
+    runtime.TrackTransientBackingRelease(slot1, first.revision, 32);
+    runtime.RefreshMemoryBudgetIfDue(start + 1s);
+    const auto next = runtime.GetLocalVramBudget();
+    EXPECT_EQ(next.revision, first.revision + 1);
+    runtime.AccountTransientBacking(first.revision, 40);
+    runtime.AccountTransientBacking(next.revision, 11);
+    device.ReleaseBackingBlock(slot1);
+    EXPECT_EQ(runtime.RemainingTransientGrowth(next.revision), 69u);
+}
+
 TEST(GpuRuntimeContracts, SplitLeakReportNamesPoolDescriptorAndTicketRecords) {
     MockDevice device;
     auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});

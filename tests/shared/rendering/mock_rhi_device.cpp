@@ -1105,6 +1105,12 @@ void MockDevice::ReleaseBackingBlock(duct::rhi::BackingBlockHandle handle) noexc
     }
 }
 
+auto MockDevice::IsBackingBlockReleased(duct::rhi::BackingBlockHandle handle) const noexcept
+    -> bool {
+    return handle.IsValid() && handle.index < backingBlocks_.size() &&
+           backingBlocks_[handle.index].released;
+}
+
 [[nodiscard]] auto MockDevice::CreatePlacedBuffer(const duct::rhi::PlacedBufferDesc& desc)
     -> duct::Result<duct::rhi::BufferHandle> {
     ++createPlacedBufferCount_;

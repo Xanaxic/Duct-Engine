@@ -135,6 +135,12 @@ template <typename Visitor> void VisitReadings(const Sample& sample, Visitor&& v
     visit("gpu.localUsageBytes", sample.gpu.localUsageBytes);
     visit("gpu.localHeadroomBytes", sample.gpu.localHeadroomBytes);
     visit("gpu.budgetRevision", sample.gpu.budgetRevision);
+    visit("transient.sampleRevision", sample.transient.sampleRevision);
+    visit("transient.growthBudgetBytes", sample.transient.growthBudgetBytes);
+    visit("transient.requiredBackingBytes", sample.transient.requiredBackingBytes);
+    visit("transient.reusedBackingBytes", sample.transient.reusedBackingBytes);
+    visit("transient.newBackingBytes", sample.transient.newBackingBytes);
+    visit("transient.trimmedCachedBytes", sample.transient.trimmedCachedBytes);
     visit("allocator.currentBytes", sample.allocator.currentBytes);
     visit("allocator.peakBytes", sample.allocator.peakBytes);
     visit("allocator.liveAllocationCount", sample.allocator.liveAllocationCount);

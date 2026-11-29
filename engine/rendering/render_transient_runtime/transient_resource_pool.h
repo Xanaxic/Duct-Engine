@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -103,6 +104,7 @@ struct TransientSlotEntry {
     TransientSlotState state = TransientSlotState::Empty;
     std::optional<TransientPlanKey> key{};
     rhi::BackingBlockHandle backingBlock{};
+    TransientBackingCharge backingCharge{};
     std::vector<TransientPlacedResource> placedResources;
     std::vector<TransientLedgerRecord> activeLedgerRecords;
 };
@@ -164,7 +166,8 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     [[nodiscard]] auto Store(render::FrameSlot slot, TransientPlanKey key,
                              rhi::BackingBlockHandle backingBlock,
                              std::vector<TransientPlacedResource> placedResources,
-                             std::vector<TransientLedgerRecord> ledgerRecords) -> Result<void>;
+                             std::vector<TransientLedgerRecord> ledgerRecords,
+                             TransientBackingCharge backingCharge = {}) -> Result<void>;
 
     // Mark that a physicalize reused an existing entry without allocating anything new. Cached
     // resources stay owned by the slot; only the current frame ledger records are new.
@@ -188,12 +191,16 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // presentation batch is active: it transfers ownership without calling Destroy* or
     // ReleaseBackingBlock. Active or submitted entries are rejected.
     [[nodiscard]] auto QueueSlotResourcesForRelease(render::FrameSlot slot) -> Result<void>;
+    [[nodiscard]] auto QueueUnusedCachedResources(render::FrameSlot slot,
+                                                  std::span<const TransientPlanKey> needed)
+        -> Result<std::uint64_t>;
 
     // Queue an owned, not-yet-stored physicalization group for deferred release. Used by
     // Physicalize rollback when the surrounding RHI presentation batch is still active.
     void QueueOwnedResourcesForRelease(rhi::BackingBlockHandle backingBlock,
                                        std::vector<TransientPlacedResource> placedResources,
-                                       std::vector<TransientLedgerRecord> ledgerRecords);
+                                       std::vector<TransientLedgerRecord> ledgerRecords,
+                                       TransientBackingCharge backingCharge);
 
     // Roll back active slot ownership without issuing RHI destruction. Fresh entries are moved to
     // the deferred-release queue; reused entries release only their never-submitted ledger records

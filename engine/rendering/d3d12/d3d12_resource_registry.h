@@ -348,6 +348,11 @@ template <typename Handle, typename Record> class HandleRegistry {
         return static_cast<std::uint32_t>(records_.size());
     }
 
+    [[nodiscard]] auto WasReleased(Handle handle) const noexcept -> bool {
+        return handle.IsValid() && handle.index < records_.size() &&
+               records_[handle.index].generation != handle.generation;
+    }
+
     template <typename Visitor> void ForEachRecord(Visitor&& visitor) {
         for (std::uint32_t index = 0; index < records_.size(); ++index) {
             visitor(index, records_[index]);

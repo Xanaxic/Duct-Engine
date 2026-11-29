@@ -201,8 +201,8 @@ auto TransientResourcePool::SlotHoldsIncompatibleKey(render::FrameSlot slot,
 auto TransientResourcePool::Store(render::FrameSlot slot, TransientPlanKey key,
                                   rhi::BackingBlockHandle backingBlock,
                                   std::vector<TransientPlacedResource> placedResources,
-                                  std::vector<TransientLedgerRecord> ledgerRecords)
-    -> Result<void> {
+                                  std::vector<TransientLedgerRecord> ledgerRecords,
+                                  TransientBackingCharge backingCharge) -> Result<void> {
     if (!ValidateSlot(slot)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: slot " + std::to_string(slot.value) +
@@ -228,6 +228,7 @@ auto TransientResourcePool::Store(render::FrameSlot slot, TransientPlanKey key,
     entry.state = TransientSlotState::ActiveFresh;
     entry.key = std::move(key);
     entry.backingBlock = backingBlock;
+    entry.backingCharge = backingCharge;
     entry.placedResources = std::move(placedResources);
     entry.activeLedgerRecords = std::move(ledgerRecords);
     slots_[slot.value].entries.push_back(std::move(entry));
@@ -364,7 +365,9 @@ auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi
     entry.placedResources.clear();
     if (entry.backingBlock.IsValid()) {
         device.ReleaseBackingBlock(entry.backingBlock);
+        sink.TrackBackingRelease(entry.backingBlock, entry.backingCharge);
         entry.backingBlock = {};
+        entry.backingCharge = {};
     }
     entry.key.reset();
     entry.state = TransientSlotState::Empty;
@@ -419,12 +422,34 @@ auto TransientResourcePool::QueueSlotResourcesForRelease(render::FrameSlot slot)
     return Result<void>::Ok();
 }
 
+auto TransientResourcePool::QueueUnusedCachedResources(render::FrameSlot slot,
+                                                       std::span<const TransientPlanKey> needed)
+    -> Result<std::uint64_t> {
+    if (!ValidateSlot(slot)) {
+        return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
+                                          "Cannot trim an invalid transient frame slot",
+                                          ErrorSubsystem::Rendering);
+    }
+    std::uint64_t bytes = 0;
+    std::erase_if(slots_[slot.value].entries, [&](auto& entry) {
+        if (entry.state != TransientSlotState::CachedRetired ||
+            std::ranges::find(needed, *entry.key) != needed.end()) {
+            return false;
+        }
+        bytes += entry.key->mergedBackingSize;
+        queuedReleases_.push_back(std::move(entry));
+        return true;
+    });
+    return Result<std::uint64_t>::Ok(bytes);
+}
+
 void TransientResourcePool::QueueOwnedResourcesForRelease(
     rhi::BackingBlockHandle backingBlock, std::vector<TransientPlacedResource> placedResources,
-    std::vector<TransientLedgerRecord> ledgerRecords) {
+    std::vector<TransientLedgerRecord> ledgerRecords, TransientBackingCharge backingCharge) {
     queuedReleases_.push_back(TransientSlotEntry{
         .state = TransientSlotState::Poisoned,
         .backingBlock = backingBlock,
+        .backingCharge = backingCharge,
         .placedResources = std::move(placedResources),
         .activeLedgerRecords = std::move(ledgerRecords),
     });

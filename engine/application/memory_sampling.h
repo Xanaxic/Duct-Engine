@@ -113,6 +113,15 @@ struct JobsReadings {
     Reading<std::uint32_t> failedSlotCount;
 };
 
+struct TransientReadings {
+    Reading<std::uint64_t> sampleRevision;
+    Reading<std::uint64_t> growthBudgetBytes;
+    Reading<std::uint64_t> requiredBackingBytes;
+    Reading<std::uint64_t> reusedBackingBytes;
+    Reading<std::uint64_t> newBackingBytes;
+    Reading<std::uint64_t> trimmedCachedBytes;
+};
+
 struct Sample {
     // Process metadata is stamped by the sampler on Submit, so every stored sample carries the
     // same clock and identity basis as the external process monitor.
@@ -126,6 +135,7 @@ struct Sample {
     CommandStackReadings commandStack;
     ResourceRegistryReadings resourceRegistry;
     ResidencyReadings residency;
+    TransientReadings transient;
     DiagnosticsReadings diagnostics;
     JobsReadings jobs;
 };

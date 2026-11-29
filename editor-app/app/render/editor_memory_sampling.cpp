@@ -43,6 +43,14 @@ void FillEditorMemorySample(const EditorMemorySampleSources& sources,
             residency.cumulative.deviceLostInvalidationCount;
         sample.residency.evictionsPerformed = residency.cumulative.evictionsPerformed;
         sample.residency.evictedBytes = residency.cumulative.evictedBytes;
+        if (const auto& transient = sources.frameDiagnostics->transientMemory) {
+            sample.transient = {.sampleRevision = transient->sampleRevision,
+                                .growthBudgetBytes = transient->growthBudgetBytes,
+                                .requiredBackingBytes = transient->requiredBackingBytes,
+                                .reusedBackingBytes = transient->reusedBackingBytes,
+                                .newBackingBytes = transient->newBackingBytes,
+                                .trimmedCachedBytes = transient->trimmedCachedBytes};
+        }
     }
     if (sources.lifecycleDiagnostics != nullptr) {
         sample.diagnostics.entryCount =

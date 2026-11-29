@@ -1054,8 +1054,12 @@ TEST_F(RhiResourceContract, BufferAliasBarrierUsesResourceRelativeRange) {
     ASSERT_TRUE(device_->AbortPresentationBatch(std::move(*batch_)).IsOk());
     batch_.reset();
     device_->WaitIdle();
-    // Release requests wait for the placed resource; TearDown destroys the buffer first.
+    // Releasing the backing is only a request while it still has a placed resource.
     device_->ReleaseBackingBlock(backing.Unwrap());
+    EXPECT_FALSE(device_->IsBackingBlockReleased(backing.Unwrap()));
+    device_->DestroyBuffer(buffer.Unwrap());
+    buffers_.pop_back();
+    EXPECT_TRUE(device_->IsBackingBlockReleased(backing.Unwrap()));
 }
 #endif
 

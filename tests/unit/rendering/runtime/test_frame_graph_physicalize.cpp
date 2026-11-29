@@ -196,12 +196,14 @@ struct BuiltGraph {
 }
 
 [[nodiscard]] auto BuildSingleTransientBufferPhysPlan(MockDevice& device,
-                                                      duct::rhi::BufferUsage usage) -> BuiltGraph {
+                                                      duct::rhi::BufferUsage usage,
+                                                      std::uint64_t bytes = 4096,
+                                                      std::uint64_t extraBytes = 0) -> BuiltGraph {
     duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto transient = builder
                                .CreateBuffer(duct::frame_graph::BufferDesc{
-                                   .sizeBytes = 4096,
+                                   .sizeBytes = bytes,
                                    .usage = usage,
                                    .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
                                    .debugName = "transient_buffer",
@@ -218,6 +220,21 @@ struct BuiltGraph {
                            duct::frame_graph::FrameAccessStage::ComputeShader,
                            duct::frame_graph::FrameQueueIntent::Graphics)
                     .IsOk());
+    if (extraBytes != 0) {
+        const auto extra = builder
+                               .CreateBuffer(duct::frame_graph::BufferDesc{
+                                   .sizeBytes = extraBytes,
+                                   .usage = usage,
+                                   .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
+                                   .debugName = "extra_buffer",
+                               })
+                               .Unwrap();
+        EXPECT_TRUE(builder
+                        .Write(extra, duct::rhi::ResourceState::ShaderWrite,
+                               duct::frame_graph::FrameAccessStage::ComputeShader,
+                               duct::frame_graph::FrameQueueIntent::Graphics)
+                        .IsOk());
+    }
 
     auto compile = graph.Compile();
     EXPECT_TRUE(compile.IsOk()) << compile.GetError().Message();
@@ -393,6 +410,137 @@ TEST(Physicalize, FirstFrameAllocatesFreshBackingBlockAndPlacedResources) {
     (void)pool->Destroy(*device, sink, CompletedToken());
 }
 
+TEST(Physicalize, GrowthAdmissionCountsOnlyReusableBackingBeforeAllocating) {
+    MockDevice device;
+    device.SetPlacedResourceCompatibilityMask(0x1);
+    FakeLedgerSink sink;
+    auto pool = MakePool(2);
+    constexpr auto usage = duct::rhi::BufferUsage::Storage;
+    const auto base = BuildSingleTransientBufferPhysPlan(device, usage, 48);
+    auto mixed = BuildSingleTransientBufferPhysPlan(device, usage, 48, 16);
+    ASSERT_TRUE(Physicalize(base.compilePlan, base.physPlan, *pool, device, sink, FrameSlot{0},
+                            CompletedToken(), {})
+                    .IsOk());
+    RetirePoolSlot(*pool, FrameSlot{0}, sink);
+
+    mixed.physPlan.localGrowthBudgetBytes = 15;
+    mixed.physPlan.sampleRevision = 9;
+    duct::frame_graph::TransientMemoryDiagnostics stats;
+    const auto denied = Physicalize(mixed.compilePlan, mixed.physPlan, *pool, device, sink,
+                                    FrameSlot{0}, CompletedToken(), {}, &stats);
+    ASSERT_TRUE(denied.IsErr());
+    EXPECT_EQ(denied.GetError().Code(), duct::ErrorCode::OutOfGPUMemory);
+    EXPECT_NE(denied.GetError().Message().find(
+                  "slot=0 requiredTotal=64 reusable=48 fresh=16 headroom=15 sampleRevision=9"),
+              std::string::npos);
+    EXPECT_EQ(device.GetAllocateBackingBlockCount(), 1U);
+    EXPECT_EQ(stats.newBackingBytes, 0U);
+    EXPECT_FALSE(pool->HasQueuedResources());
+
+    mixed.physPlan.localGrowthBudgetBytes = 16;
+    ASSERT_TRUE(Physicalize(mixed.compilePlan, mixed.physPlan, *pool, device, sink, FrameSlot{0},
+                            CompletedToken(), {}, &stats)
+                    .IsOk());
+    EXPECT_EQ(stats.reusedBackingBytes, 48U);
+    EXPECT_EQ(stats.newBackingBytes, 16U);
+    EXPECT_EQ(device.GetAllocateBackingBlockCount(), 2U);
+    pool->Destroy(device, sink, CompletedToken());
+}
+
+TEST(Physicalize, DeferredBackingReleaseRestoresSameSampleGrowthAcrossSlots) {
+    MockDevice device;
+    device.SetPlacedResourceCompatibilityMask(0x1);
+    auto original = BuildSingleTransientTexturePhysPlan(device, 64, 64);
+    auto replacement =
+        BuildSingleTransientTexturePhysPlan(device, 64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
+    const auto bytes = original.physPlan.aliasGroups[0].mergedBackingSize;
+    ASSERT_EQ(replacement.physPlan.aliasGroups[0].mergedBackingSize, bytes);
+    auto runtime =
+        duct::gpu_runtime::Runtime::Create(
+            {.device = &device,
+             .budgetProvider =
+                 [bytes] {
+                     duct::rhi::GpuMemoryBudgetSnapshot snapshot;
+                     snapshot.heaps = {{.budgetBytes = 3 * bytes, .budgetSupported = true}};
+                     return snapshot;
+                 }})
+            .Unwrap();
+    duct::render_transient_runtime::GpuRuntimeLedgerSink sink(runtime);
+    auto lifecycle = duct::render::FrameLifecycle::Create(
+                         {.framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 1}})
+                         .Unwrap();
+    auto pool = MakePool(2);
+    ASSERT_TRUE(pool->SubscribeTo(lifecycle).IsOk());
+    const auto sample = runtime.GetLocalVramBudget();
+    ASSERT_TRUE(sample.available);
+    const auto allocate = [&](BuiltGraph& built, FrameSlot slot) {
+        built.physPlan.sampleRevision = sample.revision;
+        built.physPlan.localGrowthBudgetBytes = runtime.RemainingTransientGrowth(sample.revision);
+        return Physicalize(
+            built.compilePlan, built.physPlan, *pool, device, sink, slot, CompletedToken(),
+            {.replaceIncompatibleCachedSlot = true, .deferRhiResourceRelease = true});
+    };
+    for (const auto slot : {FrameSlot{0}, FrameSlot{1}}) {
+        const auto frame = lifecycle.BeginFrame(MakeLifecycleBeginDesc()).Unwrap();
+        ASSERT_EQ(frame.GetFrameSlot().Unwrap().value, slot.value);
+        const auto serial = frame.GetFrameSerial().Unwrap();
+        ASSERT_TRUE(lifecycle.AcquireOutputs(frame).IsOk());
+        ASSERT_TRUE(lifecycle.BeginGraphBuild(frame).IsOk());
+        ASSERT_TRUE(allocate(original, slot).IsOk());
+        ASSERT_TRUE(lifecycle.PrepareSubmission(frame).IsOk());
+        ASSERT_TRUE(pool->Submit(slot, sink, CompletedToken(serial.value, serial.value)).IsOk());
+        ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(serial).IsOk());
+        ASSERT_TRUE(lifecycle.RetireFrame(serial).IsOk());
+        ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(serial).IsOk());
+    }
+    ASSERT_EQ(runtime.RemainingTransientGrowth(sample.revision), bytes);
+    ASSERT_TRUE(allocate(replacement, FrameSlot{0}).IsOk());
+    ASSERT_TRUE(pool->HasQueuedResources());
+    EXPECT_EQ(runtime.RemainingTransientGrowth(sample.revision), 0U);
+    auto denied = allocate(replacement, FrameSlot{1});
+    ASSERT_TRUE(denied.IsErr());
+    EXPECT_EQ(denied.GetError().Code(), duct::ErrorCode::OutOfGPUMemory);
+    EXPECT_EQ(device.GetAllocateBackingBlockCount(), 3U);
+
+    ASSERT_TRUE(pool->ReleaseQueuedResources(device, sink, CompletedToken()).IsOk());
+    EXPECT_EQ(runtime.RemainingTransientGrowth(sample.revision), bytes);
+    ASSERT_TRUE(allocate(replacement, FrameSlot{1}).IsOk());
+    EXPECT_EQ(runtime.RemainingTransientGrowth(sample.revision), 0U);
+    pool->Destroy(device, sink, CompletedToken());
+    EXPECT_EQ(runtime.RemainingTransientGrowth(sample.revision), 3 * bytes);
+}
+
+TEST(Physicalize, CriticalTrimQueuesOnlyUnusedRetiredEntriesInTheAcquiredSlot) {
+    MockDevice device;
+    device.SetPlacedResourceCompatibilityMask(0x1);
+    FakeLedgerSink sink;
+    auto pool = MakePool(2);
+    constexpr auto usage = duct::rhi::BufferUsage::Storage;
+    const auto both = BuildSingleTransientBufferPhysPlan(device, usage, 48, 16);
+    auto base = BuildSingleTransientBufferPhysPlan(device, usage, 48);
+    for (const auto slot : {FrameSlot{0}, FrameSlot{1}})
+        ASSERT_TRUE(Physicalize(both.compilePlan, both.physPlan, *pool, device, sink, slot,
+                                CompletedToken(), {})
+                        .IsOk());
+    RetirePoolSlot(*pool, FrameSlot{0}, sink);
+    base.physPlan.localGrowthBudgetBytes = 0;
+    const PhysicalizePolicy policy{.replaceIncompatibleCachedSlot = true,
+                                   .deferRhiResourceRelease = true,
+                                   .trimUnusedCachedEntries = true};
+    duct::frame_graph::TransientMemoryDiagnostics stats;
+    ASSERT_TRUE(Physicalize(base.compilePlan, base.physPlan, *pool, device, sink, FrameSlot{0},
+                            CompletedToken(), policy, &stats)
+                    .IsOk());
+    EXPECT_EQ(stats.reusedBackingBytes, 48U);
+    EXPECT_EQ(stats.newBackingBytes, 0U);
+    EXPECT_EQ(stats.trimmedCachedBytes, 16U);
+    EXPECT_EQ(device.GetAllocateBackingBlockCount(), 4U);
+    EXPECT_EQ(device.CaptureResourceLeakReport().backingResources.size(), 4U);
+    ASSERT_TRUE(pool->ReleaseQueuedResources(device, sink, CompletedToken()).IsOk());
+    EXPECT_EQ(device.CaptureResourceLeakReport().backingResources.size(), 3U);
+    pool->Destroy(device, sink, CompletedToken());
+}
+
 TEST(Physicalize, RejectsInvalidRollbackTokenBeforeTrackingTransientResources) {
     auto device = std::make_unique<MockDevice>();
     device->SetPlacedResourceCompatibilityMask(0x1);
@@ -527,8 +675,12 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
     EXPECT_FALSE(inUseAfter);
 
     // Second physicalize with the SAME plan should retire-zero new allocations.
+    built.physPlan.localGrowthBudgetBytes = 0;
+    built.physPlan.sampleRevision = 17;
+    policy.trimUnusedCachedEntries = true;
+    duct::frame_graph::TransientMemoryDiagnostics memory;
     auto second = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink, FrameSlot{0},
-                              CompletedToken(), policy);
+                              CompletedToken(), policy, &memory);
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     auto secondPhysicalization = std::move(second).Unwrap();
     EXPECT_EQ(secondPhysicalization.newlyAllocatedBackingBlocks, 0u);
@@ -536,6 +688,12 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
     EXPECT_TRUE(secondPhysicalization.reusedAllFromPool);
     EXPECT_EQ(device->GetAllocateBackingBlockCount(), 1u); // unchanged from frame 1
     EXPECT_EQ(device->GetCreatePlacedTextureCount(), 1u);  // unchanged from frame 1
+    EXPECT_EQ(memory.sampleRevision, 17u);
+    EXPECT_EQ(memory.growthBudgetBytes, 0u);
+    EXPECT_GT(memory.requiredBackingBytes, 0u);
+    EXPECT_EQ(memory.reusedBackingBytes, memory.requiredBackingBytes);
+    EXPECT_EQ(memory.newBackingBytes, 0u);
+    EXPECT_EQ(memory.trimmedCachedBytes, 0u);
     EXPECT_TRUE(secondPhysicalization.physicalization.textureHandles.contains(built.transient));
     ASSERT_TRUE(secondPhysicalization.physicalization.initialStates.contains(built.transient));
     EXPECT_EQ(secondPhysicalization.physicalization.initialStates.at(built.transient),
@@ -971,6 +1129,23 @@ TEST(Physicalize, DynamicGraphPolicyDefersRetiredSlotReleaseUntilSafeBoundary) {
     ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::FrameSerial{1}).IsOk());
 
     auto resized = BuildSingleTransientTexturePhysPlan(*device, 256, 256);
+    resized.physPlan.sampleRevision = 8;
+    resized.physPlan.localGrowthBudgetBytes = resized.physPlan.aliasGroups[0].mergedBackingSize - 1;
+    const PhysicalizePolicy replace{.replaceIncompatibleCachedSlot = true,
+                                    .deferRhiResourceRelease = true};
+    duct::frame_graph::TransientMemoryDiagnostics memory;
+    auto denied = Physicalize(resized.compilePlan, resized.physPlan, *pool, *device, sink,
+                              FrameSlot{0}, CompletedToken(), replace, &memory);
+    ASSERT_TRUE(denied.IsErr());
+    EXPECT_EQ(denied.GetError().Code(), duct::ErrorCode::OutOfGPUMemory);
+    EXPECT_NE(denied.GetError().Message().find("transient growth budget exceeded"),
+              std::string::npos);
+    EXPECT_NE(denied.GetError().Message().find("sampleRevision=8"), std::string::npos);
+    EXPECT_EQ(memory.reusedBackingBytes, 0u);
+    EXPECT_EQ(memory.newBackingBytes, 0u);
+    EXPECT_FALSE(pool->HasQueuedResources());
+    EXPECT_EQ(device->GetAllocateBackingBlockCount(), 1u);
+    resized.physPlan.localGrowthBudgetBytes = memory.requiredBackingBytes;
     auto second = Physicalize(
         resized.compilePlan, resized.physPlan, *pool, *device, sink, FrameSlot{0}, CompletedToken(),
         PhysicalizePolicy{.replaceIncompatibleCachedSlot = true, .deferRhiResourceRelease = true});

@@ -191,6 +191,8 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
                               const TransientBudgetInput& budgetInput)
     -> Result<PhysicalizationPlan> {
     PhysicalizationPlan result;
+    result.localGrowthBudgetBytes = budgetInput.localGrowthBudgetBytes;
+    result.sampleRevision = budgetInput.sampleRevision;
 
     // Collect plannable resources with their RHI requirements and initialization proof.
     std::vector<PlannableResource> plannable;

@@ -31,6 +31,7 @@ struct PhysicalizePolicy {
     // list after the enclosing RHI presentation batch has submitted or aborted.
     bool deferRhiResourceRelease = false;
     const char* debugNamePrefix = nullptr;
+    bool trimUnusedCachedEntries = false;
 };
 
 // Result of Physicalize. Carries the physicalization the caller feeds into
@@ -73,7 +74,8 @@ struct PhysicalizeResult {
                                const frame_graph::PhysicalizationPlan& plan,
                                TransientResourcePool& pool, rhi::Device& device,
                                ITransientLedgerSink& sink, render::FrameSlot slot,
-                               rhi::GpuRetirementToken rollbackToken, PhysicalizePolicy policy)
+                               rhi::GpuRetirementToken rollbackToken, PhysicalizePolicy policy,
+                               frame_graph::TransientMemoryDiagnostics* diagnostics = nullptr)
     -> Result<PhysicalizeResult>;
 
 } // namespace duct::render_transient_runtime

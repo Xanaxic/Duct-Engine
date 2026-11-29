@@ -1,8 +1,10 @@
 #include "engine/rendering/render_transient_runtime/frame_graph_physicalize.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace duct::render_transient_runtime {
@@ -19,6 +21,7 @@ using frame_graph::TransientAllocation;
 
 struct LocalGroupTransaction {
     rhi::BackingBlockHandle backingBlock{};
+    TransientBackingCharge backingCharge{};
     std::vector<TransientPlacedResource> placedResources;
     std::vector<TransientLedgerRecord> ledgerRecords;
 };
@@ -250,15 +253,18 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
     group.placedResources.clear();
     if (group.backingBlock.IsValid()) {
         device.ReleaseBackingBlock(group.backingBlock);
+        sink.TrackBackingRelease(group.backingBlock, group.backingCharge);
         group.backingBlock = {};
+        group.backingCharge = {};
     }
     return release;
 }
 
 void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) {
     pool.QueueOwnedResourcesForRelease(group.backingBlock, std::move(group.placedResources),
-                                       std::move(group.ledgerRecords));
+                                       std::move(group.ledgerRecords), group.backingCharge);
     group.backingBlock = {};
+    group.backingCharge = {};
     group.placedResources.clear();
     group.ledgerRecords.clear();
 }
@@ -353,14 +359,14 @@ void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) 
 auto Physicalize(const frame_graph::CompilePlan& compilePlan, const PhysicalizationPlan& plan,
                  TransientResourcePool& pool, rhi::Device& device, ITransientLedgerSink& sink,
                  render::FrameSlot slot, rhi::GpuRetirementToken rollbackToken,
-                 PhysicalizePolicy policy) -> Result<PhysicalizeResult> {
-    if (plan.aliasGroups.empty() && plan.allocations.empty()) {
-        PhysicalizeResult result;
-        result.slot = slot;
-        result.reusedAllFromPool = true;
-        return Result<PhysicalizeResult>::Ok(std::move(result));
-    }
-    if (!rollbackToken.IsValid()) {
+                 PhysicalizePolicy policy, frame_graph::TransientMemoryDiagnostics* diagnostics)
+    -> Result<PhysicalizeResult> {
+    frame_graph::TransientMemoryDiagnostics localDiagnostics;
+    auto& stats = diagnostics ? *diagnostics : localDiagnostics;
+    stats = {.sampleRevision = plan.sampleRevision,
+             .growthBudgetBytes = plan.localGrowthBudgetBytes};
+    const bool empty = plan.aliasGroups.empty() && plan.allocations.empty();
+    if ((!empty || policy.trimUnusedCachedEntries) && !rollbackToken.IsValid()) {
         return Result<PhysicalizeResult>::Err(
             ErrorCode::InvalidData,
             "Physicalize requires a valid already-completed rollback GPU retirement token",
@@ -371,15 +377,38 @@ auto Physicalize(const frame_graph::CompilePlan& compilePlan, const Physicalizat
     planKeys.reserve(plan.aliasGroups.size());
     bool incompatibleCachedSlot = false;
     for (const auto& group : plan.aliasGroups) {
-        auto key = BuildPlanKey(group, plan);
-        if (key.IsErr()) {
-            return Result<PhysicalizeResult>::Err(std::move(key).TakeError());
+        DUCT_TRY_ASSIGN(auto key, BuildPlanKey(group, plan));
+        incompatibleCachedSlot = incompatibleCachedSlot || pool.SlotHoldsIncompatibleKey(slot, key);
+        planKeys.push_back(std::move(key));
+        if (group.mergedBackingSize >
+            std::numeric_limits<std::uint64_t>::max() - stats.requiredBackingBytes) {
+            return Result<PhysicalizeResult>::Err(ErrorCode::InvalidData,
+                                                  "Physicalize: backing byte count overflow",
+                                                  ErrorSubsystem::Rendering);
         }
-        incompatibleCachedSlot =
-            incompatibleCachedSlot || pool.SlotHoldsIncompatibleKey(slot, key.Unwrap());
-        planKeys.push_back(std::move(key).Unwrap());
+        stats.requiredBackingBytes += group.mergedBackingSize;
     }
-    if (policy.replaceIncompatibleCachedSlot && incompatibleCachedSlot) {
+    const bool replaceSlot = policy.replaceIncompatibleCachedSlot && incompatibleCachedSlot;
+    if (!replaceSlot) {
+        for (const auto& key : planKeys) {
+            DUCT_TRY_ASSIGN(const auto* entry, pool.Lookup(slot, key));
+            if (entry != nullptr)
+                stats.reusedBackingBytes += key.mergedBackingSize;
+        }
+    }
+    const auto fresh = stats.requiredBackingBytes - stats.reusedBackingBytes;
+    if (stats.growthBudgetBytes && fresh > *stats.growthBudgetBytes) {
+        return Result<PhysicalizeResult>::Err(
+            ErrorCode::OutOfGPUMemory,
+            "transient growth budget exceeded: slot=" + std::to_string(slot.value) +
+                " requiredTotal=" + std::to_string(stats.requiredBackingBytes) + " reusable=" +
+                std::to_string(stats.reusedBackingBytes) + " fresh=" + std::to_string(fresh) +
+                " headroom=" + std::to_string(*stats.growthBudgetBytes) +
+                " sampleRevision=" + std::to_string(stats.sampleRevision),
+            ErrorSubsystem::Rendering);
+    }
+
+    if (replaceSlot) {
         auto replaced = policy.deferRhiResourceRelease
                             ? pool.QueueSlotResourcesForRelease(slot)
                             : pool.ReleaseSlotResources(slot, device, sink, rollbackToken);
@@ -387,6 +416,8 @@ auto Physicalize(const frame_graph::CompilePlan& compilePlan, const Physicalizat
             return Result<PhysicalizeResult>::Err(std::move(replaced).TakeError().WithContext(
                 "Physicalize incompatible retired slot replacement failed"));
         }
+    } else if (policy.trimUnusedCachedEntries) {
+        DUCT_TRY_ASSIGN(stats.trimmedCachedBytes, pool.QueueUnusedCachedResources(slot, planKeys));
     }
 
     PhysicalizeResult result;
@@ -548,7 +579,12 @@ auto Physicalize(const frame_graph::CompilePlan& compilePlan, const Physicalizat
 
         LocalGroupTransaction local;
         local.backingBlock = backing.Unwrap();
+        if (plan.localGrowthBudgetBytes) {
+            local.backingCharge = {plan.sampleRevision, group.mergedBackingSize};
+            sink.ChargeBacking(local.backingCharge);
+        }
         ++result.newlyAllocatedBackingBlocks;
+        stats.newBackingBytes += group.mergedBackingSize;
         result.reusedAllFromPool = false;
 
         for (const auto memberHandle : group.members) {
@@ -639,7 +675,7 @@ auto Physicalize(const frame_graph::CompilePlan& compilePlan, const Physicalizat
         }
 
         auto store = pool.Store(slot, std::move(key), local.backingBlock, local.placedResources,
-                                local.ledgerRecords);
+                                local.ledgerRecords, local.backingCharge);
         if (store.IsErr()) {
             return failAfterLocalRollbackError(local, std::move(store).TakeError());
         }

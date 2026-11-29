@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/pipelines/forward/local_shadow_atlas.h"
 #include "engine/rendering/render_core/material_color_metrics.h"
 #include "engine/rendering/render_core/residency_metrics.h"
@@ -11,6 +12,7 @@
 #include "engine/rendering/render_core/render_indirect_lighting.h"
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace duct::render_pipeline_forward {
@@ -35,6 +37,7 @@ struct PipelineFrameDiagnostics {
     std::size_t preparedGeometryCount = 0;
     render::ObjectMaskFrameDiagnostics objectMask{};
     render::ResidencyMetrics residency{};
+    std::optional<frame_graph::TransientMemoryDiagnostics> transientMemory;
     render::MaterialColorFrame submittedColorMaterials;
     render::MaterialColorFrame canceledColorMaterials;
 };

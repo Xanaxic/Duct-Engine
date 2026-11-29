@@ -521,6 +521,7 @@ auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> R
         residency_->ApplyMemoryPressure(gpu.GetLocalVramBudget().pressure, ++residencyFrameIndex_));
     DUCT_TRY(frameState_.BeginFrame());
     frameDiagnostics_.lightingPreviewUploadFailed = false;
+    frameDiagnostics_.transientMemory.reset();
     activeFrameSerial_ = context.snapshot.serial;
     return Result<void>::Ok();
 }

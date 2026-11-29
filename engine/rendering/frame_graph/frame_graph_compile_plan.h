@@ -474,6 +474,18 @@ struct TransientBudgetInput {
     // device capability. When true, the planner queries the device and forms alias groups.
     bool enableAliasing = true;
     const char* debugNamePrefix = nullptr;
+    // OS headroom admits growth, not the whole plan. An engaged zero still permits reuse.
+    std::optional<std::uint64_t> localGrowthBudgetBytes = std::nullopt;
+    std::uint64_t sampleRevision = 0;
+};
+
+struct TransientMemoryDiagnostics {
+    std::uint64_t sampleRevision = 0;
+    std::optional<std::uint64_t> growthBudgetBytes = std::nullopt;
+    std::uint64_t requiredBackingBytes = 0;
+    std::uint64_t reusedBackingBytes = 0;
+    std::uint64_t newBackingBytes = 0;
+    std::uint64_t trimmedCachedBytes = 0;
 };
 
 // Result of BuildPhysicalizationPlan. Describes alias groups, per-resource backing layout and
@@ -486,6 +498,8 @@ struct PhysicalizationPlan {
     std::vector<AliasGroup> aliasGroups;
     std::vector<TransientAllocation> allocations;
     std::vector<PlacedResourceRequirement> placedResourceRequirements;
+    std::optional<std::uint64_t> localGrowthBudgetBytes = std::nullopt;
+    std::uint64_t sampleRevision = 0;
 };
 
 } // namespace duct::frame_graph

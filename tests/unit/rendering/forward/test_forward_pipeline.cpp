@@ -1051,6 +1051,48 @@ TEST_F(ForwardProductTest, IrradianceAtlasUploadFailuresRollbackTheWholeSnapshot
     }
 }
 
+TEST_F(ForwardProductTest, PhysicalizationReportsKnownZeroGrowthBudgetBeforeAllocating) {
+    using namespace duct;
+    ASSERT_NO_FATAL_FAILURE(Prepare());
+    rhi::GpuMemoryBudgetSnapshot sample;
+    sample.heaps.push_back({.domain = rhi::GpuMemoryDomain::DeviceLocal,
+                            .usageBytes = 1024,
+                            .budgetBytes = 1024,
+                            .budgetSupported = true});
+    device.SetMemoryBudgetSnapshot(std::move(sample));
+    gpu->RefreshMemoryBudgetIfDue(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+
+    auto completed =
+        device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "budget_test");
+    ASSERT_TRUE(completed.IsOk());
+    auto presentation =
+        tests::rendering::BeginPresentationFrame(device, device.PrimaryPresentationTarget());
+    ASSERT_TRUE(presentation.IsOk());
+    auto active = std::move(presentation).Unwrap();
+    pipeline->SetFrameResourceContext(active.frame);
+    frame_graph::Graph graph;
+    ASSERT_TRUE(pipeline
+                    ->BuildGraph({.snapshot = snapshot,
+                                  .frameGraph = graph,
+                                  .frameContext = frameContext,
+                                  .acquiredPresentationTargets = active.acquired})
+                    .IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto allocations = device.GetAllocateBackingBlockCount();
+    auto physicalized = pipeline->PhysicalizeFrameGraph(graph, active.frame, completed.Unwrap());
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
+    ASSERT_TRUE(physicalized.IsErr());
+    EXPECT_EQ(physicalized.GetError().Code(), ErrorCode::OutOfGPUMemory);
+    EXPECT_EQ(device.GetAllocateBackingBlockCount(), allocations);
+    const auto stats = pipeline->GetFrameDiagnostics().transientMemory;
+    ASSERT_TRUE(stats.has_value());
+    EXPECT_EQ(stats->sampleRevision, gpu->GetLocalVramBudget().revision);
+    EXPECT_EQ(stats->growthBudgetBytes, 0U);
+    EXPECT_GT(stats->requiredBackingBytes, 0U);
+    EXPECT_EQ(stats->newBackingBytes, 0U);
+    ASSERT_NO_FATAL_FAILURE(End());
+}
+
 TEST_F(ForwardProductTest, CompletedViewBindingsRetireBeforePreparingReplacementViews) {
     using namespace duct;
     ASSERT_NO_FATAL_FAILURE(Prepare());

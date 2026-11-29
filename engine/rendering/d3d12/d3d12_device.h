@@ -80,6 +80,7 @@ class Device final : public rhi::Device {
     [[nodiscard]] auto AllocateBackingBlock(const BackingBlockDesc& desc)
         -> Result<BackingBlockHandle> override;
     void ReleaseBackingBlock(BackingBlockHandle handle) noexcept override;
+    auto IsBackingBlockReleased(BackingBlockHandle handle) const noexcept -> bool override;
     [[nodiscard]] auto CreatePlacedBuffer(const PlacedBufferDesc& desc)
         -> Result<BufferHandle> override;
     [[nodiscard]] auto CreatePlacedTexture(const PlacedTextureDesc& desc)

@@ -322,6 +322,8 @@ TEST(MemorySampling, UnavailableReadingsAreNullAndListedInSummary) {
     EXPECT_EQ(lines[0].find("\"gpu.allocationCount\":0"), std::string::npos);
     EXPECT_NE(lines[0].find("\"gpu.localHeadroomBytes\":null"), std::string::npos);
     EXPECT_NE(lines[0].find("\"gpu.budgetRevision\":null"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"transient.growthBudgetBytes\":null"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"transient.newBackingBytes\":null"), std::string::npos);
     EXPECT_NE(lines[0].find("\"residency.residentBytes\":null"), std::string::npos);
     EXPECT_NE(lines[0].find("\"residency.evictionsPerformed\":null"), std::string::npos);
     EXPECT_NE(lines[0].find("\"residency.evictedBytes\":null"), std::string::npos);
@@ -353,6 +355,12 @@ TEST(MemorySampling, FilledReadingsLandInSamplesAndClearTheirUnavailableEntry) {
         sample.gpu.localUsageBytes = 1024u;
         sample.gpu.localHeadroomBytes = 0u;
         sample.gpu.budgetRevision = 31u;
+        sample.transient.sampleRevision = 31u;
+        sample.transient.growthBudgetBytes = 0u;
+        sample.transient.requiredBackingBytes = 64u;
+        sample.transient.reusedBackingBytes = 64u;
+        sample.transient.newBackingBytes = 0u;
+        sample.transient.trimmedCachedBytes = 16u;
         sample.residency.evictionsPerformed = 12u;
         sample.residency.evictedBytes = 8192u;
         sample.diagnostics.entryCount = 64u;
@@ -373,6 +381,12 @@ TEST(MemorySampling, FilledReadingsLandInSamplesAndClearTheirUnavailableEntry) {
     EXPECT_NE(lines[0].find("\"gpu.localUsageBytes\":1024"), std::string::npos);
     EXPECT_NE(lines[0].find("\"gpu.localHeadroomBytes\":0"), std::string::npos);
     EXPECT_NE(lines[0].find("\"gpu.budgetRevision\":31"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"transient.sampleRevision\":31"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"transient.growthBudgetBytes\":0"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"transient.requiredBackingBytes\":64"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"transient.reusedBackingBytes\":64"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"transient.newBackingBytes\":0"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"transient.trimmedCachedBytes\":16"), std::string::npos);
     EXPECT_NE(lines[0].find("\"residency.evictionsPerformed\":12"), std::string::npos);
     EXPECT_NE(lines[0].find("\"residency.evictedBytes\":8192"), std::string::npos);
     EXPECT_NE(lines[0].find("\"diagnostics.entryCount\":64"), std::string::npos);

@@ -891,7 +891,9 @@ TEST(D3D12ResourceDrawIntegration,
     ASSERT_TRUE(placed.IsOk()) << placed.GetError().Message();
 
     device.DestroyBuffer(placed.Unwrap());
+    EXPECT_FALSE(device.IsBackingBlockReleased(backing.Unwrap()));
     device.ReleaseBackingBlock(backing.Unwrap());
+    EXPECT_TRUE(device.IsBackingBlockReleased(backing.Unwrap()));
     device.DestroySampler(sampler.Unwrap());
     device.DestroyTexture(textureCube.Unwrap());
     device.DestroyTexture(texture2d.Unwrap());

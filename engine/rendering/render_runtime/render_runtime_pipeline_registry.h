@@ -119,6 +119,7 @@ struct FrameDiagnostics {
     std::size_t preparedGeometryCount = 0;
     render::ObjectMaskFrameDiagnostics objectMask{};
     render::ResidencyMetrics residency{};
+    std::optional<frame_graph::TransientMemoryDiagnostics> transientMemory;
     render::MaterialBindingCounts materialBindings;
     render::MaterialColorFrame submittedColorMaterials;
     render::MaterialColorFrame canceledColorMaterials;

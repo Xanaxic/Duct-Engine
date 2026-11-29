@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -704,6 +705,11 @@ class Runtime {
     [[nodiscard]] auto CaptureUploadSubmissionDiagnostics() const -> UploadSubmissionDiagnostics;
     void RefreshMemoryBudgetIfDue(std::chrono::steady_clock::time_point now);
     [[nodiscard]] auto GetLocalVramBudget() const -> LocalVramBudget;
+    [[nodiscard]] auto RemainingTransientGrowth(std::uint64_t sampleRevision) const
+        -> std::optional<std::uint64_t>;
+    void AccountTransientBacking(std::uint64_t sampleRevision, std::uint64_t newBytes);
+    void TrackTransientBackingRelease(rhi::BackingBlockHandle handle, std::uint64_t sampleRevision,
+                                      std::uint64_t bytes);
     [[nodiscard]] auto CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot;
     [[nodiscard]] auto CapturePressureDiagnostics() const -> PressureDiagnostics;
     [[nodiscard]] auto CaptureLeakReport() const -> LeakReport;

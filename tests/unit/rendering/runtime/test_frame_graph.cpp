@@ -2571,6 +2571,16 @@ TEST(Physicalization, BudgetExceededFailsWithDiagnostic) {
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(std::string(result.GetError().Message()).find("budget exceeded"), std::string::npos);
+
+    // Zero OS headroom is not a static ceiling; the pool decides whether backing is reusable.
+    budget.transientBudgetBytes = 0;
+    budget.localGrowthBudgetBytes = 0;
+    budget.sampleRevision = 12;
+    auto dynamic = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(dynamic.IsOk()) << dynamic.GetError().Message();
+    ASSERT_FALSE(dynamic.Unwrap().aliasGroups.empty());
+    EXPECT_EQ(dynamic.Unwrap().localGrowthBudgetBytes, 0U);
+    EXPECT_EQ(dynamic.Unwrap().sampleRevision, 12U);
 }
 
 TEST(Physicalization, AliasingDisabledProducesSoleOccupantGroups) {

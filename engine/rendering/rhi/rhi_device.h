@@ -297,6 +297,10 @@ class Device {
     [[nodiscard]] virtual auto AllocateBackingBlock(const BackingBlockDesc& desc)
         -> Result<BackingBlockHandle> = 0;
     virtual void ReleaseBackingBlock(BackingBlockHandle handle) noexcept = 0;
+    // Owner-thread query for a backing from this device. Destroying placed resources and
+    // requesting release may be deferred by the backend. No GPU query or wait.
+    [[nodiscard]] virtual auto IsBackingBlockReleased(BackingBlockHandle handle) const noexcept
+        -> bool = 0;
     [[nodiscard]] virtual auto CreatePlacedBuffer(const PlacedBufferDesc& desc)
         -> Result<BufferHandle> = 0;
     [[nodiscard]] virtual auto CreatePlacedTexture(const PlacedTextureDesc& desc)

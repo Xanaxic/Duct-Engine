@@ -995,6 +995,10 @@ void Device::ReleaseBackingBlock(BackingBlockHandle handle) noexcept {
     }
 }
 
+auto Device::IsBackingBlockReleased(BackingBlockHandle handle) const noexcept -> bool {
+    return impl_ && impl_->resourceManager_.IsBackingBlockReleased(handle);
+}
+
 auto Device::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle> {
     if (!impl_) {
         return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",

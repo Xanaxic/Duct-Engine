@@ -106,6 +106,8 @@ void Runtime::RefreshMemoryBudget(std::chrono::steady_clock::time_point now,
             state_->memoryBudget = rhi::MakeUnsupportedMemoryBudgetSnapshot(
                 "GpuRuntime", "Memory budget unavailable after device loss");
             state_->localVramBudget = {.revision = state_->localVramBudget.revision + 1};
+            state_->transientBytesSinceBudgetSample = 0;
+            state_->pendingTransientBackingReleases.clear();
         }
     };
     {
@@ -157,12 +159,48 @@ void Runtime::RefreshMemoryBudget(std::chrono::steady_clock::time_point now,
     local.revision = state_->localVramBudget.revision + 1;
     state_->memoryBudget = std::move(snapshot);
     state_->localVramBudget = local;
+    state_->transientBytesSinceBudgetSample = 0;
+    state_->pendingTransientBackingReleases.clear();
 }
 
 auto Runtime::GetLocalVramBudget() const -> LocalVramBudget {
     RefreshMemoryBudget(std::chrono::steady_clock::now(), true);
     std::lock_guard lock(state_->mutex);
     return state_->localVramBudget;
+}
+
+auto Runtime::RemainingTransientGrowth(std::uint64_t sampleRevision) const
+    -> std::optional<std::uint64_t> {
+    std::lock_guard lock(state_->mutex);
+    const auto& local = state_->localVramBudget;
+    if (!local.available || local.revision != sampleRevision || state_->device->IsDeviceLost())
+        return std::nullopt;
+    std::erase_if(state_->pendingTransientBackingReleases, [&](const auto& release) {
+        if (!state_->device->IsBackingBlockReleased(release.handle))
+            return false;
+        auto& charged = state_->transientBytesSinceBudgetSample;
+        charged -= std::min(release.bytes, charged);
+        return true;
+    });
+    return local.growthHeadroomBytes - state_->transientBytesSinceBudgetSample;
+}
+
+void Runtime::AccountTransientBacking(std::uint64_t sampleRevision, std::uint64_t newBytes) {
+    std::lock_guard lock(state_->mutex);
+    const auto& local = state_->localVramBudget;
+    if (local.available && local.revision == sampleRevision) {
+        const auto remaining = local.growthHeadroomBytes - state_->transientBytesSinceBudgetSample;
+        state_->transientBytesSinceBudgetSample += std::min(newBytes, remaining);
+    }
+}
+
+void Runtime::TrackTransientBackingRelease(rhi::BackingBlockHandle handle,
+                                           std::uint64_t sampleRevision, std::uint64_t bytes) {
+    std::lock_guard lock(state_->mutex);
+    const auto& local = state_->localVramBudget;
+    if (local.available && local.revision == sampleRevision) {
+        state_->pendingTransientBackingReleases.push_back({handle, bytes});
+    }
 }
 
 auto Runtime::CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot {

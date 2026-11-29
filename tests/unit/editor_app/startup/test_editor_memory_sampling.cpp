@@ -45,6 +45,12 @@ TEST(EditorMemorySampling, FillsEditorOwnedGroupsFromLiveOwners) {
     frameDiagnostics.residency.cumulative.deviceLostInvalidationCount = 8;
     frameDiagnostics.residency.cumulative.evictionsPerformed = 9;
     frameDiagnostics.residency.cumulative.evictedBytes = 1024;
+    frameDiagnostics.transientMemory = {.sampleRevision = 3,
+                                        .growthBudgetBytes = 0,
+                                        .requiredBackingBytes = 64,
+                                        .reusedBackingBytes = 64,
+                                        .newBackingBytes = 0,
+                                        .trimmedCachedBytes = 16};
 
     render::Diagnostics lifecycleDiagnostics;
     lifecycleDiagnostics.Add(render::DiagnosticSeverity::Warning, "render.back_pressure",
@@ -105,6 +111,12 @@ TEST(EditorMemorySampling, FillsEditorOwnedGroupsFromLiveOwners) {
     EXPECT_EQ(*sample.residency.evictionsPerformed, 9U);
     ASSERT_TRUE(sample.residency.evictedBytes.has_value());
     EXPECT_EQ(*sample.residency.evictedBytes, 1024U);
+    EXPECT_EQ(sample.transient.sampleRevision, 3u);
+    EXPECT_EQ(sample.transient.growthBudgetBytes, 0u);
+    EXPECT_EQ(sample.transient.requiredBackingBytes, 64u);
+    EXPECT_EQ(sample.transient.reusedBackingBytes, 64u);
+    EXPECT_EQ(sample.transient.newBackingBytes, 0u);
+    EXPECT_EQ(sample.transient.trimmedCachedBytes, 16u);
 
     ASSERT_TRUE(sample.diagnostics.entryCount.has_value());
     EXPECT_EQ(*sample.diagnostics.entryCount, 1U);

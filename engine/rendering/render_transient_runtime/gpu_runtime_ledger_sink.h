@@ -10,6 +10,11 @@
 
 namespace duct::render_transient_runtime {
 
+struct TransientBackingCharge {
+    std::uint64_t sampleRevision = 0;
+    std::uint64_t bytes = 0;
+};
+
 // Backend-neutral sink that the physicalize step uses to record and release transient placed
 // allocations in the GPU runtime ledger. Keeping this behind an interface in
 // render_transient_runtime means duct_frame_graph never has to include gpu_runtime.h or know the
@@ -33,6 +38,10 @@ class ITransientLedgerSink {
     // caller from the submit path; when the token retires, the ledger may purge the record.
     [[nodiscard]] virtual auto Release(gpu_runtime::AllocationHandle handle,
                                        rhi::GpuRetirementToken token) -> Result<void> = 0;
+
+    // Unlike placed allocations, a backing charge lasts through slot reuse and queued release.
+    virtual void ChargeBacking(TransientBackingCharge) {}
+    virtual void TrackBackingRelease(rhi::BackingBlockHandle, TransientBackingCharge) {}
 };
 
 // Concrete adapter that forwards to a real gpu_runtime::GpuRuntime. The GpuRuntime reference must
@@ -46,6 +55,9 @@ class GpuRuntimeLedgerSink final : public ITransientLedgerSink {
         -> Result<gpu_runtime::AllocationHandle> override;
     [[nodiscard]] auto Release(gpu_runtime::AllocationHandle handle, rhi::GpuRetirementToken token)
         -> Result<void> override;
+    void ChargeBacking(TransientBackingCharge charge) override;
+    void TrackBackingRelease(rhi::BackingBlockHandle handle,
+                             TransientBackingCharge charge) override;
 
   private:
     gpu_runtime::Runtime& runtime_;

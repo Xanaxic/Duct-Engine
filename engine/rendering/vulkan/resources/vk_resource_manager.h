@@ -72,6 +72,7 @@ class ResourceManager {
     [[nodiscard]] auto AllocateBackingBlock(const BackingBlockDesc& desc)
         -> Result<BackingBlockHandle>;
     void ReleaseBackingBlock(BackingBlockHandle handle) noexcept;
+    [[nodiscard]] auto IsBackingBlockReleased(BackingBlockHandle handle) const noexcept -> bool;
     [[nodiscard]] auto CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle>;
     [[nodiscard]] auto CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<TextureHandle>;
     [[nodiscard]] auto CreateAccelerationStructureBacking(std::uint64_t bytes,

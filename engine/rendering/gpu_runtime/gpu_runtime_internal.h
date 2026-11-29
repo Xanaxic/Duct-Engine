@@ -510,6 +510,12 @@ struct Runtime::State {
     std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
     rhi::GpuMemoryBudgetSnapshot memoryBudget{};
     LocalVramBudget localVramBudget{};
+    std::uint64_t transientBytesSinceBudgetSample = 0;
+    struct PendingTransientBackingRelease {
+        rhi::BackingBlockHandle handle;
+        std::uint64_t bytes;
+    };
+    std::vector<PendingTransientBackingRelease> pendingTransientBackingReleases;
     std::chrono::steady_clock::time_point nextMemoryBudgetSample{};
     bool samplingMemoryBudget = false;
     bool memoryBudgetDeviceLost = false;

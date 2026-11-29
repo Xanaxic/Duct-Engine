@@ -629,6 +629,11 @@ void ResourceManager::ReleaseBackingBlock(BackingBlockHandle handle) noexcept {
     ReleaseBackingBlockNow(handle.index);
 }
 
+auto ResourceManager::IsBackingBlockReleased(BackingBlockHandle handle) const noexcept -> bool {
+    return handle.IsValid() && handle.index < backingBlocks_.size() &&
+           backingBlocks_[handle.index].generation != handle.generation;
+}
+
 auto ResourceManager::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",

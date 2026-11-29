@@ -109,6 +109,7 @@ class Device final : public rhi::Device {
         -> Result<MergedBackingRequirement> override;
     auto AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<BackingBlockHandle> override;
     void ReleaseBackingBlock(BackingBlockHandle handle) noexcept override;
+    auto IsBackingBlockReleased(BackingBlockHandle handle) const noexcept -> bool override;
     auto CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle> override;
     auto CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<TextureHandle> override;
     auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> override;
