@@ -380,6 +380,22 @@ TEST(D3D12GpuAllocator, UnsupportedBudgetSampleCarriesExplicitDiagnostic) {
     EXPECT_NE(budget.diagnostics[0].message.find("D3D12MA allocator"), std::string::npos);
 }
 
+TEST(D3D12GpuAllocator, UnavailableNonLocalSegmentDoesNotMaskAnEmptyLocalSegment) {
+    const auto budget = BuildMemoryBudgetSnapshot(
+        GpuBudgetSnapshot{.supported = true,
+                          .localUsage = 0,
+                          .localBudget = 1024,
+                          .nonLocalDiagnostic = "QueryVideoMemoryInfo(NON_LOCAL) failed"});
+    ASSERT_EQ(budget.heaps.size(), 2u);
+    EXPECT_TRUE(budget.heaps[0].budgetSupported);
+    EXPECT_EQ(budget.heaps[0].usageBytes, 0u);
+    EXPECT_EQ(budget.heaps[0].budgetBytes, 1024u);
+    EXPECT_FALSE(budget.heaps[1].budgetSupported);
+    EXPECT_EQ(budget.heaps[1].diagnostic, "QueryVideoMemoryInfo(NON_LOCAL) failed");
+    EXPECT_EQ(budget.totalBudgetBytes, 1024u);
+    EXPECT_EQ(budget.pressureLevel, GpuMemoryPressureLevel::Normal);
+}
+
 TEST(D3D12Device, DefaultConstructedDeviceReportsUnsupportedMemoryBudget) {
     Device device;
 

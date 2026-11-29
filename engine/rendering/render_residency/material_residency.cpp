@@ -364,6 +364,19 @@ auto Manager::CreateIndexedMaterialRecord(const resource::MaterialResource& mate
     return Result<MaterialRecord>::Ok(std::move(entry));
 }
 
+auto Manager::RetireTextureRecord(const TextureRecord& record, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    const auto slot = indexedTextures_.find(IndexedTextureKey(record.handle));
+    const auto slots = slot == indexedTextures_.end()
+                           ? std::span<const gpu_runtime::BindlessSlotHandle>{}
+                           : std::span<const gpu_runtime::BindlessSlotHandle>{&slot->second, 1};
+    DUCT_TRY(gpuRuntime_->RetireResidency(
+        {.slots = slots, .textures = std::span{&record.texture, 1}}, token));
+    if (slot != indexedTextures_.end())
+        indexedTextures_.erase(slot);
+    return Result<void>::Ok();
+}
+
 void Manager::ReleaseIndexedTexture(TextureHandle handle) noexcept {
     const auto entry = indexedTextures_.find(IndexedTextureKey(handle));
     if (entry == indexedTextures_.end())
@@ -492,6 +505,42 @@ auto Manager::CreateExplicitMaterialEntry(
     }
     RecomputeMetrics();
     return Result<std::reference_wrapper<const MaterialRecord>>::Ok(std::cref(emplacedIt->second));
+}
+
+auto Manager::RetireMaterialRecord(const MaterialRecord& record, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    std::array<gpu_runtime::BindlessSlotHandle, 5> slots{};
+    std::array<rhi::SamplerHandle, 10> native{};
+    std::size_t count = 0;
+    for (const auto slot : record.indexedSamplers) {
+        if (!slot.IsValid() || std::ranges::find(slots, slot) != slots.end())
+            continue;
+        const auto sampler = std::ranges::find(indexedSamplers_, slot, &IndexedSampler::slot);
+        const auto releases =
+            static_cast<std::uint32_t>(std::ranges::count(record.indexedSamplers, slot));
+        if (sampler == indexedSamplers_.end() || sampler->references < releases) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Residency material references an unowned sampler slot",
+                                     ErrorSubsystem::Rendering);
+        }
+        if (sampler->references == releases) {
+            native[2 * count] = sampler->base;
+            native[2 * count + 1] = sampler->biased;
+            slots[count++] = slot;
+        }
+    }
+    DUCT_TRY(gpuRuntime_->RetireResidency({.row = record.indexedRow,
+                                           .slots = std::span{slots}.first(count),
+                                           .samplers = std::span{native}.first(2 * count)},
+                                          token));
+    for (const auto slot : record.indexedSamplers) {
+        if (!slot.IsValid())
+            continue;
+        const auto sampler = std::ranges::find(indexedSamplers_, slot, &IndexedSampler::slot);
+        if (--sampler->references == 0)
+            indexedSamplers_.erase(sampler);
+    }
+    return Result<void>::Ok();
 }
 
 void Manager::DestroyMaterialRecord(MaterialRecord& record) noexcept {

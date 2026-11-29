@@ -634,9 +634,8 @@ auto GpuAllocator::CreateAliasingImage(GpuAllocation& allocation, VkDeviceSize o
 
 auto GpuAllocator::SampleBudget() const -> GpuBudgetSnapshot {
     GpuBudgetSnapshot snapshot{};
-    snapshot.supported = supportsMemoryBudget_;
     snapshot.heapCount = memoryProperties_.memoryHeapCount;
-    if (allocator_ == nullptr) {
+    if (allocator_ == nullptr || physicalDevice_ == VK_NULL_HANDLE) {
         snapshot.diagnostic =
             "VulkanGpuAllocator budget sampling requires an initialized allocator";
         return snapshot;
@@ -647,14 +646,22 @@ auto GpuAllocator::SampleBudget() const -> GpuBudgetSnapshot {
         return snapshot;
     }
 
-    std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
-    vmaGetHeapBudgets(allocator_, budgets.data());
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT budgets{
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+    VkPhysicalDeviceMemoryProperties2 properties{
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, .pNext = &budgets};
+    vkGetPhysicalDeviceMemoryProperties2(physicalDevice_, &properties);
     const std::uint32_t heapCount =
         std::min<std::uint32_t>(memoryProperties_.memoryHeapCount, VK_MAX_MEMORY_HEAPS);
     for (std::uint32_t i = 0; i < heapCount; ++i) {
-        snapshot.heapUsage[i] = budgets[i].usage;
-        snapshot.heapBudget[i] = budgets[i].budget;
+        snapshot.heapUsage[i] = budgets.heapUsage[i];
+        snapshot.heapBudget[i] = budgets.heapBudget[i];
+        snapshot.supported |=
+            snapshot.heapBudget[i] != 0 &&
+            (memoryProperties_.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0;
     }
+    if (!snapshot.supported)
+        snapshot.diagnostic = "VK_EXT_memory_budget returned no usable device-local budget";
     return snapshot;
 }
 
@@ -687,7 +694,7 @@ auto BuildMemoryBudgetSnapshot(const GpuBudgetSnapshot& budget,
                 deviceLocal ? GpuMemoryBudgetClass::Default : GpuMemoryBudgetClass::BackendPrivate,
             .usageBytes = budget.heapUsage[index],
             .budgetBytes = budget.heapBudget[index],
-            .budgetSupported = true,
+            .budgetSupported = budget.heapBudget[index] != 0,
             .debugName = "Vulkan heap " + std::to_string(index) +
                          (deviceLocal ? " (device-local)" : " (system)"),
         });

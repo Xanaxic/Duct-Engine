@@ -29,9 +29,8 @@ class SamplerTestAccess;
 // One reading from one source field. Empty means the owner could not provide it at this sample.
 template <typename T> using Reading = std::optional<T>;
 
-// GPU runtime ledger fields. The whole group is captured from one GpuRuntime::CaptureLedgerSnapshot
-// call: allocation records, committed RHI mirror records, descriptor/bindless records, upload and
-// readback tickets, staging records, and the runtime's memory pressure level.
+// Ledger fields describe runtime records, not OS allocation totals. Local budget, usage, headroom
+// and pressure come from the same cached OS revision used for the product's eviction decisions.
 struct GpuLedgerReadings {
     Reading<std::uint32_t> allocationCount;
     Reading<std::uint32_t> allocationLive;
@@ -51,6 +50,10 @@ struct GpuLedgerReadings {
     Reading<std::uint64_t> stagingRingCapacityBytes;
     Reading<std::uint64_t> readbackQueueInFlightBytes;
     Reading<rhi::GpuMemoryPressureLevel> pressureLevel;
+    Reading<std::uint64_t> localBudgetBytes;
+    Reading<std::uint64_t> localUsageBytes;
+    Reading<std::uint64_t> localHeadroomBytes;
+    Reading<std::uint64_t> budgetRevision;
 };
 
 // Process allocator totals. No owner reports these yet, so they stay unavailable rather than

@@ -9,6 +9,7 @@
 #include "engine/resource/resource_types/texture_resource.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -343,6 +344,14 @@ auto Manager::GetTexture(resource::Handle<resource::TextureResource> handle,
                          TexturePolicy policy) const -> const TextureRecord* {
     auto it = textures_.find(TextureKey{.resource = handle, .policy = policy});
     return it == textures_.end() ? nullptr : &it->second;
+}
+
+auto Manager::RetireMeshRecord(const MeshRecord& record, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    const std::array buffers{record.vertexBuffer, record.indexBuffer == record.vertexBuffer
+                                                      ? rhi::BufferHandle{}
+                                                      : record.indexBuffer};
+    return gpuRuntime_->RetireResidency({.buffers = buffers}, token);
 }
 
 void Manager::DestroyMeshRecord(MeshRecord& record) noexcept {

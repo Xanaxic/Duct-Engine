@@ -1,6 +1,7 @@
 find_package(SDL3 CONFIG REQUIRED)
 
 set(duct_forward_test_sources
+    backends/forward_queue_gate.cpp
     forward/test_forward_transparency.cpp
     forward/test_forward_mesh_uploads.cpp
     forward/test_forward_depth_occlusion.cpp
@@ -171,6 +172,7 @@ if(DUCT_RHI_ENABLE_D3D12)
     target_compile_definitions(duct_test_d3d12_forward_pipeline PRIVATE
         DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12=1
     )
+    target_link_libraries(duct_test_d3d12_forward_pipeline PRIVATE duct_rhi_d3d12)
 endif()
 
 duct_add_gtest(duct_test_vulkan_hidden_multi_target_presentation
@@ -389,6 +391,7 @@ duct_add_gtest(duct_test_forward_transparency
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
+target_link_libraries(duct_test_forward_transparency PRIVATE duct_rhi_vulkan)
 
 duct_add_gtest(duct_test_textured_material_draw
     SOURCES rhi/test_textured_material_draw.cpp

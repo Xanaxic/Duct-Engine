@@ -320,6 +320,8 @@ TEST(MemorySampling, UnavailableReadingsAreNullAndListedInSummary) {
     ASSERT_EQ(lines.size(), 1u);
     EXPECT_NE(lines[0].find("\"gpu.allocationCount\":null"), std::string::npos);
     EXPECT_EQ(lines[0].find("\"gpu.allocationCount\":0"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"gpu.localHeadroomBytes\":null"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"gpu.budgetRevision\":null"), std::string::npos);
     EXPECT_NE(lines[0].find("\"residency.residentBytes\":null"), std::string::npos);
     EXPECT_NE(lines[0].find("\"residency.evictionsPerformed\":null"), std::string::npos);
     EXPECT_NE(lines[0].find("\"residency.evictedBytes\":null"), std::string::npos);
@@ -347,6 +349,10 @@ TEST(MemorySampling, FilledReadingsLandInSamplesAndClearTheirUnavailableEntry) {
     {
         Sampler sampler = Sampler::Create(MakeConfig(dir));
         auto sample = MakeFullGpuSample();
+        sample.gpu.localBudgetBytes = 1024u;
+        sample.gpu.localUsageBytes = 1024u;
+        sample.gpu.localHeadroomBytes = 0u;
+        sample.gpu.budgetRevision = 31u;
         sample.residency.evictionsPerformed = 12u;
         sample.residency.evictedBytes = 8192u;
         sample.diagnostics.entryCount = 64u;
@@ -363,6 +369,10 @@ TEST(MemorySampling, FilledReadingsLandInSamplesAndClearTheirUnavailableEntry) {
     EXPECT_NE(lines[0].find("\"deviceLost\":false"), std::string::npos);
     EXPECT_NE(lines[0].find("\"gpu.allocationLive\":9"), std::string::npos);
     EXPECT_NE(lines[0].find("\"gpu.pressureLevel\":1"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"gpu.localBudgetBytes\":1024"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"gpu.localUsageBytes\":1024"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"gpu.localHeadroomBytes\":0"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"gpu.budgetRevision\":31"), std::string::npos);
     EXPECT_NE(lines[0].find("\"residency.evictionsPerformed\":12"), std::string::npos);
     EXPECT_NE(lines[0].find("\"residency.evictedBytes\":8192"), std::string::npos);
     EXPECT_NE(lines[0].find("\"diagnostics.entryCount\":64"), std::string::npos);

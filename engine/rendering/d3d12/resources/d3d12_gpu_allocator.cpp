@@ -477,8 +477,8 @@ GpuAllocator::~GpuAllocator() {
 
 GpuAllocator::GpuAllocator(GpuAllocator&& other) noexcept
     : allocator_(other.allocator_), stats_(std::move(other.stats_)),
-      capabilities_(other.capabilities_), nextCreationSerial_(other.nextCreationSerial_),
-      enableDebugLabels_(other.enableDebugLabels_) {
+      capabilities_(other.capabilities_), budgetAdapter_(std::move(other.budgetAdapter_)),
+      nextCreationSerial_(other.nextCreationSerial_), enableDebugLabels_(other.enableDebugLabels_) {
     other.allocator_ = nullptr;
     other.stats_ = {};
     other.capabilities_ = {};
@@ -512,6 +512,7 @@ auto GpuAllocator::operator=(GpuAllocator&& other) noexcept -> GpuAllocator& {
         allocator_ = other.allocator_;
         stats_ = std::move(other.stats_);
         capabilities_ = other.capabilities_;
+        budgetAdapter_ = std::move(other.budgetAdapter_);
         nextCreationSerial_ = other.nextCreationSerial_;
         enableDebugLabels_ = other.enableDebugLabels_;
 
@@ -537,6 +538,7 @@ auto GpuAllocator::Init(const GpuAllocatorInitInfo& initInfo) -> Result<void> {
         allocator_->Release();
         allocator_ = nullptr;
     }
+    budgetAdapter_.Reset();
     if (initInfo.adapter == nullptr || initInfo.device == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "GpuAllocator::Init requires IDXGIAdapter and ID3D12Device",
@@ -557,6 +559,7 @@ auto GpuAllocator::Init(const GpuAllocatorInitInfo& initInfo) -> Result<void> {
     }
 
     allocator_ = allocator;
+    (void)initInfo.adapter->QueryInterface(IID_PPV_ARGS(budgetAdapter_.GetAddressOf()));
     stats_ = {};
     capabilities_ = GpuAllocatorCapabilities{
         .uma = allocator_->IsUMA() == TRUE,
@@ -594,6 +597,7 @@ auto GpuAllocator::Reset() -> Result<void> {
         allocator_->Release();
         allocator_ = nullptr;
     }
+    budgetAdapter_.Reset();
     stats_ = {};
     capabilities_ = {};
     nextCreationSerial_ = 1;
@@ -820,21 +824,43 @@ auto GpuAllocator::SampleBudget() const -> GpuBudgetSnapshot {
         return snapshot;
     }
 
-    D3D12MA::Budget localBudget{};
-    D3D12MA::Budget nonLocalBudget{};
-    allocator_->GetBudget(&localBudget, &nonLocalBudget);
+    if (!SupportsBudgetQueries()) {
+        snapshot.diagnostic = "IDXGIAdapter3 is unavailable";
+        return snapshot;
+    }
+
+    DXGI_QUERY_VIDEO_MEMORY_INFO local{};
+    const HRESULT localResult =
+        budgetAdapter_->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local);
+    if (FAILED(localResult)) {
+        snapshot.diagnostic = MakeError("QueryVideoMemoryInfo(LOCAL)", localResult).Message();
+        return snapshot;
+    }
+    if (local.Budget == 0) {
+        snapshot.diagnostic = "QueryVideoMemoryInfo(LOCAL) returned no usable budget";
+        return snapshot;
+    }
+
     snapshot.supported = true;
-    snapshot.localUsage = localBudget.UsageBytes;
-    snapshot.localBudget = localBudget.BudgetBytes;
-    snapshot.nonLocalUsage = nonLocalBudget.UsageBytes;
-    snapshot.nonLocalBudget = nonLocalBudget.BudgetBytes;
+    snapshot.localUsage = local.CurrentUsage;
+    snapshot.localBudget = local.Budget;
+    DXGI_QUERY_VIDEO_MEMORY_INFO nonLocal{};
+    const HRESULT nonLocalResult =
+        budgetAdapter_->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &nonLocal);
+    if (FAILED(nonLocalResult)) {
+        snapshot.nonLocalDiagnostic =
+            MakeError("QueryVideoMemoryInfo(NON_LOCAL)", nonLocalResult).Message();
+    } else {
+        snapshot.nonLocalUsage = nonLocal.CurrentUsage;
+        snapshot.nonLocalBudget = nonLocal.Budget;
+    }
     return snapshot;
 }
 
 auto BuildMemoryBudgetSnapshot(const GpuBudgetSnapshot& budget) -> GpuMemoryBudgetSnapshot {
-    if (!budget.supported) {
+    if (!budget.supported || budget.localBudget == 0) {
         return MakeUnsupportedMemoryBudgetSnapshot(
-            "D3D12", budget.diagnostic.empty() ? "D3D12MA budget sampling is unavailable"
+            "D3D12", budget.diagnostic.empty() ? "DXGI local budget sampling is unavailable"
                                                : budget.diagnostic);
     }
 
@@ -845,7 +871,7 @@ auto BuildMemoryBudgetSnapshot(const GpuBudgetSnapshot& budget) -> GpuMemoryBudg
         .usageBytes = budget.localUsage,
         .budgetBytes = budget.localBudget,
         .budgetSupported = true,
-        .debugName = "D3D12MA local memory",
+        .debugName = "DXGI local memory",
     });
     // The non-local segment aggregates system memory that backs upload/readback heaps rather
     // than one public allocation domain, so it is reported as a backend-private bucket.
@@ -854,8 +880,9 @@ auto BuildMemoryBudgetSnapshot(const GpuBudgetSnapshot& budget) -> GpuMemoryBudg
         .budgetClass = GpuMemoryBudgetClass::BackendPrivate,
         .usageBytes = budget.nonLocalUsage,
         .budgetBytes = budget.nonLocalBudget,
-        .budgetSupported = true,
-        .debugName = "D3D12MA non-local memory",
+        .budgetSupported = budget.nonLocalBudget != 0,
+        .debugName = "DXGI non-local memory",
+        .diagnostic = budget.nonLocalDiagnostic,
     });
     FinalizeBudgetSnapshot(snapshot);
     return snapshot;

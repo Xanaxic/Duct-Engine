@@ -89,6 +89,7 @@
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "runtime-app/runtime_project_scene.h"
+#include "tests/integration/rendering/backends/forward_queue_gate.h"
 #include "tests/integration/rendering/bake/irradiance_product_frame.h"
 #include "tests/integration/rendering/bake/irradiance_scene_evidence.h"
 #include "tests/shared/irradiance_volume_fixture.h"
@@ -656,12 +657,81 @@ void VerifyReadOnlyDepthPreservation() {
     EXPECT_TRUE(evidence.MarkCompleted().IsOk());
 }
 
+void MeasureForwardBudgetRefresh(duct::tests::rendering::ForwardGpuScene& testScene,
+                                 const duct::scene::CameraView& camera,
+                                 const std::vector<double>& queries) {
+    using namespace duct;
+    using Clock = std::chrono::steady_clock;
+    const auto us = [](auto duration) {
+        return std::chrono::duration<double, std::micro>(duration).count();
+    };
+    const auto stats = [](const char* label, std::vector<double> values) {
+        ASSERT_FALSE(values.empty());
+        std::ranges::sort(values);
+        const auto p95 = (95 * values.size() + 99) / 100 - 1;
+        const double p50 = (values[(values.size() - 1) / 2] + values[values.size() / 2]) * .5;
+        std::printf("[VRAM timing] %s samples=%zu p50_us=%.3f p95_us=%.3f max_us=%.3f\n", label,
+                    values.size(), p50, values[p95], values.back());
+    };
+    std::array<std::vector<double>, 2> beginTimes, prepareTimes;
+    const auto tick = [&](bool wantRefresh) {
+        auto acquired = BeginRuntimeFrame(*testScene.lifecycle);
+        ASSERT_TRUE(acquired.IsOk()) << acquired.GetError().Message();
+        auto frame = std::move(acquired).Unwrap();
+        const auto request = render_runtime::ViewRequest{
+            .outputId = {"forward_transparency.viewport"},
+            .frameKind = render::FrameKind::Scene,
+            .camera = render_runtime::ViewExternalCamera{.view = camera},
+            .extent = {.width = kCaptureWidth, .height = kCaptureHeight},
+            .environmentFallback = std::nullopt,
+        };
+        const auto samplesBefore = queries.size();
+        const auto start = Clock::now();
+        const auto begin = testScene.runtime->BeginFrame(frame.snapshot, frame.token);
+        const auto preparedAt = Clock::now();
+        const auto prepared =
+            begin.IsOk() ? testScene.runtime->Extract(frame.snapshot, frame.frameContext, {request})
+                         : Result<void>::Ok();
+        const auto finish = Clock::now();
+        if (begin.IsOk())
+            EXPECT_TRUE(testScene.runtime->EndFrame(frame.serial, false).IsOk());
+        ASSERT_TRUE(
+            frame.lifecycle->Abort(frame.token, render::FrameAbortReason::ValidationFailed).IsOk());
+        ASSERT_TRUE(frame.lifecycle->RetireFrame(frame.serial).IsOk());
+        ASSERT_TRUE(frame.lifecycle->CancelUnsubmittedFrame(frame.serial).IsOk());
+        ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+        ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+        EXPECT_EQ(queries.size() - samplesBefore, wantRefresh ? 1U : 0U);
+        beginTimes[wantRefresh].push_back(us(preparedAt - start));
+        prepareTimes[wantRefresh].push_back(us(finish - preparedAt));
+    };
+    const auto warmQueries = queries.size();
+    for (int sample = 0; sample < 20; ++sample) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1005));
+        ASSERT_NO_FATAL_FAILURE(tick(true));
+        ASSERT_NO_FATAL_FAILURE(tick(false));
+    }
+    stats("driver query", {queries.begin() + warmQueries, queries.end()});
+    stats("BeginFrame steady", std::move(beginTimes[0]));
+    stats("BeginFrame refresh", std::move(beginTimes[1]));
+    stats("Prepare steady", std::move(prepareTimes[0]));
+    stats("Prepare refresh", std::move(prepareTimes[1]));
+}
+
 // Drives the product frame path into a populated residency cache, then advances frame-only ticks
 // past kMinimumEvictionAgeFrames. Under Warning pressure the aged mesh/material records must be
 // evicted while the inert environment and explicit fallback textures stay pinned; under Normal
 // pressure the same construction must retain them (hysteresis control).
 void RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel pressureLevel,
                                       bool expectEviction) {
+    constexpr std::uint64_t budgetBytes = 4'000'000'000;
+    std::uint64_t usagePercent = 40;
+    std::uint64_t queries = 0;
+    const auto timingRequest =
+        duct::tests::rendering::detail::ReadEnvironmentVariable("DUCT_R15_BUDGET_TIMING");
+    ASSERT_TRUE(timingRequest.IsOk()) << timingRequest.GetError().Message();
+    const bool timing = timingRequest.Unwrap() == std::optional<std::string>{"1"};
+    std::vector<double> nativeQueryUs;
     auto evidenceResult =
         duct::tests::rendering::GpuFailureEvidence::Create("forward-transparency-capture-v1");
     ASSERT_TRUE(evidenceResult.IsOk()) << evidenceResult.GetError().Message();
@@ -687,13 +757,14 @@ void RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel pre
             .width = 320,
             .height = 240,
             .resizable = false,
-            .validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy,
+            .validationPolicy = timing ? duct::rhi::ValidationPolicy::Disabled
+                                       : duct::tests::rendering::kRequiredGpuValidationPolicy,
             .maxFramesInFlight = 2,
             .preferredBackend = kBackend,
             .surfaceIntent = kSurfaceIntent,
             .vsync = kBackend == duct::rhi::Backend::D3D12 ? duct::platform::VsyncMode::Off
                                                            : duct::platform::VsyncMode::Mailbox,
-            .deterministicPressureLevel = pressureLevel,
+            .enableGpuBasedValidation = !timing,
             .indexedTable = duct::rhi::IndexedTableReservation{},
         });
     if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
@@ -707,7 +778,41 @@ void RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel pre
 
     auto& platform = *setup.context.platform;
     auto& device = *setup.context.device;
-    validationDiagnostics.Arm(device, device.GetBackend());
+    if (!timing)
+        validationDiagnostics.Arm(device, device.GetBackend());
+    using namespace duct;
+    auto runtime = gpu_runtime::Runtime::Create({
+        .device = &device,
+        .budgetProvider =
+            [&] {
+                ++queries;
+                if (timing && !expectEviction) {
+                    const auto start = std::chrono::steady_clock::now();
+                    auto snapshot = device.CaptureMemoryBudget();
+                    const auto elapsed = std::chrono::steady_clock::now() - start;
+                    nativeQueryUs.push_back(
+                        std::chrono::duration<double, std::micro>(elapsed).count());
+                    return snapshot;
+                }
+                rhi::GpuMemoryBudgetSnapshot snapshot;
+                snapshot.heaps.push_back({.domain = rhi::GpuMemoryDomain::DeviceLocal,
+                                          .usageBytes = budgetBytes * usagePercent / 100,
+                                          .budgetBytes = budgetBytes,
+                                          .budgetSupported = true,
+                                          .debugName = "Controlled local VRAM"});
+                return snapshot;
+            },
+    });
+    ASSERT_TRUE(runtime.IsOk()) << runtime.GetError().Message();
+    setup.context.gpuRuntime = std::make_unique<gpu_runtime::Runtime>(std::move(runtime).Unwrap());
+    auto now = std::chrono::steady_clock::now();
+    const auto setPressure = [&](std::uint64_t percent) {
+        usagePercent = percent;
+        now += std::chrono::seconds(2);
+        setup.context.gpuRuntime->RefreshMemoryBudgetIfDue(now);
+    };
+    if (!timing || expectEviction)
+        setPressure(40);
 
     duct::tests::rendering::ForwardGpuScene testScene;
 
@@ -758,6 +863,15 @@ void RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel pre
     auto actualEvidence = evidence.WriteRgba8Ppm("actual/viewport.ppm", viewport.width,
                                                  viewport.height, viewport.pixels);
     ASSERT_TRUE(actualEvidence.IsOk()) << actualEvidence.GetError().Message();
+    if (timing && !expectEviction) {
+        ASSERT_TRUE(setup.context.gpuRuntime->GetLocalVramBudget().available);
+        ASSERT_NO_FATAL_FAILURE(
+            MeasureForwardBudgetRefresh(testScene, cameraView.Unwrap(), nativeQueryUs));
+        ASSERT_TRUE(testScene.Shutdown().IsOk());
+        EXPECT_TRUE(evidence.MarkEvidenceReady().IsOk());
+        EXPECT_TRUE(evidence.MarkCompleted().IsOk());
+        return;
+    }
 
     const auto before = testScene.runtime->GetFrameDiagnostics().residency;
     ASSERT_EQ(before.cumulative.evictionsPerformed, 0U);
@@ -781,9 +895,36 @@ void RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel pre
     EXPECT_EQ(belowAgeGate.current.materialCount, before.current.materialCount);
     EXPECT_EQ(belowAgeGate.current.residentBytes, before.current.residentBytes);
 
-    for (std::uint64_t tick = 0; tick < kPressureAgeGateTicks; ++tick) {
+    // Forward's product frame lifecycle intentionally permits only one unretired CPU frame.
+    // Hold a separate native submission to exercise eviction before its Graphics frontier retires.
+    // Defer the fixture's waiting/capture work until after observing the pressure boundary.
+    std::optional<PendingForwardSubmission> gate;
+    rhi::GpuProgressValue pending;
+    if (expectEviction) {
+        gate.emplace(device);
+        const auto submitted = gate->Submit(setup.context.primaryPresentationTarget);
+        ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+        pending = device.GetLastSubmittedGpuProgress();
+        ASSERT_NE(pending.value, 0U);
+        ASSERT_FALSE(device.IsGpuProgressRetired(pending));
+    }
+    setPressure(expectEviction ? 80 : 40);
+    ASSERT_EQ(setup.context.gpuRuntime->GetLocalVramBudget().pressure, pressureLevel);
+    ASSERT_TRUE(RunEmptyRuntimeFrame(*testScene.lifecycle, *testScene.runtime).IsOk());
+    const auto firstTick = testScene.runtime->GetFrameDiagnostics().residency;
+    EXPECT_LE(firstTick.cumulative.evictionsPerformed, 1U);
+    setPressure(expectEviction ? 90 : 40);
+    ASSERT_EQ(setup.context.gpuRuntime->GetLocalVramBudget().pressure,
+              expectEviction ? rhi::GpuMemoryPressureLevel::Critical : pressureLevel);
+    const auto pressureStart = std::chrono::steady_clock::now();
+    for (std::uint64_t tick = 1; tick < kPressureAgeGateTicks; ++tick) {
+        const auto previous =
+            testScene.runtime->GetFrameDiagnostics().residency.cumulative.evictionsPerformed;
         auto tickResult = RunEmptyRuntimeFrame(*testScene.lifecycle, *testScene.runtime);
         ASSERT_TRUE(tickResult.IsOk()) << tickResult.GetError().Message();
+        EXPECT_LE(testScene.runtime->GetFrameDiagnostics().residency.cumulative.evictionsPerformed -
+                      previous,
+                  4U);
     }
     const auto after = testScene.runtime->GetFrameDiagnostics().residency;
     EXPECT_EQ(after.appliedFrameIndex,
@@ -809,6 +950,58 @@ void RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel pre
         EXPECT_EQ(after.current.materialCount, before.current.materialCount);
         EXPECT_EQ(after.current.residentBytes, before.current.residentBytes);
     }
+    const auto pressureElapsed =
+        std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - pressureStart);
+    const auto frontier = device.GetLastSubmittedGpuProgress();
+    if (expectEviction) {
+        EXPECT_EQ(frontier, pending);
+        EXPECT_FALSE(device.IsGpuProgressRetired(pending));
+    }
+    const auto pressureLedger = setup.context.gpuRuntime->CaptureLedgerSnapshot();
+    std::printf(
+        "[Residency pressure] eviction=%llu progress=%llu retired-frontier=%d phase_us=%.3f\n",
+        static_cast<unsigned long long>(after.cumulative.evictionsPerformed),
+        static_cast<unsigned long long>(frontier.value),
+        device.IsGpuProgressRetired(frontier) ? 1 : 0, pressureElapsed.count());
+    if (gate) {
+        gate->Open();
+        ASSERT_FALSE(gate->Expired())
+            << "The pressure path failed to return before the host watchdog";
+        ASSERT_TRUE(gate->SignalSucceeded());
+        device.WaitIdle();
+        ASSERT_TRUE(device.IsGpuProgressRetired(pending));
+        setup.context.gpuRuntime->CollectRetired();
+        // Pair the standalone submission to keep the two native slots aligned with Forward's
+        // cursor.
+        ASSERT_TRUE(SubmitPresentationClearFrame(device, setup.context.primaryPresentationTarget,
+                                                 {0, 0, 0, 1})
+                        .IsOk());
+        device.WaitIdle();
+    }
+
+    setPressure(40);
+    ASSERT_EQ(setup.context.gpuRuntime->GetLocalVramBudget().pressure,
+              rhi::GpuMemoryPressureLevel::Normal);
+    auto copies = pressureLedger.indexedMaterialRowCopies;
+    for (int frame = 0; frame < 3; ++frame) {
+        const auto reentry =
+            RenderAndReadViewport(platform, device, setup.context.primaryPresentationTarget,
+                                  *testScene.runtime, *testScene.lifecycle, cameraView.Unwrap());
+        ASSERT_TRUE(reentry.IsOk()) << reentry.GetError().Message();
+        EXPECT_EQ(reentry.Unwrap().pixels, viewport.pixels) << frame;
+        const auto diagnostics = testScene.runtime->GetFrameDiagnostics().residency;
+        EXPECT_EQ(diagnostics.cumulative.evictionsPerformed, after.cumulative.evictionsPerformed);
+        EXPECT_EQ(diagnostics.current.materialCount, before.current.materialCount);
+        EXPECT_EQ(diagnostics.current.meshCount, before.current.meshCount);
+        const auto ledger = setup.context.gpuRuntime->CaptureLedgerSnapshot();
+        if (expectEviction && frame == 0)
+            EXPECT_GT(ledger.indexedMaterialRowCopies, copies);
+        if (frame == 2)
+            EXPECT_EQ(ledger.indexedMaterialRowCopies, copies) << "Both physical versions are warm";
+        EXPECT_EQ(ledger.indexedSelectorUploads, pressureLedger.indexedSelectorUploads);
+        copies = ledger.indexedMaterialRowCopies;
+    }
+    EXPECT_EQ(queries, 4U);
 
     const std::string comparisonMetadata = "{\n"
                                            "  \"schemaVersion\": 1,\n"

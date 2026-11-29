@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -201,6 +202,15 @@ struct IndexedVersionBuffers {
     std::uint64_t bytes = 0;
     bool recordsInitialized = false;
     bool hasDirtyRows = false;
+};
+
+struct ResidencyRetirement {
+    MaterialRowHandle row{};
+    std::span<const BindlessSlotHandle> slots{};
+    std::span<const rhi::BufferHandle> buffers{};
+    std::span<const rhi::TextureHandle> textures{};
+    std::span<const rhi::BindGroupHandle> groups{};
+    std::span<const rhi::SamplerHandle> samplers{};
 };
 
 class IndexedVersionLease {
@@ -527,6 +537,16 @@ struct LeakReport {
     }
 };
 
+struct LocalVramBudget {
+    bool available = false;
+    std::uint64_t revision = 0;
+    // Usage/budget describe the limiting device-local heap, not summed capacities.
+    std::uint64_t usageBytes = 0;
+    std::uint64_t budgetBytes = 0;
+    std::uint64_t growthHeadroomBytes = 0;
+    rhi::GpuMemoryPressureLevel pressure = rhi::GpuMemoryPressureLevel::Normal;
+};
+
 struct PressureDiagnostics {
     rhi::GpuMemoryBudgetSnapshot memoryBudget{};
     std::vector<rhi::GpuPressureDiagnostic> descriptorDiagnostics{};
@@ -609,6 +629,9 @@ class Runtime {
     [[nodiscard]] auto FreeIndexedRow(MaterialRowHandle row) -> Result<void>;
     [[nodiscard]] auto PrepareIndexedVersion(rhi::FrameResourceContext context)
         -> Result<IndexedVersionLease>;
+    [[nodiscard]] auto HasRecordingIndexedReaders() const -> bool;
+    [[nodiscard]] auto RetireResidency(const ResidencyRetirement& records,
+                                       rhi::GpuRetirementToken token) -> Result<void>;
     [[nodiscard]] auto EncodeIndexedCopies(const IndexedVersionLease& lease,
                                            rhi::CommandList& commands) -> Result<void>;
     [[nodiscard]] auto SubmitIndexedVersion(IndexedVersionLease&& lease,
@@ -679,6 +702,8 @@ class Runtime {
                                           std::string_view bindGroupName) const noexcept
         -> std::pair<std::size_t, std::size_t>;
     [[nodiscard]] auto CaptureUploadSubmissionDiagnostics() const -> UploadSubmissionDiagnostics;
+    void RefreshMemoryBudgetIfDue(std::chrono::steady_clock::time_point now);
+    [[nodiscard]] auto GetLocalVramBudget() const -> LocalVramBudget;
     [[nodiscard]] auto CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot;
     [[nodiscard]] auto CapturePressureDiagnostics() const -> PressureDiagnostics;
     [[nodiscard]] auto CaptureLeakReport() const -> LeakReport;
@@ -692,6 +717,7 @@ class Runtime {
     struct StagingChunk;
 
     explicit Runtime(const CreateDesc& desc);
+    void RefreshMemoryBudget(std::chrono::steady_clock::time_point now, bool initialOnly) const;
     [[nodiscard]] auto ReadReadbackImpl(ReadbackTicket ticket, std::span<std::byte> bytes,
                                         bool& consumed) -> Result<void>;
     [[nodiscard]] auto StageBlockingUpload(const UploadDesc& desc) -> Result<UploadTicket>;

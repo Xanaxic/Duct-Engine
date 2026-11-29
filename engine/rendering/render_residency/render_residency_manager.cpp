@@ -1,6 +1,7 @@
 #include "engine/rendering/render_residency/render_residency_internal.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -581,25 +582,40 @@ auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> s
 }
 
 auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
-                                  std::uint64_t frameIndex) -> EvictionOutcome {
+                                  std::uint64_t frameIndex) -> Result<EvictionOutcome> {
+    auto pressure = rhi::GpuMemoryPressureLevel::Normal;
+    for (const auto& heap : snapshot.heaps) {
+        if (heap.domain == rhi::GpuMemoryDomain::DeviceLocal && heap.budgetSupported &&
+            heap.budgetBytes != 0) {
+            pressure = rhi::MaxPressure(
+                pressure, rhi::EvaluateGpuMemoryPressure(heap.usageBytes, heap.budgetBytes));
+        }
+    }
+    return ApplyMemoryPressure(pressure, frameIndex);
+}
+
+auto Manager::ApplyMemoryPressure(rhi::GpuMemoryPressureLevel pressure, std::uint64_t frameIndex)
+    -> Result<EvictionOutcome> {
     EvictionOutcome outcome;
     AbandonGenerationIfDeviceLost();
     if (!DeviceAvailable()) {
-        return outcome;
+        return Result<EvictionOutcome>::Ok(outcome);
     }
     if (frameIndex > frameIndex_) {
         frameIndex_ = frameIndex;
         metrics_.appliedFrameIndex = frameIndex_;
     }
 
-    auto normalizedBudget = snapshot;
-    rhi::FinalizeBudgetSnapshot(normalizedBudget);
-    std::uint32_t remaining = EvictionBatchLimit(normalizedBudget.pressureLevel);
-    if (remaining == 0) {
-        return outcome;
+    std::uint32_t remaining = EvictionBatchLimit(pressure);
+    if (remaining == 0 || activeUploadTransactionIdentity_ != nullptr ||
+        gpuRuntime_->HasRecordingIndexedReaders()) {
+        return Result<EvictionOutcome>::Ok(outcome);
     }
 
-    auto evictOldest = [&](auto& map, auto destroy, auto&& additionallyEligible) {
+    std::optional<rhi::GpuRetirementToken> frontier;
+    auto evictOldest = [&](auto& map, auto retire, auto&& additionallyEligible) -> Result<void> {
+        if (remaining == 0)
+            return Result<void>::Ok();
         std::vector<typename std::decay_t<decltype(map)>::iterator> candidates;
         for (auto it = map.begin(); it != map.end(); ++it) {
             const auto& record = it->second;
@@ -615,12 +631,24 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
             if (remaining == 0 || !DeviceAvailable()) {
                 break;
             }
+            if (!frontier) {
+                frontier.emplace(
+                    rhi::GpuRetirementToken{.progress = device_->GetLastSubmittedGpuProgress()});
+            }
+            if (!frontier->IsValid()) {
+                remaining = 0;
+                break;
+            }
+            DUCT_TRY((this->*retire)(it->second, *frontier));
             outcome.evictedBytes += it->second.residentByteSize;
+            metrics_.cumulative.evictedBytes += it->second.residentByteSize;
+            ++metrics_.cumulative.evictionsPerformed;
             ++outcome.evictionsPerformed;
             --remaining;
-            (this->*destroy)(it->second);
             map.erase(it);
+            RecomputeMetrics();
         }
+        return Result<void>::Ok();
     };
 
     // Textures are evicted last, matching the Shutdown dependency chain: materials release their
@@ -628,18 +656,19 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
     // phase judges eligibility against the materials and environments that survive this tick.
     // Explicit policy-keyed texture entries (the fallback textures in current product paths) and
     // the inert environment live outside these cache maps and are hard-pinned.
-    evictOldest(materials_, &Manager::DestroyMaterialRecord,
-                [](const MaterialRecord&) { return true; });
-    evictOldest(explicitMaterials_, &Manager::DestroyMaterialRecord,
-                [](const MaterialRecord&) { return true; });
-    evictOldest(environments_, &Manager::DestroyEnvironmentRecord,
-                [](const EnvironmentRecord& record) { return !record.inert; });
-    evictOldest(irradianceVolumes_, &Manager::DestroyIrradianceVolumeRecord,
-                [](const auto&) { return true; });
-    evictOldest(reflectionProbes_, &Manager::DestroyReflectionProbeRecord,
-                [](const ReflectionProbeRecord&) { return true; });
-    evictOldest(meshes_, &Manager::DestroyMeshRecord,
-                [](const MeshRecord& record) { return record.rayBuildMesh.use_count() <= 1; });
+    DUCT_TRY(evictOldest(materials_, &Manager::RetireMaterialRecord,
+                         [](const MaterialRecord&) { return true; }));
+    DUCT_TRY(evictOldest(explicitMaterials_, &Manager::RetireMaterialRecord,
+                         [](const MaterialRecord&) { return true; }));
+    DUCT_TRY(evictOldest(environments_, &Manager::RetireEnvironmentRecord,
+                         [](const EnvironmentRecord& record) { return !record.inert; }));
+    DUCT_TRY(evictOldest(irradianceVolumes_, &Manager::RetireIrradianceVolumeRecord,
+                         [](const auto&) { return true; }));
+    DUCT_TRY(evictOldest(reflectionProbes_, &Manager::RetireReflectionProbeRecord,
+                         [](const ReflectionProbeRecord&) { return true; }));
+    DUCT_TRY(evictOldest(meshes_, &Manager::RetireMeshRecord, [](const MeshRecord& record) {
+        return record.rayBuildMesh.use_count() <= 1;
+    }));
 
     std::vector<TextureHandle> referencedTextures;
     auto collectReferencedTextures = [&referencedTextures](const MaterialRecord& record) {
@@ -669,19 +698,17 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
         sharedBrdfLuts.push_back(inertEnvironment_.brdfLut.texture);
     }
 
-    evictOldest(textures_, &Manager::DestroyTextureRecord, [&](const TextureRecord& record) {
-        if (std::find(referencedTextures.begin(), referencedTextures.end(), record.handle) !=
-            referencedTextures.end()) {
-            return false;
-        }
-        return std::find(sharedBrdfLuts.begin(), sharedBrdfLuts.end(), record.texture) ==
-               sharedBrdfLuts.end();
-    });
+    DUCT_TRY(
+        evictOldest(textures_, &Manager::RetireTextureRecord, [&](const TextureRecord& record) {
+            if (std::find(referencedTextures.begin(), referencedTextures.end(), record.handle) !=
+                referencedTextures.end()) {
+                return false;
+            }
+            return std::find(sharedBrdfLuts.begin(), sharedBrdfLuts.end(), record.texture) ==
+                   sharedBrdfLuts.end();
+        }));
 
     if (outcome.evictionsPerformed > 0) {
-        metrics_.cumulative.evictionsPerformed += outcome.evictionsPerformed;
-        metrics_.cumulative.evictedBytes += outcome.evictedBytes;
-        RecomputeMetrics();
         DUCT_LOG_INFO(kLogCategory,
                       "render residency evicted %u records (%llu bytes) under memory pressure at "
                       "frame %llu",
@@ -689,7 +716,7 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
                       static_cast<unsigned long long>(outcome.evictedBytes),
                       static_cast<unsigned long long>(frameIndex_));
     }
-    return outcome;
+    return Result<EvictionOutcome>::Ok(outcome);
 }
 
 auto Manager::LastShutdownDestroyOrder() const noexcept -> const std::vector<DestroyKind>& {

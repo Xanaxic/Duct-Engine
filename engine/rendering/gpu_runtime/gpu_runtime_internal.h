@@ -222,11 +222,6 @@ enum class SamplerCacheRecordState : std::uint8_t {
     return debugName == nullptr ? std::string{} : std::string(debugName);
 }
 
-[[nodiscard]] inline auto IsCriticalPressure(MemoryPressureLevel level) noexcept -> bool {
-    return static_cast<std::uint8_t>(level) >=
-           static_cast<std::uint8_t>(MemoryPressureLevel::Critical);
-}
-
 [[nodiscard]] inline auto DescriptorCapacityFor(const DescriptorPoolCapacities& capacities,
                                                 DescriptorScope scope) noexcept -> std::uint32_t {
     switch (scope) {
@@ -513,6 +508,11 @@ struct Runtime::State {
     std::uint64_t readbackQueueCapacityBytes = 0;
     MemoryPressureLevel pressureLevel = MemoryPressureLevel::Normal;
     std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
+    rhi::GpuMemoryBudgetSnapshot memoryBudget{};
+    LocalVramBudget localVramBudget{};
+    std::chrono::steady_clock::time_point nextMemoryBudgetSample{};
+    bool samplingMemoryBudget = false;
+    bool memoryBudgetDeviceLost = false;
     std::function<Result<void>(const rhi::BufferDesc&)> uploadStagingAllocationProbe{};
     UploadSubmissionDiagnostics uploadSubmissionDiagnostics{};
 

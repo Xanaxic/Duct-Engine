@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <future>
 #include <string>
@@ -460,6 +461,80 @@ TEST(GpuRuntimeContracts, MemoryBudgetProviderEvaluatesPressureWithoutAssetEvict
     EXPECT_EQ(diagnostics.memoryBudget.pressureLevel, GpuMemoryPressureLevel::Critical);
     EXPECT_TRUE(diagnostics.evictionRequests.empty())
         << "L2 gpu_runtime must not choose asset-level eviction candidates";
+}
+
+TEST(GpuRuntimeContracts, LocalBudgetUsesOneProviderCallPerSecondAndNeverReusesFailedPressure) {
+    using namespace std::chrono_literals;
+    using duct::rhi::GpuMemoryDomain;
+    MockDevice device;
+    std::size_t calls = 0;
+    duct::rhi::GpuMemoryBudgetSnapshot budget{.sampleSerial = 41,
+                                              .heaps = {{.domain = GpuMemoryDomain::DeviceLocal,
+                                                         .usageBytes = 0,
+                                                         .budgetBytes = 1000,
+                                                         .budgetSupported = true},
+                                                        {.domain = GpuMemoryDomain::BackendPrivate,
+                                                         .usageBytes = 950,
+                                                         .budgetBytes = 1000,
+                                                         .budgetSupported = true},
+                                                        {.domain = GpuMemoryDomain::DeviceLocal,
+                                                         .usageBytes = 10,
+                                                         .budgetBytes = 200,
+                                                         .budgetSupported = true}}};
+    auto runtime = Runtime::Create({.device = &device,
+                                    .budgetProvider =
+                                        [&] {
+                                            ++calls;
+                                            return budget;
+                                        }})
+                       .Unwrap();
+    const auto start = std::chrono::steady_clock::time_point{};
+    for (int frame = 0; frame < 120; ++frame) {
+        for (int view = 0; view < 3; ++view) {
+            runtime.RefreshMemoryBudgetIfDue(start + frame * 8ms);
+            EXPECT_EQ(runtime.CaptureMemoryBudgetSnapshot().sampleSerial, 41u);
+            EXPECT_EQ(runtime.GetLocalVramBudget().revision, 1u);
+        }
+    }
+    ASSERT_EQ(calls, 1u);
+    EXPECT_EQ(runtime.GetLocalVramBudget().pressure, GpuMemoryPressureLevel::Normal);
+    EXPECT_EQ(runtime.GetLocalVramBudget().growthHeadroomBytes, 190u);
+
+    budget.heaps.resize(1);
+    budget.sampleSerial = 42;
+    const std::array steps{
+        std::pair{0u, GpuMemoryPressureLevel::Normal},
+        std::pair{800u, GpuMemoryPressureLevel::Warning},
+        std::pair{900u, GpuMemoryPressureLevel::Critical},
+        std::pair{1000u, GpuMemoryPressureLevel::OutOfBudget},
+    };
+    int second = 1;
+    for (const auto [usage, pressure] : steps) {
+        budget.heaps.front().usageBytes = usage;
+        runtime.RefreshMemoryBudgetIfDue(start + second++ * 1s);
+        auto local = runtime.GetLocalVramBudget();
+        ASSERT_TRUE(local.available);
+        EXPECT_EQ(local.pressure, pressure);
+        EXPECT_EQ(local.usageBytes, usage);
+        EXPECT_EQ(local.growthHeadroomBytes, 1000u - usage);
+        EXPECT_EQ(runtime.CapturePressureDiagnostics().memoryBudget.sampleSerial, 42u);
+    }
+    budget.heaps.front().budgetBytes = 0;
+    runtime.RefreshMemoryBudgetIfDue(start + 5s);
+    EXPECT_FALSE(runtime.GetLocalVramBudget().available);
+    EXPECT_EQ(runtime.GetLocalVramBudget().pressure, GpuMemoryPressureLevel::Normal);
+    EXPECT_FALSE(runtime.CaptureMemoryBudgetSnapshot().diagnostics.empty());
+
+    budget.heaps.front().budgetBytes = 1000;
+    runtime.RefreshMemoryBudgetIfDue(start + 6s);
+    ASSERT_TRUE(runtime.GetLocalVramBudget().available);
+    device.NotifyDeviceLost();
+    runtime.RefreshMemoryBudgetIfDue(start + 6100ms);
+    EXPECT_EQ(calls, 7u);
+    EXPECT_EQ(runtime.GetLocalVramBudget().revision, 8u);
+    EXPECT_FALSE(runtime.GetLocalVramBudget().available);
+    EXPECT_EQ(runtime.GetLocalVramBudget().pressure, GpuMemoryPressureLevel::Normal);
+    EXPECT_FALSE(runtime.CaptureMemoryBudgetSnapshot().diagnostics.empty());
 }
 
 TEST(GpuRuntimeContracts, SplitLeakReportNamesPoolDescriptorAndTicketRecords) {

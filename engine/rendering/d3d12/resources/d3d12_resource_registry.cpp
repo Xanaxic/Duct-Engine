@@ -81,9 +81,9 @@ auto QueryBackendCapabilities(ID3D12Device& device, const GpuAllocator& gpuAlloc
             SupportsInlineRayQuery(options5.RaytracingTier, snapshot.shaderModel);
     }
 
-    const GpuBudgetSnapshot budget = gpuAllocator.SampleBudget();
-    snapshot.memoryBudgetSupported = budget.supported;
-    snapshot.memoryBudgetDiagnostic = budget.diagnostic;
+    snapshot.memoryBudgetSupported = gpuAllocator.SupportsBudgetQueries();
+    if (!snapshot.memoryBudgetSupported)
+        snapshot.memoryBudgetDiagnostic = "IDXGIAdapter3 is unavailable";
     snapshot.copyOffsetAlignment = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
     snapshot.copyRowPitchAlignment = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
     snapshot.placedBufferAlignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;

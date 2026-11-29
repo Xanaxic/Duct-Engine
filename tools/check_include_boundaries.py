@@ -972,6 +972,11 @@ EXEMPTIONS: List[Exemption] = [
         r'^"engine/rendering/vulkan/vk_device_internal\.h"$',
         "Controlled loss integration reaches the real backend failure boundary through a private friend",
     ),
+    (
+        "tests/integration/rendering/backends/forward_queue_gate.cpp",
+        r'^"engine/rendering/vulkan/vk_(buffer|command_list|device)\.h"$',
+        "A bounded Forward integration fixture must hold a real native submission",
+    ),
     # rhi_dispatch's public API is intentionally platform-coupled: its
     # CreateRHIDevice / AdapterSupportsPresentation signatures take
     # const platform::Window&. Its unit test must include window.h to name that

@@ -147,25 +147,35 @@ class ForwardChunkedUploads : public ForwardMeshAttributes {
     auto ConfigureUploadRuntime(std::uint64_t capacity) -> duct::Result<void> {
         using namespace duct;
         auto& context = setup_->context;
-        DUCT_TRY_ASSIGN(
-            auto runtime,
-            gpu_runtime::Runtime::Create(
-                {.device = context.device.get(),
-                 .stagingRingCapacityBytes = capacity,
-                 .uploadStagingAllocationProbe = [this, capacity](const rhi::BufferDesc& desc) {
-                     peak_ = (std::max)(peak_, desc.size);
-                     ++allocations_;
-                     if (desc.size > capacity)
-                         return Result<void>::Err(ErrorCode::InvalidState,
-                                                  "staging exceeded test budget",
-                                                  ErrorSubsystem::Rendering);
-                     return Result<void>::Ok();
-                 }}));
+        DUCT_TRY_ASSIGN(auto runtime,
+                        gpu_runtime::Runtime::Create(
+                            {.device = context.device.get(),
+                             .stagingRingCapacityBytes = capacity,
+                             .budgetProvider =
+                                 [this, device = context.device.get()] {
+                                     const auto start = std::chrono::steady_clock::now();
+                                     auto budget = device->CaptureMemoryBudget();
+                                     budgetQueryUs_ = std::chrono::duration<double, std::micro>(
+                                                          std::chrono::steady_clock::now() - start)
+                                                          .count();
+                                     return budget;
+                                 },
+                             .uploadStagingAllocationProbe =
+                                 [this, capacity](const rhi::BufferDesc& desc) {
+                                     peak_ = (std::max)(peak_, desc.size);
+                                     ++allocations_;
+                                     if (desc.size > capacity)
+                                         return Result<void>::Err(ErrorCode::InvalidState,
+                                                                  "staging exceeded test budget",
+                                                                  ErrorSubsystem::Rendering);
+                                     return Result<void>::Ok();
+                                 }}));
         context.gpuRuntime = std::make_unique<gpu_runtime::Runtime>(std::move(runtime));
         return Result<void>::Ok();
     }
 
     std::uint64_t peak_ = 0, allocations_ = 0;
+    double budgetQueryUs_ = 0;
 };
 
 TEST_F(ForwardChunkedUploads, OneMiBStagingReadsBackLargeBufferAndTextureByteForByte) {
@@ -373,6 +383,25 @@ TEST_F(ForwardChunkedUploads, PublishedSponzaAndBistroRenderWithDefaultStagingBu
             EXPECT_EQ(allocations_, 1U);
             EXPECT_GT(textureCount, 0U);
             EXPECT_GE(stats.residency.current.textureCount, textureCount);
+            gpu.RefreshMemoryBudgetIfDue(std::chrono::steady_clock::now() +
+                                         std::chrono::seconds(1));
+            const auto local = gpu.GetLocalVramBudget();
+            EXPECT_TRUE(local.available);
+            EXPECT_GT(local.budgetBytes, 0u);
+            EXPECT_GT(local.usageBytes, 0u);
+            for (const auto& heap : gpu.CaptureMemoryBudgetSnapshot().heaps) {
+                if (heap.domain != rhi::GpuMemoryDomain::DeviceLocal || !heap.budgetSupported)
+                    continue;
+                std::printf(
+                    "[Local VRAM] %s adapter=%s heap=%s usage=%llu budget=%llu headroom=%llu "
+                    "pressure=%u revision=%llu query_us=%.3f\n",
+                    package.name, ctx.adapter->name.c_str(), heap.debugName.c_str(),
+                    static_cast<unsigned long long>(heap.usageBytes),
+                    static_cast<unsigned long long>(heap.budgetBytes),
+                    static_cast<unsigned long long>(local.growthHeadroomBytes),
+                    static_cast<unsigned int>(local.pressure),
+                    static_cast<unsigned long long>(local.revision), budgetQueryUs_);
+            }
             if (std::string_view(package.name) == "Base") {
                 const auto stride = frame.pixels.size() / (frame.width * frame.height);
                 const auto pixels = std::span(frame.pixels);

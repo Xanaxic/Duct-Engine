@@ -18,7 +18,8 @@ namespace {
 constexpr auto kGpuLedgerSampleInterval = std::chrono::seconds(1);
 
 void FillGpuLedgerReadings(memory_sampling::Sample& sample,
-                           const gpu_runtime::LedgerSnapshot& ledger) {
+                           const gpu_runtime::LedgerSnapshot& ledger,
+                           const gpu_runtime::LocalVramBudget& local) {
     sample.gpu.allocationCount = ledger.runtimeAllocationCount;
     sample.gpu.allocationLive = ledger.runtimeAllocationLiveCount;
     sample.gpu.allocationRetiring = ledger.runtimeAllocationRetiringCount;
@@ -36,7 +37,13 @@ void FillGpuLedgerReadings(memory_sampling::Sample& sample,
     sample.gpu.stagingInFlightBytes = ledger.stagingRingInFlightBytes;
     sample.gpu.stagingRingCapacityBytes = ledger.stagingRingCapacityBytes;
     sample.gpu.readbackQueueInFlightBytes = ledger.readbackQueueInFlightBytes;
-    sample.gpu.pressureLevel = ledger.pressureLevel;
+    sample.gpu.pressureLevel = local.pressure;
+    sample.gpu.budgetRevision = local.revision;
+    if (local.available) {
+        sample.gpu.localBudgetBytes = local.budgetBytes;
+        sample.gpu.localUsageBytes = local.usageBytes;
+        sample.gpu.localHeadroomBytes = local.growthHeadroomBytes;
+    }
 }
 
 // Captures the GPU ledger at most once per second on the owner thread. CaptureLedgerSnapshot takes
@@ -59,7 +66,8 @@ void SampleGpuLedgerIfDue(memory_sampling::Sampler& sampler, gpu_runtime::Runtim
     memory_sampling::Sample sample;
     sample.deviceLost = device.IsDeviceLost();
     if (gpuRuntime != nullptr) {
-        FillGpuLedgerReadings(sample, gpuRuntime->CaptureLedgerSnapshot());
+        FillGpuLedgerReadings(sample, gpuRuntime->CaptureLedgerSnapshot(),
+                              gpuRuntime->GetLocalVramBudget());
     }
     sampler.Submit(sample);
 }
@@ -69,8 +77,10 @@ void SampleGpuLedgerIfDue(memory_sampling::Sampler& sampler, gpu_runtime::Runtim
 auto detail::RunFrame(rhi::Device& device, RenderPathRuntimeContract& renderPathRuntime,
                       EngineContext& context, GpuFrameTimer* timer, FrameTiming* frameTiming)
     -> Result<FrameOutcome> {
-    if (context.gpuRuntime != nullptr && !device.IsDeviceLost()) {
-        context.gpuRuntime->CollectRetired();
+    if (auto* gpu = context.gpuRuntime; gpu != nullptr) {
+        gpu->RefreshMemoryBudgetIfDue(std::chrono::steady_clock::now());
+        if (!device.IsDeviceLost())
+            gpu->CollectRetired();
     }
     auto transaction =
         RenderFrameTransaction::Begin(device, renderPathRuntime, context, timer, frameTiming);

@@ -131,6 +131,10 @@ template <typename Visitor> void VisitReadings(const Sample& sample, Visitor&& v
     visit("gpu.stagingRingCapacityBytes", sample.gpu.stagingRingCapacityBytes);
     visit("gpu.readbackQueueInFlightBytes", sample.gpu.readbackQueueInFlightBytes);
     visit("gpu.pressureLevel", sample.gpu.pressureLevel);
+    visit("gpu.localBudgetBytes", sample.gpu.localBudgetBytes);
+    visit("gpu.localUsageBytes", sample.gpu.localUsageBytes);
+    visit("gpu.localHeadroomBytes", sample.gpu.localHeadroomBytes);
+    visit("gpu.budgetRevision", sample.gpu.budgetRevision);
     visit("allocator.currentBytes", sample.allocator.currentBytes);
     visit("allocator.peakBytes", sample.allocator.peakBytes);
     visit("allocator.liveAllocationCount", sample.allocator.liveAllocationCount);

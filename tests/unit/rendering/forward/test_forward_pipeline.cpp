@@ -1182,6 +1182,7 @@ TEST_F(ForwardProductTest, FourCascadeCullingPrecedesUploadAndAllowsUnusedResour
                             .budgetBytes = 1000,
                             .budgetSupported = true});
     device.SetMemoryBudgetSnapshot(budget);
+    gpu->RefreshMemoryBudgetIfDue(std::chrono::steady_clock::now() + std::chrono::seconds(1));
     EXPECT_EQ(gpu->CaptureMemoryBudgetSnapshot().pressureLevel,
               duct::rhi::GpuMemoryPressureLevel::Warning);
     for (std::uint64_t frame = 0; frame < duct::render_residency::kMinimumEvictionAgeFrames + 10;

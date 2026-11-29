@@ -850,6 +850,35 @@ auto Manager::GetInertEnvironment(EnvironmentPolicy policy, UploadTransaction* t
         std::cref(inertEnvironment_));
 }
 
+auto Manager::RetireEnvironmentRecord(const EnvironmentRecord& record,
+                                      rhi::GpuRetirementToken token) -> Result<void> {
+    const std::array textures{record.envCubemap.texture, record.irradianceCubemap.texture,
+                              record.prefilterCubemap.texture, record.ownedBrdfLut};
+    const std::array samplers{record.envCubemap.sampler, record.irradianceCubemap.sampler,
+                              record.prefilterCubemap.sampler, record.ownedBrdfLutSampler};
+    return gpuRuntime_->RetireResidency({.buffers = std::span{&record.paramsUBO, 1},
+                                         .textures = textures,
+                                         .groups = std::span{&record.bindGroup, 1},
+                                         .samplers = samplers},
+                                        token);
+}
+
+auto Manager::RetireReflectionProbeRecord(const ReflectionProbeRecord& record,
+                                          rhi::GpuRetirementToken token) -> Result<void> {
+    return gpuRuntime_->RetireResidency({.textures = std::span{&record.cubemap.texture, 1},
+                                         .samplers = std::span{&record.cubemap.sampler, 1}},
+                                        token);
+}
+
+auto Manager::RetireIrradianceVolumeRecord(const IrradianceVolumeRecord& record,
+                                           rhi::GpuRetirementToken token) -> Result<void> {
+    const std::array textures{record.irradiance.texture, record.geometry.texture,
+                              record.probeData.texture};
+    const std::array samplers{record.irradiance.sampler, record.geometry.sampler,
+                              record.probeData.sampler};
+    return gpuRuntime_->RetireResidency({.textures = textures, .samplers = samplers}, token);
+}
+
 void Manager::DestroyEnvironmentRecord(EnvironmentRecord& record) noexcept {
     AbandonGenerationIfDeviceLost();
     if (!deviceLost_ && gpuRuntime_ != nullptr) {

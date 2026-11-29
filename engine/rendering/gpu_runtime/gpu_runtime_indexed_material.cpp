@@ -249,6 +249,96 @@ auto Runtime::FreeBindlessSlot(BindlessSlotHandle handle, rhi::GpuRetirementToke
     return Result<void>::Ok();
 }
 
+auto Runtime::HasRecordingIndexedReaders() const -> bool {
+    std::lock_guard lock(state_->mutex);
+    return state_->indexedTable &&
+           std::ranges::any_of(state_->indexedTable->versions,
+                               [](const auto& version) { return version.readers != 0; });
+}
+
+auto Runtime::RetireResidency(const ResidencyRetirement& records, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::RetireResidency"));
+    if (!token.IsValid() || token.queue != rhi::GpuQueueClass::Graphics)
+        return MakeInvalidData("Residency retirement requires a submitted graphics token");
+
+    std::lock_guard lock(state_->mutex);
+    auto* row = records.row.IsValid() ? FindRow(*state_, records.row) : nullptr;
+    if (records.row.IsValid() && (!row || !IsWritable(row->state)))
+        return MakeInvalidDataHandle("MaterialRowHandle");
+    for (const auto handle : records.slots) {
+        const auto* slot = FindSlot(*state_, handle);
+        if (!slot || !IsWritable(slot->state))
+            return MakeInvalidDataHandle("BindlessSlotHandle");
+        if (state_->indexedTable &&
+            std::ranges::any_of(state_->indexedTable->rows, [&](const auto& other) {
+                return &other != row && other.state == BindlessRecordState::Resident &&
+                       std::ranges::find(other.dependencies, handle) != other.dependencies.end();
+            }))
+            return MakeInvalidData("Cannot retire a descriptor still referenced by a material row");
+    }
+
+    // Validate all ownership before touching any record. A failed group cannot leave a
+    // residency cache entry referring to a partially retired set of native resources.
+    const auto find = [](auto& list, auto handle) {
+        return std::ranges::find_if(
+            list, [handle](const auto& record) { return record.handle == handle; });
+    };
+    const auto validate = [&](auto& list, auto handles, const char* name) -> Result<void> {
+        for (const auto handle : handles) {
+            if (!handle.IsValid())
+                continue;
+            const auto record = find(list, handle);
+            if (record == list.end() || record->state != RhiRecordState::Live)
+                return MakeInvalidDataHandle(name);
+        }
+        return Result<void>::Ok();
+    };
+    DUCT_TRY(validate(state_->buffers, records.buffers, "BufferHandle"));
+    DUCT_TRY(validate(state_->textures, records.textures, "TextureHandle"));
+    DUCT_TRY(validate(state_->bindGroups, records.groups, "BindGroupHandle"));
+    for (const auto handle : records.samplers) {
+        if (!handle.IsValid())
+            continue;
+        const auto sampler = find(state_->samplers, handle);
+        if (sampler == state_->samplers.end() ||
+            sampler->refCount < std::ranges::count(records.samplers, handle))
+            return MakeInvalidDataHandle("SamplerHandle");
+    }
+
+    if (row) {
+        row->dependencies.clear();
+        row->state = BindlessRecordState::Retired;
+    }
+    for (const auto handle : records.slots) {
+        auto* slot = FindSlot(*state_, handle);
+        slot->state = BindlessRecordState::Retired;
+        slot->retireToken = token;
+    }
+    const auto retire = [&](auto& list, auto handles) {
+        for (const auto handle : handles) {
+            if (!handle.IsValid())
+                continue;
+            auto record = find(list, handle);
+            record->state = RhiRecordState::Retiring;
+            record->retireToken = token;
+        }
+    };
+    retire(state_->bindGroups, records.groups);
+    retire(state_->buffers, records.buffers);
+    retire(state_->textures, records.textures);
+    for (const auto handle : records.samplers) {
+        if (!handle.IsValid())
+            continue;
+        auto sampler = find(state_->samplers, handle);
+        if (--sampler->refCount == 0) {
+            sampler->state = SamplerCacheRecordState::Retiring;
+            sampler->retireToken = token;
+        }
+    }
+    return Result<void>::Ok();
+}
+
 auto Runtime::AllocateIndexedRow() -> Result<MaterialRowHandle> {
     DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::AllocateIndexedRow"));
     std::lock_guard lock(state_->mutex);

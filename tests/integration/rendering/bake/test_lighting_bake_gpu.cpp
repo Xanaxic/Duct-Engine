@@ -609,19 +609,22 @@ TEST_F(LightingBakeGpu, RayBuildMeshLeasePinsNativeBuffersUnderResidencyPressure
     auto lease = std::move(acquired).Unwrap();
     const auto vb = lease->vertices, ib = lease->indices;
     ASSERT_TRUE(residency.GetOrUploadMesh(evictable, mesh).IsOk());
+    auto frontier =
+        device_->IssueCompletedRetirementToken(GpuQueueClass::Graphics, "ray-build fixture setup");
+    ASSERT_TRUE(frontier.IsOk()) << FormatError(frontier.GetError());
     const GpuMemoryBudgetSnapshot pressure{.sampleSerial = 1,
                                            .heaps = {{.domain = GpuMemoryDomain::DeviceLocal,
                                                       .budgetClass = GpuMemoryBudgetClass::Default,
                                                       .usageBytes = 95,
                                                       .budgetBytes = 100,
                                                       .budgetSupported = true}}};
-    EXPECT_EQ(residency.ApplyMemoryPressure(pressure, 400).evictionsPerformed, 1U);
+    EXPECT_EQ(residency.ApplyMemoryPressure(pressure, 400).Unwrap().evictionsPerformed, 1U);
     EXPECT_EQ(residency.GetMesh(evictable), nullptr);
     EXPECT_NE(residency.GetMesh(pinned), nullptr);
     EXPECT_TRUE(device_->GetBufferInfo(vb).IsOk());
     EXPECT_TRUE(device_->GetBufferInfo(ib).IsOk());
     lease.reset();
-    EXPECT_EQ(residency.ApplyMemoryPressure(pressure, 401).evictionsPerformed, 1U);
+    EXPECT_EQ(residency.ApplyMemoryPressure(pressure, 401).Unwrap().evictionsPerformed, 1U);
     EXPECT_EQ(residency.GetMesh(pinned), nullptr);
     device_->WaitIdle();
     gpu.CollectRetired();

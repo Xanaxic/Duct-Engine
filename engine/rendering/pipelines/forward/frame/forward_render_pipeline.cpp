@@ -18,6 +18,7 @@
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -509,19 +510,19 @@ void PipelineInstance::DestroyOwners() noexcept {
 
 auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> Result<void> {
     DUCT_TRY(RetireDetachedShadowPlanes(), "Retiring detached world shadow planes");
-    auto begin = frameState_.BeginFrame();
-    if (begin.IsOk()) {
-        frameDiagnostics_.lightingPreviewUploadFailed = false;
-        activeFrameSerial_ = context.snapshot.serial;
-        // Owner-thread residency clock tick at the frame boundary. The budget snapshot is a small
-        // value type (one GpuRuntime query, no provider wired yet) and ApplyMemoryPressure scans
-        // candidates only under Warning/Critical; Normal advances the last-use clock and returns
-        // before any eviction, so this stays a cheap per-frame call with no frame-order effect.
-        (void)residency_->ReleaseUnloadedResources(*device_.resourceRegistry);
-        (void)residency_->ApplyMemoryPressure(device_.gpuRuntime->CaptureMemoryBudgetSnapshot(),
-                                              ++residencyFrameIndex_);
-    }
-    return begin;
+    if (frameState_.State() != PipelineFrameState::Ready)
+        return frameState_.BeginFrame();
+
+    auto& gpu = *device_.gpuRuntime;
+    gpu.RefreshMemoryBudgetIfDue(std::chrono::steady_clock::now());
+    (void)residency_->ReleaseUnloadedResources(*device_.resourceRegistry);
+    DUCT_TRY_ASSIGN(
+        [[maybe_unused]] auto eviction,
+        residency_->ApplyMemoryPressure(gpu.GetLocalVramBudget().pressure, ++residencyFrameIndex_));
+    DUCT_TRY(frameState_.BeginFrame());
+    frameDiagnostics_.lightingPreviewUploadFailed = false;
+    activeFrameSerial_ = context.snapshot.serial;
+    return Result<void>::Ok();
 }
 
 auto PipelineInstance::Extract(const render::ExtractContext& context) -> Result<void> {

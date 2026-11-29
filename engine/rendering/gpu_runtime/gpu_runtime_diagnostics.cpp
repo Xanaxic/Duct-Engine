@@ -93,37 +93,82 @@ auto Runtime::CaptureUploadSubmissionDiagnostics() const -> UploadSubmissionDiag
     return state_->uploadSubmissionDiagnostics;
 }
 
-auto Runtime::CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot {
+void Runtime::RefreshMemoryBudgetIfDue(std::chrono::steady_clock::time_point now) {
+    RefreshMemoryBudget(now, false);
+}
+
+void Runtime::RefreshMemoryBudget(std::chrono::steady_clock::time_point now,
+                                  bool initialOnly) const {
     assert(state_ && state_->device != nullptr);
-    std::function<rhi::GpuMemoryBudgetSnapshot()> provider;
-    MemoryPressureLevel deterministicPressure = MemoryPressureLevel::Normal;
+    const auto publishDeviceLost = [&] {
+        if (!state_->memoryBudgetDeviceLost) {
+            state_->memoryBudgetDeviceLost = true;
+            state_->memoryBudget = rhi::MakeUnsupportedMemoryBudgetSnapshot(
+                "GpuRuntime", "Memory budget unavailable after device loss");
+            state_->localVramBudget = {.revision = state_->localVramBudget.revision + 1};
+        }
+    };
     {
         std::lock_guard lock(state_->mutex);
-        provider = state_->budgetProvider;
-        deterministicPressure = state_->pressureLevel;
+        if (state_->device->IsDeviceLost()) {
+            publishDeviceLost();
+            return;
+        }
+        if (state_->samplingMemoryBudget ||
+            (state_->localVramBudget.revision != 0 &&
+             (initialOnly || now < state_->nextMemoryBudgetSample))) {
+            return;
+        }
+        state_->samplingMemoryBudget = true;
+        state_->nextMemoryBudgetSample = now + std::chrono::seconds(1);
     }
 
-    if (provider) {
-        auto snapshot = provider();
-        rhi::FinalizeBudgetSnapshot(snapshot);
-        return snapshot;
+    auto snapshot = state_->budgetProvider ? state_->budgetProvider()
+                                           : rhi::MakeUnsupportedMemoryBudgetSnapshot(
+                                                 "GpuRuntime", "No RHI memory budget provider");
+    rhi::FinalizeBudgetSnapshot(snapshot);
+    LocalVramBudget local;
+    for (const auto& heap : snapshot.heaps) {
+        if (heap.domain != rhi::GpuMemoryDomain::DeviceLocal || !heap.budgetSupported ||
+            heap.budgetBytes == 0)
+            continue;
+        const auto headroom = heap.budgetBytes - std::min(heap.usageBytes, heap.budgetBytes);
+        if (!local.available || headroom < local.growthHeadroomBytes) {
+            local.available = true;
+            local.usageBytes = heap.usageBytes;
+            local.budgetBytes = heap.budgetBytes;
+            local.growthHeadroomBytes = headroom;
+        }
+        local.pressure = rhi::MaxPressure(
+            local.pressure, rhi::EvaluateGpuMemoryPressure(heap.usageBytes, heap.budgetBytes));
+    }
+    if (!local.available && snapshot.diagnostics.empty()) {
+        snapshot.diagnostics = rhi::MakeUnsupportedMemoryBudgetSnapshot(
+                                   "GpuRuntime", "No usable device-local memory budget")
+                                   .diagnostics;
     }
 
-    rhi::GpuMemoryBudgetSnapshot snapshot;
-    snapshot.pressureLevel = deterministicPressure;
-    if (deterministicPressure != MemoryPressureLevel::Normal) {
-        snapshot.diagnostics.push_back(rhi::GpuPressureDiagnostic{
-            .kind = rhi::GpuPressureDiagnosticKind::Budget,
-            .severity = IsCriticalPressure(deterministicPressure)
-                            ? rhi::GpuDiagnosticSeverity::Error
-                            : rhi::GpuDiagnosticSeverity::Warning,
-            .pressureLevel = deterministicPressure,
-            .owner = "GpuRuntime",
-            .handleKind = "BudgetProvider",
-            .message = "deterministic pressure level supplied without an RHI budget provider",
-        });
+    std::lock_guard lock(state_->mutex);
+    state_->samplingMemoryBudget = false;
+    if (state_->device->IsDeviceLost()) {
+        publishDeviceLost();
+        return;
     }
-    return snapshot;
+    local.revision = state_->localVramBudget.revision + 1;
+    state_->memoryBudget = std::move(snapshot);
+    state_->localVramBudget = local;
+}
+
+auto Runtime::GetLocalVramBudget() const -> LocalVramBudget {
+    RefreshMemoryBudget(std::chrono::steady_clock::now(), true);
+    std::lock_guard lock(state_->mutex);
+    return state_->localVramBudget;
+}
+
+auto Runtime::CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot {
+    RefreshMemoryBudget(std::chrono::steady_clock::now(), true);
+    std::lock_guard lock(state_->mutex);
+    return state_->memoryBudget;
 }
 
 auto Runtime::CapturePressureDiagnostics() const -> PressureDiagnostics {

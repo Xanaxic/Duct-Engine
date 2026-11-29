@@ -426,10 +426,12 @@ class Manager {
     // at most one (Warning) or four (Critical/OutOfBudget) eligible records; Normal is a no-op
     // (hysteresis). Records requested this frame, records younger than kMinimumEvictionAgeFrames,
     // explicit/fallback textures, the inert environment, shared BRDF LUTs, and textures still
-    // referenced by a live material are kept. Destruction uses the existing completed-token
-    // retirement path; a device-lost tick skips eviction entirely (M2c abandon contract).
+    // referenced by a live material are kept. Cache entries retire at the submitted graphics
+    // frontier, without waiting or asking the device for another token.
     [[nodiscard]] auto ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
-                                           std::uint64_t frameIndex) -> EvictionOutcome;
+                                           std::uint64_t frameIndex) -> Result<EvictionOutcome>;
+    [[nodiscard]] auto ApplyMemoryPressure(rhi::GpuMemoryPressureLevel pressure,
+                                           std::uint64_t frameIndex) -> Result<EvictionOutcome>;
     [[nodiscard]] auto LastShutdownDestroyOrder() const noexcept -> const std::vector<DestroyKind>&;
 
   private:
@@ -509,6 +511,17 @@ class Manager {
     void DestroyEnvironmentRecord(EnvironmentRecord& record) noexcept;
     void DestroyReflectionProbeRecord(ReflectionProbeRecord& record) noexcept;
     void DestroyIrradianceVolumeRecord(IrradianceVolumeRecord& record) noexcept;
+    auto RetireMeshRecord(const MeshRecord& record, rhi::GpuRetirementToken token) -> Result<void>;
+    auto RetireTextureRecord(const TextureRecord& record, rhi::GpuRetirementToken token)
+        -> Result<void>;
+    auto RetireMaterialRecord(const MaterialRecord& record, rhi::GpuRetirementToken token)
+        -> Result<void>;
+    auto RetireEnvironmentRecord(const EnvironmentRecord& record, rhi::GpuRetirementToken token)
+        -> Result<void>;
+    auto RetireReflectionProbeRecord(const ReflectionProbeRecord& record,
+                                     rhi::GpuRetirementToken token) -> Result<void>;
+    auto RetireIrradianceVolumeRecord(const IrradianceVolumeRecord& record,
+                                      rhi::GpuRetirementToken token) -> Result<void>;
     void RecomputeMetrics() noexcept;
     [[nodiscard]] auto NextTextureHandle() noexcept -> TextureHandle;
     [[nodiscard]] auto DeviceAvailable() const noexcept -> bool;

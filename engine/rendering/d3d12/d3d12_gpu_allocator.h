@@ -12,7 +12,7 @@
 #define NOMINMAX
 #endif
 #include <directx/d3d12.h>
-#include <dxgi.h>
+#include <dxgi1_4.h>
 #include <wrl/client.h>
 
 #ifdef GetMessage
@@ -101,9 +101,10 @@ struct GpuBudgetSnapshot {
     std::uint64_t nonLocalUsage = 0;
     std::uint64_t nonLocalBudget = 0;
     std::string diagnostic;
+    std::string nonLocalDiagnostic;
 };
 
-// Map a backend-private D3D12MA budget sample into the public RHI snapshot. Unsupported
+// Map a backend-private DXGI budget sample into the public RHI snapshot. Unsupported
 // samples become an explicit unsupported diagnostic with no heaps and Normal pressure.
 [[nodiscard]] auto BuildMemoryBudgetSnapshot(const GpuBudgetSnapshot& budget)
     -> GpuMemoryBudgetSnapshot;
@@ -197,6 +198,9 @@ class GpuAllocator {
     void Release(GpuAllocation& allocation) noexcept;
     void Release(GpuResourceAllocation& allocation) noexcept;
     [[nodiscard]] auto SampleBudget() const -> GpuBudgetSnapshot;
+    [[nodiscard]] auto SupportsBudgetQueries() const noexcept -> bool {
+        return budgetAdapter_ != nullptr;
+    }
 
     [[nodiscard]] auto GetStats() const noexcept -> const GpuAllocatorStats& { return stats_; }
     [[nodiscard]] auto GetCapabilities() const noexcept -> const GpuAllocatorCapabilities& {
@@ -208,6 +212,7 @@ class GpuAllocator {
     D3D12MA::Allocator* allocator_ = nullptr;
     GpuAllocatorStats stats_{};
     GpuAllocatorCapabilities capabilities_{};
+    Microsoft::WRL::ComPtr<IDXGIAdapter3> budgetAdapter_;
     std::uint64_t nextCreationSerial_ = 1;
     bool enableDebugLabels_ = false;
 };
