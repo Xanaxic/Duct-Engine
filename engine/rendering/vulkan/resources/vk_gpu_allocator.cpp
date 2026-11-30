@@ -80,6 +80,35 @@ HasDeviceLocalHostVisibleMemoryType(const VkPhysicalDeviceMemoryProperties& prop
     return false;
 }
 
+[[nodiscard]] auto BudgetHeapDomains(const VkPhysicalDeviceMemoryProperties& properties) noexcept
+    -> std::array<GpuMemoryDomain, VK_MAX_MEMORY_HEAPS> {
+    std::array<bool, VK_MAX_MEMORY_HEAPS> deviceOnly{};
+    bool hasDeviceOnlyHeap = false;
+    constexpr auto local = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    constexpr auto visible = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+    for (std::uint32_t i = 0; i < properties.memoryTypeCount; ++i) {
+        const auto& type = properties.memoryTypes[i];
+        if ((properties.memoryHeaps[type.heapIndex].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) &&
+            (type.propertyFlags & (local | visible)) == local) {
+            deviceOnly[type.heapIndex] = true;
+            hasDeviceOnlyHeap = true;
+        }
+    }
+
+    std::array<GpuMemoryDomain, VK_MAX_MEMORY_HEAPS> domains;
+    domains.fill(GpuMemoryDomain::BackendPrivate);
+    for (std::uint32_t i = 0; i < properties.memoryHeapCount; ++i) {
+        if (properties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+            // A dedicated BAR heap must not constrain VRAM. On UMA or fully host-visible
+            // VRAM, the host-visible local heap itself is the device's local budget.
+            domains[i] = hasDeviceOnlyHeap && !deviceOnly[i]
+                             ? GpuMemoryDomain::DeviceLocalHostVisible
+                             : GpuMemoryDomain::DeviceLocal;
+        }
+    }
+    return domains;
+}
+
 } // namespace
 
 auto MemoryPropertyFlagsForDomain(GpuAllocationDomain domain) noexcept -> VkMemoryPropertyFlags {
@@ -651,14 +680,14 @@ auto GpuAllocator::SampleBudget() const -> GpuBudgetSnapshot {
     VkPhysicalDeviceMemoryProperties2 properties{
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, .pNext = &budgets};
     vkGetPhysicalDeviceMemoryProperties2(physicalDevice_, &properties);
+    const auto domains = BudgetHeapDomains(memoryProperties_);
     const std::uint32_t heapCount =
         std::min<std::uint32_t>(memoryProperties_.memoryHeapCount, VK_MAX_MEMORY_HEAPS);
     for (std::uint32_t i = 0; i < heapCount; ++i) {
         snapshot.heapUsage[i] = budgets.heapUsage[i];
         snapshot.heapBudget[i] = budgets.heapBudget[i];
         snapshot.supported |=
-            snapshot.heapBudget[i] != 0 &&
-            (memoryProperties_.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0;
+            snapshot.heapBudget[i] != 0 && domains[i] == GpuMemoryDomain::DeviceLocal;
     }
     if (!snapshot.supported)
         snapshot.diagnostic = "VK_EXT_memory_budget returned no usable device-local budget";
@@ -682,21 +711,25 @@ auto BuildMemoryBudgetSnapshot(const GpuBudgetSnapshot& budget,
     GpuMemoryBudgetSnapshot snapshot;
     const std::uint32_t heapCount =
         std::min<std::uint32_t>(budget.heapCount, memoryProperties.memoryHeapCount);
+    const auto domains = BudgetHeapDomains(memoryProperties);
     snapshot.heaps.reserve(heapCount);
     for (std::uint32_t index = 0; index < heapCount; ++index) {
-        const bool deviceLocal =
-            (memoryProperties.memoryHeaps[index].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0;
+        const auto domain = domains[index];
+        const bool system = domain == GpuMemoryDomain::BackendPrivate;
         // A non-device-local heap is system memory shared by upload/readback allocations rather
         // than one public allocation domain, so it is reported as a backend-private bucket.
         snapshot.heaps.push_back(GpuMemoryHeapBudget{
-            .domain = deviceLocal ? GpuMemoryDomain::DeviceLocal : GpuMemoryDomain::BackendPrivate,
+            .domain = domain,
             .budgetClass =
-                deviceLocal ? GpuMemoryBudgetClass::Default : GpuMemoryBudgetClass::BackendPrivate,
+                system ? GpuMemoryBudgetClass::BackendPrivate : GpuMemoryBudgetClass::Default,
             .usageBytes = budget.heapUsage[index],
             .budgetBytes = budget.heapBudget[index],
             .budgetSupported = budget.heapBudget[index] != 0,
             .debugName = "Vulkan heap " + std::to_string(index) +
-                         (deviceLocal ? " (device-local)" : " (system)"),
+                         (system ? " (system)"
+                          : domain == GpuMemoryDomain::DeviceLocalHostVisible
+                              ? " (device-local host-visible)"
+                              : " (device-local)"),
         });
     }
     FinalizeBudgetSnapshot(snapshot);

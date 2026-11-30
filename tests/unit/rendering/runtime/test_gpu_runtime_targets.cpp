@@ -1,6 +1,7 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/render_residency/render_residency_state.h"
+#include "engine/resource/resource_types/texture_resource.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <gtest/gtest.h>
@@ -535,6 +536,80 @@ TEST(GpuRuntimeContracts, LocalBudgetUsesOneProviderCallPerSecondAndNeverReusesF
     EXPECT_FALSE(runtime.GetLocalVramBudget().available);
     EXPECT_EQ(runtime.GetLocalVramBudget().pressure, GpuMemoryPressureLevel::Normal);
     EXPECT_FALSE(runtime.CaptureMemoryBudgetSnapshot().diagnostics.empty());
+}
+
+TEST(GpuRuntimeContracts, DedicatedBarPressureDoesNotLimitVramGrowthOrEvictAnAgedTexture) {
+    constexpr std::uint64_t mib = 1024 * 1024;
+    constexpr auto vram = 16 * 1024 * mib;
+    constexpr auto bar = 214 * mib;
+    MockDevice device;
+    duct::rhi::GpuMemoryBudgetSnapshot budget{
+        .heaps = {{.domain = GpuMemoryDomain::DeviceLocal,
+                   .usageBytes = 1024 * mib,
+                   .budgetBytes = vram,
+                   .budgetSupported = true},
+                  {.domain = GpuMemoryDomain::BackendPrivate,
+                   .usageBytes = 1024 * mib,
+                   .budgetBytes = 32 * 1024 * mib,
+                   .budgetSupported = true},
+                  {.domain = GpuMemoryDomain::DeviceLocalHostVisible,
+                   .usageBytes = bar,
+                   .budgetBytes = bar,
+                   .budgetSupported = true}}};
+    auto runtime = Runtime::Create({.device = &device, .budgetProvider = [&] { return budget; }});
+    ASSERT_TRUE(runtime.IsOk()) << runtime.GetError().Message();
+    const auto local = runtime.Unwrap().GetLocalVramBudget();
+    ASSERT_TRUE(local.available);
+    EXPECT_EQ(local.budgetBytes, vram);
+    EXPECT_EQ(local.growthHeadroomBytes, vram - 1024 * mib);
+    EXPECT_EQ(local.pressure, GpuMemoryPressureLevel::Normal);
+
+    using duct::render_residency::Manager;
+    auto layout = Manager::CreateEnvironmentBindGroupLayout(device);
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    Manager residency(device, runtime.Unwrap(), layout.Unwrap());
+    const duct::resource::TextureResource pixels(
+        1, 1, duct::resource::TextureFormat::R8G8B8A8_UNorm, std::vector<std::byte>(4));
+    auto uploaded = residency.GetOrUploadTexture(
+        duct::resource::Handle<duct::resource::TextureResource>{1, 1}, pixels, {});
+    ASSERT_TRUE(uploaded.IsOk()) << uploaded.GetError().Message();
+    const duct::rhi::GpuProgressValue progress{device.GetLastSubmittedGpuProgress().value + 1};
+    device.MarkSubmittedGpuProgressForTest(progress);
+    device.MarkCompletedGpuProgressForTest(progress);
+    const auto age = duct::render_residency::kMinimumEvictionAgeFrames;
+    auto barPressure =
+        residency.ApplyMemoryPressure(runtime.Unwrap().CaptureMemoryBudgetSnapshot(), age);
+    ASSERT_TRUE(barPressure.IsOk()) << barPressure.GetError().Message();
+    EXPECT_EQ(barPressure.Unwrap().evictionsPerformed, 0U);
+    EXPECT_EQ(residency.Metrics().current.textureCount, 1U);
+
+    // The same eligible texture is evicted when the actual VRAM heap has no headroom.
+    budget.heaps.front().usageBytes = vram;
+    auto vramPressure = residency.ApplyMemoryPressure(budget, age + 1);
+    ASSERT_TRUE(vramPressure.IsOk()) << vramPressure.GetError().Message();
+    EXPECT_EQ(vramPressure.Unwrap().evictionsPerformed, 1U);
+    EXPECT_EQ(residency.Metrics().current.textureCount, 0U);
+}
+
+TEST(GpuRuntimeContracts, UnifiedHostVisibleVramStillProvidesLocalGrowth) {
+    constexpr std::uint64_t gib = 1024ULL * 1024 * 1024;
+    MockDevice device;
+    auto runtime = Runtime::Create({
+        .device = &device,
+        .budgetProvider =
+            [] {
+                return duct::rhi::GpuMemoryBudgetSnapshot{
+                    .heaps = {{.domain = GpuMemoryDomain::DeviceLocal,
+                               .usageBytes = 2 * gib,
+                               .budgetBytes = 8 * gib,
+                               .budgetSupported = true}}};
+            },
+    });
+    ASSERT_TRUE(runtime.IsOk()) << runtime.GetError().Message();
+    const auto local = runtime.Unwrap().GetLocalVramBudget();
+    ASSERT_TRUE(local.available);
+    EXPECT_EQ(local.budgetBytes, 8 * gib);
+    EXPECT_EQ(local.growthHeadroomBytes, 6 * gib);
 }
 
 TEST(GpuRuntimeContracts, TransientGrowthIsSharedAcrossSlotAllocationsUntilTheNextSample) {

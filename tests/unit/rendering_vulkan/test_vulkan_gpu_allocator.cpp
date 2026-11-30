@@ -209,6 +209,56 @@ TEST(VulkanGpuAllocator, MapsHeapBudgetsToPublicSnapshot) {
     EXPECT_EQ(budget.pressureLevel, GpuMemoryPressureLevel::Normal);
 }
 
+TEST(VulkanGpuAllocator, SeparatesDedicatedBarFromVramEvenWhenVramAlsoHasAVisibleType) {
+    constexpr VkDeviceSize mib = 1024 * 1024;
+    constexpr auto local = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    constexpr auto visible =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    VkPhysicalDeviceMemoryProperties properties{};
+    properties.memoryHeapCount = 3;
+    properties.memoryHeaps[0] = {16 * 1024 * mib, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};
+    properties.memoryHeaps[1] = {32 * 1024 * mib, 0};
+    properties.memoryHeaps[2] = {214 * mib, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};
+    properties.memoryTypeCount = 4;
+    properties.memoryTypes[0] = {local, 0};
+    properties.memoryTypes[1] = {visible, 1};
+    properties.memoryTypes[2] = {local | visible, 0};
+    properties.memoryTypes[3] = {local | visible, 2};
+    const auto budget =
+        BuildMemoryBudgetSnapshot({.supported = true,
+                                   .heapCount = 3,
+                                   .heapUsage = {1024 * mib, 1024 * mib, 212 * mib},
+                                   .heapBudget = {16 * 1024 * mib, 32 * 1024 * mib, 214 * mib}},
+                                  properties);
+    ASSERT_EQ(budget.heaps.size(), 3U);
+    EXPECT_EQ(budget.heaps[0].domain, GpuMemoryDomain::DeviceLocal);
+    EXPECT_EQ(budget.heaps[0].budgetClass, GpuMemoryBudgetClass::Default);
+    EXPECT_EQ(budget.heaps[0].budgetBytes, 16 * 1024 * mib);
+    EXPECT_EQ(budget.heaps[1].domain, GpuMemoryDomain::BackendPrivate);
+    EXPECT_EQ(budget.heaps[2].domain, GpuMemoryDomain::DeviceLocalHostVisible);
+    EXPECT_EQ(budget.heaps[2].budgetBytes, 214 * mib);
+    EXPECT_EQ(budget.heaps[2].debugName, "Vulkan heap 2 (device-local host-visible)");
+}
+
+TEST(VulkanGpuAllocator, RetainsHostVisibleVramWhenThereIsNoDedicatedDeviceOnlyHeap) {
+    constexpr VkDeviceSize gib = 1024ULL * 1024 * 1024;
+    VkPhysicalDeviceMemoryProperties properties{};
+    properties.memoryHeapCount = 1;
+    properties.memoryHeaps[0] = {16 * gib, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};
+    properties.memoryTypeCount = 1;
+    properties.memoryTypes[0] = {VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+                                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                 0};
+    const auto budget = BuildMemoryBudgetSnapshot(
+        {.supported = true, .heapCount = 1, .heapUsage = {gib}, .heapBudget = {16 * gib}},
+        properties);
+    ASSERT_EQ(budget.heaps.size(), 1U);
+    EXPECT_EQ(budget.heaps[0].domain, GpuMemoryDomain::DeviceLocal);
+    EXPECT_TRUE(budget.heaps[0].budgetSupported);
+    EXPECT_EQ(budget.heaps[0].budgetBytes - budget.heaps[0].usageBytes, 15 * gib);
+}
+
 TEST(VulkanGpuAllocator, UnsupportedBudgetSampleCarriesExplicitDiagnostic) {
     GpuBudgetSnapshot sample;
     sample.diagnostic = "VK_EXT_memory_budget unavailable";

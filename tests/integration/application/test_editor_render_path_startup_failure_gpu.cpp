@@ -13,6 +13,7 @@
 #include "engine/camera/camera_component.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/identity/project_id.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/recent_log.h"
@@ -26,8 +27,11 @@
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/material_resource.h"
+#include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/irradiance_volume.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
@@ -149,7 +153,8 @@ struct EditorRenderPathStartupFailureScenario final {
 }
 
 [[nodiscard]] auto WriteEngineConfig(duct::tests::TempDir& tempDir, bool enableVsync = false,
-                                     duct::rhi::Backend backend = duct::rhi::Backend::Vulkan)
+                                     duct::rhi::Backend backend = duct::rhi::Backend::Vulkan,
+                                     bool gpuBasedValidation = false)
     -> duct::Result<std::filesystem::path> {
     const std::filesystem::path configPath = tempDir.Subpath("engine.toml");
     std::ofstream output(configPath, std::ios::binary | std::ios::trunc);
@@ -172,6 +177,8 @@ struct EditorRenderPathStartupFailureScenario final {
               "validation = \"required\"\n"
               "vsync = \""
            << (enableVsync ? "on" : "off") << "\"\nmode = \"scene\"\n";
+    if (gpuBasedValidation && backend == duct::rhi::Backend::D3D12)
+        output << "gpu_based_validation = true\n";
     output.close();
     if (!output) {
         return duct::Result<std::filesystem::path>::Err(
@@ -1201,8 +1208,16 @@ TEST(EditorRenderPathStartupFailureGpu,
     }
 }
 
-[[nodiscard]] auto CreateSceneProductRenderPathFactory() -> duct::app::RenderPathFactory {
-    return [](duct::app::RenderPathCreateContext context)
+struct ForwardBudgetObservation {
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard& validation;
+    duct::rhi::Backend backend;
+    duct::rhi::Device* device = nullptr;
+    duct::gpu_runtime::Runtime* runtime = nullptr;
+};
+
+[[nodiscard]] auto CreateSceneProductRenderPathFactory(ForwardBudgetObservation* budget = nullptr)
+    -> duct::app::RenderPathFactory {
+    return [budget](duct::app::RenderPathCreateContext context)
                -> duct::Result<duct::app::RenderPathRuntimeContract> {
         auto* world = context.engine.world;
         auto* sceneWorld = context.engine.sceneWorld;
@@ -1255,6 +1270,54 @@ TEST(EditorRenderPathStartupFailureGpu,
         }
         cameraComponent.Unwrap().get().active = true;
 
+        if (budget != nullptr) {
+            budget->device = context.engine.rhiDevice;
+            budget->runtime = context.engine.gpuRuntime;
+            budget->validation.Arm(*budget->device, budget->backend);
+            if (budget->backend == duct::rhi::Backend::D3D12) {
+                EXPECT_TRUE(budget->device->GetValidationDiagnostics()->CaptureReport().HasFacility(
+                    duct::rhi::ValidationFacility::D3D12GpuBasedValidation));
+            }
+            auto& environmentSettings = environmentComponent.Unwrap().get();
+            environmentSettings.aoEnabled = true;
+            environmentSettings.bloomEnabled = true;
+            environmentSettings.fogEnabled = true;
+            environmentSettings.fogVolumetric = true;
+            environmentSettings.fogDensity = .02F;
+            DUCT_TRY_ASSIGN(auto sun, sceneWorld->CreateEntity());
+            DUCT_TRY_ASSIGN(auto sunlight, world->AddComponent<duct::scene::DirectionalLight>(sun));
+            sunlight.get().castsShadow = true;
+            DUCT_TRY_ASSIGN(auto box, sceneWorld->CreateEntity());
+            DUCT_TRY(sceneWorld->SetTransform(box, {.position = {0.F, 0.F, -5.F}}));
+            DUCT_TRY_ASSIGN(auto mesh, resources->Load<duct::resource::MeshResource>(
+                                           duct::scene_renderer::kEditorBoxMeshVfsPath));
+            DUCT_TRY_ASSIGN(auto material, resources->Load<duct::resource::MaterialResource>(
+                                               duct::scene_renderer::kEditorBoxMaterialVfsPath));
+            DUCT_TRY_ASSIGN(auto boxMesh, world->AddComponent<duct::scene::MeshRenderer>(box));
+            boxMesh.get().meshRef.assetId = duct::scene_renderer::kEditorBoxMeshAssetId;
+            boxMesh.get().meshRef.CacheHandle(mesh);
+            boxMesh.get().materials.push_back(
+                {.assetId = duct::scene_renderer::kEditorBoxMaterialAssetId});
+            boxMesh.get().materials.back().CacheHandle(material);
+
+            DUCT_TRY_ASSIGN(auto setup, duct::app::BuildSceneRenderSetupDesc(context.engine));
+            setup.capabilityRequest.required.push_back(
+                duct::render::Capability::ViewportTextureOutput);
+            auto& output = setup.outputSet.outputs.front();
+            output.kind = duct::render::OutputKind::ViewportTexture;
+            output.format = duct::rhi::Format::R16G16B16A16_SFloat;
+            output.extent = {1920, 1080};
+            output.extentPolicy = duct::render::ViewportExtentPolicy::Fixed;
+            return duct::app::SceneRenderPathAdapter::Create(
+                       context.engine, std::string(context.shaderDirectory), std::move(setup),
+                       duct::render_runtime::EnvironmentPolicy::RequireActiveEnvironment,
+                       {.antiAliasing = duct::config::AntiAliasingMode::TAA})
+                .AndThen([](auto renderPath) {
+                    return duct::app::RenderPathRuntimeContract::CreateManagedPhysicalized(
+                        std::move(renderPath));
+                });
+        }
+
         return duct::app::SceneRenderPathAdapter::Create(context.engine,
                                                          std::string(context.shaderDirectory))
             .AndThen([&context](auto renderPath) {
@@ -1265,13 +1328,15 @@ TEST(EditorRenderPathStartupFailureGpu,
     };
 }
 
-[[nodiscard]] auto CreateSceneProductApplication() -> duct::Result<duct::app::Application> {
+[[nodiscard]] auto CreateSceneProductApplication(ForwardBudgetObservation* budget = nullptr)
+    -> duct::Result<duct::app::Application> {
     auto tempDirResult = duct::tests::TempDir::Create("scene_product_render_gpu");
     if (tempDirResult.IsErr()) {
         return duct::Result<duct::app::Application>::Err(std::move(tempDirResult).TakeError());
     }
     auto tempDir = std::move(tempDirResult).Unwrap();
-    auto configPathResult = WriteEngineConfig(tempDir);
+    const auto backend = budget != nullptr ? budget->backend : duct::rhi::Backend::Vulkan;
+    auto configPathResult = WriteEngineConfig(tempDir, false, backend, budget != nullptr);
     if (configPathResult.IsErr()) {
         return duct::Result<duct::app::Application>::Err(std::move(configPathResult).TakeError());
     }
@@ -1305,7 +1370,7 @@ TEST(EditorRenderPathStartupFailureGpu,
     duct::app::ApplicationDesc desc;
     desc.projectPath = manifestPath;
     desc.expectedProjectId = projectId;
-    desc.renderPathFactory = CreateSceneProductRenderPathFactory();
+    desc.renderPathFactory = CreateSceneProductRenderPathFactory(budget);
     desc.renderPathRequiresEngineResources = true;
     desc.engineResourceRoot = std::filesystem::path(DUCT_ENGINE_RESOURCE_DIR);
     desc.initialFramePolicy = duct::app::ApplicationInitialFramePolicy::Immediate;
@@ -1367,5 +1432,74 @@ TEST(SceneProductPathGpu, BuiltInSceneAdapterRendersThroughProductDriverAndConti
     EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(second.Unwrap()) ||
                 std::holds_alternative<duct::app::FrameNotPresented>(second.Unwrap()));
 }
+
+class ForwardLocalBudgetGpu : public ::testing::TestWithParam<duct::rhi::Backend> {};
+
+TEST_P(ForwardLocalBudgetGpu, AdmitsBothFullHdTransientSlots) {
+    using namespace duct;
+    constexpr std::uint64_t kMiB = 1024U * 1024U;
+    tests::rendering::RequiredValidationDiagnosticsGuard diagnostics;
+    ForwardBudgetObservation observation{.validation = diagnostics, .backend = GetParam()};
+    auto created = CreateSceneProductApplication(&observation);
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    auto app = std::move(created).Unwrap();
+
+    const auto budget = observation.runtime->GetLocalVramBudget();
+    ASSERT_TRUE(budget.available);
+    std::printf("[Forward budget] backend=%s budgetBytes=%llu growthHeadroomBytes=%llu\n",
+                rhi::BackendName(GetParam()), static_cast<unsigned long long>(budget.budgetBytes),
+                static_cast<unsigned long long>(budget.growthHeadroomBytes));
+    for (const auto& heap : observation.device->CaptureMemoryBudget().heaps) {
+        std::printf("[Forward budget] %s usageBytes=%llu budgetBytes=%llu\n",
+                    heap.debugName.c_str(), static_cast<unsigned long long>(heap.usageBytes),
+                    static_cast<unsigned long long>(heap.budgetBytes));
+    }
+    ASSERT_GT(budget.growthHeadroomBytes, 1024U * kMiB);
+
+    const auto backingBytes = [&] {
+        std::uint64_t bytes = 0;
+        for (const auto& allocation :
+             observation.device->CaptureResourceLeakReport().backingResources) {
+            if (!allocation.lateDestroy) {
+                bytes += allocation.bytes;
+            }
+        }
+        return bytes;
+    };
+    const auto before = backingBytes();
+    std::array<std::uint64_t, 2> allocated{};
+    for (unsigned frame = 0; frame < 6; ++frame) {
+        auto rendered = app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
+        ASSERT_TRUE(rendered.IsOk()) << FormatError(rendered.GetError());
+        if (const auto* notPresented = std::get_if<app::FrameNotPresented>(&rendered.Unwrap())) {
+            FAIL() << "Frame " << frame
+                   << " did not present, reason=" << static_cast<int>(notPresented->reason);
+        }
+        ASSERT_TRUE(std::holds_alternative<app::FramePresented>(rendered.Unwrap()));
+        if (frame < allocated.size()) {
+            allocated[frame] = backingBytes();
+        }
+    }
+    ASSERT_GT(allocated[0], before);
+    ASSERT_GT(allocated[1], allocated[0]);
+    std::printf("[Forward budget] 1920x1080 frames=6 slot0=%llu slot1=%llu totalBytes=%llu\n",
+                static_cast<unsigned long long>(allocated[0] - before),
+                static_cast<unsigned long long>(allocated[1] - allocated[0]),
+                static_cast<unsigned long long>(allocated[1] - before));
+    EXPECT_GT(allocated[1] - before, 250U * kMiB);
+}
+
+constexpr duct::rhi::Backend kForwardBudgetBackends[] = {
+    duct::rhi::Backend::Vulkan,
+#if defined(DUCT_TEST_APPLICATION_D3D12_PRESENT_READY)
+    duct::rhi::Backend::D3D12,
+#endif
+};
+
+INSTANTIATE_TEST_SUITE_P(Backends, ForwardLocalBudgetGpu,
+                         ::testing::ValuesIn(kForwardBudgetBackends),
+                         [](const auto& info) -> std::string {
+                             return info.param == duct::rhi::Backend::Vulkan ? "Vulkan" : "D3D12";
+                         });
 
 } // namespace
