@@ -466,13 +466,16 @@ void VerifyReadOnlyDepthPreservation() {
     auto inputResult = pp::CreateTonemapInputBinding(gpu, resources, "depth_probe_input");
     ASSERT_TRUE(inputResult.IsOk()) << inputResult.GetError().Message();
     auto inputBinding = inputResult.Unwrap();
-    auto color =
-        device.CreateTexture({.width = 64,
-                              .height = 64,
-                              .format = rhi::Format::R8G8B8A8_UNorm,
-                              .usage = rhi::TextureUsage::ColorAttachment |
-                                       rhi::TextureUsage::TransferSrc | rhi::TextureUsage::Sampled,
-                              .optimizedClearValue = rhi::TextureOptimizedClearValue{}});
+    const rhi::TextureDesc colorDesc{
+        .width = 64,
+        .height = 64,
+        .format = rhi::Format::R8G8B8A8_UNorm,
+        .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::TransferSrc |
+                 rhi::TextureUsage::Sampled,
+        .optimizedClearValue = rhi::TextureOptimizedClearValue{},
+    };
+    auto color = device.CreateTexture(colorDesc);
+    auto depthValues = device.CreateTexture(colorDesc);
     auto depth = device.CreateTexture(
         {.width = 64,
          .height = 64,
@@ -480,6 +483,7 @@ void VerifyReadOnlyDepthPreservation() {
          .usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled,
          .optimizedClearValue = rhi::TextureOptimizedClearValue{.depth = 0.375F}});
     ASSERT_TRUE(color.IsOk());
+    ASSERT_TRUE(depthValues.IsOk()) << duct::FormatError(depthValues.GetError());
     ASSERT_TRUE(depth.IsOk());
     auto nearest = gpu.AcquireSampler(rhi::SamplerDesc{});
     ASSERT_TRUE(nearest.IsOk());
@@ -536,6 +540,15 @@ void VerifyReadOnlyDepthPreservation() {
         info.depthAttachment.storeOp = rhi::StoreOp::Store;
         info.renderWidth = 64;
         info.renderHeight = 64;
+        // Establish the raw probe's import state on every iteration. The previous
+        // Tonemap pass ends in ShaderRead, which the blocking readback preserves.
+        rhi::RenderingInfo initialize;
+        initialize.colorAttachment = info.colorAttachment;
+        initialize.colorAttachment.target.texture = depthValues.Unwrap();
+        initialize.renderWidth = info.renderWidth;
+        initialize.renderHeight = info.renderHeight;
+        ASSERT_TRUE(cmd.BeginRendering(initialize).IsOk());
+        ASSERT_TRUE(cmd.EndRendering().IsOk());
         if (iteration != 0) {
             info.depthAttachment.loadOp = rhi::LoadOp::Load;
             info.depthAttachment.storeOp = rhi::StoreOp::None;
@@ -568,36 +581,43 @@ void VerifyReadOnlyDepthPreservation() {
                 .outputKind = fg::FrameOutputKind::Offscreen,
                 .outputPolicy = fg::FrameOutputPolicy::SameFrame,
             });
-        const auto output = builder.ImportTexture(
-            "DepthReadbackColor", color.Unwrap(),
-            {
-                .width = 64,
-                .height = 64,
-                .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::TransferSrc |
-                         rhi::TextureUsage::Sampled,
-                .format = rhi::Format::R8G8B8A8_UNorm,
-                .initialState = rhi::ResourceState::ColorAttachment,
-                .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
-                .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
-                .outputKind = fg::FrameOutputKind::Offscreen,
-                .outputPolicy = fg::FrameOutputPolicy::SameFrame,
-            });
-        // The existing sample/tonemap shader supplies a deterministic color encoding of depth.
-        // This checks sampled values on both backends without adding a depth-copy RHI capability.
-        auto probe = pp::AddTonemapPass(graph, resources, inputBinding,
-                                        {
-                                            .hdrInput = {.texture = depth.Unwrap(),
-                                                         .resource = input,
-                                                         .width = 64,
-                                                         .height = 64,
-                                                         .format = rhi::Format::D32_SFloat},
-                                            .ldrOutput = {.texture = color.Unwrap(),
-                                                          .resource = output,
-                                                          .width = 64,
-                                                          .height = 64,
-                                                          .format = rhi::Format::R8G8B8A8_UNorm},
-                                        });
+        const auto addDepthProbe = [&](const char* name, rhi::TextureHandle target,
+                                       bool displayTransform) {
+            const auto output = builder.ImportTexture(
+                name, target,
+                {
+                    .width = 64,
+                    .height = 64,
+                    .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::TransferSrc |
+                             rhi::TextureUsage::Sampled,
+                    .format = rhi::Format::R8G8B8A8_UNorm,
+                    .initialState = rhi::ResourceState::ColorAttachment,
+                    .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                    .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                    .outputKind = fg::FrameOutputKind::Offscreen,
+                    .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+                });
+            return pp::AddTonemapPass(graph, resources, inputBinding,
+                                      {
+                                          .hdrInput = {.texture = depth.Unwrap(),
+                                                       .resource = input,
+                                                       .width = 64,
+                                                       .height = 64,
+                                                       .format = rhi::Format::D32_SFloat},
+                                          .ldrOutput = {.texture = target,
+                                                        .resource = output,
+                                                        .width = 64,
+                                                        .height = 64,
+                                                        .format = rhi::Format::R8G8B8A8_UNorm},
+                                          .applyDisplayTransform = displayTransform,
+                                          .passName = name,
+                                      });
+        };
+        // Keep the real display transform; check the sampled value separately without dither.
+        auto probe = addDepthProbe("DepthReadbackColor", color.Unwrap(), true);
         ASSERT_TRUE(probe.IsOk()) << probe.GetError().Message();
+        auto raw = addDepthProbe("DepthReadbackLinear", depthValues.Unwrap(), false);
+        ASSERT_TRUE(raw.IsOk()) << duct::FormatError(raw.GetError());
         auto compiled = graph.Compile();
         ASSERT_TRUE(compiled.IsOk()) << compiled.GetError().Message();
         auto executed = graph.Execute(device, cmd, {});
@@ -624,20 +644,26 @@ void VerifyReadOnlyDepthPreservation() {
         ASSERT_TRUE(copy.IsOk()) << copy.GetError().Message();
         std::array<std::byte, 64 * 64 * 4> pixels{};
         ASSERT_TRUE(device.ReadBuffer(buffer.Unwrap(), 0, pixels).IsOk());
+        ASSERT_TRUE(device
+                        .CopyTextureToBuffer(depthValues.Unwrap(), buffer.Unwrap(),
+                                             {.width = 64, .height = 64, .depth = 1})
+                        .IsOk());
+        std::array<std::byte, 64 * 64 * 4> sampledDepth{};
+        ASSERT_TRUE(device.ReadBuffer(buffer.Unwrap(), 0, sampledDepth).IsOk());
+        for (std::size_t pixel = 0; pixel < 64 * 64; ++pixel)
+            EXPECT_EQ(std::to_integer<int>(sampledDepth[pixel * 4]), 96) // round(0.375 * 255)
+                << "pixel " << pixel << ", iteration " << iteration;
         if (iteration == 0) {
             reference = pixels;
             ASSERT_TRUE(evidence.WriteRgba8Ppm("expected/viewport.ppm", 64, 64, pixels).IsOk());
-            for (std::size_t pixel = 0; pixel < 64 * 64; ++pixel) {
-                EXPECT_NEAR(std::to_integer<int>(pixels[pixel * 4]), 132, 1);
-            }
         } else {
             ASSERT_TRUE(evidence.WriteRgba8Ppm("actual/viewport.ppm", 64, 64, pixels).IsOk());
             ASSERT_TRUE(
                 evidence
                     .WriteText("metadata/comparison.json",
-                               "{\"comparison\":\"sampled-depth-tonemap-encoding\","
+                               "{\"comparison\":\"sampled-depth-linear-and-tonemap\","
                                "\"sourceDepth\":0.375,\"width\":64,\"height\":64,"
-                               "\"expectedRed\":132,\"redTolerance\":1,"
+                               "\"expectedLinearRed\":96,\"redTolerance\":0,"
                                "\"readonlyScopes\":2,\"comparisonBeforeAfter\":\"byte-exact\"}")
                     .IsOk());
             ASSERT_TRUE(evidence.MarkEvidenceReady().IsOk());
@@ -654,6 +680,7 @@ void VerifyReadOnlyDepthPreservation() {
     device.DestroyBuffer(buffer.Unwrap());
     device.DestroyTexture(depth.Unwrap());
     device.DestroyTexture(color.Unwrap());
+    device.DestroyTexture(depthValues.Unwrap());
     EXPECT_TRUE(evidence.MarkCompleted().IsOk());
 }
 

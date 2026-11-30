@@ -142,10 +142,190 @@
 
 namespace duct::tests::rendering::forward_fixture {
 
+// scene_depth_normal_read reserves word 1 for the optional packed normal.
+constexpr std::array kHdrRgbWords{0U, 2U, 3U};
+
 auto AcesByte(float value) -> float {
     return 255 *
            std::clamp((value * (2.51F * value + 0.03F)) / (value * (2.43F * value + 0.59F) + 0.14F),
                       0.0F, 1.0F);
+}
+
+auto FindTonemapHdrInput(const duct::frame_graph::Builder& builder,
+                         const duct::render::OutputId& output, duct::render::Extent2D extent,
+                         std::string_view name) -> duct::Result<duct::frame_graph::ResourceHandle> {
+    namespace fg = duct::frame_graph;
+    const auto& passes = builder.GetDeclarations();
+    const auto tonemap =
+        std::ranges::find(passes, "tonemap/" + output.value, &fg::Builder::PassDeclaration::name);
+    if (tonemap != passes.end()) {
+        for (const auto& use : tonemap->uses) {
+            const auto* resource = builder.FindResourceDeclarationFor(use.resource);
+            if (use.state == duct::rhi::ResourceState::ShaderRead && resource &&
+                resource->desc.format == duct::rhi::Format::R16G16B16A16_SFloat &&
+                resource->desc.width == extent.width && resource->desc.height == extent.height &&
+                (name.empty() || resource->name == name))
+                return Result<fg::ResourceHandle>::Ok(use.resource);
+        }
+    }
+    return Result<fg::ResourceHandle>::Err(ErrorCode::InvalidState,
+                                           "Missing RGBA16F Tonemap input for " + output.value,
+                                           ErrorSubsystem::Rendering);
+}
+
+auto TonemapHdrReadback::Image::At(int x, int y, unsigned component) const -> float {
+    x = std::clamp(x, 0, int(extent.width) - 1);
+    y = std::clamp(y, 0, int(extent.height) - 1);
+    return std::bit_cast<float>(pixels[y * extent.width + x][kHdrRgbWords[component]]);
+}
+
+TonemapHdrReadback::~TonemapHdrReadback() {
+    for (const auto& image : images_) {
+        if (image.bindings.IsValid())
+            device_.FreeBindGroup(image.bindings);
+        if (image.staging.IsValid())
+            device_.DestroyBuffer(image.staging);
+    }
+    if (pipeline_.IsValid())
+        device_.DestroyComputePipeline(pipeline_);
+    if (layout_.IsValid())
+        device_.DestroyPipelineLayout(layout_);
+    if (bindingLayout_.IsValid())
+        device_.DestroyBindGroupLayout(bindingLayout_);
+    if (shader_.IsValid())
+        device_.DestroyShaderModule(shader_);
+    if (sampler_.IsValid())
+        device_.DestroySampler(sampler_);
+}
+
+auto TonemapHdrReadback::Initialize(const duct::shader::Library& library) -> duct::Result<void> {
+    using namespace duct;
+    DUCT_TRY_ASSIGN(auto kernel,
+                    library.FindVariantStage({.shader = {"test.scene_depth_normal_read"},
+                                              .variant = "default",
+                                              .entryPoint = {"main"}},
+                                             shader::Stage::Compute, device_.GetBackend()));
+    DUCT_TRY_ASSIGN(shader_, device_.CreateShaderModule({.format = kernel.bytecode.format,
+                                                         .stage = rhi::ShaderStage::Compute,
+                                                         .bytecode = kernel.bytecode.bytes}));
+    const auto reflected = shader::BuildPipelineLayoutDescriptor(kernel.reflection);
+    std::vector<rhi::BindGroupLayoutEntry> entries;
+    for (const auto& resource : reflected.groups.front().resources)
+        entries.push_back(
+            {.binding = resource.slot, .type = resource.type, .stages = resource.stages});
+    DUCT_TRY_ASSIGN(bindingLayout_, device_.CreateBindGroupLayout({.bindings = entries}));
+    const auto& push = kernel.reflection.pushConstants.front();
+    const rhi::PushConstantRange range{
+        .stages = push.stages, .offset = push.offset, .size = push.size};
+    DUCT_TRY_ASSIGN(layout_,
+                    device_.CreatePipelineLayout({.bindGroupLayouts = std::span{&bindingLayout_, 1},
+                                                  .pushConstantRanges = std::span{&range, 1}}));
+    DUCT_TRY_ASSIGN(pipeline_, device_.CreateComputePipeline(
+                                   {.computeShader = shader_, .pipelineLayout = layout_}));
+    DUCT_TRY_ASSIGN(sampler_, device_.CreateSampler({.addressU = rhi::AddressMode::ClampToEdge,
+                                                     .addressV = rhi::AddressMode::ClampToEdge}));
+    return Result<void>::Ok();
+}
+
+auto TonemapHdrReadback::Append(duct::frame_graph::Builder& builder,
+                                const duct::shader::Library& library,
+                                duct::frame_graph::ResourceHandle source,
+                                duct::render::Extent2D extent, const char* label)
+    -> duct::Result<void> {
+    if (!pipeline_.IsValid())
+        DUCT_TRY(Initialize(library));
+    auto& image = images_.emplace_back(Image{.extent = extent, .label = label});
+    using namespace duct;
+    namespace fg = frame_graph;
+    const auto [width, height] = image.extent;
+    const auto bytes = std::uint64_t{width} * height * sizeof(Pixel);
+    DUCT_TRY_ASSIGN(image.bindings, device_.AllocateBindGroup(bindingLayout_));
+    DUCT_TRY_ASSIGN(image.staging,
+                    device_.CreateBuffer({.size = bytes,
+                                          .usage = rhi::BufferUsage::TransferDst,
+                                          .memoryUsage = rhi::MemoryUsage::GpuToCpu}));
+    DUCT_TRY_ASSIGN(
+        const auto unpacked,
+        builder.CreateBuffer({.sizeBytes = bytes,
+                              .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::TransferSrc,
+                              .memoryUsage = rhi::MemoryUsage::GpuOnly,
+                              .debugName = label}));
+    const auto readback =
+        builder.ImportBuffer(label, image.staging,
+                             {.sizeBytes = bytes,
+                              .usage = rhi::BufferUsage::TransferDst,
+                              .memoryUsage = rhi::MemoryUsage::GpuToCpu,
+                              .initialState = rhi::ResourceState::CopyDst,
+                              .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                              .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+    DUCT_TRY(builder.BeginPass(
+        std::string("Read ") + label, fg::PassType::Compute,
+        [this, source, unpacked, bytes, width, height,
+         group = image.bindings](fg::ExecuteContext& ctx) -> Result<void> {
+            DUCT_TRY_ASSIGN(auto texture, ctx.ResolveTexture(source, fg::FrameAccessIntent::Read));
+            DUCT_TRY_ASSIGN(auto buffer, ctx.ResolveBuffer(unpacked, fg::FrameAccessIntent::Write));
+            const auto sample =
+                rhi::CombinedImageSamplerBinding{.texture = texture, .sampler = sampler_};
+            const std::array writes{
+                rhi::BindGroupWrite{.bindGroup = group,
+                                    .binding = 0,
+                                    .type = rhi::BindingType::CombinedImageSampler,
+                                    .image = sample},
+                rhi::BindGroupWrite{.bindGroup = group,
+                                    .binding = 1,
+                                    .type = rhi::BindingType::CombinedImageSampler,
+                                    .image = sample},
+                rhi::BindGroupWrite{
+                    .bindGroup = group,
+                    .binding = 2,
+                    .type = rhi::BindingType::StorageBuffer,
+                    .buffer = {.buffer = buffer, .range = bytes, .stride = sizeof(Pixel)}}};
+            DUCT_TRY(device_.UpdateBindGroup(writes));
+            DUCT_TRY(ctx.commandList.SetComputePipeline(pipeline_));
+            DUCT_TRY(ctx.commandList.SetComputeBindGroup(0, layout_, group));
+            const std::array push{width, height, 0U, 0U};
+            DUCT_TRY(ctx.commandList.PushConstants(layout_, rhi::ShaderStageMask::Compute, 0,
+                                                   std::as_bytes(std::span{push})));
+            return ctx.commandList.Dispatch((width + 7U) / 8U, (height + 7U) / 8U, 1);
+        }));
+    DUCT_TRY(builder.Read(source, rhi::ResourceState::ShaderRead,
+                          fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics));
+    DUCT_TRY(builder.Write(unpacked, rhi::ResourceState::ShaderWrite,
+                           fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics));
+    DUCT_TRY(builder.BeginPass(
+        std::string("Copy ") + label, fg::PassType::Copy,
+        [unpacked, readback, bytes](fg::ExecuteContext& ctx) -> Result<void> {
+            DUCT_TRY_ASSIGN(auto from, ctx.ResolveBuffer(unpacked, fg::FrameAccessIntent::Read));
+            DUCT_TRY_ASSIGN(auto to, ctx.ResolveBuffer(readback, fg::FrameAccessIntent::Write));
+            return ctx.commandList.CopyBufferRegion(from, 0, to, 0, bytes);
+        },
+        {.hasSideEffects = true}));
+    DUCT_TRY(builder.Read(unpacked, rhi::ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                          fg::FrameQueueIntent::Graphics));
+    return builder.Write(readback, rhi::ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
+                         fg::FrameQueueIntent::Graphics);
+}
+
+auto TonemapHdrReadback::Read() -> duct::Result<void> {
+    for (auto& image : images_) {
+        image.pixels.resize(image.extent.width * image.extent.height);
+        DUCT_TRY(
+            device_.ReadBuffer(image.staging, 0, std::as_writable_bytes(std::span{image.pixels})));
+        const auto finite = [](const Pixel& pixel) {
+            return std::ranges::all_of(kHdrRgbWords, [&pixel](unsigned word) {
+                return std::isfinite(std::bit_cast<float>(pixel[word]));
+            });
+        };
+        const auto bad = std::ranges::find_if_not(image.pixels, finite);
+        if (bad != image.pixels.end()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           std::string(image.label) +
+                                               " has non-finite HDR data at texel " +
+                                               std::to_string(bad - image.pixels.begin()),
+                                           duct::ErrorSubsystem::Rendering);
+        }
+    }
+    return duct::Result<void>::Ok();
 }
 
 [[nodiscard]] auto MakeViewportOutputSet() -> duct::render::OutputSetDesc {

@@ -1094,12 +1094,27 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
     }
     if (!bakeLighting) {
         const auto totals = gpuRuntime.CaptureUploadSubmissionDiagnostics();
-        EXPECT_EQ(totals.blockingSubmissionCount, startupUploads.blockingSubmissionCount + 1U)
-            << "real-model frame uploads must remain one blocking batch";
-        EXPECT_GT(totals.stagingCopyOperationCount, startupUploads.stagingCopyOperationCount + 1U);
-        EXPECT_EQ(totals.maxCopyOperationsPerSubmission,
-                  totals.stagingCopyOperationCount - startupUploads.stagingCopyOperationCount)
-            << "all real-model frame copies must be consolidated in that submission";
+        const auto capacity = gpuRuntime.CaptureLedgerSnapshot().stagingRingCapacityBytes;
+        const auto bytes = totals.stagingCopyBytes - startupUploads.stagingCopyBytes;
+        const auto batches =
+            totals.blockingSubmissionCount - startupUploads.blockingSubmissionCount;
+        const auto copies =
+            totals.stagingCopyOperationCount - startupUploads.stagingCopyOperationCount;
+        if (capacity == 0 || bytes == 0)
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Real-model upload must use the staging budget",
+                                           duct::ErrorSubsystem::Rendering);
+        const auto expectedBatches = 1U + (bytes - 1U) / capacity;
+        EXPECT_EQ(batches, expectedBatches)
+            << "real-model frame upload: " << bytes << " bytes at " << capacity << " bytes/chunk";
+        EXPECT_GT(copies, 1U);
+        if (expectedBatches == 1)
+            EXPECT_EQ(totals.maxCopyOperationsPerSubmission, copies)
+                << "all frame copies that fit in staging must be consolidated";
+        else {
+            EXPECT_GE(totals.maxCopyOperationsPerSubmission, 1U + (copies - 1U) / expectedBatches);
+            EXPECT_LT(totals.maxCopyOperationsPerSubmission, copies);
+        }
     }
     return duct::Result<void>::Ok();
 }

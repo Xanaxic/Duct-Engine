@@ -50,6 +50,7 @@ def _make_result(
     *,
     target=None,
     ctest_name: str = "duct_test_gpu::Gpu.Renders",
+    gtest_name: str = "Gpu.Renders",
     returncode: int = 0,
     with_xml: bool = True,
     failures: int = 0,
@@ -80,6 +81,7 @@ def _make_result(
         summary = module.GTestSummary()
     return module.TestResult(
         name=ctest_name,
+        gtest_name=gtest_name,
         target=target,
         returncode=returncode,
         stdout_path=stdout_path,
@@ -176,8 +178,10 @@ def test_checked_in_gate_plans_both_timestamp_backends() -> None:
     module = _load_module()
     manifest = module.load_manifest(REPO_ROOT / "tools/ci/rendering_gpu_gate_manifest.json")
     # Discover one case per target; inclusion must be driven by the checked-in manifest.
-    discovery = [module.DiscoveredTest(name=f"{target.name}::Timing.Readback")
-                 for target in manifest.required_targets]
+    discovery = [
+        module.DiscoveredTest(name=f"{target.name}::Timing.Readback", gtest_name="Timing.Readback")
+        for target in manifest.required_targets
+    ]
     plan = module.plan_required_tests(manifest, discovery)
     assert "duct_test_vulkan_timestamps" in {target.name for target in plan}
     assert "duct_test_d3d12_timestamps" in {target.name for target in plan}
@@ -259,6 +263,27 @@ def test_planner_rejects_missing_or_disabled_required_target() -> None:
             manifest,
             [module.DiscoveredTest(name="duct_test_gpu::Gpu.Renders", disabled=True)],
         )
+
+
+@pytest.mark.parametrize("filters", [[], ["Gpu.*"], ["Gpu.Renders", "Gpu.OtherCase"]])
+def test_planner_requires_one_exact_gtest_filter(filters: list[str]) -> None:
+    module = _load_module()
+    discovery = module.parse_ctest_show_only(
+        {
+            "tests": [{
+                "name": "duct_test_gpu::Gpu.Renders",
+                "command": ["launcher.exe", "--", "duct_test_gpu.exe",
+                            *(f"--gtest_filter={value}" for value in filters)],
+            }]
+        }
+    )
+    manifest = module.GateManifest(
+        required_targets=[module.TargetSpec(name="duct_test_gpu")],
+        build_directory=Path("build"),
+        artifact_directory=Path("artifacts"),
+    )
+    with pytest.raises(module.GateFailure, match="exact --gtest_filter"):
+        module.plan_required_tests(manifest, discovery)
 
 
 def test_parse_gtest_xml_captures_exact_identity_and_skips(tmp_path: Path) -> None:
@@ -371,6 +396,7 @@ def test_enforcement_requires_fresh_exact_gtest_xml_identity(tmp_path: Path) -> 
         module,
         tmp_path / "mismatch",
         ctest_name="duct_test_gpu::Gpu.OtherCase",
+        gtest_name="Gpu.OtherCase",
     )
     with pytest.raises(module.GateFailure, match="identity"):
         module.enforce_results([mismatch], strict_no_skips=True)
@@ -400,18 +426,29 @@ def test_run_test_writes_exact_case_metadata_and_environment(tmp_path: Path, mon
         targets=[target],
     )
     observed_env: dict[str, str] = {}
+    display_name = "duct_test_gpu::Formats/Gpu.Renders/4-byte object <09-00 00-00>"
+    exact_name = "Formats/Gpu.Renders/BC1_UNorm"
 
     def fake_run(args, *, cwd, env=None):
         assert env is not None
         observed_env.update(env)
         xml_path = Path(env["GTEST_OUTPUT"].removeprefix("xml:"))
-        _write_gtest_xml(xml_path)
+        _write_gtest_xml(xml_path, suite="Formats/Gpu", case="Renders/BC1_UNorm")
         os.utime(xml_path, ns=(1, 1))
         return subprocess.CompletedProcess(args=args, returncode=0, stdout="ok")
 
     monkeypatch.setattr(module, "_run", fake_run)
+    (discovered,) = module.parse_ctest_show_only(
+        {
+            "tests": [{
+                "name": display_name,
+                "command": ["launcher.exe", "--", "duct_test_gpu.exe",
+                            f"--gtest_filter={exact_name}", "--gtest_also_run_disabled_tests"],
+            }]
+        }
+    )
     result = module.run_test(
-        module.DiscoveredTest(name="duct_test_gpu::Gpu.Renders"),
+        discovered,
         target=target,
         ctest_executable=tmp_path / "ctest",
         preset="debug-gpu",
@@ -420,7 +457,8 @@ def test_run_test_writes_exact_case_metadata_and_environment(tmp_path: Path, mon
     )
 
     assert result.xml_fresh
-    assert result.summary.case_names == ("Gpu.Renders",)
+    assert result.summary.case_names == (exact_name,)
+    module.enforce_results([result], strict_no_skips=True)
     assert Path(observed_env["DUCT_GPU_GATE_CASE_ARTIFACT_DIR"]) == (
         result.test_evidence_directory.resolve()
     )
@@ -428,6 +466,7 @@ def test_run_test_writes_exact_case_metadata_and_environment(tmp_path: Path, mon
     assert metadata["invocationId"] == invocation.invocation_id
     assert metadata["target"] == target.name
     assert metadata["ctestCase"] == result.name
+    assert metadata["expectedGTestCase"] == exact_name
 
 
 def test_resolve_ctest_executable_uses_the_configured_build_tree(tmp_path: Path) -> None:

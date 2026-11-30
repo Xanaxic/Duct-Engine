@@ -143,6 +143,7 @@ TEST_F(IndexedShadowDepth, ClearsAndDrawsOpaqueAndMaskedGeometryWithoutColor) {
         auto& material = materials[i];
         material[3] = i == 0 ? 0.25F : 0.75F;
         material[12] = 0.5F;
+        material[13] = 1.0F; // Both rows are selected by the MASK pipeline.
         material[16] = material[21] = 1.0F;
     }
     const auto rowStaging = Buffer({.size = sizeof(materials),

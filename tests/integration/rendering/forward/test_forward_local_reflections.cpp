@@ -1212,12 +1212,46 @@ TEST_F(ForwardLocalReflections, GlobalOnlyMatchesVersionedRendererBaseline) {
     file.read(reinterpret_cast<char*>(expected.data()), expected.size());
     ASSERT_FALSE(file.fail()) << path;
     ASSERT_TRUE(PrepareLocal().IsOk());
-    auto image = Capture(duct::render::IndirectLightingView::Normal);
+    float exposure = 1.0F;
+    scene_->world.ForEachEntityWith<const duct::scene::EnvironmentComponent>(
+        [&](auto, const auto& environment) {
+            ASSERT_EQ(environment.exposureMode, duct::scene::ExposureMode::Manual);
+            ASSERT_FALSE(environment.bloomEnabled);
+            exposure = duct::scene::ComputeExposureMultiplier(environment.manualEV,
+                                                              environment.compensationEV);
+        });
+    ASSERT_FALSE(HasFatalFailure());
+    using namespace duct;
+    TonemapHdrReadback hdr(*setup_->context.device);
+    auto image = Capture(
+        render::IndirectLightingView::Normal, [&](frame_graph::Graph& graph) -> Result<void> {
+            auto& builder = graph.GetBuilder();
+            constexpr render::Extent2D extent{kCaptureWidth, kCaptureHeight};
+            DUCT_TRY_ASSIGN(auto sceneColor,
+                            FindTonemapHdrInput(builder, {"forward_transparency.viewport"}, extent,
+                                                "SceneColor"));
+            return hdr.Append(builder, *scene_->shaderLibrary, sceneColor, extent, "test IBL HDR");
+        });
     auto repeat = Capture(duct::render::IndirectLightingView::Normal);
     ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
     ASSERT_TRUE(repeat.IsOk()) << repeat.GetError().Message();
     EXPECT_EQ(image.Unwrap().pixels, repeat.Unwrap().pixels);
-    EXPECT_EQ(image.Unwrap().pixels, expected);
+    const auto readback = hdr.Read();
+    ASSERT_TRUE(readback.IsOk()) << FormatError(readback.GetError());
+    const auto& linear = hdr.GetImage(0);
+    std::vector<std::byte> undithered(expected.size(), std::byte{255});
+    for (unsigned y = 0; y < kCaptureHeight; ++y) {
+        for (unsigned x = 0; x < kCaptureWidth; ++x) {
+            for (unsigned channel = 0; channel < 3; ++channel) {
+                const auto radiance = (std::max)(linear.At(x, y, channel) * exposure, 0.0F);
+                undithered[(y * kCaptureWidth + x) * 4 + channel] =
+                    static_cast<std::byte>(std::lround(AcesByte(radiance)));
+            }
+        }
+    }
+    const auto mismatch = std::ranges::mismatch(undithered, expected);
+    ASSERT_EQ(undithered, expected)
+        << "First different RGBA8 byte: " << (mismatch.in1 - undithered.begin());
 }
 
 } // namespace duct::tests::rendering::forward_fixture

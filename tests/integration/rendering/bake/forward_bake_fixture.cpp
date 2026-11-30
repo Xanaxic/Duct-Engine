@@ -236,6 +236,23 @@ auto CapturedHdrFaces::Read() -> duct::Result<duct::render_assets::CubeRadiance>
     return Result<render_assets::CubeRadiance>::Ok(std::move(result));
 }
 
+void ForwardReflectionCapture::RegisterCaptureMesh(AssetId asset, MeshResource mesh) {
+    using namespace duct;
+    const auto name = core::FormatGuid(asset) + ".ductmesh";
+    const auto bytes = resource::WriteMeshToBytes(mesh);
+    ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+    const auto written =
+        io::WriteBinaryFileAtomic(captureMeshDirectory->Subpath(name), bytes.Unwrap());
+    ASSERT_TRUE(written.IsOk()) << FormatError(written.GetError());
+    const auto path = "/capture-meshes/" + name;
+    const auto registered =
+        scene.assets.RegisterAsset(asset, path, resource::Traits<MeshResource>::GetTypeHash(),
+                                   core::ArtifactId{asset.hi, asset.lo});
+    ASSERT_TRUE(registered.IsOk()) << FormatError(registered.GetError());
+    const auto loaded = scene.resources.Load<MeshResource>(path);
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+}
+
 void ForwardReflectionCapture::SetUp() {
     setup = duct::tests::rendering::CreateGpuWindowTestContext({
         .windowTitle = "HDR reflection capture",
@@ -251,6 +268,12 @@ void ForwardReflectionCapture::SetUp() {
     auto& device = *setup.context.device;
     validation.Arm(device, kBackend);
     ASSERT_TRUE(scene.scene.InitializeSnapshotCodecs().IsOk());
+    auto directory = duct::tests::TempDir::Create("duct_capture_meshes");
+    ASSERT_TRUE(directory.IsOk()) << FormatError(directory.GetError());
+    captureMeshDirectory.emplace(std::move(directory).Unwrap());
+    const auto mounted = scene.vfs.Mount(
+        {.virtualRoot = "/capture-meshes", .physicalRoot = captureMeshDirectory->Path()});
+    ASSERT_TRUE(mounted.IsOk()) << FormatError(mounted.GetError());
     std::vector<StaticMeshVertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<MeshResource::SubMesh> submeshes;
@@ -319,8 +342,8 @@ void ForwardReflectionCapture::SetUp() {
         for (auto index : {0U, 2U, 1U, 2U, 0U, 3U})
             indices.push_back(base + index);
     }
-    RegisterMesh(scene.resources, scene.assets, kRoomMeshId, "/capture/room",
-                 MeshResource{std::move(vertices), std::move(indices), std::move(submeshes)});
+    ASSERT_NO_FATAL_FAILURE(RegisterCaptureMesh(
+        kRoomMeshId, MeshResource{std::move(vertices), std::move(indices), std::move(submeshes)}));
     const auto createdRoom = scene.scene.CreateEntity();
     ASSERT_TRUE(createdRoom.IsOk());
     room = createdRoom.Unwrap();
@@ -546,8 +569,7 @@ void ForwardReflectionBake::AddReceiver() {
                         light, duct::scene::DirectionalLight{.intensity = 0, .ambientStrength = 0})
                     .IsOk());
     const AssetId receiverMesh{0x7b90, 1}, receiverMaterial{0x7b91, 1}, mrId{0x7b92, 1};
-    RegisterMesh(scene.resources, scene.assets, receiverMesh, "/capture/receiver.mesh",
-                 MakeQuadMesh(-.2F, .2F, -.2F, .2F));
+    ASSERT_NO_FATAL_FAILURE(RegisterCaptureMesh(receiverMesh, MakeQuadMesh(-.2F, .2F, -.2F, .2F)));
     ASSERT_TRUE(
         scene.assets
             .RegisterAsset(mrId, "/capture/receiver.mr",

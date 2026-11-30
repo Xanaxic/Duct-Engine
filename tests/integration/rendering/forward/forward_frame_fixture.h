@@ -16,6 +16,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/scene_world.h"
 #include "tests/shared/rendering/rhi_resource_test_context.h"
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -29,6 +30,9 @@ class GpuFrameTimer;
 }
 namespace editor {
 class LightingBake;
+}
+namespace shader {
+class Library;
 }
 namespace render_runtime {
 class HdrCubeCapture;
@@ -67,6 +71,48 @@ inline constexpr auto kBackend = kResourceBackend;
 inline constexpr auto kSurfaceIntent = kResourceSurface;
 
 auto AcesByte(float value) -> float;
+
+// Locate an RGBA16F input that the real Tonemap pass reads for this output.
+auto FindTonemapHdrInput(const duct::frame_graph::Builder& builder,
+                         const duct::render::OutputId& output, duct::render::Extent2D extent,
+                         std::string_view name = {})
+    -> duct::Result<duct::frame_graph::ResourceHandle>;
+
+// Sample FrameGraph textures using their existing shader-read usage, then copy the compute
+// results to a readback buffer. Call Read after the captured frame has retired.
+class TonemapHdrReadback {
+  public:
+    using Pixel = std::array<std::uint32_t, 4>;
+    struct Image {
+        duct::render::Extent2D extent;
+        const char* label;
+        duct::rhi::BindGroupHandle bindings;
+        duct::rhi::BufferHandle staging;
+        std::vector<Pixel> pixels;
+        [[nodiscard]] auto At(int x, int y, unsigned component) const -> float;
+    };
+
+    explicit TonemapHdrReadback(duct::rhi::Device& device) : device_(device) {}
+    TonemapHdrReadback(const TonemapHdrReadback&) = delete;
+    auto operator=(const TonemapHdrReadback&) -> TonemapHdrReadback& = delete;
+    ~TonemapHdrReadback();
+
+    auto Append(duct::frame_graph::Builder& builder, const duct::shader::Library& library,
+                duct::frame_graph::ResourceHandle source, duct::render::Extent2D extent,
+                const char* label) -> duct::Result<void>;
+    auto Read() -> duct::Result<void>;
+    [[nodiscard]] auto GetImage(unsigned index) const -> const Image& { return images_[index]; }
+
+  private:
+    auto Initialize(const duct::shader::Library& library) -> duct::Result<void>;
+    duct::rhi::Device& device_;
+    std::vector<Image> images_;
+    duct::rhi::ShaderHandle shader_;
+    duct::rhi::SamplerHandle sampler_;
+    duct::rhi::BindGroupLayoutHandle bindingLayout_;
+    duct::rhi::PipelineHandle layout_;
+    duct::rhi::PipelineHandle pipeline_;
+};
 
 struct Rgba8 {
     std::uint8_t r = 0;

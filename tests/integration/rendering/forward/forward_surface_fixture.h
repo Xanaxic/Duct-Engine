@@ -36,7 +36,9 @@ class ForwardIndirectLighting : public ForwardMeshAttributes {
                  bool preserveSceneDepth = false, float3 albedo = {1, 1, 1}, float roughness = 1,
                  bool unitSpecular = false) -> duct::Result<void>;
 
-    auto Capture(duct::render::IndirectLightingView mode) -> duct::Result<ViewportReadback>;
+    auto Capture(duct::render::IndirectLightingView mode,
+                 const std::function<duct::Result<void>(duct::frame_graph::Graph&)>& readback = {})
+        -> duct::Result<ViewportReadback>;
     void TearDown() override;
     std::unique_ptr<duct::tests::rendering::ForwardGpuScene> scene_;
 };
@@ -149,7 +151,9 @@ class ForwardClusteredLights : public ForwardIndirectLighting {
 
 class ForwardLocalReflections : public ForwardClusteredLights {
   protected:
-    auto Capture(duct::render::IndirectLightingView mode) -> duct::Result<ViewportReadback>;
+    auto Capture(duct::render::IndirectLightingView mode,
+                 const std::function<duct::Result<void>(duct::frame_graph::Graph&)>& readback = {})
+        -> duct::Result<ViewportReadback>;
     std::uint32_t captures_ = 0;
     auto PrepareLocal(float roughness = .5F, const std::filesystem::path& shaders = DUCT_SHADER_DIR,
                       float metallic = 1, bool diffuseGreen = false,

@@ -50,8 +50,10 @@ class ForwardReflectionCapture : public ::testing::Test {
     void TearDown() override;
     auto Device() -> duct::rhi::Device& { return *setup.context.device; }
     void Capture(bool cancelAfterSubmission);
+    void RegisterCaptureMesh(AssetId asset, MeshResource mesh);
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
     duct::tests::rendering::GpuWindowSetupResult setup;
+    std::optional<duct::tests::TempDir> captureMeshDirectory;
     duct::tests::rendering::ForwardGpuScene scene;
     duct::ecs::EntityHandle room{};
     static constexpr AssetId kRoomMeshId{0x7b82, 1};

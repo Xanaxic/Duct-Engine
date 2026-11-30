@@ -28,7 +28,6 @@ These are historical renderer outputs, not current shaders loaded into an older 
 4. Preserve the resulting Vulkan/D3D12 raw files under their source-revision filenames. Changing
    a reference requires that old-renderer reproduction, not recording the current implementation.
 
-The current `GlobalOnlyMatchesVersionedRendererBaseline` test always reads the checked-in reference
-and compares the complete RGBA8 image exactly. There is no old-shader-root environment variable or
-Skip branch. Its second current capture separately protects repeat stability. Evidence applies to
-this fixture, backend and recorded runner; it does not establish a cross-vendor floating-point ABI.
+`GlobalOnlyMatchesVersionedRendererBaseline` reads the live scene-linear Tonemap input and compares
+its undithered ACES + linear UNorm8 result against all 65,536 reference bytes. Two independent
+captures of the complete display path, including TPDF dither, must also match byte for byte.

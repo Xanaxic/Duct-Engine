@@ -49,6 +49,7 @@ class GateManifest:
 class DiscoveredTest:
     name: str
     disabled: bool = False
+    gtest_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,7 @@ class GTestSummary:
 @dataclass
 class TestResult:
     name: str
+    gtest_name: str
     target: TargetSpec
     returncode: int
     stdout_path: Path
@@ -247,10 +249,28 @@ def parse_ctest_show_only(data: dict) -> list[DiscoveredTest]:
         name = test.get("name")
         if not isinstance(name, str) or not name:
             continue
+        # CTest replaces parameterized display suffixes with printed values. The
+        # launcher command still contains the exact registered GTest identity.
+        command = test.get("command")
+        filters = (
+            [
+                arg.removeprefix("--gtest_filter=")
+                for arg in command
+                if isinstance(arg, str) and arg.startswith("--gtest_filter=")
+            ]
+            if isinstance(command, list)
+            else []
+        )
+        gtest_name = (
+            filters[0]
+            if len(filters) == 1 and re.fullmatch(r"[A-Za-z0-9_/]+\.[A-Za-z0-9_/]+", filters[0])
+            else None
+        )
         tests.append(
             DiscoveredTest(
                 name=name,
                 disabled=_test_disabled(test.get("properties")),
+                gtest_name=gtest_name,
             )
         )
     return tests
@@ -272,6 +292,8 @@ def plan_required_tests(
             raise GateFailure(
                 f"Required target {target.name} has disabled CTest entries: {', '.join(disabled)}"
             )
+        for test in matches:
+            _required_gtest_name(test)
         plan[target] = matches
 
     return plan
@@ -353,11 +375,10 @@ def _write_json(path: Path, payload: object) -> None:
     temporary.replace(path)
 
 
-def _required_gtest_name(ctest_name: str, target_name: str) -> str:
-    prefix = f"{target_name}::"
-    if not ctest_name.startswith(prefix):
-        raise GateFailure(f"{ctest_name}: does not belong to manifest target {target_name}")
-    return ctest_name[len(prefix) :]
+def _required_gtest_name(test: DiscoveredTest) -> str:
+    if test.gtest_name is None:
+        raise GateFailure(f"{test.name}: CTest command requires one exact --gtest_filter")
+    return test.gtest_name
 
 
 def _read_producer_state(path: Path) -> dict:
@@ -546,7 +567,7 @@ def run_test(
     cwd: Path,
 ) -> TestResult:
     target_directory = invocation.directory / "targets" / _identity_component(target.name)
-    gtest_name = _required_gtest_name(test.name, target.name)
+    gtest_name = _required_gtest_name(test)
     case_directory = target_directory / "cases" / _identity_component(gtest_name)
     case_directory.mkdir(parents=True, exist_ok=False)
     runner_directory = case_directory / "runner"
@@ -563,6 +584,7 @@ def run_test(
         "invocationId": invocation.invocation_id,
         "target": target.name,
         "ctestCase": test.name,
+        "expectedGTestCase": gtest_name,
         "status": "running",
         "startedAtUtc": started_at_utc,
         "runnerStdout": stdout_path.relative_to(case_directory).as_posix(),
@@ -605,6 +627,7 @@ def run_test(
     xml_fresh = xml_path.is_file()
     test_result = TestResult(
         name=test.name,
+        gtest_name=gtest_name,
         target=target,
         returncode=result.returncode,
         stdout_path=stdout_path,
@@ -668,11 +691,11 @@ def enforce_results(results: list[TestResult], *, strict_no_skips: bool) -> None
         elif result.summary.tests <= 0:
             failures.append(f"{result.name}: reported zero GTest tests in {result.xml_path}")
         else:
-            expected_gtest_name = _required_gtest_name(result.name, result.target.name)
-            if result.summary.case_names != (expected_gtest_name,):
+            expected = (result.gtest_name,)
+            if result.summary.case_names != expected:
                 failures.append(
                     f"{result.name}: GTest XML identity {result.summary.case_names!r} did not match "
-                    f"the exact planned case {(expected_gtest_name,)!r}"
+                    f"the exact planned case {expected!r}"
                 )
         if result.summary.disabled:
             failures.append(f"{result.name}: reported {result.summary.disabled} disabled test(s)")

@@ -311,7 +311,9 @@ auto ForwardIndirectLighting::Prepare(std::uint8_t ao, bool direct, float3 emiss
     return scene.Start(setup_->context, DUCT_SHADER_DIR, options, kRenderOwner);
 }
 
-auto ForwardIndirectLighting::Capture(duct::render::IndirectLightingView mode)
+auto ForwardIndirectLighting::Capture(
+    duct::render::IndirectLightingView mode,
+    const std::function<duct::Result<void>(duct::frame_graph::Graph&)>& readback)
     -> duct::Result<ViewportReadback> {
     DUCT_TRY_ASSIGN(auto camera, MakeExternalCameraView());
     return RenderAndReadViewport(*setup_->context.platform, *setup_->context.device,
@@ -321,7 +323,8 @@ auto ForwardIndirectLighting::Capture(duct::render::IndirectLightingView mode)
                                    .camera = duct::render_runtime::ViewExternalCamera{camera},
                                    .indirectLightingView = mode,
                                    .extent = {kCaptureWidth, kCaptureHeight},
-                                   .enableDepthNormalPrepass = true}});
+                                   .enableDepthNormalPrepass = true}},
+                                 nullptr, {}, nullptr, {}, readback);
 }
 
 void ForwardIndirectLighting::TearDown() {
@@ -822,9 +825,11 @@ auto ForwardClusteredLights::Expected(float3 pixel, float3 light, float cd,
            (std::max)(d * d, 0.0001);
 }
 
-auto ForwardLocalReflections::Capture(duct::render::IndirectLightingView mode)
+auto ForwardLocalReflections::Capture(
+    duct::render::IndirectLightingView mode,
+    const std::function<duct::Result<void>(duct::frame_graph::Graph&)>& readback)
     -> duct::Result<ViewportReadback> {
-    DUCT_TRY_ASSIGN(auto image, ForwardIndirectLighting::Capture(mode));
+    DUCT_TRY_ASSIGN(auto image, ForwardIndirectLighting::Capture(mode, readback));
     DUCT_TRY_ASSIGN(auto evidence, duct::tests::rendering::GpuFailureEvidence::Create(
                                        "forward-local-reflections"));
     DUCT_TRY(evidence.MarkCaptureStarted());

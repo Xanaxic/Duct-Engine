@@ -917,10 +917,12 @@ TEST(D3D12ResourceDrawIntegration, InvalidResourceDescriptionsFailExplicitly) {
     duct::rhi::TextureDesc invalidTexture = MakeTexture2DDesc();
     invalidTexture.dimension = duct::rhi::TextureDimension::Texture3D;
     invalidTexture.depth = 4;
+    invalidTexture.arrayLayers = 2; // A 3D texture cannot also be a texture array.
     EXPECT_TRUE(device.CreateTexture(invalidTexture).IsErr());
 
     duct::rhi::TextureDesc invalidUsage = MakeTexture2DDesc();
     invalidUsage.usage = duct::rhi::TextureUsage::Storage;
+    invalidUsage.format = duct::rhi::Format::R8G8B8A8_SRGB;
     auto storage = device.CreateTexture(invalidUsage);
     ASSERT_TRUE(storage.IsErr());
     EXPECT_NE(storage.GetError().Message().find("Storage"), std::string_view::npos);
@@ -1185,15 +1187,24 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupUpdateRejectsInvalidWritesExpl
     EXPECT_EQ(missing.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_NE(missing.GetError().Message().find("binding is not declared"), std::string_view::npos);
 
-    duct::rhi::BindGroupWrite typeMismatch = missingBinding;
-    typeMismatch.binding = 0;
-    typeMismatch.type = duct::rhi::BindingType::CombinedImageSampler;
+    auto texture = device.CreateTexture(MakeTexture2DDesc());
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+    auto sampler = device.CreateSampler({});
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
+    const duct::rhi::BindGroupWrite typeMismatch{
+        .bindGroup = bindGroup.Unwrap(),
+        .binding = 0,
+        .type = duct::rhi::BindingType::CombinedImageSampler,
+        .image = {.texture = texture.Unwrap(), .sampler = sampler.Unwrap()},
+    };
     auto mismatch =
         device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&typeMismatch, 1));
     ASSERT_TRUE(mismatch.IsErr());
     EXPECT_EQ(mismatch.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_NE(mismatch.GetError().Message().find("write type does not match"),
               std::string_view::npos);
+    device.DestroySampler(sampler.Unwrap());
+    device.DestroyTexture(texture.Unwrap());
 
     duct::rhi::BindGroupWrite unaligned = missingBinding;
     unaligned.binding = 0;
