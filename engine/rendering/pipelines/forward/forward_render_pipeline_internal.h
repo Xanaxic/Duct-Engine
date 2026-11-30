@@ -22,6 +22,7 @@
 #include "engine/rendering/pipelines/forward/reflection_probe_preview_pass.h"
 #include "engine/rendering/pipelines/forward/volumetric_fog_pass.h"
 #include "engine/rendering/postprocess/post_chain.h"
+#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/render_transient_runtime/gpu_runtime_ledger_sink.h"
 #include "engine/rendering/render_transient_runtime/transient_resource_pool.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
@@ -149,9 +150,24 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         -> Result<void>;
     [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
     [[nodiscard]] auto PrepareGpuFrame(render::FrameSerial serial) -> Result<void>;
+    [[nodiscard]] auto AppendFrameUploads(frame_graph::Builder& builder) -> Result<void>;
+    [[nodiscard]] auto CancelPreparedUploads() -> Result<void>;
+    struct ViewState;
+    [[nodiscard]] auto FindFrameUpload(rhi::TextureHandle texture) const noexcept
+        -> frame_graph::ResourceHandle;
+    [[nodiscard]] auto ReadFrameUpload(frame_graph::Builder& builder, rhi::BufferHandle buffer,
+                                       rhi::ResourceState state,
+                                       frame_graph::FrameAccessStage stage) -> Result<void>;
+    [[nodiscard]] auto ReadFrameUpload(frame_graph::Builder& builder, rhi::TextureHandle texture,
+                                       frame_graph::FrameAccessStage stage) -> Result<void>;
+    [[nodiscard]] auto ReadDrawUploads(frame_graph::Builder& builder, const DrawCommand& draw,
+                                       bool maskOnly) -> Result<void>;
+    [[nodiscard]] auto ReadShadedUploads(frame_graph::Builder& builder, const ViewState& view)
+        -> Result<void>;
     struct PreparedViewLighting;
     [[nodiscard]] auto UploadLightingPreviews(render::FrameSerial serial,
-                                              std::span<PreparedViewLighting> lighting)
+                                              std::span<PreparedViewLighting> lighting,
+                                              render_residency::UploadTransaction* activation)
         -> Result<void>;
     [[nodiscard]] auto EnsureGeometry(bool localReflections, bool clustered, bool lightmapped)
         -> Result<GeometryPass*>;
@@ -298,6 +314,12 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     MaterialBindings::ShadowFallbacks shadowFallbacks_;
     postprocess::PostChain postChain_{};
     std::unique_ptr<render_residency::Manager> residency_;
+    std::optional<render_residency::UploadTransaction> previewUploads_;
+    std::optional<render_residency::UploadTransaction> sceneUploads_;
+    std::vector<std::pair<rhi::BufferHandle, frame_graph::ResourceHandle>> uploadedBuffers_;
+    std::vector<std::pair<rhi::TextureHandle, frame_graph::ResourceHandle>> uploadedTextures_;
+    bool firstSceneActivation_ = true;
+    bool physicalizedTransientSlot_ = false;
     std::uint64_t residencyFrameIndex_ = 0;
     std::vector<render::OverlayPassDesc> overlayPasses_{};
     std::optional<PipelineFrameSettings> frameSettings_{};

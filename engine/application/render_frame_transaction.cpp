@@ -30,13 +30,6 @@ namespace {
 
 constexpr log::Category kLogCategory{"RenderFrameTransaction"};
 
-[[nodiscard]] auto
-HasPhysicalizedTransientResources(const frame_graph::Physicalization& physicalization) noexcept
-    -> bool {
-    return !physicalization.textureHandles.empty() || !physicalization.bufferHandles.empty() ||
-           !physicalization.aliasBarriers.empty() || !physicalization.aliasHazards.empty();
-}
-
 [[nodiscard]] auto IssueCompletedToken(rhi::Device& device, const char* debugName)
     -> Result<rhi::GpuRetirementToken> {
     return device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, debugName);
@@ -662,6 +655,7 @@ struct RenderFrameTransaction::Impl {
                                             render::FrameAbortReason::ValidationFailed);
                 }
                 physicalization = std::move(physicalizeResult).Unwrap();
+                physicalizationNeedsSettlement = true;
             }
             phase = Phase::ResourcesReady;
 
@@ -831,7 +825,7 @@ struct RenderFrameTransaction::Impl {
             }
         }
 
-        if (HasPhysicalizedTransientResources(physicalization)) {
+        if (physicalizationNeedsSettlement) {
             auto retirementToken = BuildSubmittedFrameToken(*frameResource, submittedProgress);
             if (retirementToken.IsErr()) {
                 return FailSubmittedTracking(
@@ -840,6 +834,7 @@ struct RenderFrameTransaction::Impl {
                         .WithContext(
                             "Physicalized frame submitted but retirement token creation failed"));
             }
+            physicalizationNeedsSettlement = false;
             auto physicalizedSubmit = physicalizationService->SubmitPhysicalizedFrame(
                 *frameResource, retirementToken.Unwrap());
             if (physicalizedSubmit.IsErr()) {
@@ -1079,8 +1074,8 @@ struct RenderFrameTransaction::Impl {
             }
         }
 
-        if (abortPlan.abortPhysicalizedResources &&
-            HasPhysicalizedTransientResources(physicalization)) {
+        if (abortPlan.abortPhysicalizedResources && physicalizationNeedsSettlement) {
+            physicalizationNeedsSettlement = false;
             auto physicalizedAbort = AbortPhysicalized();
             if (physicalizedAbort.IsErr()) {
                 cleanupFailed = true;
@@ -1210,6 +1205,7 @@ struct RenderFrameTransaction::Impl {
     std::optional<FrameResourceContext> frameResource;
     std::optional<rhi::GpuRetirementToken> physicalizeRollbackToken;
     frame_graph::Physicalization physicalization;
+    bool physicalizationNeedsSettlement = false;
 };
 
 auto RenderFrameTransaction::Begin(rhi::Device& device,

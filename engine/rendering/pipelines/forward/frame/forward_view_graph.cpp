@@ -127,7 +127,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     };
     std::array<frame_graph::ResourceHandle, 3> irradianceAtlases;
     irradianceAtlases.fill(frame_graph::kInvalidResourceHandle);
-    if (view.gpuIrradiance || (view.fogGrid && view.irradianceUniforms.countPreview[0] != 0)) {
+    if (view.gpuIrradiance || view.fogGrid) {
         const std::array textures{view.irradianceEnergy.texture, view.irradianceGeometry.texture,
                                   view.irradianceData.texture};
         const auto readers = view.gpuIrradiance
@@ -136,6 +136,13 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                        rhi::ShaderStageMask::Compute;
         for (std::size_t i = 0; i < irradianceAtlases.size(); ++i) {
             const auto texture = textures[i];
+            if (const auto uploaded = FindFrameUpload(texture);
+                uploaded != frame_graph::kInvalidResourceHandle) {
+                irradianceAtlases[i] = uploaded;
+                continue;
+            }
+            if (!view.gpuIrradiance && view.irradianceUniforms.countPreview[0] == 0)
+                continue;
             DUCT_TRY_ASSIGN(auto info, device_.rhiDevice->GetTextureInfo(texture));
             irradianceAtlases[i] = builder.ImportTexture(
                 "Forward irradiance atlas", texture,
@@ -153,12 +160,21 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         }
     }
     const auto readIrradiance = [&](frame_graph::FrameAccessStage stage) -> Result<void> {
+        const std::array images{view.irradianceEnergy.texture, view.irradianceGeometry.texture,
+                                view.irradianceData.texture};
         for (std::size_t i = 0; i < irradianceAtlases.size(); ++i) {
-            if (irradianceAtlases[i] == frame_graph::kInvalidResourceHandle ||
-                (stage == frame_graph::FrameAccessStage::VertexShader && i == 1))
+            if (stage == frame_graph::FrameAccessStage::VertexShader && i == 1)
                 continue;
-            DUCT_TRY(builder.Read(irradianceAtlases[i], rhi::ResourceState::ShaderRead, stage,
-                                  frame_graph::FrameQueueIntent::Graphics));
+            if (irradianceAtlases[i] == frame_graph::kInvalidResourceHandle) {
+                DUCT_TRY(ReadFrameUpload(builder, images[i], stage));
+                continue;
+            }
+            if (FindFrameUpload(images[i]) != frame_graph::kInvalidResourceHandle) {
+                DUCT_TRY(ReadFrameUpload(builder, images[i], stage));
+            } else {
+                DUCT_TRY(builder.Read(irradianceAtlases[i], rhi::ResourceState::ShaderRead, stage,
+                                      frame_graph::FrameQueueIntent::Graphics));
+            }
         }
         return Result<void>::Ok();
     };
@@ -296,6 +312,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                     return EndRendering(ctx.commandList, std::move(draw));
                 },
                 {.owner = profiler::Owner::Scene, .displayName = "Shadow depth " + suffix}));
+            for (const auto index : view.draws.cascadeCasters[cascade]) {
+                DUCT_TRY(ReadDrawUploads(builder, view.draws.shadowCasters[index], true));
+            }
             if (HasMaskedShadowCasters(view.draws, view.draws.cascadeCasters[cascade]))
                 DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
                                       frame_graph::FrameAccessStage::FragmentShader,
@@ -328,6 +347,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         inputs.probeAtlases = {view.irradianceEnergy, view.irradianceGeometry, view.irradianceData};
         if (view.skyThisFrame.physical) {
             inputs.irradiance = skyReads.cubes[1];
+        } else if (const auto uploaded = FindFrameUpload(inputs.ambient.texture);
+                   uploaded != fg::kInvalidResourceHandle) {
+            inputs.irradiance = uploaded;
         } else {
             DUCT_TRY_ASSIGN(const auto cube,
                             device_.rhiDevice->GetTextureInfo(inputs.ambient.texture));
@@ -423,6 +445,11 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 return EndRendering(ctx.commandList, std::move(draw));
             },
             {.displayName = "Scene depth and view normals"}));
+        for (const auto* list : {&view.draws.opaque, &view.draws.alphaTest}) {
+            for (const auto& draw : *list) {
+                DUCT_TRY(ReadDrawUploads(builder, draw, true));
+            }
+        }
         if (!view.draws.alphaTest.empty())
             DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
                                   frame_graph::FrameAccessStage::FragmentShader,
@@ -453,6 +480,16 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                     sceneDepthResource, sceneDepthFormat, indexedMaterialLayout_,
                                     view.draws.lightmap.hasBake, indexedMaterialRecords_,
                                     view.draws, view.settings.outputId.value, view.lastSubmission));
+    if (view.temporal.pending.valid && !view.temporal.draws.empty()) {
+        for (const auto* list : {&view.draws.opaque, &view.draws.alphaTest}) {
+            for (const auto& draw : *list) {
+                DUCT_TRY(ReadDrawUploads(builder, draw, true));
+            }
+        }
+        DUCT_TRY(ReadFrameUpload(builder, view.draws.lightmap.rectangles,
+                                 rhi::ResourceState::VertexBuffer,
+                                 frame_graph::FrameAccessStage::VertexShader));
+    }
     if (activeAo) {
         if (view.temporal.frame.aoHistory)
             view.temporal.pending.index = view.temporal.committed.index;
@@ -627,6 +664,12 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     if (scenePassResult.IsErr()) {
         return scenePassResult;
     }
+    for (const auto* list : {&view.draws.opaque, &view.draws.alphaTest}) {
+        for (const auto& draw : *list) {
+            DUCT_TRY(ReadDrawUploads(builder, draw, false));
+        }
+    }
+    DUCT_TRY(ReadShadedUploads(builder, view));
     DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::FragmentShader));
     DUCT_TRY(readLightTable());
     DUCT_TRY(readShadows());
@@ -662,6 +705,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         view.medium.frame.normal = sceneViewNormal->resource;
         DUCT_TRY(cameraMedium_.AppendComposite(builder, view.medium, frameResource,
                                                view.settings.outputId, extent));
+        DUCT_TRY(ReadFrameUpload(builder, view.medium.zero,
+                                 frame_graph::FrameAccessStage::FragmentShader));
         effectiveSceneColor.texture.resource = view.medium.frame.composed;
     }
     std::optional<LightShaftSun> shaftSun;
@@ -736,8 +781,14 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 return EndRendering(ctx.commandList, std::move(draw));
             },
             {.displayName = std::string(label)}));
-        if (irradiance)
+        if (irradiance) {
             DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::VertexShader));
+        } else {
+            for (const auto& draw : view.reflectionProbePreviews) {
+                DUCT_TRY(ReadFrameUpload(builder, draw.image.texture,
+                                         frame_graph::FrameAccessStage::FragmentShader));
+            }
+        }
         DUCT_TRY(
             builder.SetColorAttachment(composedResource, rhi::LoadOp::Load, rhi::StoreOp::Store));
         DUCT_TRY(
@@ -847,6 +898,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         if (transparentPassResult.IsErr()) {
             return transparentPassResult;
         }
+        for (const auto& draw : view.draws.transparent) {
+            DUCT_TRY(ReadDrawUploads(builder, draw, false));
+        }
+        DUCT_TRY(ReadShadedUploads(builder, view));
         DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::FragmentShader));
         DUCT_TRY(readLightTable());
         DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
@@ -910,6 +965,20 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         maskDiagnostics.selectedOpaqueStaticMeshCount;
     if (!producedObjectMask->valid) {
         producedObjectMask.reset();
+    } else {
+        for (const auto& record : view.draws.geometry) {
+            if (record.kind != IndexedGeometryKind::StaticMesh ||
+                record.coverage != IndexedGeometryCoverage::Opaque ||
+                std::ranges::find(view.settings.objectMask.selectedSceneEntityIds,
+                                  record.sourceSceneEntity) ==
+                    view.settings.objectMask.selectedSceneEntityIds.end()) {
+                continue;
+            }
+            DUCT_TRY(ReadFrameUpload(builder, record.vertexBuffer, rhi::ResourceState::VertexBuffer,
+                                     frame_graph::FrameAccessStage::VertexShader));
+            DUCT_TRY(ReadFrameUpload(builder, record.indexBuffer, rhi::ResourceState::IndexBuffer,
+                                     frame_graph::FrameAccessStage::VertexShader));
+        }
     }
 
     const bool displayTransform =
@@ -1103,12 +1172,18 @@ auto PipelineInstance::AppendLocalShadowAtlas(frame_graph::Graph& graph, render:
         {.hasSideEffects = true,
          .owner = profiler::Owner::Scene,
          .displayName = "Local shadow atlas"}));
-    if (world->casterView && indexedMaterialRecords_ != frame_graph::kInvalidResourceHandle) {
+    if (world->casterView) {
         const auto& draws = world->casterView->draws;
         auto faces = draws.localShadowFaceCasters |
                      std::views::filter([](const auto& face) { return !face.empty(); }) |
                      std::views::drop(skip) | std::views::take(count);
-        if (std::ranges::any_of(
+        for (const auto& face : faces) {
+            for (const auto index : face) {
+                DUCT_TRY(ReadDrawUploads(builder, draws.shadowCasters[index], true));
+            }
+        }
+        if (indexedMaterialRecords_ != frame_graph::kInvalidResourceHandle &&
+            std::ranges::any_of(
                 faces, [&](const auto& face) { return HasMaskedShadowCasters(draws, face); }))
             DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
                                   frame_graph::FrameAccessStage::FragmentShader,

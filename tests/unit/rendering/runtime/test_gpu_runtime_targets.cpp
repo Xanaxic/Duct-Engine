@@ -2240,6 +2240,58 @@ TEST(GpuRuntimeUploadBatch, MoveInvalidatesSourceAndPreservesOpenBatch) {
     EXPECT_TRUE(runtime.AbortUploadBatch(destination).IsOk());
 }
 
+TEST(GpuRuntimeUploadBatch, FrameCopyCancellationDoesNotReleasePreviouslySubmittedSlices) {
+    using namespace duct;
+    MockDevice device;
+    auto runtime =
+        Runtime::Create(
+            {.device = &device, .stagingRingCapacityBytes = 64, .stagingRingAlignment = 4})
+            .Unwrap();
+    const auto target =
+        device.CreateBuffer({.size = 128, .usage = rhi::BufferUsage::TransferDst}).Unwrap();
+    const std::array<std::byte, 48> source{};
+    auto first = runtime.BeginUploadBatch("first graphics frame").Unwrap();
+    ASSERT_TRUE(runtime.QueueUpload(first, {.dst = target, .data = source}).IsOk());
+    auto prepared = runtime.PrepareFrameUploads(first, 64);
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    EXPECT_EQ(prepared.Unwrap().status, gpu_runtime::FrameUploadStatus::Complete);
+    EXPECT_EQ(prepared.Unwrap().footprintBytes, 48U);
+    ASSERT_EQ(prepared.Unwrap().plan.Copies().size(), 1U);
+    tests::rendering::MockCommandList commands;
+    ASSERT_TRUE(runtime.EncodeFrameUploads(prepared.Unwrap().plan, commands).IsOk());
+    const auto progress = rhi::GpuProgressValue{10};
+    device.MarkSubmittedGpuProgressForTest(progress);
+    ASSERT_TRUE(runtime
+                    .SubmitFrameUploads(std::move(prepared.Unwrap().plan),
+                                        {.progress = progress, .frameSerial = 1})
+                    .IsOk());
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRing.submittedBytes, 48U);
+
+    auto next = runtime.BeginUploadBatch("second graphics frame").Unwrap();
+    ASSERT_TRUE(runtime.QueueUpload(next, {.dst = target, .dstOffset = 48, .data = source}).IsOk());
+    auto limited = runtime.PrepareFrameUploads(next, 64);
+    ASSERT_TRUE(limited.IsOk()) << FormatError(limited.GetError());
+    EXPECT_EQ(limited.Unwrap().status, gpu_runtime::FrameUploadStatus::RingBusy);
+    EXPECT_EQ(limited.Unwrap().retryAfterProgress, progress);
+    EXPECT_EQ(limited.Unwrap().footprintBytes, 16U);
+    runtime.CancelFrameUploads(std::move(limited.Unwrap().plan));
+    const auto ring = runtime.CaptureLedgerSnapshot().stagingRing;
+    EXPECT_EQ(ring.reservedBytes, 0U);
+    EXPECT_EQ(ring.submittedBytes, 48U);
+    EXPECT_EQ(ring.rollbackReleasedBytes, 16U);
+    EXPECT_EQ(ring.creationCount, 1U);
+    EXPECT_EQ(runtime.CaptureUploadSubmissionDiagnostics().blockingSubmissionCount, 0U);
+
+    device.MarkCompletedGpuProgressForTest(progress);
+    runtime.CollectRetired();
+    auto retried = runtime.PrepareFrameUploads(next, 64);
+    ASSERT_TRUE(retried.IsOk()) << FormatError(retried.GetError());
+    EXPECT_EQ(retried.Unwrap().status, gpu_runtime::FrameUploadStatus::Complete);
+    EXPECT_EQ(retried.Unwrap().footprintBytes, 48U);
+    runtime.CancelFrameUploads(std::move(retried.Unwrap().plan));
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRing.occupiedBytes, 0U);
+}
+
 TEST(GpuRuntimeUploadBatch, StreamsThreeAndAHalfChunksThroughBothEntrypoints) {
     using namespace duct;
     constexpr std::size_t cap = 1U << 20;

@@ -313,6 +313,7 @@ struct TextureUploadRequest {
 enum class UploadBatchState : std::uint8_t {
     Invalid,
     Open,
+    Prepared,
     Submitted,
     Aborted,
     Failed,
@@ -343,6 +344,33 @@ class UploadBatch {
     explicit UploadBatch(std::unique_ptr<Impl> impl) noexcept;
 
     std::unique_ptr<Impl> impl_;
+};
+
+enum class FrameUploadStatus : std::uint8_t { Complete, BudgetLimited, RingBusy };
+
+class FrameUploadPlan {
+  public:
+    FrameUploadPlan() noexcept;
+    ~FrameUploadPlan();
+    FrameUploadPlan(FrameUploadPlan&&) noexcept;
+    auto operator=(FrameUploadPlan&&) noexcept -> FrameUploadPlan&;
+    FrameUploadPlan(const FrameUploadPlan&) = delete;
+    auto operator=(const FrameUploadPlan&) -> FrameUploadPlan& = delete;
+
+    [[nodiscard]] auto SourceBuffer() const noexcept -> rhi::BufferHandle;
+    [[nodiscard]] auto Copies() const noexcept -> std::span<const rhi::BlockingCopyCommand>;
+
+  private:
+    friend class Runtime;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+struct FrameUploadPreparation {
+    FrameUploadPlan plan{};
+    FrameUploadStatus status = FrameUploadStatus::Complete;
+    std::uint64_t footprintBytes = 0;
+    rhi::GpuProgressValue retryAfterProgress{};
 };
 
 struct UploadVisibilityProof {
@@ -537,6 +565,9 @@ struct UploadSubmissionDiagnostics {
     std::uint64_t blockingSubmissionNanoseconds = 0;
     std::uint64_t blockingWaitNanoseconds = 0;
     std::uint64_t maxCopyOperationsPerSubmission = 0;
+    std::uint64_t frameUploadSubmissionCount = 0;
+    std::uint64_t frameCopyOperationCount = 0;
+    std::uint64_t frameCopyBytes = 0;
 };
 
 struct LiveRecord {
@@ -683,6 +714,14 @@ class Runtime {
     [[nodiscard]] auto SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchCompletion>;
     [[nodiscard]] auto ConsumeUploadBatch(UploadBatch& batch) -> Result<void>;
     [[nodiscard]] auto AbortUploadBatch(UploadBatch& batch) -> Result<void>;
+    [[nodiscard]] auto MeasureUploadBatch(const UploadBatch& batch) const -> Result<std::uint64_t>;
+    [[nodiscard]] auto PrepareFrameUploads(UploadBatch& batch, std::uint64_t budgetBytes)
+        -> Result<FrameUploadPreparation>;
+    [[nodiscard]] auto EncodeFrameUploads(const FrameUploadPlan& plan, rhi::CommandList& commands)
+        -> Result<void>;
+    [[nodiscard]] auto SubmitFrameUploads(FrameUploadPlan&& plan, rhi::GpuRetirementToken token)
+        -> Result<void>;
+    void CancelFrameUploads(FrameUploadPlan&& plan) noexcept;
     [[nodiscard]] auto AdvanceUploadSubmittedFromWorker(UploadTicket ticket,
                                                         rhi::GpuRetirementToken token)
         -> Result<void>;
@@ -746,6 +785,7 @@ class Runtime {
     struct State;
 
     friend class UploadBatch;
+    friend class FrameUploadPlan;
     struct StagingUpload;
     struct StagingChunk;
 
@@ -754,6 +794,7 @@ class Runtime {
     [[nodiscard]] auto ReadReadbackImpl(ReadbackTicket ticket, std::span<std::byte> bytes,
                                         bool& consumed) -> Result<void>;
     [[nodiscard]] auto StageBlockingUpload(const UploadDesc& desc) -> Result<UploadTicket>;
+    [[nodiscard]] auto EnsureStagingBuffer() -> Result<void>;
     [[nodiscard]] auto PublishBlockingUploads(std::span<const UploadTicket> tickets)
         -> Result<void>;
     [[nodiscard]] auto FailStagedUploads(std::span<const UploadTicket> tickets) -> Result<void>;

@@ -55,6 +55,7 @@ class Manager;
 enum class UploadTransactionState : std::uint8_t {
     Invalid,
     Open,
+    Sealed,
     Submitted,
     Aborted,
     Failed,
@@ -70,6 +71,7 @@ class UploadTransaction {
     auto operator=(const UploadTransaction&) -> UploadTransaction& = delete;
 
     [[nodiscard]] auto GetState() const noexcept -> UploadTransactionState;
+    [[nodiscard]] auto FramePlan() const noexcept -> const gpu_runtime::FrameUploadPlan&;
 
   private:
     friend class Manager;
@@ -247,6 +249,7 @@ struct MaterialRecord {
     bool doubleSided = false;
     std::size_t residentByteSize = 0;
     gpu_runtime::MaterialRowHandle indexedRow{};
+    std::array<rhi::TextureHandle, 5> indexedImages{};
     std::array<gpu_runtime::BindlessSlotHandle, 5> indexedSamplers{};
 };
 
@@ -339,6 +342,14 @@ class Manager {
     [[nodiscard]] auto SubmitUploadTransaction(UploadTransaction& transaction)
         -> Result<gpu_runtime::UploadBatchCompletion>;
     [[nodiscard]] auto AbortUploadTransaction(UploadTransaction& transaction) -> Result<void>;
+    [[nodiscard]] auto PrepareFrameUploadTransaction(UploadTransaction& transaction,
+                                                     bool firstSceneActivation)
+        -> Result<gpu_runtime::FrameUploadPreparation>;
+    [[nodiscard]] auto SealFrameUploadTransaction(UploadTransaction& transaction,
+                                                  gpu_runtime::FrameUploadPreparation& preparation)
+        -> Result<void>;
+    [[nodiscard]] auto SubmitFrameUploadTransaction(UploadTransaction& transaction,
+                                                    rhi::GpuRetirementToken token) -> Result<void>;
 
     [[nodiscard]] auto GetOrUploadMesh(resource::Handle<resource::MeshResource> handle,
                                        const resource::MeshResource& mesh,

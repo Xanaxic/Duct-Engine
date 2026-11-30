@@ -304,6 +304,8 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
         global = &inert.get();
     }
     PreparedEnvironment result;
+    result.globalImages = {global->envCubemap.texture, global->irradianceCubemap.texture,
+                           global->prefilterCubemap.texture, global->brdfLut.texture};
     result.bindGroup = global->bindGroup;
     result.hasGlobalIrradiance = !global->inert;
     result.globalIrradiance = {global->irradianceCubemap.texture,

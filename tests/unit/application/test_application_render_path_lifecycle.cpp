@@ -1133,7 +1133,7 @@ TEST(ApplicationRenderPathLifecycle, CommandEndFailureAbortsRhiPhysicalizationAn
 }
 
 TEST(ApplicationRenderPathLifecycle,
-     CommandEndFailureWithoutTransientResourcesSkipsPhysicalizedAbort) {
+     CommandEndFailureWithoutTransientResourcesStillAbortsPhysicalizedFrame) {
     MockDevice device;
     device.SetFailNextCommandListEnd(true);
     auto runtime = MakeTestRenderRuntime();
@@ -1146,8 +1146,24 @@ TEST(ApplicationRenderPathLifecycle,
     ASSERT_TRUE(rendered.IsErr());
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
-    EXPECT_EQ(path.PhysicalizedAbortAttempts(), 0U);
+    EXPECT_EQ(path.PhysicalizedAbortAttempts(), 1U);
     EXPECT_EQ(path.PhysicalizedSubmitAttempts(), 0U);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
+}
+
+TEST(ApplicationRenderPathLifecycle, SuccessfulFrameWithoutTransientsSettlesPhysicalizationOnce) {
+    MockDevice device;
+    auto runtime = MakeTestRenderRuntime();
+    auto& path = *runtime.path;
+    auto context = MakeProductContext(device);
+
+    auto rendered =
+        duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract, context);
+
+    ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
+    EXPECT_EQ(path.PhysicalizedAbortAttempts(), 0U);
+    EXPECT_EQ(path.PhysicalizedSubmitAttempts(), 1U);
     EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 

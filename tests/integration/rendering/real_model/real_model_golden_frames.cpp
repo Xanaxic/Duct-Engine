@@ -658,7 +658,7 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
         std::optional<duct::frame_graph::Physicalization> physicalization;
         auto abortRhiAndRuntimeFrame = [&device, &active, &abortRuntimeFrame, &runtime,
                                         &rollbackToken, &physicalization]() {
-            if (physicalization.has_value() && !physicalization->IsEmpty()) {
+            if (physicalization.has_value()) {
                 (void)runtime->AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
                 physicalization.reset();
             }
@@ -824,7 +824,7 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
         }
         auto submitRhi = device.SubmitAndPresent(std::move(active.batch), *commandList);
         if (submitRhi.IsErr()) {
-            if (physicalization.has_value() && !physicalization->IsEmpty()) {
+            if (physicalization.has_value()) {
                 (void)runtime->AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
                 physicalization.reset();
             }
@@ -871,7 +871,7 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
         }
 
         auto submitted = std::get<duct::rhi::SubmittedPresentationBatch>(std::move(submitOutcome));
-        if (physicalization.has_value() && !physicalization->IsEmpty()) {
+        if (physicalization.has_value()) {
             auto physicalizedSubmit = runtime->SubmitPhysicalizedFrame(
                 active.frame, duct::rhi::GpuRetirementToken{
                                   .queue = duct::rhi::GpuQueueClass::Graphics,
@@ -1096,8 +1096,10 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
         const auto totals = gpuRuntime.CaptureUploadSubmissionDiagnostics();
         const auto capacity = gpuRuntime.CaptureLedgerSnapshot().stagingRingCapacityBytes;
         const auto bytes = totals.stagingCopyBytes - startupUploads.stagingCopyBytes;
-        const auto batches =
+        const auto blockingBatches =
             totals.blockingSubmissionCount - startupUploads.blockingSubmissionCount;
+        const auto frameBatches =
+            totals.frameUploadSubmissionCount - startupUploads.frameUploadSubmissionCount;
         const auto copies =
             totals.stagingCopyOperationCount - startupUploads.stagingCopyOperationCount;
         if (capacity == 0 || bytes == 0)
@@ -1105,13 +1107,18 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
                                            "Real-model upload must use the staging budget",
                                            duct::ErrorSubsystem::Rendering);
         const auto expectedBatches = 1U + (bytes - 1U) / capacity;
-        EXPECT_EQ(batches, expectedBatches)
-            << "real-model frame upload: " << bytes << " bytes at " << capacity << " bytes/chunk";
         EXPECT_GT(copies, 1U);
-        if (expectedBatches == 1)
-            EXPECT_EQ(totals.maxCopyOperationsPerSubmission, copies)
-                << "all frame copies that fit in staging must be consolidated";
-        else {
+        EXPECT_EQ(gpuRuntime.CaptureLedgerSnapshot().stagingRing.creationCount, 1U);
+        if (expectedBatches == 1) {
+            EXPECT_EQ(blockingBatches, 0U);
+            EXPECT_EQ(totals.blockingWaitNanoseconds, startupUploads.blockingWaitNanoseconds);
+            EXPECT_EQ(frameBatches, 1U);
+            EXPECT_EQ(totals.frameCopyOperationCount - startupUploads.frameCopyOperationCount,
+                      copies);
+        } else {
+            EXPECT_EQ(frameBatches, 0U);
+            EXPECT_EQ(blockingBatches, expectedBatches)
+                << "cold preload: " << bytes << " bytes at " << capacity << " bytes/chunk";
             EXPECT_GE(totals.maxCopyOperationsPerSubmission, 1U + (copies - 1U) / expectedBatches);
             EXPECT_LT(totals.maxCopyOperationsPerSubmission, copies);
         }

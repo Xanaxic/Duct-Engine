@@ -514,6 +514,7 @@ struct Runtime::State {
     rhi::BufferHandle stagingBuffer{};
     std::thread::id ownerThread{};
     StagingRingDiagnostics stagingDiagnostics{};
+    rhi::GpuProgressValue lastFrameUploadProgress{};
     std::uint64_t readbackQueueCapacityBytes = 0;
     MemoryPressureLevel pressureLevel = MemoryPressureLevel::Normal;
     std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
@@ -796,6 +797,18 @@ inline void RecordStagingBackpressureLocked(auto& state, std::uint64_t requested
     }
     ++state.stagingDiagnostics.ringFullCount;
     state.stagingDiagnostics.lastBackpressure = std::move(record);
+}
+
+inline void ReleaseStagingReservationLocked(auto& state, std::uint64_t reservation,
+                                            bool rollback) noexcept {
+    assert(reservation != 0);
+    std::erase_if(state.stagingRingRecords, [&](const auto& range) {
+        if (range.reservation != reservation || range.submitted)
+            return false;
+        if (rollback)
+            state.stagingDiagnostics.rollbackReleasedBytes += range.size;
+        return true;
+    });
 }
 
 [[nodiscard]] inline auto ValidateUploadTarget(const UploadDesc& desc) -> Result<void> {

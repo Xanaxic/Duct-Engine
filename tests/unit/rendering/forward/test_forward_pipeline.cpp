@@ -12,6 +12,7 @@
 #include "tests/shared/irradiance_volume_fixture.h"
 
 #include "engine/camera/camera_system.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/io/vfs.h"
@@ -193,12 +194,62 @@ TEST(ForwardRenderPipeline, EditorCaptureAllowsIncompleteEnvironmentWithoutFallb
     EXPECT_TRUE(jobs.Shutdown().IsOk());
 }
 
+[[nodiscard]] auto
+SubmitPreparedMockFrame(duct::render_pipeline_forward::PipelineInstance& instance,
+                        duct::tests::rendering::MockDevice& device,
+                        const duct::render::FrameSnapshot& snapshot,
+                        duct::render::FrameContext& frameContext) -> duct::Result<void> {
+    using namespace duct;
+    DUCT_TRY_ASSIGN(const auto rollback,
+                    device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                         "forward fixture rollback"));
+    DUCT_TRY_ASSIGN(auto active, tests::rendering::BeginPresentationFrame(
+                                     device, device.PrimaryPresentationTarget()));
+    instance.SetFrameResourceContext(active.frame);
+    frame_graph::Graph graph;
+    bool needsSettlement = false;
+    const auto record = [&]() -> Result<rhi::CommandList*> {
+        DUCT_TRY(instance.BuildGraph({.snapshot = snapshot,
+                                      .frameGraph = graph,
+                                      .frameContext = frameContext,
+                                      .acquiredPresentationTargets = active.acquired}));
+        DUCT_TRY(graph.Compile());
+        DUCT_TRY_ASSIGN(const auto physicalized,
+                        instance.PhysicalizeFrameGraph(graph, active.frame, rollback));
+        needsSettlement = true;
+        DUCT_TRY_ASSIGN(auto* commands, device.BeginCommandList());
+        DUCT_TRY(commands->Begin());
+        DUCT_TRY(graph.Execute(device, *commands, physicalized));
+        DUCT_TRY(commands->End());
+        return Result<rhi::CommandList*>::Ok(commands);
+    };
+    auto commands = record();
+    if (commands.IsErr()) {
+        EXPECT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
+        if (needsSettlement)
+            EXPECT_TRUE(instance.AbortPhysicalizedFrame(active.frame, rollback).IsOk());
+        return Result<void>::Err(std::move(commands).TakeError());
+    }
+    DUCT_TRY_ASSIGN(auto submission,
+                    device.SubmitAndPresent(std::move(active.batch), *commands.Unwrap()));
+    const auto* submitted = std::get_if<rhi::SubmittedPresentationBatch>(&submission);
+    if (submitted == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Fixture submission was not tracked",
+                                 ErrorSubsystem::Rendering);
+    }
+    const auto progress = submitted->Progress();
+    DUCT_TRY(instance.SubmitPhysicalizedFrame(
+        active.frame, {.progress = progress, .frameSerial = active.frame.frameSerial}));
+    device.MarkCompletedGpuProgressForTest(progress);
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto ExtractPublishedFrame(
     duct::render_pipeline_forward::PipelineInstance& instance,
     duct::render::ObjectMaskRequest objectMask = {},
     duct::render::IndirectLightingView indirectView = duct::render::IndirectLightingView::Normal,
-    std::shared_ptr<const duct::scene_renderer::RenderIrradianceVolume> irradiance = {})
-    -> duct::Result<void> {
+    std::shared_ptr<const duct::scene_renderer::RenderIrradianceVolume> irradiance = {},
+    duct::tests::rendering::MockDevice* submitDevice = nullptr) -> duct::Result<void> {
     duct::render::FrameToken token;
     duct::render::FrameSnapshot snapshot{.serial = kForwardTestSerial};
     auto begin = instance.BeginFrame(duct::render::FrameBeginContext{
@@ -230,14 +281,18 @@ TEST(ForwardRenderPipeline, EditorCaptureAllowsIncompleteEnvironmentWithoutFallb
         .snapshot = snapshot,
         .frameContext = frameContext,
     });
+    auto submit = duct::Result<void>::Ok();
+    if (extract.IsOk() && submitDevice != nullptr) {
+        submit = SubmitPreparedMockFrame(instance, *submitDevice, snapshot, frameContext);
+    }
     auto end = instance.EndFrame(duct::render::FrameEndContext{
         .serial = kForwardTestSerial,
-        .submitted = false,
+        .submitted = submitDevice != nullptr && extract.IsOk() && submit.IsOk(),
     });
     if (extract.IsErr()) {
         return extract;
     }
-    return end;
+    return submit.IsOk() ? std::move(end) : std::move(submit);
 }
 
 [[nodiscard]] auto
@@ -542,7 +597,8 @@ TEST(ForwardRenderPipeline, SuccessfulPrepareRecordsCombinedGpuDiagnostics) {
 
     auto capture = CaptureForwardTestFrame(*sceneSource);
     ASSERT_TRUE(capture.IsOk()) << capture.GetError().Message();
-    auto tick = ExtractPublishedFrame(*instance.Unwrap());
+    auto tick = ExtractPublishedFrame(*instance.Unwrap(), {},
+                                      duct::render::IndirectLightingView::Normal, {}, &device);
     ASSERT_TRUE(tick.IsOk()) << tick.GetError().Message();
     EXPECT_GT(instance.Unwrap()->GetFrameDiagnostics().preparedGeometryCount, 0U);
 
@@ -597,7 +653,8 @@ TEST(ForwardRenderPipeline, BeginFrameAdvancesResidencyFrameClock) {
 
     auto capture = CaptureForwardTestFrame(*sceneSource);
     ASSERT_TRUE(capture.IsOk()) << capture.GetError().Message();
-    auto firstTick = ExtractPublishedFrame(*instance.Unwrap());
+    auto firstTick = ExtractPublishedFrame(*instance.Unwrap(), {},
+                                           duct::render::IndirectLightingView::Normal, {}, &device);
     ASSERT_TRUE(firstTick.IsOk()) << firstTick.GetError().Message();
     const auto afterFirstBegin = instance.Unwrap()->GetFrameDiagnostics().residency;
     ASSERT_GE(afterFirstBegin.current.meshCount, 1U);
@@ -659,7 +716,8 @@ TEST(ForwardRenderPipeline, BeginFrameReleasesResidencyOfUnloadedMesh) {
 
     auto capture = CaptureForwardTestFrame(*sceneSource);
     ASSERT_TRUE(capture.IsOk()) << capture.GetError().Message();
-    auto firstTick = ExtractPublishedFrame(*instance.Unwrap());
+    auto firstTick = ExtractPublishedFrame(*instance.Unwrap(), {},
+                                           duct::render::IndirectLightingView::Normal, {}, &device);
     ASSERT_TRUE(firstTick.IsOk()) << firstTick.GetError().Message();
     const auto afterFirstBegin = instance.Unwrap()->GetFrameDiagnostics().residency;
     ASSERT_GE(afterFirstBegin.current.meshCount, 1U);
@@ -693,8 +751,18 @@ class ForwardProductTest : public ::testing::Test {
         device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
         MountForwardPreviewResources(vfs, assets);
         ASSERT_TRUE(jobs.Initialize({}).IsOk());
-        auto createdGpu = duct::gpu_runtime::Runtime::Create(
-            {.device = &device, .budgetProvider = [this] { return device.CaptureMemoryBudget(); }});
+        auto createdGpu = duct::gpu_runtime::Runtime::Create({
+            .device = &device,
+            .budgetProvider = [this] { return device.CaptureMemoryBudget(); },
+            .uploadStagingReservationProbe =
+                [this](std::string_view) {
+                    if (!std::exchange(failNextStagingReservation, false))
+                        return duct::Result<void>::Ok();
+                    return duct::Result<void>::Err(duct::ErrorCode::OutOfMemory,
+                                                   "Mock staging reservation refused",
+                                                   duct::ErrorSubsystem::Rendering);
+                },
+        });
         ASSERT_TRUE(createdGpu.IsOk());
         gpu.emplace(std::move(createdGpu).Unwrap());
         auto loaded = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
@@ -740,6 +808,13 @@ class ForwardProductTest : public ::testing::Test {
         ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = false}).IsOk());
     }
 
+    void Submit() {
+        const auto submitted = SubmitPreparedMockFrame(*pipeline, device, snapshot, frameContext);
+        ASSERT_TRUE(submitted.IsOk()) << duct::FormatError(submitted.GetError());
+        ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
+    }
+
+    bool failNextStagingReservation = false;
     duct::tests::rendering::MockDevice device;
     duct::io::VFS vfs;
     duct::resource::Registry resources{vfs};
@@ -974,7 +1049,8 @@ TEST_F(ForwardProductTest, ActualPreviewUploadFailuresRollbackWithoutDiscardingR
     };
     const auto retained = makePreview("/upload/complete");
     ASSERT_TRUE(CaptureForwardTestFrame(*source, retained).IsOk());
-    const auto initial = ExtractPublishedFrame(*pipeline);
+    const auto initial =
+        ExtractPublishedFrame(*pipeline, {}, render::IndirectLightingView::Normal, {}, &device);
     ASSERT_TRUE(initial.IsOk()) << FormatError(initial.GetError());
     gpu->CollectRetired();
     const auto baseline = gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount;
@@ -983,8 +1059,8 @@ TEST_F(ForwardProductTest, ActualPreviewUploadFailuresRollbackWithoutDiscardingR
         const auto replacement = makePreview(("/upload/stage" + std::to_string(failure)).c_str());
         ASSERT_TRUE(CaptureForwardTestFrame(*source, replacement).IsOk());
         device.SetFailNextCreateTexture(failure == 0);
-        device.SetFailNextCreateBuffer(failure == 1);
-        device.SetFailNextCopyBatch(failure == 2);
+        failNextStagingReservation = failure == 1;
+        device.SetFailNextWriteBuffer(failure == 2);
         const auto failed = ExtractPublishedFrame(*pipeline);
         ASSERT_TRUE(failed.IsErr());
         EXPECT_TRUE(pipeline->GetFrameDiagnostics().lightingPreviewUploadFailed);
@@ -993,8 +1069,7 @@ TEST_F(ForwardProductTest, ActualPreviewUploadFailuresRollbackWithoutDiscardingR
         EXPECT_FALSE(pipeline->GetFrameDiagnostics().lightingPreviewUploadFailed);
         ASSERT_NO_FATAL_FAILURE(End());
         device.SetFailNextCreateTexture(false);
-        device.SetFailNextCreateBuffer(false);
-        device.SetFailNextCopyBatch(false);
+        device.SetFailNextWriteBuffer(false);
         gpu->CollectRetired();
         EXPECT_EQ(gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount, baseline);
         ASSERT_TRUE(CaptureForwardTestFrame(*source, retained).IsOk());
@@ -1025,7 +1100,9 @@ TEST_F(ForwardProductTest, IrradianceAtlasUploadFailuresRollbackTheWholeSnapshot
         return ExtractPublishedFrame(*pipeline, {}, render::IndirectLightingView::Normal, volume);
     };
     ASSERT_TRUE(CaptureForwardTestFrame(*source, {}, retained).IsOk());
-    ASSERT_TRUE(extract(retained).IsOk());
+    ASSERT_TRUE(ExtractPublishedFrame(*pipeline, {}, render::IndirectLightingView::Normal, retained,
+                                      &device)
+                    .IsOk());
     gpu->CollectRetired();
     const auto baseline = gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount;
     for (int failure = 0; failure < 3; ++failure) {
@@ -1033,8 +1110,8 @@ TEST_F(ForwardProductTest, IrradianceAtlasUploadFailuresRollbackTheWholeSnapshot
         const auto replacement = makeVolume(failure + 2);
         ASSERT_TRUE(CaptureForwardTestFrame(*source, {}, replacement).IsOk());
         device.SetFailNextCreateTexture(failure == 0);
-        device.SetFailNextCreateBuffer(failure == 1);
-        device.SetFailNextCopyBatch(failure == 2);
+        failNextStagingReservation = failure == 1;
+        device.SetFailNextWriteBuffer(failure == 2);
         const auto failed = extract(replacement);
         ASSERT_TRUE(failed.IsErr());
         EXPECT_TRUE(pipeline->GetFrameDiagnostics().lightingPreviewUploadFailed);
@@ -1042,8 +1119,7 @@ TEST_F(ForwardProductTest, IrradianceAtlasUploadFailuresRollbackTheWholeSnapshot
         ASSERT_TRUE(pipeline->BeginFrame({.snapshot = snapshot, .frameToken = token}).IsOk());
         ASSERT_NO_FATAL_FAILURE(End());
         device.SetFailNextCreateTexture(false);
-        device.SetFailNextCreateBuffer(false);
-        device.SetFailNextCopyBatch(false);
+        device.SetFailNextWriteBuffer(false);
         gpu->CollectRetired();
         EXPECT_EQ(gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount, baseline);
         ASSERT_TRUE(CaptureForwardTestFrame(*source, {}, retained).IsOk());
@@ -1117,11 +1193,20 @@ TEST_F(ForwardProductTest, CompletedViewBindingsRetireBeforePreparingReplacement
     ASSERT_TRUE(physicalized.IsOk()) << FormatError(physicalized.GetError());
     const auto binding = device.GetLastAllocatedBindGroup();
     ASSERT_TRUE(binding.IsValid());
-    auto retirement = completed.Unwrap();
-    retirement.frameSerial = frame.frameSerial;
-    auto submitted = pipeline->SubmitPhysicalizedFrame(frame, retirement);
-    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
+    auto commands = device.BeginCommandList();
+    ASSERT_TRUE(commands.IsOk());
+    ASSERT_TRUE(commands.Unwrap()->Begin().IsOk());
+    ASSERT_TRUE(graph.Execute(device, *commands.Unwrap(), physicalized.Unwrap()).IsOk());
+    ASSERT_TRUE(commands.Unwrap()->End().IsOk());
+    auto submitted = device.SubmitAndPresent(std::move(active.batch), *commands.Unwrap());
     ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+    const auto* tracked = std::get_if<rhi::SubmittedPresentationBatch>(&submitted.Unwrap());
+    ASSERT_NE(tracked, nullptr);
+    ASSERT_TRUE(pipeline
+                    ->SubmitPhysicalizedFrame(
+                        frame, {.progress = tracked->Progress(), .frameSerial = frame.frameSerial})
+                    .IsOk());
+    device.MarkCompletedGpuProgressForTest(tracked->Progress());
     ASSERT_NO_FATAL_FAILURE(End());
     EXPECT_FALSE(device.GetBindGroupFreed(binding.index));
     const auto waits = device.GetWaitIdleCount();
@@ -1151,8 +1236,8 @@ TEST_F(ForwardProductTest, CompletedViewBindingsRetireBeforePreparingReplacement
 
 TEST_F(ForwardProductTest, FourCascadeCullingPrecedesUploadAndAllowsUnusedResourcesToAge) {
     ASSERT_NO_FATAL_FAILURE(Prepare());
+    ASSERT_NO_FATAL_FAILURE(Submit());
     const auto baseline = pipeline->GetFrameDiagnostics().residency.current;
-    ASSERT_NO_FATAL_FAILURE(End());
     const duct::core::AssetId meshId{0x6101, 0}, materialId{0x6102, 0}, textureId{0x6103, 0};
     std::vector<duct::resource::StaticMeshVertex> vertices{
         {{0, 0, 0}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
@@ -1210,11 +1295,11 @@ TEST_F(ForwardProductTest, FourCascadeCullingPrecedesUploadAndAllowsUnusedResour
     pose.position = {0.5F, 0, 0};
     ASSERT_TRUE(scene.SetTransform(entity, pose).IsOk());
     ASSERT_NO_FATAL_FAILURE(Prepare());
+    ASSERT_NO_FATAL_FAILURE(Submit());
     const auto populated = pipeline->GetFrameDiagnostics().residency.current;
     EXPECT_EQ(populated.meshCount, baseline.meshCount + 1);
     EXPECT_EQ(populated.materialCount, baseline.materialCount + 1);
     EXPECT_EQ(populated.textureCount, baseline.textureCount + 1);
-    ASSERT_NO_FATAL_FAILURE(End());
     pose.position = {10000, 0, 0};
     ASSERT_TRUE(scene.SetTransform(entity, pose).IsOk());
     duct::rhi::GpuMemoryBudgetSnapshot budget;
@@ -1313,8 +1398,8 @@ TEST_F(ForwardProductTest, PassRecordingKeepsDrawingAndEndRenderingErrors) {
             }
         }
     }
-    ASSERT_TRUE(pipeline->AbortPhysicalizedFrame(frame, retirement.Unwrap()).IsOk());
     ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
+    ASSERT_TRUE(pipeline->AbortPhysicalizedFrame(frame, retirement.Unwrap()).IsOk());
     ASSERT_NO_FATAL_FAILURE(End());
 }
 
@@ -1352,7 +1437,8 @@ TEST(ForwardRenderPipeline, UploadFailureDoesNotPublishPreparedGeometry) {
 
     auto capture = CaptureForwardTestFrame(*sceneSource);
     ASSERT_TRUE(capture.IsOk()) << capture.GetError().Message();
-    auto firstTick = ExtractPublishedFrame(*instance.Unwrap());
+    auto firstTick = ExtractPublishedFrame(*instance.Unwrap(), {},
+                                           duct::render::IndirectLightingView::Normal, {}, &device);
     ASSERT_TRUE(firstTick.IsOk()) << firstTick.GetError().Message();
     EXPECT_GT(instance.Unwrap()->GetFrameDiagnostics().preparedGeometryCount, 0U);
 
@@ -1397,7 +1483,8 @@ TEST(ForwardRenderPipeline, UploadFailureDoesNotPublishPreparedGeometry) {
     device.SetFailNextCreateTexture(true);
     auto recapture = CaptureForwardTestFrame(*sceneSource);
     ASSERT_TRUE(recapture.IsOk()) << recapture.GetError().Message();
-    auto failedTick = ExtractPublishedFrame(*instance.Unwrap());
+    auto failedTick = ExtractPublishedFrame(
+        *instance.Unwrap(), {}, duct::render::IndirectLightingView::Normal, {}, &device);
     ASSERT_TRUE(failedTick.IsErr());
     EXPECT_EQ(instance.Unwrap()->GetFrameDiagnostics().preparedGeometryCount, 0U);
     EXPECT_GE(instance.Unwrap()->GetFrameDiagnostics().hardGpuErrorCount, 1U);
@@ -1440,7 +1527,8 @@ TEST(ForwardRenderPipeline, AcceptsDoubleSidedAfterResidentMaterialsExist) {
 
     auto capture = CaptureForwardTestFrame(*sceneSource);
     ASSERT_TRUE(capture.IsOk()) << capture.GetError().Message();
-    auto firstTick = ExtractPublishedFrame(*instance.Unwrap());
+    auto firstTick = ExtractPublishedFrame(*instance.Unwrap(), {},
+                                           duct::render::IndirectLightingView::Normal, {}, &device);
     ASSERT_TRUE(firstTick.IsOk()) << firstTick.GetError().Message();
     EXPECT_GE(instance.Unwrap()->GetFrameDiagnostics().materialBindings.activeMaterialRows, 1U);
 
@@ -1472,7 +1560,8 @@ TEST(ForwardRenderPipeline, AcceptsDoubleSidedAfterResidentMaterialsExist) {
 
     auto recapture = CaptureForwardTestFrame(*sceneSource);
     ASSERT_TRUE(recapture.IsOk()) << recapture.GetError().Message();
-    auto secondTick = ExtractPublishedFrame(*instance.Unwrap());
+    auto secondTick = ExtractPublishedFrame(
+        *instance.Unwrap(), {}, duct::render::IndirectLightingView::Normal, {}, &device);
     ASSERT_TRUE(secondTick.IsOk()) << secondTick.GetError().Message();
     EXPECT_GE(instance.Unwrap()->GetFrameDiagnostics().preparedGeometryCount, 2U);
     EXPECT_EQ(instance.Unwrap()->GetFrameDiagnostics().hardGpuErrorCount, 0U);

@@ -133,7 +133,8 @@ struct PipelineInstance::PreparedViewLighting {
 };
 
 auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial,
-                                              std::span<PreparedViewLighting> lighting)
+                                              std::span<PreparedViewLighting> lighting,
+                                              render_residency::UploadTransaction* activation)
     -> Result<void> {
     std::optional<render_residency::UploadTransaction> transaction;
     for (std::size_t i = 0; i < lighting.size(); ++i) {
@@ -151,14 +152,15 @@ auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial,
         const bool uploadReflections = scene.reflectionPreview && !scene.reflectionProbes.empty();
         if (!uploadReflections && cpu.empty())
             continue;
-        if (!transaction) {
+        if (activation == nullptr && !transaction) {
             DUCT_TRY_ASSIGN(auto opened, residency_->BeginUploadTransaction());
             transaction.emplace(std::move(opened));
         }
+        auto* upload = activation != nullptr ? activation : &*transaction;
         auto queued = [&]() -> Result<void> {
             if (!cpu.empty()) {
                 DUCT_TRY_ASSIGN(auto resident,
-                                residency_->GetOrUploadIrradianceVolumes(cpu, &*transaction));
+                                residency_->GetOrUploadIrradianceVolumes(cpu, upload));
                 (void)resident;
             }
             if (uploadReflections)
@@ -166,16 +168,15 @@ auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial,
                     if (probe.status != scene_renderer::ReflectionProbeStatus::Ready)
                         continue;
                     DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(probe.resource));
-                    DUCT_TRY_ASSIGN(auto resident,
-                                    residency_->GetOrUploadReflectionProbe(
-                                        probe.resource, source.get(), &*transaction));
+                    DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadReflectionProbe(
+                                                       probe.resource, source.get(), upload));
                     (void)resident;
                 }
             return Result<void>::Ok();
         }();
         if (queued.IsErr()) {
             auto error = std::move(queued).TakeError();
-            auto aborted = residency_->AbortUploadTransaction(*transaction);
+            auto aborted = residency_->AbortUploadTransaction(*upload);
             if (aborted.IsErr())
                 return Result<void>::Err(
                     std::move(error).WithRelated(std::move(aborted).TakeError()));
@@ -188,14 +189,18 @@ auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial,
     if (!transaction)
         return Result<void>::Ok();
     // Complete snapshots are atomic independently of unrelated scene/material uploads.
-    auto submitted = residency_->SubmitUploadTransaction(*transaction);
-    if (submitted.IsErr()) {
-        auto error = std::move(submitted).TakeError();
+    auto prepared = residency_->PrepareFrameUploadTransaction(*transaction, false);
+    auto sealed = prepared.IsOk()
+                      ? residency_->SealFrameUploadTransaction(*transaction, prepared.Unwrap())
+                      : Result<void>::Err(std::move(prepared).TakeError());
+    if (sealed.IsErr()) {
+        auto error = std::move(sealed).TakeError();
         frameDiagnostics_.lightingPreviewUploadFailed = error.Code() != ErrorCode::DeviceLost &&
                                                         !device_.rhiDevice->IsDeviceLost() &&
                                                         error.RelatedErrors().empty();
         return Result<void>::Err(std::move(error));
     }
+    previewUploads_ = std::move(transaction);
     return Result<void>::Ok();
 }
 
@@ -335,7 +340,14 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         DUCT_TRY(physicalSky_.RetireWorlds(*sceneSource_));
     }
     std::vector<PreparedViewLighting> preparedViews(frameSettings_->views.size());
-    DUCT_TRY(UploadLightingPreviews(serial, preparedViews));
+    // The first scene has no prior preview to preserve. Measure its whole first-draw working set
+    // together so an authored irradiance volume cannot mask an over-capacity cold activation.
+    std::optional<render_residency::UploadTransaction> activation;
+    if (firstSceneActivation_) {
+        DUCT_TRY_ASSIGN(auto opened, residency_->BeginUploadTransaction());
+        activation.emplace(std::move(opened));
+    }
+    DUCT_TRY(UploadLightingPreviews(serial, preparedViews, activation ? &*activation : nullptr));
     DUCT_TRY(PlanFrameLocalShadows(preparedViews));
     const auto& aa = frameSettings_->temporalAntiAliasing;
     const bool projectTaa = aa.antiAliasing == config::AntiAliasingMode::TAA;
@@ -346,7 +358,11 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     for (std::size_t i = 0; i < preparedViews.size() && !anyTaa; ++i)
         anyTaa = taaForView(i);
     DUCT_TRY(residency_->SetMaterialTextureMipLodBias(anyTaa ? aa.textureMipBias : 0.F));
-    DUCT_TRY_ASSIGN(auto upload, residency_->BeginUploadTransaction());
+    if (!activation) {
+        DUCT_TRY_ASSIGN(auto opened, residency_->BeginUploadTransaction());
+        activation.emplace(std::move(opened));
+    }
+    auto& upload = *activation;
     rhi::TextureHandle whiteTexture;
     for (std::size_t viewIndex = 0; viewIndex < preparedViews.size(); ++viewIndex) {
         auto& settings = frameSettings_->views[viewIndex];
@@ -802,14 +818,18 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     for (const auto& [id, world] : localShadowWorlds_)
         if (world->plan.stats.requested > 0)
             frameDiagnostics_.localShadows.push_back({id, world->plan.stats});
-    auto submitted = residency_->SubmitUploadTransaction(upload);
+    auto prepared = residency_->PrepareFrameUploadTransaction(upload, firstSceneActivation_);
     const auto& metrics = residency_->Metrics();
     frameDiagnostics_.materialResidentBytes =
         static_cast<std::size_t>(metrics.current.materialBytes);
-    if (submitted.IsErr()) {
+    if (prepared.IsErr()) {
         ++frameDiagnostics_.hardGpuErrorCount;
-        return duct::PropagateError(std::move(submitted).TakeError(),
-                                    "Forward upload transaction submit failed");
+        return duct::PropagateError(std::move(prepared).TakeError(),
+                                    "Forward upload transaction preparation failed");
+    }
+    if (upload.GetState() == render_residency::UploadTransactionState::Open) {
+        DUCT_TRY(residency_->SealFrameUploadTransaction(upload, prepared.Unwrap()));
+        sceneUploads_.emplace(std::move(upload));
     }
     return Result<void>::Ok();
 }

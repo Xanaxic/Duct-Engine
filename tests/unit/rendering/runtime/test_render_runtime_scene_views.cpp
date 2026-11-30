@@ -510,25 +510,55 @@ TEST(RenderRuntimeInstance, SameExtentIsCapturedOnConsecutiveFrames) {
 
 // Golden dump of the default Forward CompilePlan, captured through the existing DebugDump path
 // (no new golden infrastructure). The default path here is: external camera view, fallback
-// environment, no overlay passes, swapchain output. Update this expectation only after confirming
-// an approved algorithm/topology change; never by blind re-recording.
+// environment, no overlay passes, swapchain output. The cold frame copies the fallback textures
+// before scene color samples them, and returns the swapchain image to the present state.
 constexpr const char* kDefaultForwardDumpGolden = R"(DebugDump
 passes:
-  [0] scene_color/test.swapchain live
-  [1] tonemap/test.swapchain live
+  [0] upload_scene_resources live
+  [1] scene_color/test.swapchain live
+  [2] tonemap/test.swapchain live
 resources:
-  [0] SceneColor first=0 last=1
-  [1] SceneDepth first=0 last=0
-  [2] primary_presentation_target/test.swapchain first=1 last=1
+  [0] Forward upload texture first=0 last=1
+  [1] Forward upload texture first=0 last=1
+  [2] Forward upload texture first=0 last=1
+  [3] Forward upload texture first=0 last=1
+  [4] Forward upload texture first=0 last=1
+  [5] Forward upload texture first=0 last=1
+  [6] Forward upload texture first=0 last=1
+  [7] Forward staging ring first=0 last=0
+  [8] SceneColor first=1 last=2
+  [9] SceneDepth first=1 last=1
+  [10] primary_presentation_target/test.swapchain first=2 last=2
 barriers:
   resource=0 before=0 reason=pass access transition
   resource=1 before=0 reason=pass access transition
+  resource=2 before=0 reason=pass access transition
+  resource=3 before=0 reason=pass access transition
+  resource=4 before=0 reason=pass access transition
+  resource=5 before=0 reason=pass access transition
+  resource=6 before=0 reason=pass access transition
+  resource=4 before=1 reason=pass access transition
+  resource=5 before=1 reason=pass access transition
+  resource=6 before=1 reason=pass access transition
+  resource=3 before=1 reason=pass access transition
   resource=0 before=1 reason=pass access transition
+  resource=1 before=1 reason=pass access transition
   resource=2 before=1 reason=pass access transition
+  resource=8 before=1 reason=pass access transition
+  resource=9 before=1 reason=pass access transition
+  resource=8 before=2 reason=pass access transition
+  resource=10 before=2 reason=pass access transition
+  resource=0 before=4294967295 reason=resource final state policy
+  resource=1 before=4294967295 reason=resource final state policy
   resource=2 before=4294967295 reason=resource final state policy
+  resource=3 before=4294967295 reason=resource final state policy
+  resource=4 before=4294967295 reason=resource final state policy
+  resource=5 before=4294967295 reason=resource final state policy
+  resource=6 before=4294967295 reason=resource final state policy
+  resource=10 before=4294967295 reason=resource final state policy
 alias-plan: conservative-no-reuse (Compile is device-free; physical aliasing is decided by the physicalization planner)
-  allocation=0 resource=0 aliases=false
-  allocation=1 resource=1 aliases=false
+  allocation=0 resource=8 aliases=false
+  allocation=1 resource=9 aliases=false
 )";
 
 TEST(RenderRuntimeInstance, DefaultForwardCompilePlanDebugDumpMatchesGolden) {
@@ -978,14 +1008,36 @@ TEST(RenderRuntimeInstance, FrameDiagnosticsCarryForwardResidencyCounters) {
     duct::render::FrameContext frameContext;
     ASSERT_TRUE(harness.runtime->Extract(snapshot, frameContext, {MakeEcsViewRequest()}).IsOk());
 
+    EXPECT_EQ(harness.runtime->GetFrameDiagnostics().residency.current.meshCount, 0U);
+    duct::frame_graph::Graph graph;
+    const duct::rhi::FrameResourceContext frame{token.GetFrameSlot().Unwrap().value, 2,
+                                                snapshot.serial.value};
+    const auto primary = harness.device.PrimaryPresentationTarget();
+    const duct::rhi::AcquiredPresentationTarget acquired[]{
+        {.target = primary, .info = harness.device.GetPresentationTargetInfo(primary).Unwrap()}};
+    ASSERT_TRUE(harness.runtime
+                    ->BuildFrameGraph(snapshot, frameContext,
+                                      {.frameGraph = graph,
+                                       .frameResource = frame,
+                                       .acquiredPresentationTargets = acquired})
+                    .IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto rollback = harness.device.IssueCompletedRetirementToken(
+        duct::rhi::GpuQueueClass::Graphics, "diagnostics_rollback");
+    ASSERT_TRUE(rollback.IsOk());
+    auto physicalized = harness.runtime->PhysicalizeFrameGraph(graph, frame, rollback.Unwrap());
+    ASSERT_TRUE(physicalized.IsOk()) << physicalized.GetError().Message();
+    duct::tests::rendering::MockCommandList commands;
+    ASSERT_TRUE(graph.Execute(harness.device, commands, physicalized.Unwrap()).IsOk());
+    auto submitted = harness.SubmitRecordedFrame(token, frame);
+    ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+
     const auto diagnostics = harness.runtime->GetFrameDiagnostics();
     EXPECT_GE(diagnostics.residency.current.meshCount, 1U);
     EXPECT_GT(diagnostics.residency.current.residentBytes, 0U);
 
-    ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
-    ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
-    ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
+    harness.device.MarkCompletedGpuProgressForTest(submitted.Unwrap());
+    graph.Reset();
     harness.Shutdown();
 }
 

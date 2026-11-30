@@ -115,7 +115,9 @@ UploadTransaction::UploadTransaction(std::unique_ptr<Impl> impl) noexcept
     : impl_(std::move(impl)) {}
 
 UploadTransaction::~UploadTransaction() {
-    if (impl_ && impl_->owner != nullptr && impl_->state == UploadTransactionState::Open) {
+    if (impl_ && impl_->owner != nullptr &&
+        (impl_->state == UploadTransactionState::Open ||
+         impl_->state == UploadTransactionState::Sealed)) {
         const std::size_t pendingEntryCount = impl_->rollbackActions.size();
         auto abort = impl_->owner->AbortUploadTransaction(*this);
         if (abort.IsErr()) {
@@ -131,7 +133,9 @@ UploadTransaction::UploadTransaction(UploadTransaction&&) noexcept = default;
 
 auto UploadTransaction::operator=(UploadTransaction&& other) noexcept -> UploadTransaction& {
     if (this != &other) {
-        if (impl_ && impl_->owner != nullptr && impl_->state == UploadTransactionState::Open) {
+        if (impl_ && impl_->owner != nullptr &&
+            (impl_->state == UploadTransactionState::Open ||
+             impl_->state == UploadTransactionState::Sealed)) {
             const std::size_t pendingEntryCount = impl_->rollbackActions.size();
             auto abort = impl_->owner->AbortUploadTransaction(*this);
             if (abort.IsErr()) {
@@ -148,6 +152,12 @@ auto UploadTransaction::operator=(UploadTransaction&& other) noexcept -> UploadT
 
 auto UploadTransaction::GetState() const noexcept -> UploadTransactionState {
     return impl_ ? impl_->state : UploadTransactionState::Invalid;
+}
+
+auto UploadTransaction::FramePlan() const noexcept -> const gpu_runtime::FrameUploadPlan& {
+    DUCT_ASSERT(impl_ && impl_->state == UploadTransactionState::Sealed,
+                "Frame plan requires a sealed upload transaction");
+    return impl_->framePlan;
 }
 
 Manager::Manager(rhi::Device& device, gpu_runtime::Runtime& gpuRuntime,
@@ -228,15 +238,21 @@ auto Manager::SubmitUploadTransaction(UploadTransaction& transaction)
 }
 
 auto Manager::AbortUploadTransaction(UploadTransaction& transaction) -> Result<void> {
-    if (!transaction.impl_ || transaction.impl_.get() != activeUploadTransactionIdentity_ ||
-        transaction.impl_->owner != this ||
-        transaction.impl_->state != UploadTransactionState::Open) {
+    const bool ownsWritable =
+        transaction.impl_ && transaction.impl_.get() == activeUploadTransactionIdentity_;
+    const bool sealed = transaction.GetState() == UploadTransactionState::Sealed;
+    if (!transaction.impl_ || transaction.impl_->owner != this ||
+        !((ownsWritable && transaction.GetState() == UploadTransactionState::Open) || sealed)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "RenderResidency: upload transaction is not open or belongs to another manager",
             duct::ErrorSubsystem::Rendering);
     }
-    auto abort = gpuRuntime_->AbortUploadBatch(transaction.impl_->batch);
+    auto abort = Result<void>::Ok();
+    if (sealed)
+        gpuRuntime_->CancelFrameUploads(std::move(transaction.impl_->framePlan));
+    else
+        abort = gpuRuntime_->AbortUploadBatch(transaction.impl_->batch);
     AbandonGenerationIfDeviceLost();
     for (auto it = transaction.impl_->rollbackActions.rbegin();
          it != transaction.impl_->rollbackActions.rend(); ++it) {
@@ -245,9 +261,65 @@ auto Manager::AbortUploadTransaction(UploadTransaction& transaction) -> Result<v
     transaction.impl_->commitActions.clear();
     transaction.impl_->rollbackActions.clear();
     transaction.impl_->state = UploadTransactionState::Aborted;
-    activeUploadTransactionIdentity_ = nullptr;
+    if (ownsWritable)
+        activeUploadTransactionIdentity_ = nullptr;
     RecomputeMetrics();
     return abort;
+}
+
+auto Manager::PrepareFrameUploadTransaction(UploadTransaction& transaction,
+                                            bool firstSceneActivation)
+    -> Result<gpu_runtime::FrameUploadPreparation> {
+    DUCT_TRY(ValidateUploadTransaction(&transaction));
+    const auto capacity = gpuRuntime_->CaptureLedgerSnapshot().stagingRingCapacityBytes;
+    if (firstSceneActivation) {
+        DUCT_TRY_ASSIGN(const auto footprint,
+                        gpuRuntime_->MeasureUploadBatch(transaction.impl_->batch));
+        if (footprint > capacity) {
+            // The first complete scene cannot fit in one submission. This path is reached only
+            // from scene activation before an RHI frame exists, never as a ring-busy retry.
+            DUCT_TRY_ASSIGN(auto completion, SubmitUploadTransaction(transaction));
+            (void)completion;
+            return Result<gpu_runtime::FrameUploadPreparation>::Ok({});
+        }
+    }
+    return gpuRuntime_->PrepareFrameUploads(transaction.impl_->batch, capacity);
+}
+
+auto Manager::SealFrameUploadTransaction(UploadTransaction& transaction,
+                                         gpu_runtime::FrameUploadPreparation& preparation)
+    -> Result<void> {
+    DUCT_TRY(ValidateUploadTransaction(&transaction));
+    if (preparation.status != gpu_runtime::FrameUploadStatus::Complete ||
+        transaction.impl_->batch.GetState() != gpu_runtime::UploadBatchState::Prepared) {
+        return Result<void>::Err(ErrorCode::OutOfMemory,
+                                 "Scene upload transaction did not fit this frame",
+                                 ErrorSubsystem::Rendering);
+    }
+    transaction.impl_->framePlan = std::move(preparation.plan);
+    transaction.impl_->state = UploadTransactionState::Sealed;
+    activeUploadTransactionIdentity_ = nullptr;
+    return Result<void>::Ok();
+}
+
+auto Manager::SubmitFrameUploadTransaction(UploadTransaction& transaction,
+                                           rhi::GpuRetirementToken token) -> Result<void> {
+    if (transaction.GetState() != UploadTransactionState::Sealed ||
+        transaction.impl_->owner != this) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Frame upload transaction is not sealed by this manager",
+                                 ErrorSubsystem::Rendering);
+    }
+    auto& job = *transaction.impl_;
+    if (!job.framePlan.Copies().empty())
+        DUCT_TRY(gpuRuntime_->SubmitFrameUploads(std::move(job.framePlan), token));
+    for (auto& action : job.commitActions)
+        action();
+    job.commitActions.clear();
+    job.rollbackActions.clear();
+    job.state = UploadTransactionState::Submitted;
+    RecomputeMetrics();
+    return Result<void>::Ok();
 }
 
 auto Manager::DeviceAvailable() const noexcept -> bool {

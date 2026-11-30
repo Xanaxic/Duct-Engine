@@ -26,6 +26,199 @@
 
 namespace duct::render_pipeline_forward {
 
+auto PipelineInstance::CancelPreparedUploads() -> Result<void> {
+    auto pending = Result<void>::Ok();
+    for (auto* upload : {&sceneUploads_, &previewUploads_}) {
+        if (!*upload)
+            continue;
+        auto canceled = residency_->AbortUploadTransaction(**upload);
+        upload->reset();
+        if (canceled.IsErr()) {
+            if (pending.IsErr()) {
+                auto root = std::move(pending).TakeError();
+                pending =
+                    Result<void>::Err(std::move(root).WithRelated(std::move(canceled).TakeError()));
+            } else {
+                pending = std::move(canceled);
+            }
+        }
+    }
+    return pending;
+}
+
+auto PipelineInstance::AppendFrameUploads(frame_graph::Builder& builder) -> Result<void> {
+    using namespace frame_graph;
+    uploadedBuffers_.clear();
+    uploadedTextures_.clear();
+    rhi::BufferHandle source;
+    const auto imported = ImportedResourceOwnership::ExternalOwner;
+    const auto lifetime = FrameResourceLifetime::ImportedPersistent;
+    constexpr auto shaderReaders = rhi::ShaderStageMask::Vertex | rhi::ShaderStageMask::Fragment |
+                                   rhi::ShaderStageMask::Compute;
+    for (const auto* pending : {&previewUploads_, &sceneUploads_}) {
+        if (!*pending)
+            continue;
+        const auto& plan = (*pending)->FramePlan();
+        if (!plan.Copies().empty())
+            source = plan.SourceBuffer();
+        for (const auto& copy : plan.Copies()) {
+            if (const auto* buffer = std::get_if<rhi::BlockingBufferCopy>(&copy)) {
+                if (std::ranges::find(uploadedBuffers_, buffer->dst,
+                                      &decltype(uploadedBuffers_)::value_type::first) !=
+                    uploadedBuffers_.end())
+                    continue;
+                DUCT_TRY_ASSIGN(const auto info, device_.rhiDevice->GetBufferInfo(buffer->dst));
+                const auto resource = builder.ImportBuffer(
+                    "Forward upload buffer", buffer->dst,
+                    {.sizeBytes = info.size,
+                     .usage = info.usage,
+                     .memoryUsage = info.memoryUsage,
+                     .initialState = rhi::ResourceState::Common,
+                     .importedOwnership = imported,
+                     .lifetime = lifetime,
+                     .finalState =
+                         rhi::HasAnyFlag(info.usage,
+                                         rhi::BufferUsage::AccelerationStructureBuildInput)
+                             ? rhi::ResourceState::Common
+                             : rhi::ResourceState::Undefined});
+                uploadedBuffers_.emplace_back(buffer->dst, resource);
+                continue;
+            }
+            const auto texture = std::get<rhi::BlockingBufferToTextureCopy>(copy).dst;
+            if (FindFrameUpload(texture) != kInvalidResourceHandle)
+                continue;
+            DUCT_TRY_ASSIGN(const auto info, device_.rhiDevice->GetTextureInfo(texture));
+            const auto resource =
+                builder.ImportTexture("Forward upload texture", texture,
+                                      {.width = info.width,
+                                       .height = info.height,
+                                       .depth = info.depth,
+                                       .mipLevels = info.mipLevels,
+                                       .arrayLayers = info.arrayLayers,
+                                       .dimension = info.dimension,
+                                       .usage = info.usage,
+                                       .samples = info.samples,
+                                       .format = info.format,
+                                       .initialState = rhi::ResourceState::Common,
+                                       .importedOwnership = imported,
+                                       .lifetime = lifetime,
+                                       .outputKind = FrameOutputKind::Offscreen,
+                                       .outputPolicy = FrameOutputPolicy::SameFrame,
+                                       .finalShaderReadStages = shaderReaders});
+            uploadedTextures_.emplace_back(texture, resource);
+        }
+    }
+    if (!source.IsValid())
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(const auto staging, device_.rhiDevice->GetBufferInfo(source));
+    const auto ring = builder.ImportBuffer("Forward staging ring", source,
+                                           {.sizeBytes = staging.size,
+                                            .usage = staging.usage,
+                                            .memoryUsage = staging.memoryUsage,
+                                            .initialState = rhi::ResourceState::CopySrc,
+                                            .importedOwnership = imported,
+                                            .lifetime = lifetime});
+    DUCT_TRY(builder.BeginPass("upload_scene_resources", PassType::Copy,
+                               [this](ExecuteContext& execute) -> Result<void> {
+                                   for (const auto* pending : {&previewUploads_, &sceneUploads_}) {
+                                       if (*pending && !(*pending)->FramePlan().Copies().empty()) {
+                                           DUCT_TRY(device_.gpuRuntime->EncodeFrameUploads(
+                                               (*pending)->FramePlan(), execute.commandList));
+                                       }
+                                   }
+                                   return Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true, .displayName = "Scene uploads"}));
+    DUCT_TRY(builder.Read(ring, rhi::ResourceState::CopySrc, FrameAccessStage::Transfer,
+                          FrameQueueIntent::Graphics));
+    for (const auto& [buffer, resource] : uploadedBuffers_) {
+        (void)buffer;
+        DUCT_TRY(builder.Write(resource, rhi::ResourceState::CopyDst, FrameAccessStage::Transfer,
+                               FrameQueueIntent::Graphics));
+    }
+    for (const auto& [texture, resource] : uploadedTextures_) {
+        (void)texture;
+        DUCT_TRY(builder.Write(resource, rhi::ResourceState::CopyDst, FrameAccessStage::Transfer,
+                               FrameQueueIntent::Graphics));
+    }
+    return Result<void>::Ok();
+}
+
+auto PipelineInstance::FindFrameUpload(rhi::TextureHandle texture) const noexcept
+    -> frame_graph::ResourceHandle {
+    const auto found = std::ranges::find(uploadedTextures_, texture,
+                                         &decltype(uploadedTextures_)::value_type::first);
+    return found == uploadedTextures_.end() ? frame_graph::kInvalidResourceHandle : found->second;
+}
+
+namespace {
+auto ReadUniqueUpload(frame_graph::Builder& builder, frame_graph::ResourceHandle resource,
+                      rhi::ResourceState state, frame_graph::FrameAccessStage stage)
+    -> Result<void> {
+    if (resource == frame_graph::kInvalidResourceHandle ||
+        std::ranges::any_of(builder.GetDeclarations().back().uses, [&](const auto& use) {
+            return use.resource == resource && use.state == state && use.stage == stage;
+        })) {
+        return Result<void>::Ok();
+    }
+    return builder.Read(resource, state, stage, frame_graph::FrameQueueIntent::Graphics);
+}
+} // namespace
+
+auto PipelineInstance::ReadFrameUpload(frame_graph::Builder& builder, rhi::BufferHandle buffer,
+                                       rhi::ResourceState state,
+                                       frame_graph::FrameAccessStage stage) -> Result<void> {
+    const auto found =
+        std::ranges::find(uploadedBuffers_, buffer, &decltype(uploadedBuffers_)::value_type::first);
+    if (found == uploadedBuffers_.end())
+        return Result<void>::Ok();
+    return ReadUniqueUpload(builder, found->second, state, stage);
+}
+
+auto PipelineInstance::ReadFrameUpload(frame_graph::Builder& builder, rhi::TextureHandle texture,
+                                       frame_graph::FrameAccessStage stage) -> Result<void> {
+    return ReadUniqueUpload(builder, FindFrameUpload(texture), rhi::ResourceState::ShaderRead,
+                            stage);
+}
+
+auto PipelineInstance::ReadDrawUploads(frame_graph::Builder& builder, const DrawCommand& draw,
+                                       bool maskOnly) -> Result<void> {
+    using enum frame_graph::FrameAccessStage;
+    DUCT_TRY(ReadFrameUpload(builder, draw.vertexBuffer, rhi::ResourceState::VertexBuffer,
+                             VertexShader));
+    DUCT_TRY(
+        ReadFrameUpload(builder, draw.indexBuffer, rhi::ResourceState::IndexBuffer, VertexShader));
+    const auto images = std::span(draw.materialImages);
+    if (!maskOnly || draw.alphaMasked) {
+        for (const auto image : maskOnly ? images.first(1) : images) {
+            DUCT_TRY(ReadFrameUpload(builder, image, FragmentShader));
+        }
+    }
+    return Result<void>::Ok();
+}
+
+auto PipelineInstance::ReadShadedUploads(frame_graph::Builder& builder, const ViewState& view)
+    -> Result<void> {
+    using enum frame_graph::FrameAccessStage;
+    for (const auto image : view.environment.globalImages) {
+        DUCT_TRY(ReadFrameUpload(builder, image, FragmentShader));
+    }
+    if (view.environment.local) {
+        for (const auto& image : view.environment.local->globalTextures) {
+            DUCT_TRY(ReadFrameUpload(builder, image.texture, FragmentShader));
+        }
+        for (const auto& image : view.environment.local->localTextures) {
+            DUCT_TRY(ReadFrameUpload(builder, image.texture, FragmentShader));
+        }
+    }
+    for (const auto texture :
+         {view.draws.lightmap.image.texture, view.gtaoFallback, view.sceneViewNormalFallback}) {
+        DUCT_TRY(ReadFrameUpload(builder, texture, FragmentShader));
+    }
+    return ReadFrameUpload(builder, view.draws.lightmap.rectangles,
+                           rhi::ResourceState::VertexBuffer, VertexShader);
+}
+
 auto PipelineInstance::PrepareLocalShadowPlanes(rhi::FrameResourceContext frame) -> Result<void> {
     auto& device = *device_.rhiDevice;
     auto& gpu = *device_.gpuRuntime;
@@ -426,6 +619,7 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
                       local.pressure == rhi::GpuMemoryPressureLevel::OutOfBudget;
     auto& memory = frameDiagnostics_.transientMemory.emplace();
     if (plan.aliasGroups.empty() && plan.allocations.empty()) {
+        physicalizedTransientSlot_ = false;
         memory = {.sampleRevision = budget.sampleRevision,
                   .growthBudgetBytes = budget.localGrowthBudgetBytes};
         if (trim && transientPool_ && transientPool_->SlotCount() != 0 && rollbackToken.IsValid()) {
@@ -484,6 +678,7 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
         }
         return Result<frame_graph::Physicalization>::Err(std::move(error));
     }
+    physicalizedTransientSlot_ = true;
     return Result<frame_graph::Physicalization>::Ok(std::move(physicalization));
 }
 
@@ -516,7 +711,15 @@ auto PipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameRe
             device_.gpuRuntime->SubmitIndexedVersion(std::move(*indexedMaterialLease_), token));
         indexedMaterialLease_.reset();
     }
-    if (!transientPool_.has_value() || transientPool_->SlotCount() == 0) {
+    for (auto* uploads : {&previewUploads_, &sceneUploads_}) {
+        if (*uploads) {
+            DUCT_TRY(residency_->SubmitFrameUploadTransaction(**uploads, token));
+            uploads->reset();
+        }
+    }
+    frameDiagnostics_.materialResidentBytes =
+        static_cast<std::size_t>(residency_->Metrics().current.materialBytes);
+    if (!std::exchange(physicalizedTransientSlot_, false)) {
         return Result<void>::Ok();
     }
     if (!ledgerSink_.has_value()) {
@@ -546,7 +749,8 @@ auto PipelineInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameRes
         device_.gpuRuntime->CancelIndexedVersion(std::move(*indexedMaterialLease_));
         indexedMaterialLease_.reset();
     }
-    if (!transientPool_.has_value() || transientPool_->SlotCount() == 0) {
+    DUCT_TRY(CancelPreparedUploads());
+    if (!std::exchange(physicalizedTransientSlot_, false)) {
         return Result<void>::Ok();
     }
     if (!ledgerSink_.has_value()) {

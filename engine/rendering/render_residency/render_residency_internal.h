@@ -16,6 +16,7 @@ namespace duct::render_residency {
 struct UploadTransaction::Impl {
     Manager* owner = nullptr;
     gpu_runtime::UploadBatch batch;
+    gpu_runtime::FrameUploadPlan framePlan;
     UploadTransactionState state = UploadTransactionState::Open;
     std::vector<std::function<void()>> commitActions{};
     std::vector<std::function<void()>> rollbackActions{};

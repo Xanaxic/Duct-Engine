@@ -190,7 +190,9 @@ class ForwardLocalShadowDepth : public ForwardIndirectLighting {
         return Result<ecs::EntityHandle>::Ok(entity);
     }
 
-    auto ReadAtlas(bool twoViews = false, bool abort = false, bool expected = true)
+    auto ReadAtlas(bool twoViews = false, bool abort = false, bool expected = true,
+                   ViewportReadback* viewport = nullptr,
+                   const std::function<void(const frame_graph::Builder&)>& inspect = {})
         -> duct::Result<std::vector<float>> {
         using namespace duct;
         namespace fg = frame_graph;
@@ -214,6 +216,8 @@ class ForwardLocalShadowDepth : public ForwardIndirectLighting {
             }
             auto append = [&](fg::Graph& graph) -> Result<void> {
                 auto& builder = graph.GetBuilder();
+                if (inspect)
+                    inspect(builder);
                 const auto& passes = builder.GetDeclarations();
                 const auto count = std::ranges::count_if(passes, [](const auto& pass) {
                     return pass.name.starts_with("local_shadow_atlas/");
@@ -273,11 +277,13 @@ class ForwardLocalShadowDepth : public ForwardIndirectLighting {
                                      fg::FrameAccessStage::Transfer,
                                      fg::FrameQueueIntent::Graphics);
             };
-            DUCT_TRY(RenderAndReadViewport(*context.platform, device,
-                                           context.primaryPresentationTarget, *scene_->runtime,
-                                           *scene_->lifecycle, camera, {}, std::move(views),
-                                           nullptr, {}, nullptr, {}, append)
-                         .Map([](auto) {}));
+            DUCT_TRY_ASSIGN(auto color, RenderAndReadViewport(*context.platform, device,
+                                                              context.primaryPresentationTarget,
+                                                              *scene_->runtime, *scene_->lifecycle,
+                                                              camera, {}, std::move(views), nullptr,
+                                                              {}, nullptr, {}, append));
+            if (viewport)
+                *viewport = std::move(color);
             std::vector<float> depth;
             if (expected) {
                 depth.resize(static_cast<std::size_t>(kAtlas) * kAtlas);
@@ -323,6 +329,97 @@ class ForwardLocalShadowDepth : public ForwardIndirectLighting {
     static constexpr AssetId kMask{0x8502, 0};
     std::uint64_t meshSerial_ = 0;
 };
+
+TEST_F(ForwardLocalShadowDepth, FirstFrameSharesMaskedTextureBetweenShadowAndBothColorViews) {
+    using namespace duct;
+    ASSERT_TRUE(BeginScene().IsOk());
+    constexpr AssetId kTexture{0x8590, 1}, kMaterial{0x8590, 2};
+    ASSERT_TRUE(scene_->assets
+                    .RegisterAsset(kTexture, "/shadow/coverage.dtex",
+                                   resource::Traits<resource::TextureResource>::GetTypeHash())
+                    .IsOk());
+    ASSERT_TRUE(
+        scene_->resources
+            .RegisterLoaded("/shadow/coverage.dtex",
+                            resource::TextureResource(
+                                2, 1, resource::TextureFormat::R8G8B8A8_UNorm,
+                                {std::byte{255}, std::byte{255}, std::byte{255}, std::byte{0},
+                                 std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}}))
+            .IsOk());
+    resource::MaterialTextureSlots slots;
+    slots.baseColorMap.texture.assetId = kTexture;
+    slots.baseColorMap.sampling.sampler.magFilter = resource::TextureFilter::Nearest;
+    slots.baseColorMap.sampling.sampler.minFilter = resource::TextureMinFilter::Nearest;
+    ASSERT_TRUE(scene_->assets
+                    .RegisterAsset(kMaterial, "/shadow/coverage.mat",
+                                   resource::Traits<resource::MaterialResource>::GetTypeHash())
+                    .IsOk());
+    ASSERT_TRUE(scene_->resources
+                    .RegisterLoaded(
+                        "/shadow/coverage.mat",
+                        resource::MaterialResource({1, 1, 1, 1}, 0, 1, 1, {0, 1, 0}, slots,
+                                                   resource::MaterialAlphaMode::Mask, 0.5F, true))
+                    .IsOk());
+    const auto quad = Quad(1.2F, {0, 0, 1}, 0.6F);
+    ASSERT_TRUE(quad.IsOk()) << FormatError(quad.GetError());
+    scene_->world.TryGetComponent<scene::MeshRenderer>(quad.Unwrap())->materials = {{kMaterial}};
+    const auto light = scene_->scene.CreateEntity();
+    ASSERT_TRUE(light.IsOk());
+    ASSERT_TRUE(
+        scene_->world
+            .AddComponent<scene::RectangleLight>(
+                light.Unwrap(),
+                scene::RectangleLight{.width = 1, .height = 1, .range = 4, .castsShadow = true})
+            .IsOk());
+    auto& gpu = *setup_->context.gpuRuntime;
+    const auto before = gpu.CaptureUploadSubmissionDiagnostics();
+    ViewportReadback color;
+    const auto shadow =
+        ReadAtlas(true, false, true, &color, [](const frame_graph::Builder& builder) {
+            const auto& resources = builder.GetResourceDeclarations();
+            const auto match = [](const auto& r) {
+                return r.name == "Forward upload texture" && r.desc.width == 2 &&
+                       r.desc.height == 1;
+            };
+            ASSERT_EQ(std::ranges::count_if(resources, match), 1);
+            const auto texture = std::ranges::find_if(resources, match)->handle;
+            unsigned uploads = 0, shadows = 0, colors = 0;
+            for (const auto& pass : builder.GetDeclarations()) {
+                if (pass.name == "upload_scene_resources")
+                    uploads += static_cast<unsigned>(
+                        std::ranges::count_if(pass.uses, [&](const auto& use) {
+                            return use.resource == texture &&
+                                   use.state == rhi::ResourceState::CopyDst;
+                        }));
+                if (std::ranges::any_of(pass.uses, [&](const auto& use) {
+                        return use.resource == texture &&
+                               use.state == rhi::ResourceState::ShaderRead &&
+                               use.stage == frame_graph::FrameAccessStage::FragmentShader;
+                    })) {
+                    shadows += pass.name.starts_with("local_shadow_atlas/");
+                    colors += pass.name.starts_with("scene_color/");
+                }
+            }
+            EXPECT_EQ(uploads, 1U);
+            EXPECT_EQ(shadows, 1U);
+            EXPECT_EQ(colors, 2U);
+        });
+    ASSERT_TRUE(shadow.IsOk()) << FormatError(shadow.GetError());
+    EXPECT_LT(Pixel(shadow.Unwrap(), 4, 48), 1.F);
+    EXPECT_EQ(Pixel(shadow.Unwrap(), 4, 80), 1.F);
+    const auto hole = ReadPixel(color, 41, 48);
+    const auto solid = ReadPixel(color, 55, 48);
+    EXPECT_GT(solid.g, hole.g + 100);
+    auto second =
+        ReadViewportColor(*setup_->context.device, *scene_->runtime, {"local_shadow.second"});
+    ASSERT_TRUE(second.IsOk()) << FormatError(second.GetError());
+    EXPECT_EQ(ReadPixel(second.Unwrap(), 41, 48).g, hole.g);
+    EXPECT_EQ(ReadPixel(second.Unwrap(), 55, 48).g, solid.g);
+    const auto after = gpu.CaptureUploadSubmissionDiagnostics();
+    EXPECT_EQ(after.frameUploadSubmissionCount, before.frameUploadSubmissionCount + 1);
+    EXPECT_EQ(after.blockingSubmissionCount, before.blockingSubmissionCount);
+    EXPECT_EQ(after.blockingWaitNanoseconds, before.blockingWaitNanoseconds);
+}
 
 TEST_F(ForwardLocalShadowDepth, MixedLightsReuseRectanglePlaneResourcesAcrossFrameSlots) {
     using namespace duct;

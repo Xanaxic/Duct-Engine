@@ -268,20 +268,24 @@ auto VolumetricFogPass::Append(fg::Builder& graph, VolumetricFogView& view, cons
             {.displayName = kNames[i]});
     };
     DUCT_TRY(append(0));
-    const std::array objects{view.inputs.cascades[0], view.inputs.cascades[1],
-                             view.inputs.cascades[2], view.inputs.cascades[3],
-                             view.inputs.atlas,       view.inputs.shadowMetadata,
-                             view.inputs.lightTable,  view.inputs.irradiance};
+    const std::array objects{view.inputs.cascades[0],
+                             view.inputs.cascades[1],
+                             view.inputs.cascades[2],
+                             view.inputs.cascades[3],
+                             view.inputs.atlas,
+                             view.inputs.shadowMetadata,
+                             view.inputs.lightTable,
+                             view.inputs.irradiance,
+                             view.inputs.irradianceAtlases[0],
+                             view.inputs.irradianceAtlases[1],
+                             view.inputs.irradianceAtlases[2]};
     for (std::size_t i = 0; i < view.inputs.importedTextures.size(); ++i)
         view.inputs.importedTextures[i] = graph.FindResourceDeclarationFor(objects[i])->texture;
     for (std::size_t i = 0; i < view.inputs.importedBuffers.size(); ++i)
         view.inputs.importedBuffers[i] = graph.FindResourceDeclarationFor(objects[5 + i])->buffer;
     for (auto it = objects.begin(); it != objects.end(); ++it)
-        if (std::find(objects.begin(), it, *it) == it)
+        if (*it != fg::kInvalidResourceHandle && std::find(objects.begin(), it, *it) == it)
             DUCT_TRY(Read(graph, *it));
-    for (const auto atlas : view.inputs.irradianceAtlases)
-        if (atlas != fg::kInvalidResourceHandle)
-            DUCT_TRY(Read(graph, atlas));
     DUCT_TRY(graph.Write(source, ResourceState::ShaderWrite, kCompute, kGraphics));
     DUCT_TRY(append(1));
     DUCT_TRY(Read(graph, source));

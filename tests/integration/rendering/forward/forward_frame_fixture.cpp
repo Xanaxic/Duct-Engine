@@ -783,7 +783,7 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
                        &physicalization](ErrorCode code,
                                          std::string message) -> duct::Result<ViewportReadback> {
         (void)device.AbortPresentationBatch(std::move(active.batch));
-        if (physicalization.has_value() && !physicalization->IsEmpty()) {
+        if (physicalization.has_value()) {
             auto abortPhysicalized =
                 runtime.AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
             physicalization.reset();
@@ -997,7 +997,7 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
         }
         auto error = std::move(submit).TakeError().WithContext(
             "RHIDevice::SubmitAndPresent failed before GPU submission");
-        if (physicalization.has_value() && !physicalization->IsEmpty()) {
+        if (physicalization.has_value()) {
             auto physicalizedAbort =
                 runtime.AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
             physicalization.reset();
@@ -1080,7 +1080,7 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
     }
 
     auto submitted = std::get<duct::rhi::SubmittedPresentationBatch>(std::move(submitOutcome));
-    if (physicalization.has_value() && !physicalization->IsEmpty()) {
+    if (physicalization.has_value()) {
         auto physicalizedSubmit = runtime.SubmitPhysicalizedFrame(
             active.frame, duct::rhi::GpuRetirementToken{
                               .queue = duct::rhi::GpuQueueClass::Graphics,

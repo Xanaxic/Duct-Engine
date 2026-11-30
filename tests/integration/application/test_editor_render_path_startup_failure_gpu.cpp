@@ -1467,6 +1467,7 @@ TEST_P(ForwardLocalBudgetGpu, AdmitsBothFullHdTransientSlots) {
         return bytes;
     };
     const auto before = backingBytes();
+    const auto uploadBefore = observation.runtime->CaptureUploadSubmissionDiagnostics();
     std::array<std::uint64_t, 2> allocated{};
     for (unsigned frame = 0; frame < 6; ++frame) {
         auto rendered = app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
@@ -1478,6 +1479,15 @@ TEST_P(ForwardLocalBudgetGpu, AdmitsBothFullHdTransientSlots) {
         ASSERT_TRUE(std::holds_alternative<app::FramePresented>(rendered.Unwrap()));
         if (frame < allocated.size()) {
             allocated[frame] = backingBytes();
+        }
+        if (frame == 0) {
+            const auto first = observation.runtime->CaptureUploadSubmissionDiagnostics();
+            EXPECT_EQ(first.blockingSubmissionCount, uploadBefore.blockingSubmissionCount);
+            EXPECT_EQ(first.blockingWaitNanoseconds, uploadBefore.blockingWaitNanoseconds);
+            EXPECT_EQ(first.frameUploadSubmissionCount,
+                      uploadBefore.frameUploadSubmissionCount + 1);
+            EXPECT_GT(first.frameCopyOperationCount, uploadBefore.frameCopyOperationCount);
+            EXPECT_GT(first.frameCopyBytes, uploadBefore.frameCopyBytes);
         }
     }
     ASSERT_GT(allocated[0], before);

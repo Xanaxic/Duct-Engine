@@ -383,27 +383,8 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
         duct::render::FrameContext context;
         auto extracted = harness.runtime->Extract(snapshot, context, views);
         ASSERT_TRUE(extracted.IsOk()) << extracted.GetError().Message();
-        auto uploads = harness.gpuRuntime->CaptureUploadSubmissionDiagnostics();
-        uploads.stagingCopyOperationCount -= startupUploads.stagingCopyOperationCount;
-        uploads.stagingCopyBytes -= startupUploads.stagingCopyBytes;
-        uploads.blockingSubmissionCount -= startupUploads.blockingSubmissionCount;
-        const auto residency = harness.runtime->GetFrameDiagnostics().residency;
         EXPECT_EQ(harness.runtime->GetFrameDiagnostics().objectMask.requestedEntityCount,
                   views.size());
-        ASSERT_GT(uploads.stagingCopyOperationCount, 0U);
-        EXPECT_EQ(uploads.blockingSubmissionCount, 1U);
-        if (!multiple) {
-            singleUploads = uploads;
-            singleResidency = residency;
-        } else {
-            EXPECT_EQ(uploads.stagingCopyOperationCount, singleUploads.stagingCopyOperationCount);
-            EXPECT_EQ(uploads.stagingCopyBytes, singleUploads.stagingCopyBytes);
-            EXPECT_EQ(uploads.blockingSubmissionCount, singleUploads.blockingSubmissionCount);
-            EXPECT_EQ(residency.current.meshCount, singleResidency.current.meshCount);
-            EXPECT_EQ(residency.current.textureCount, singleResidency.current.textureCount);
-            EXPECT_EQ(residency.current.materialCount, singleResidency.current.materialCount);
-            EXPECT_EQ(residency.current.uploadBytes, singleResidency.current.uploadBytes);
-        }
         duct::frame_graph::Graph graph;
         const duct::rhi::FrameResourceContext frame{token.GetFrameSlot().Unwrap().value, 2,
                                                     snapshot.serial.value};
@@ -526,13 +507,31 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
             EXPECT_EQ(uniforms.environmentFlags[1],
                       static_cast<std::uint32_t>(views[index].indirectLightingView));
         }
-        ASSERT_TRUE(harness.runtime->AbortPhysicalizedFrame(frame, rollback).IsOk());
-        ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
-        ASSERT_TRUE(
-            harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-                .IsOk());
-        ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
-        ASSERT_TRUE(harness.lifecycle->CancelUnsubmittedFrame(snapshot.serial).IsOk());
+        EXPECT_EQ(
+            CountPassesByName(graph.GetCompilePlan().Unwrap().get(), "upload_scene_resources"), 1U);
+        auto submitted = harness.SubmitRecordedFrame(token, frame);
+        ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+        harness.device.MarkCompletedGpuProgressForTest(submitted.Unwrap());
+        auto uploads = harness.gpuRuntime->CaptureUploadSubmissionDiagnostics();
+        uploads.stagingCopyOperationCount -= startupUploads.stagingCopyOperationCount;
+        uploads.stagingCopyBytes -= startupUploads.stagingCopyBytes;
+        const auto residency = harness.runtime->GetFrameDiagnostics().residency;
+        ASSERT_GT(uploads.stagingCopyOperationCount, 0U);
+        EXPECT_EQ(uploads.blockingSubmissionCount, startupUploads.blockingSubmissionCount);
+        EXPECT_EQ(uploads.blockingWaitNanoseconds, startupUploads.blockingWaitNanoseconds);
+        EXPECT_EQ(uploads.frameUploadSubmissionCount - startupUploads.frameUploadSubmissionCount,
+                  1U);
+        if (!multiple) {
+            singleUploads = uploads;
+            singleResidency = residency;
+        } else {
+            EXPECT_EQ(uploads.stagingCopyOperationCount, singleUploads.stagingCopyOperationCount);
+            EXPECT_EQ(uploads.stagingCopyBytes, singleUploads.stagingCopyBytes);
+            EXPECT_EQ(residency.current.meshCount, singleResidency.current.meshCount);
+            EXPECT_EQ(residency.current.textureCount, singleResidency.current.textureCount);
+            EXPECT_EQ(residency.current.materialCount, singleResidency.current.materialCount);
+            EXPECT_EQ(residency.current.uploadBytes, singleResidency.current.uploadBytes);
+        }
         graph.Reset();
         harness.Shutdown();
     }
@@ -541,7 +540,7 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
 [[nodiscard]] auto
 SubmitViewsWithPendingGpuProgress(SceneRuntimeHarness& harness,
                                   const std::vector<duct::render_runtime::ViewRequest>& views)
-    -> duct::Result<duct::render::FrameSerial> {
+    -> duct::Result<duct::rhi::GpuProgressValue> {
     DUCT_TRY_ASSIGN(auto begun, harness.BeginSceneFrame(MakeViewOutputs(views)));
     auto& [token, snapshot] = begun;
     DUCT_TRY(harness.runtime->BeginFrame(snapshot, token));
@@ -564,22 +563,9 @@ SubmitViewsWithPendingGpuProgress(SceneRuntimeHarness& harness,
     DUCT_TRY_ASSIGN(auto physical, harness.runtime->PhysicalizeFrameGraph(graph, frame, rollback));
     duct::tests::rendering::MockCommandList commands;
     DUCT_TRY(graph.Execute(harness.device, commands, physical));
-    DUCT_TRY(harness.lifecycle->AcquireOutputs(token));
-    DUCT_TRY(harness.lifecycle->BeginGraphBuild(token));
-    DUCT_TRY(harness.lifecycle->PrepareSubmission(token));
-    const duct::rhi::GpuRetirementToken submitted{.progress = {100},
-                                                  .frameSerial = snapshot.serial.value};
-    harness.device.MarkSubmittedGpuProgressForTest(submitted.progress);
-    DUCT_TRY(harness.runtime->SubmitPhysicalizedFrame(frame, submitted));
-    DUCT_TRY(harness.lifecycle->ConfirmGpuSubmission(snapshot.serial));
-    DUCT_TRY(harness.runtime->EndFrame(snapshot.serial, true));
-    DUCT_TRY(harness.lifecycle->Present());
-    DUCT_TRY(harness.lifecycle->RetireFrame(snapshot.serial));
+    DUCT_TRY_ASSIGN(const auto submitted, harness.SubmitRecordedFrame(token, frame));
     graph.Reset();
-    // Lifecycle notification releases CPU submit lead. The independently controlled RHI frontier
-    // still verifies that persistent outputs retire by GPU progress, not by lifecycle serial.
-    DUCT_TRY(harness.lifecycle->MarkGpuFenceRetired(snapshot.serial));
-    return duct::Result<duct::render::FrameSerial>::Ok(snapshot.serial);
+    return duct::Result<duct::rhi::GpuProgressValue>::Ok(submitted);
 }
 
 TEST(RenderRuntimeInstance, RemovedViewRetiresAfterGpuFrontierAndPreservesRemainingHandle) {
@@ -604,10 +590,10 @@ TEST(RenderRuntimeInstance, RemovedViewRetiresAfterGpuFrontierAndPreservesRemain
     EXPECT_EQ(harness.device.GetWaitIdleCount(), idleBefore);
     EXPECT_FALSE(harness.runtime->GetPersistentOutput({"test.back"}).has_value());
     EXPECT_FALSE(harness.device.GetTextureDestroyed(removed.index));
-    harness.device.MarkCompletedGpuProgressForTest({99});
+    harness.device.MarkCompletedGpuProgressForTest({submitted.Unwrap().value - 1});
     harness.gpuRuntime->CollectRetired();
     EXPECT_FALSE(harness.device.GetTextureDestroyed(removed.index));
-    harness.device.MarkCompletedGpuProgressForTest({100});
+    harness.device.MarkCompletedGpuProgressForTest(submitted.Unwrap());
     harness.gpuRuntime->CollectRetired();
     EXPECT_TRUE(harness.device.GetTextureDestroyed(removed.index));
     EXPECT_FALSE(harness.device.GetTextureDestroyed(kept.index));
@@ -668,7 +654,7 @@ TEST(RenderRuntimeInstance, SecondViewExtractFailurePreservesSubmittedOutput) {
     ASSERT_TRUE(harness.lifecycle->CancelUnsubmittedFrame(failedSnapshot.serial).IsOk());
 
     graph.Reset();
-    harness.device.MarkCompletedGpuProgressForTest({100});
+    harness.device.MarkCompletedGpuProgressForTest(submitted.Unwrap());
     harness.gpuRuntime->CollectRetired();
     harness.Shutdown();
 }
@@ -803,7 +789,7 @@ TEST(RenderRuntimeInstance, OutputContentRetainsExplicitTextureAndUploadFailureC
         ASSERT_TRUE(begun.IsOk());
         auto [token, snapshot] = std::move(begun).Unwrap();
         ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
-        harness.device.SetFailNextCopyBatch(failUpload);
+        harness.device.SetFailNextWriteBuffer(failUpload);
         duct::render::FrameContext context;
         auto extracted = harness.runtime->Extract(snapshot, context, views);
         ASSERT_TRUE(extracted.IsErr());

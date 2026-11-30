@@ -84,9 +84,12 @@ struct Runtime::StagingChunk {
     State& state;
     const char* operation;
     const char* target;
-    const std::uint64_t reservation;
+    std::uint64_t reservation;
     std::vector<rhi::BlockingCopyCommand> commands{};
     UploadSubmissionDiagnostics diagnostics{};
+    std::optional<std::uint64_t> frameBudget;
+    FrameUploadStatus status = FrameUploadStatus::Complete;
+    rhi::GpuProgressValue retryAfterProgress{};
 
     ~StagingChunk() { ReleaseRanges(true); }
 
@@ -119,16 +122,29 @@ struct Runtime::StagingChunk {
 
     auto Place(std::uint64_t alignment, std::uint64_t minimum, std::uint64_t desired,
                const auto& selectSize) -> Result<StagingSpan> {
+        auto usable = (std::numeric_limits<std::uint64_t>::max)();
+        if (frameBudget) {
+            usable = *frameBudget - (std::min)(*frameBudget, pendingBytes);
+            if (usable < minimum) {
+                if (pendingBytes == 0 && *frameBudget != 0) {
+                    usable = minimum;
+                } else {
+                    status = FrameUploadStatus::BudgetLimited;
+                    return Result<StagingSpan>::Ok({});
+                }
+            }
+        }
         const auto find = [&] {
             std::lock_guard lock(state.mutex);
             std::uint64_t largest = 0;
-            const auto required =
-                state.stagingRingRecords.empty() && desired <= state.stagingRingCapacityBytes
-                    ? desired
-                    : minimum;
+            const auto required = state.stagingRingRecords.empty() &&
+                                          desired <= state.stagingRingCapacityBytes &&
+                                          desired <= usable
+                                      ? desired
+                                      : minimum;
             auto span = FindStagingSpanLocked(state, alignment, required, largest);
             if (span.size != 0) {
-                span.size = selectSize(span.size);
+                span.size = selectSize((std::min)(span.size, usable));
                 ReserveStagingSpanLocked(state,
                                          State::StagingRingRecord{.offset = span.offset,
                                                                   .size = span.size,
@@ -138,7 +154,7 @@ struct Runtime::StagingChunk {
             return span;
         };
         auto range = find();
-        if (range.size == 0 && !commands.empty()) {
+        if (range.size == 0 && !frameBudget && !commands.empty()) {
             DUCT_TRY(Flush());
             range = find();
         }
@@ -156,6 +172,11 @@ struct Runtime::StagingChunk {
         std::uint64_t largest = 0;
         (void)FindStagingSpanLocked(state, alignment, minimum, largest);
         RecordStagingBackpressureLocked(state, minimum, largest, target);
+        if (frameBudget) {
+            status = FrameUploadStatus::RingBusy;
+            retryAfterProgress = EarliestActiveStagingProgress(state);
+            return Result<StagingSpan>::Ok({});
+        }
         return Result<StagingSpan>::Err(
             ErrorCode::OutOfMemory,
             StagingRingFullMessage(state.stagingRingCapacityBytes, StagingRingInFlightBytes(state),
@@ -181,6 +202,8 @@ struct Runtime::StagingChunk {
                                                   available / 4 * 4);
                             }));
             const auto size = span.size;
+            if (size == 0)
+                return Result<void>::Ok();
             DUCT_TRY(Write(span.offset, remaining.first(static_cast<std::size_t>(size))));
             commands.emplace_back(rhi::BlockingBufferCopy{.src = state.stagingBuffer,
                                                           .dst = upload.target.buffer,
@@ -251,6 +274,8 @@ struct Runtime::StagingChunk {
                         depth > 1 ? rows : (std::min)(rows - row, available / layout.copyRowPitch);
                     return bandRows * layout.copyRowPitch * depth;
                 }));
+            if (span.size == 0)
+                return Result<void>::Ok();
             const auto y = row * block.blockHeight;
             auto region = upload.region;
             region.bufferOffset = span.offset;
@@ -277,24 +302,21 @@ struct Runtime::StagingChunk {
   private:
     void ReleaseRanges(bool rollback) noexcept {
         // A lost device may still own the submitted memory. Device teardown releases it.
-        if (state.device->IsDeviceLost())
+        if (reservation == 0 || state.device->IsDeviceLost())
             return;
         std::lock_guard lock(state.mutex);
-        std::erase_if(state.stagingRingRecords, [&](const auto& record) {
-            if (record.reservation != reservation)
-                return false;
-            if (rollback)
-                state.stagingDiagnostics.rollbackReleasedBytes += record.size;
-            return true;
-        });
+        ReleaseStagingReservationLocked(state, reservation, rollback);
     }
 
     std::uint64_t pendingBytes = 0;
 
   public:
-    StagingChunk(State& stateIn, const char* operationIn, const char* targetIn)
+    [[nodiscard]] auto FootprintBytes() const noexcept -> std::uint64_t { return pendingBytes; }
+
+    StagingChunk(State& stateIn, const char* operationIn, const char* targetIn,
+                 std::optional<std::uint64_t> frameBudgetIn = std::nullopt)
         : state(stateIn), operation(operationIn), target(targetIn),
-          reservation(state.nextStagingReservation++) {}
+          reservation(state.nextStagingReservation++), frameBudget(frameBudgetIn) {}
 };
 
 struct UploadBatch::Impl {
@@ -304,6 +326,37 @@ struct UploadBatch::Impl {
     std::vector<Runtime::StagingUpload> copies{};
     std::vector<UploadTicket> tickets{};
 };
+
+struct FrameUploadPlan::Impl {
+    std::weak_ptr<Runtime::State> owner;
+    rhi::BufferHandle source;
+    std::uint64_t reservation = 0;
+    std::uint64_t footprint = 0;
+    std::vector<rhi::BlockingCopyCommand> copies;
+    bool encoded = false;
+
+    ~Impl() {
+        if (const auto state = owner.lock();
+            state && reservation != 0 && !state->device->IsDeviceLost()) {
+            std::lock_guard lock(state->mutex);
+            ReleaseStagingReservationLocked(*state, reservation, true);
+        }
+    }
+};
+
+FrameUploadPlan::FrameUploadPlan() noexcept = default;
+FrameUploadPlan::~FrameUploadPlan() = default;
+FrameUploadPlan::FrameUploadPlan(FrameUploadPlan&&) noexcept = default;
+auto FrameUploadPlan::operator=(FrameUploadPlan&&) noexcept -> FrameUploadPlan& = default;
+
+auto FrameUploadPlan::SourceBuffer() const noexcept -> rhi::BufferHandle {
+    return impl_ ? impl_->source : rhi::BufferHandle{};
+}
+
+auto FrameUploadPlan::Copies() const noexcept -> std::span<const rhi::BlockingCopyCommand> {
+    return impl_ ? std::span<const rhi::BlockingCopyCommand>(impl_->copies)
+                 : std::span<const rhi::BlockingCopyCommand>{};
+}
 
 UploadBatch::UploadBatch(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 
@@ -516,6 +569,170 @@ auto Runtime::FailStagedUploads(std::span<const UploadTicket> tickets) -> Result
         [](auto& state, auto& record) { FailUploadRecordLocked(state, record); });
 }
 
+auto Runtime::EnsureStagingBuffer() -> Result<void> {
+    if (std::this_thread::get_id() != state_->ownerThread)
+        return Result<void>::Err(ErrorCode::InvalidState, "GPU staging requires the render owner",
+                                 ErrorSubsystem::Rendering);
+    if (state_->stagingBuffer.IsValid())
+        return Result<void>::Ok();
+    const rhi::BufferDesc desc{.size = state_->stagingRingCapacityBytes,
+                               .usage = rhi::BufferUsage::TransferSrc,
+                               .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                               .debugName = "gpu_runtime_staging_ring",
+                               .persistentHostWrite = true};
+    if (state_->uploadStagingAllocationProbe)
+        DUCT_TRY(state_->uploadStagingAllocationProbe(desc));
+    DUCT_TRY_ASSIGN(const auto buffer, state_->device->CreateBuffer(desc));
+    std::lock_guard lock(state_->mutex);
+    state_->stagingBuffer = buffer;
+    state_->stagingDiagnostics.physicalBytes = desc.size;
+    ++state_->stagingDiagnostics.creationCount;
+    return Result<void>::Ok();
+}
+
+auto Runtime::MeasureUploadBatch(const UploadBatch& batch) const -> Result<std::uint64_t> {
+    DUCT_TRY(ValidateOpenUploadBatch(batch, "GpuRuntime::MeasureUploadBatch"));
+    std::uint64_t bytes = 0;
+    for (const auto& upload : batch.impl_->copies) {
+        DUCT_TRY_ASSIGN(const auto alignment, upload.Alignment(*state_));
+        const auto padding = (alignment - bytes % alignment) % alignment;
+        const auto remaining = (std::numeric_limits<std::uint64_t>::max)() - bytes;
+        if (padding > remaining || upload.target.byteSize > remaining - padding) {
+            return Result<std::uint64_t>::Err(ErrorCode::InvalidData, "Upload footprint overflows",
+                                              ErrorSubsystem::Rendering);
+        }
+        bytes += padding + upload.target.byteSize;
+    }
+    return Result<std::uint64_t>::Ok(bytes);
+}
+
+auto Runtime::PrepareFrameUploads(UploadBatch& batch, std::uint64_t budgetBytes)
+    -> Result<FrameUploadPreparation> {
+    DUCT_TRY(ValidateOpenUploadBatch(batch, "GpuRuntime::PrepareFrameUploads"));
+    auto& pending = *batch.impl_;
+    if (pending.copies.empty()) {
+        pending.state = UploadBatchState::Prepared;
+        return Result<FrameUploadPreparation>::Ok({});
+    }
+    if (state_->stagingRingCapacityBytes < 4) {
+        return Result<FrameUploadPreparation>::Err(ErrorCode::OutOfMemory,
+                                                   "Upload staging cannot hold a 4-byte copy unit",
+                                                   ErrorSubsystem::Rendering);
+    }
+    if (budgetBytes == 0) {
+        return Result<FrameUploadPreparation>::Ok({.status = FrameUploadStatus::BudgetLimited});
+    }
+    DUCT_TRY(EnsureStagingBuffer());
+    CollectRetired();
+    StagingChunk chunk{*state_, "GpuRuntime::PrepareFrameUploads", pending.debugName.c_str(),
+                       budgetBytes};
+    for (const auto& upload : pending.copies) {
+        DUCT_TRY_ASSIGN(const auto alignment, upload.Alignment(*state_));
+        if (upload.target.kind == UploadResourceKind::Buffer) {
+            DUCT_TRY(chunk.AddBuffer(upload, alignment));
+        } else {
+            DUCT_TRY(chunk.AddTexture(upload, alignment));
+        }
+        if (chunk.status != FrameUploadStatus::Complete)
+            break;
+    }
+    FrameUploadPreparation prepared{
+        .status = chunk.status,
+        .footprintBytes = chunk.FootprintBytes(),
+        .retryAfterProgress = chunk.retryAfterProgress,
+    };
+    if (!chunk.commands.empty()) {
+        auto plan = std::make_unique<FrameUploadPlan::Impl>();
+        plan->owner = state_;
+        plan->source = state_->stagingBuffer;
+        plan->footprint = prepared.footprintBytes;
+        plan->copies = std::move(chunk.commands);
+        plan->reservation = std::exchange(chunk.reservation, 0);
+        prepared.plan.impl_ = std::move(plan);
+    }
+    if (prepared.status == FrameUploadStatus::Complete) {
+        pending.copies.clear();
+        pending.state = UploadBatchState::Prepared;
+    }
+    return Result<FrameUploadPreparation>::Ok(std::move(prepared));
+}
+
+auto Runtime::EncodeFrameUploads(const FrameUploadPlan& plan, rhi::CommandList& commands)
+    -> Result<void> {
+    auto* work = plan.impl_.get();
+    if (work == nullptr || work->owner.lock() != state_) {
+        return MakeInvalidData("Frame upload plan does not belong to the runtime");
+    }
+    for (const auto& copy : work->copies) {
+        if (const auto* buffer = std::get_if<rhi::BlockingBufferCopy>(&copy)) {
+            DUCT_TRY(commands.CopyBufferRegion(buffer->src, buffer->srcOffset, buffer->dst,
+                                               buffer->dstOffset, buffer->size));
+            continue;
+        }
+        const auto& image = std::get<rhi::BlockingBufferToTextureCopy>(copy);
+        const auto& region = image.region;
+        DUCT_TRY_ASSIGN(const auto info, state_->device->GetTextureInfo(image.dst));
+        const auto rowLength = region.bufferRowLength != 0 ? region.bufferRowLength : region.width;
+        const auto rowBytes = rhi::FormatBlockLayout(info.format).RowBytes(rowLength);
+        DUCT_TRY(commands.CopyBufferToTexture(image.src, region.bufferOffset,
+                                              static_cast<std::uint32_t>(rowBytes), image.dst,
+                                              {.destinationSubresource = region.subresource,
+                                               .destinationOffsetX = region.offsetX,
+                                               .destinationOffsetY = region.offsetY,
+                                               .destinationOffsetZ = region.offsetZ,
+                                               .width = region.width,
+                                               .height = region.height,
+                                               .depth = region.depth}));
+    }
+    work->encoded = true;
+    return Result<void>::Ok();
+}
+
+auto Runtime::SubmitFrameUploads(FrameUploadPlan&& plan, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    auto* work = plan.impl_.get();
+    if (work == nullptr || work->owner.lock() != state_) {
+        return MakeInvalidData("Frame upload plan does not belong to the runtime");
+    }
+    if (!work->encoded || !token.IsValid() || token.queue != rhi::GpuQueueClass::Graphics ||
+        token.progress > state_->device->GetLastSubmittedGpuProgress()) {
+        return MakeInvalidData("Frame upload settlement requires encoded copies and a tracked "
+                               "graphics submission");
+    }
+    std::lock_guard lock(state_->mutex);
+    std::uint64_t footprint = 0;
+    for (const auto& range : state_->stagingRingRecords) {
+        if (range.reservation == work->reservation && !range.submitted)
+            footprint += range.size;
+    }
+    if (footprint != work->footprint) {
+        return MakeInvalidData("Frame upload reservation is incomplete");
+    }
+    for (auto& range : state_->stagingRingRecords) {
+        if (range.reservation == work->reservation) {
+            range.retireToken = token;
+            range.submitted = true;
+        }
+    }
+    auto& diagnostics = state_->uploadSubmissionDiagnostics;
+    if (state_->lastFrameUploadProgress != token.progress) {
+        ++diagnostics.frameUploadSubmissionCount;
+        state_->lastFrameUploadProgress = token.progress;
+    }
+    diagnostics.frameCopyOperationCount += work->copies.size();
+    diagnostics.frameCopyBytes += footprint;
+    diagnostics.stagingCopyOperationCount += work->copies.size();
+    diagnostics.stagingCopyBytes += footprint;
+    work->reservation = 0;
+    plan.impl_.reset();
+    return Result<void>::Ok();
+}
+
+void Runtime::CancelFrameUploads(FrameUploadPlan&& plan) noexcept {
+    if (plan.impl_ && plan.impl_->owner.lock() == state_)
+        plan.impl_.reset();
+}
+
 auto Runtime::SubmitStagingUploads(std::span<const StagingUpload> uploads,
                                    std::span<const UploadTicket> tickets, const char* operation,
                                    const char* stagingName) -> Result<UploadBatchCompletion> {
@@ -546,26 +763,10 @@ auto Runtime::SubmitStagingUploads(std::span<const StagingUpload> uploads,
                               ErrorSubsystem::Rendering},
                         operation);
     }
-    if (!state_->stagingBuffer.IsValid()) {
-        const rhi::BufferDesc desc{.size = limit,
-                                   .usage = rhi::BufferUsage::TransferSrc,
-                                   .memoryUsage = rhi::MemoryUsage::CpuToGpu,
-                                   .debugName = "gpu_runtime_staging_ring",
-                                   .persistentHostWrite = true};
-        auto allocated = [&]() -> Result<rhi::BufferHandle> {
-            if (state_->uploadStagingAllocationProbe)
-                DUCT_TRY(state_->uploadStagingAllocationProbe(desc));
-            return state_->device->CreateBuffer(desc);
-        }();
-        if (allocated.IsErr())
-            return fail(std::move(allocated).TakeError(),
-                        std::string(operation) + ": staging creation failed");
-
-        std::lock_guard lock(state_->mutex);
-        state_->stagingBuffer = allocated.Unwrap();
-        state_->stagingDiagnostics.physicalBytes = limit;
-        ++state_->stagingDiagnostics.creationCount;
-    }
+    auto staging = EnsureStagingBuffer();
+    if (staging.IsErr())
+        return fail(std::move(staging).TakeError(),
+                    std::string(operation) + ": staging creation failed");
     StagingChunk chunk{*state_, operation, stagingName};
     auto submitted = [&]() -> Result<void> {
         for (const auto& upload : uploads) {

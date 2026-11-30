@@ -441,6 +441,8 @@ void PipelineInstance::DestroyOwners() noexcept {
         if (result.IsErr())
             Fatal("ForwardRenderPipeline", result.GetError());
     }
+    sceneUploads_.reset();
+    previewUploads_.reset();
     residency_.reset();
     objectMaskPass_.reset();
     reflectionProbePreviews_.reset();
@@ -571,6 +573,7 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
         .failedPresentationTargets = context.failedPresentationTargets,
     };
     auto build = Result<void>::Ok();
+    DUCT_TRY(AppendFrameUploads(context.frameGraph.GetBuilder()));
     indexedMaterialRecords_ = frame_graph::kInvalidResourceHandle;
     const auto usesMaterial = [](const auto* view) {
         return (std::holds_alternative<ViewLitShading>(view->settings.shading) &&
@@ -699,6 +702,12 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
         return endFrame;
     }
     activeFrameSerial_.reset();
+    if (!context.submitted) {
+        DUCT_TRY(CancelPreparedUploads());
+    }
+    if (context.submitted && !activeViews_.empty()) {
+        firstSceneActivation_ = false;
+    }
     auto& color = context.submitted ? frameDiagnostics_.submittedColorMaterials
                                     : frameDiagnostics_.canceledColorMaterials;
     color.serial = context.serial;

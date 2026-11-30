@@ -102,6 +102,10 @@ struct SceneRuntimeHarness {
     [[nodiscard]] auto BeginSceneFrame(duct::render::OutputSetDesc outputSet = MakeOutputSet())
         -> duct::Result<std::pair<duct::render::FrameToken, duct::render::FrameSnapshot>>;
 
+    [[nodiscard]] auto SubmitRecordedFrame(duct::render::FrameToken& token,
+                                           duct::rhi::FrameResourceContext frame)
+        -> duct::Result<duct::rhi::GpuProgressValue>;
+
     void Shutdown();
 };
 

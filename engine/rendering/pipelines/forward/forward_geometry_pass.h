@@ -82,6 +82,7 @@ struct DrawCommand {
     bool doubleSided = false;
     bool reflected = false;
     gpu_runtime::MaterialRowHandle indexedMaterial{};
+    std::array<rhi::TextureHandle, 5> materialImages{};
     bool alphaMasked = false;
     bool useMaterialBias = false;
 };

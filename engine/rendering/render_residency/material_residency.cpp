@@ -323,6 +323,7 @@ auto Manager::CreateIndexedMaterialRecord(const resource::MaterialResource& mate
         for (const auto& ref : material.TextureRefs()) {
             const auto i = static_cast<std::size_t>(ref.slot);
             const auto& texture = *textures[i];
+            entry.indexedImages[i] = texture.texture;
             const auto textureKey = IndexedTextureKey(texture.handle);
             auto slot = indexedTextures_.find(textureKey);
             if (slot == indexedTextures_.end()) {

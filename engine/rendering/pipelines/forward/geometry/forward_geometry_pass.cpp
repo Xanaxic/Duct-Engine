@@ -999,6 +999,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         const auto& material = asset.get();
         const bool alphaMasked = material.GetAlphaMode() == resource::MaterialAlphaMode::Mask;
         gpu_runtime::MaterialRowHandle row;
+        std::array<rhi::TextureHandle, 5> materialImages{};
         if ((lit && !caster) || (caster && alphaMasked)) {
             if (!fallbacks) {
                 DUCT_TRY_ASSIGN(auto resolved,
@@ -1009,6 +1010,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                             ResolveItemMaterial(assets, resources, residency, diagnostics, item,
                                                 material, *fallbacks, upload));
             row = resident->indexedRow;
+            materialImages = resident->indexedImages;
         }
 
         const bool depthNormal = lit && depthPrepassed &&
@@ -1062,6 +1064,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             .doubleSided = material.IsDoubleSided(),
             .reflected = IsReflectedTransform(item.worldFromLocal),
             .indexedMaterial = row,
+            .materialImages = materialImages,
             .alphaMasked = alphaMasked,
             .useMaterialBias = useMipBias && !caster,
         });
