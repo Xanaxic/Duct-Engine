@@ -8,6 +8,7 @@
 #include "vk_sync.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <limits>
 #include <ranges>
@@ -530,9 +531,12 @@ auto CopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
         return Result<BlockingCopyBatchCompletion>::Err(
             MakeVkError("vkEndCommandBuffer (ExecuteBlockingCopyBatch)", result));
     }
-    auto submit = SubmitAndWait(cmdBuf, "ExecuteBlockingCopyBatch");
+    std::uint64_t waitNanoseconds = 0;
+    auto submit = SubmitAndWait(cmdBuf, "ExecuteBlockingCopyBatch", &waitNanoseconds);
     if (submit.IsErr()) {
-        FreeTransientCommandBuffer(cmdBuf);
+        if (!IsDeviceLost()) {
+            FreeTransientCommandBuffer(cmdBuf);
+        }
         return Result<BlockingCopyBatchCompletion>::Err(std::move(submit).TakeError());
     }
     for (const auto& texture : textures) {
@@ -540,7 +544,8 @@ auto CopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
     }
     FreeTransientCommandBuffer(cmdBuf);
     return Result<BlockingCopyBatchCompletion>::Ok(
-        {.copyOperationCount = static_cast<std::uint64_t>(commands.size())});
+        {.copyOperationCount = static_cast<std::uint64_t>(commands.size()),
+         .blockingWaitNanoseconds = waitNanoseconds});
 }
 
 auto CopyService::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)
@@ -893,8 +898,8 @@ void CopyService::FreeTransientCommandBuffer(VkCommandBuffer& commandBuffer) noe
     }
 }
 
-auto CopyService::SubmitAndWait(VkCommandBuffer commandBuffer, const char* operation)
-    -> Result<void> {
+auto CopyService::SubmitAndWait(VkCommandBuffer commandBuffer, const char* operation,
+                                std::uint64_t* waitNanoseconds) -> Result<void> {
     VkCommandBufferSubmitInfo cmdBufInfo{};
     cmdBufInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
     cmdBufInfo.commandBuffer = commandBuffer;
@@ -918,10 +923,24 @@ auto CopyService::SubmitAndWait(VkCommandBuffer commandBuffer, const char* opera
         return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
+    using Clock = std::chrono::steady_clock;
+    const auto waitStart = waitNanoseconds != nullptr ? Clock::now() : Clock::time_point{};
     result = vkWaitForFences(device_, 1, &transientFence_, VK_TRUE, UINT64_MAX);
+    if (waitNanoseconds != nullptr) {
+        *waitNanoseconds = static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - waitStart).count());
+    }
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkWaitForFences", result);
         const auto label = CallLabel("vkWaitForFences", operation);
+        if (waitNanoseconds != nullptr && result != VK_ERROR_DEVICE_LOST &&
+            vkQueueWaitIdle(graphicsQueue_) != VK_SUCCESS) {
+            // The upload was submitted but neither wait could prove its ranges safe to reuse.
+            RecordVkFailure("Blocking copy completion is untrackable", VK_ERROR_DEVICE_LOST);
+            return Result<void>::Err(ErrorCode::DeviceLost,
+                                     "Vulkan could not prove blocking upload retirement",
+                                     ErrorSubsystem::Rendering);
+        }
         return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
     return Result<void>::Ok();

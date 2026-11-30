@@ -175,6 +175,7 @@ using BlockingCopyCommand = std::variant<BlockingBufferCopy, BlockingBufferToTex
 
 struct BlockingCopyBatchCompletion {
     std::uint64_t copyOperationCount = 0;
+    std::uint64_t blockingWaitNanoseconds = 0;
 };
 
 } // namespace duct::rhi

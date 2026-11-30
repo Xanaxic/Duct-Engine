@@ -67,8 +67,8 @@ class FrameExecutor {
     [[nodiscard]] auto ExecuteCurrentCommandList() -> Result<void>;
 
     [[nodiscard]] auto SignalFence(const char* operation) -> Result<std::uint64_t>;
-    [[nodiscard]] auto WaitForFenceValue(std::uint64_t value, const char* operation)
-        -> Result<void>;
+    [[nodiscard]] auto WaitForFenceValue(std::uint64_t value, const char* operation,
+                                         std::uint64_t* waitNanoseconds = nullptr) -> Result<void>;
     [[nodiscard]] auto WaitForFrameSlot(std::uint32_t frameSlot) -> Result<void>;
     [[nodiscard]] auto WaitForGpu() -> Result<void>;
     [[nodiscard]] auto WaitForFrameCompletion(FrameResourceContext context) -> Result<void>;
@@ -86,7 +86,8 @@ class FrameExecutor {
     [[nodiscard]] auto BeginInternalCopyCommandList(const char* operation)
         -> Result<InternalCopyCommandList>;
     [[nodiscard]] auto SubmitAndWaitInternalCopy(InternalCopyCommandList& command,
-                                                 const char* operation) -> Result<void>;
+                                                 const char* operation,
+                                                 std::uint64_t* waitNanoseconds) -> Result<void>;
 
   private:
     [[nodiscard]] auto RecreateClosedCommandList(ID3D12CommandAllocator& commandAllocator)

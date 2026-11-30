@@ -68,8 +68,15 @@ class LightingGpuCompletion : public ::testing::Test {
         ASSERT_TRUE(gpu->RetireTexture(captureSource, proof.Unwrap()).IsOk());
         gpu->CollectRetired();
         EXPECT_FALSE(gpu->CaptureLeakReport().HasLeaks());
+        const auto ledger = gpu->CaptureLedgerSnapshot();
+        EXPECT_EQ(ledger.readbackQueueInFlightBytes, 0U);
+        EXPECT_EQ(ledger.stagingRing.occupiedBytes, 0U);
+        const auto retained = device.CaptureResourceLeakReport();
+        EXPECT_TRUE(retained.backingResources.empty());
+        ASSERT_EQ(retained.committedResources.size(), 1U);
+        EXPECT_EQ(retained.committedResources.front().debugName, "gpu_runtime_staging_ring");
+        gpu.reset();
         EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
-        EXPECT_EQ(gpu->CaptureLedgerSnapshot().readbackQueueInFlightBytes, 0U);
         EXPECT_EQ(device.GetWaitIdleCount(), 0U);
         EXPECT_EQ(device.GetWaitForFrameCompletionCount(), expectedFrameWaits);
     }

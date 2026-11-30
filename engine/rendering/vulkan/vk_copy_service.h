@@ -70,8 +70,8 @@ class CopyService {
     [[nodiscard]] auto AllocateTransientCommandBuffer(const char* operation)
         -> Result<VkCommandBuffer>;
     void FreeTransientCommandBuffer(VkCommandBuffer& commandBuffer) noexcept;
-    [[nodiscard]] auto SubmitAndWait(VkCommandBuffer commandBuffer, const char* operation)
-        -> Result<void>;
+    [[nodiscard]] auto SubmitAndWait(VkCommandBuffer commandBuffer, const char* operation,
+                                     std::uint64_t* waitNanoseconds = nullptr) -> Result<void>;
     void RecordVkFailure(const char* operation, VkResult result) const;
     [[nodiscard]] auto IsDeviceLost() const noexcept -> bool;
     [[nodiscard]] auto DeviceLostMessage(const char* operation) const -> std::string;

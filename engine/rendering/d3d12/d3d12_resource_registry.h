@@ -26,6 +26,7 @@
 #undef GetMessage
 #endif
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -99,6 +100,7 @@ struct BufferRecord {
     BufferDesc desc{};
     BufferInfo info{};
     Microsoft::WRL::ComPtr<ID3D12Resource> resource{};
+    std::byte* hostWriteMapping = nullptr;
     GpuAllocation allocation{};
     BackingBlockHandle backingBlock{};
     ResourceState currentState = ResourceState::Undefined;

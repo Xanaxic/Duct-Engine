@@ -223,7 +223,9 @@ struct Device::Impl {
     [[nodiscard]] auto BeginInternalCopyCommandList(const char* operation)
         -> Result<InternalCopyCommandList>;
     [[nodiscard]] auto SubmitAndWaitInternalCopy(InternalCopyCommandList& command,
-                                                 const char* operation) -> Result<void>;
+                                                 const char* operation,
+                                                 std::uint64_t* waitNanoseconds = nullptr)
+        -> Result<void>;
     [[nodiscard]] auto RefreshCompletedGpuProgress() noexcept -> GpuProgressValue;
     [[nodiscard]] auto MakeDxrBuildInputs(const AccelerationStructureBuildInputs& inputs,
                                           bool sizesOnly = false) const -> Result<DxrBuildInputs>;

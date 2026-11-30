@@ -404,6 +404,8 @@ struct BufferDesc {
     BufferUsage usage = BufferUsage::None;
     MemoryUsage memoryUsage = MemoryUsage::GpuOnly;
     const char* debugName = nullptr;
+    // Keep committed upload memory mapped behind Device::WriteBuffer.
+    bool persistentHostWrite = false;
 };
 
 struct PlacedBufferDesc {
@@ -643,6 +645,12 @@ struct TextureCopyRegion {
         desc.memoryUsage != MemoryUsage::GpuToCpu) {
         return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: unknown memory usage",
                                  duct::ErrorSubsystem::Rendering);
+    }
+    if (desc.persistentHostWrite && (desc.memoryUsage != MemoryUsage::CpuToGpu ||
+                                     !HasAnyFlag(desc.usage, BufferUsage::TransferSrc))) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BufferDesc: persistent host writes require CpuToGpu TransferSrc",
+                                 ErrorSubsystem::Rendering);
     }
     constexpr auto asUsage =
         BufferUsage::AccelerationStructureBuildInput | BufferUsage::AccelerationStructureScratch;
@@ -1136,6 +1144,12 @@ ValidatePlacedCommon(BackingBlockHandle backingBlock, std::uint64_t offset,
 
 [[nodiscard]] inline auto Validate(const PlacedBufferDesc& desc,
                                    const BackingBlockDesc& backingDesc) -> Result<void> {
+    if (desc.buffer.persistentHostWrite) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "PlacedBufferDesc: persistent host writes require a committed buffer",
+            ErrorSubsystem::Rendering);
+    }
     auto common =
         ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.requiredAllocationSize,
                              desc.requiredAllocationAlignment, desc.memoryTypeBits,

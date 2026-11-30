@@ -31,6 +31,12 @@ auto Runtime::CaptureLedgerSnapshot() const -> LedgerSnapshot {
     }
     snapshot.stagingRingCapacityBytes = state_->stagingRingCapacityBytes;
     snapshot.stagingRingInFlightBytes = StagingRingInFlightBytes(*state_);
+    snapshot.stagingRing = state_->stagingDiagnostics;
+    for (const auto& range : state_->stagingRingRecords) {
+        (range.submitted ? snapshot.stagingRing.submittedBytes
+                         : snapshot.stagingRing.reservedBytes) += range.size;
+    }
+    snapshot.stagingRing.occupiedBytes = snapshot.stagingRingInFlightBytes;
     snapshot.stagingRingRecordCount = static_cast<std::uint32_t>(state_->stagingRingRecords.size());
     snapshot.stagingRingRecordCapacity =
         static_cast<std::uint32_t>(state_->stagingRingRecords.capacity());

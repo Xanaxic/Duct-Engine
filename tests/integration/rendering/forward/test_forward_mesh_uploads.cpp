@@ -267,7 +267,13 @@ TEST_F(ForwardChunkedUploads, OneMiBStagingReadsBackLargeBufferAndTextureByteFor
                 << row;
     }
     EXPECT_EQ(peak_, cap);
-    EXPECT_EQ(allocations_, 3U);
+    EXPECT_EQ(allocations_, 1U);
+    const auto ring = gpu.CaptureLedgerSnapshot().stagingRing;
+    EXPECT_EQ(ring.creationCount, 1U);
+    EXPECT_EQ(ring.physicalBytes, cap);
+    EXPECT_LE(ring.peakOccupiedBytes, cap);
+    EXPECT_GE(ring.wrapCount, 2U);
+    EXPECT_EQ(ring.occupiedBytes, 0U);
     ASSERT_TRUE(
         gpu_runtime::RetireAfterCompletedWork(gpu, readback.Unwrap(), "chunk readback").IsOk());
     ASSERT_TRUE(gpu_runtime::RetireAfterCompletedWork(gpu, buffer.Unwrap(), "chunk buffer").IsOk());
@@ -355,7 +361,6 @@ TEST_F(ForwardChunkedUploads, PublishedSponzaAndBistroRenderWithDefaultStagingBu
             DUCT_TRY_ASSIGN(camera.projectionMatrix,
                             float4x4::TryPerspective(1.0F, 1.F, .01F, scale * 5.F));
             camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
-            peak_ = allocations_ = 0;
             const auto before = gpu.CaptureUploadSubmissionDiagnostics();
             const auto validationBefore = ctx.device->GetValidationDiagnostics()->CaptureReport();
             render_runtime::FrameDiagnostics stats;

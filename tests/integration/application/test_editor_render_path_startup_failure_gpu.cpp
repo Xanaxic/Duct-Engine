@@ -104,7 +104,7 @@ struct EditorRenderPathStartupFailureScenario final {
     bool writeCorruptDefaultScene = false;
     bool enableVsync = false;
     duct::rhi::Backend backend = duct::rhi::Backend::Vulkan;
-    std::function<duct::Result<void>(const duct::rhi::BufferDesc&)> uploadStagingAllocationProbe{};
+    std::function<duct::Result<void>(std::string_view)> uploadStagingReservationProbe{};
 };
 
 [[nodiscard]] auto CreateEditorRenderPathFactory(
@@ -121,7 +121,7 @@ struct EditorRenderPathStartupFailureScenario final {
                 "RHI device",
                 duct::ErrorSubsystem::Application);
         }
-        if (scenario.uploadStagingAllocationProbe) {
+        if (scenario.uploadStagingReservationProbe) {
             // Application has created the runtime but no render-path allocations yet. Configure
             // the approved test probe before handing that same runtime object to the real Editor.
             auto runtime = duct::gpu_runtime::Runtime::Create(
@@ -129,7 +129,7 @@ struct EditorRenderPathStartupFailureScenario final {
                  .debugName = "application_gpu_runtime",
                  .budgetProvider =
                      [device = context.engine.rhiDevice] { return device->CaptureMemoryBudget(); },
-                 .uploadStagingAllocationProbe = scenario.uploadStagingAllocationProbe});
+                 .uploadStagingReservationProbe = scenario.uploadStagingReservationProbe});
             if (runtime.IsErr())
                 return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
                     std::move(runtime).TakeError());
@@ -902,23 +902,23 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
     userConfig.Set(testDirectory.Path().string());
     duct::editor::SettingsSession settings;
     bool observeRefinement = false;
-    std::size_t refinementAllocations = 0;
+    std::size_t refinementReservations = 0;
     std::size_t injectedFailures = 0;
     EditorRenderPathStartupFailureObservation observation;
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
     auto created = CreateEditorRenderPathStartupFailureApplication(
         settings,
         {.backend = backend,
-         .uploadStagingAllocationProbe =
-             [&](const duct::rhi::BufferDesc& desc) {
-                 if (observeRefinement &&
-                     std::string_view{desc.debugName} == "render_residency_frame_uploads") {
-                     ++refinementAllocations;
+         .uploadStagingReservationProbe =
+             [&](std::string_view target) {
+                 if (observeRefinement && target == "render_residency_frame_uploads") {
+                     ++refinementReservations;
                      if (injectedFailures == 0) {
                          ++injectedFailures;
-                         return duct::Result<void>::Err(duct::ErrorCode::OutOfMemory,
-                                                        "Preview upload staging allocation refused",
-                                                        duct::ErrorSubsystem::Rendering);
+                         return duct::Result<void>::Err(
+                             duct::ErrorCode::OutOfMemory,
+                             "Preview upload staging reservation refused",
+                             duct::ErrorSubsystem::Rendering);
                      }
                  }
                  return duct::Result<void>::Ok();
@@ -991,7 +991,7 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
     EXPECT_TRUE(std::ranges::any_of(logs.entries, [logStart](const auto& entry) {
         return entry.sequence >= logStart &&
                entry.entry.message.find("Lighting bake request") != std::string::npos &&
-               entry.entry.message.find("Preview upload staging allocation refused") !=
+               entry.entry.message.find("Preview upload staging reservation refused") !=
                    std::string::npos;
     }));
     // No retry is requested. The resident complete preview must remain the real Forward input.
@@ -1008,7 +1008,7 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
         mismatchedBytes += afterFailure.pixels[i] != complete.pixels[i];
     EXPECT_EQ(mismatchedBytes, 0U) << "Forward must keep consuming the last complete preview";
     EXPECT_EQ(ReflectionPreviewTextures(device), completeTextures);
-    EXPECT_EQ(refinementAllocations, 1U) << "Failure must not restart refinement automatically";
+    EXPECT_EQ(refinementReservations, 1U) << "Failure must not restart refinement automatically";
     const auto probe =
         observation.world->GetComponent<duct::scene::ReflectionProbe>(entity.Unwrap());
     ASSERT_TRUE(probe.IsOk());

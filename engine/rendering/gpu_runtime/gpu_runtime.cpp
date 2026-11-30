@@ -4,10 +4,17 @@
 
 namespace duct::gpu_runtime {
 
+Runtime::State::~State() {
+    if (stagingBuffer.IsValid() && !device->IsDeviceLost()) {
+        device->DestroyBuffer(stagingBuffer);
+    }
+}
+
 Runtime::Runtime(const CreateDesc& desc) : state_(std::make_shared<State>()) {
     static std::atomic<std::uint64_t> nextDeviceEpoch{1};
     state_->deviceEpoch = nextDeviceEpoch.fetch_add(1, std::memory_order_relaxed);
     state_->device = desc.device;
+    state_->ownerThread = std::this_thread::get_id();
     state_->debugName = desc.debugName;
     state_->descriptorCapacities = desc.descriptorPools;
     state_->bindlessCapacities = desc.bindlessTables;
@@ -17,6 +24,7 @@ Runtime::Runtime(const CreateDesc& desc) : state_(std::make_shared<State>()) {
     state_->pressureLevel = desc.deterministicPressureLevel;
     state_->budgetProvider = desc.budgetProvider;
     state_->uploadStagingAllocationProbe = desc.uploadStagingAllocationProbe;
+    state_->uploadStagingReservationProbe = desc.uploadStagingReservationProbe;
 }
 
 auto Runtime::Create(const CreateDesc& desc) -> Result<Runtime> {

@@ -467,6 +467,29 @@ struct BindlessTableCapacities {
     std::uint32_t samplers = 1024;
 };
 
+struct StagingRingBackpressure {
+    std::uint64_t capacityBytes = 0;
+    std::uint64_t requestedBytes = 0;
+    std::uint64_t largestContiguousBytes = 0;
+    std::uint64_t reservedBytes = 0;
+    std::uint64_t submittedBytes = 0;
+    rhi::GpuProgressValue retryAfterProgress{};
+    std::string target{};
+};
+
+struct StagingRingDiagnostics {
+    std::uint64_t physicalBytes = 0;
+    std::uint64_t creationCount = 0;
+    std::uint64_t reservedBytes = 0;
+    std::uint64_t submittedBytes = 0;
+    std::uint64_t occupiedBytes = 0;
+    std::uint64_t peakOccupiedBytes = 0;
+    std::uint64_t wrapCount = 0;
+    std::uint64_t ringFullCount = 0;
+    std::uint64_t rollbackReleasedBytes = 0;
+    std::optional<StagingRingBackpressure> lastBackpressure;
+};
+
 struct LedgerSnapshot {
     std::uint32_t runtimeAllocationCount = 0;
     std::uint32_t runtimeAllocationLiveCount = 0;
@@ -500,6 +523,7 @@ struct LedgerSnapshot {
     std::uint32_t stagingRingRecordCount = 0;
     std::uint32_t stagingRingRecordCapacity = 0;
     std::uint64_t stagingRingInFlightBytes = 0;
+    StagingRingDiagnostics stagingRing{};
     std::uint64_t readbackQueueInFlightBytes = 0;
     MemoryPressureLevel pressureLevel = MemoryPressureLevel::Normal;
 };
@@ -511,6 +535,7 @@ struct UploadSubmissionDiagnostics {
     std::uint64_t stagingCopyBytes = 0;
     std::uint64_t blockingSubmissionCount = 0;
     std::uint64_t blockingSubmissionNanoseconds = 0;
+    std::uint64_t blockingWaitNanoseconds = 0;
     std::uint64_t maxCopyOperationsPerSubmission = 0;
 };
 
@@ -568,6 +593,8 @@ struct CreateDesc {
     // Optional fault probe for integration tests, called on the upload owner before staging
     // allocation. An Err follows the real allocation-failure cleanup; production leaves it empty.
     std::function<Result<void>(const rhi::BufferDesc&)> uploadStagingAllocationProbe{};
+    // Fault probe at the actual reservation/write boundary, including reuse of a warmed ring.
+    std::function<Result<void>(std::string_view)> uploadStagingReservationProbe{};
 };
 
 class Runtime {

@@ -150,8 +150,15 @@ auto Buffer::Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& 
                      static_cast<unsigned long long>(desc.size), allocation.IsMappable() ? 1 : 0,
                      desc.debugName ? desc.debugName : "(unnamed)");
 
-    return Result<Buffer>::Ok(Buffer(device, &allocator, buffer, std::move(allocation),
-                                     static_cast<VkDeviceSize>(desc.size)));
+    Buffer result(device, &allocator, buffer, std::move(allocation),
+                  static_cast<VkDeviceSize>(desc.size));
+    if (desc.persistentHostWrite) {
+        auto mapped = result.Map();
+        if (mapped.IsErr()) {
+            return Result<Buffer>::Err(std::move(mapped).TakeError());
+        }
+    }
+    return Result<Buffer>::Ok(std::move(result));
 }
 
 auto Buffer::CreatePlaced(GpuAllocator& allocator, VkDevice device,

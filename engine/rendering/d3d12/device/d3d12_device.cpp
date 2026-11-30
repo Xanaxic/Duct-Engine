@@ -231,8 +231,11 @@ void Device::Impl::CompleteSubmittedFrame() noexcept {
 }
 
 [[nodiscard]] auto Device::Impl::SubmitAndWaitInternalCopy(InternalCopyCommandList& command,
-                                                           const char* operation) -> Result<void> {
-    auto submitResult = frameExecutor_.SubmitAndWaitInternalCopy(command, operation);
+                                                           const char* operation,
+                                                           std::uint64_t* waitNanoseconds)
+    -> Result<void> {
+    auto submitResult =
+        frameExecutor_.SubmitAndWaitInternalCopy(command, operation, waitNanoseconds);
     if (submitResult.IsOk()) {
         ReleaseRetired();
     }

@@ -1354,6 +1354,54 @@ TEST(GpuRuntimeContracts, CompletedStagingUploadCyclesReclaimRingRecords) {
     EXPECT_LE(snapshot.stagingRingRecordCapacity, kConcurrentUploads);
 }
 
+TEST(GpuRuntimeContracts, StagingRingWrapsIntoCanceledGapWithoutReclaimingInFlightRanges) {
+    MockDevice device;
+    auto runtime = Runtime::Create(CreateDesc{.device = &device,
+                                              .stagingRingCapacityBytes = 64,
+                                              .stagingRingAlignment = 16})
+                       .Unwrap();
+    const auto stage = [&](std::uint64_t size) {
+        return runtime.StageUpload(UploadPath::StagingCopy, size, "wrap fixture");
+    };
+    auto first = stage(16);
+    auto second = stage(16);
+    auto canceled = stage(16);
+    auto last = stage(16);
+    ASSERT_TRUE(first.IsOk());
+    ASSERT_TRUE(second.IsOk());
+    ASSERT_TRUE(canceled.IsOk());
+    ASSERT_TRUE(last.IsOk());
+    EXPECT_EQ(runtime.GetUploadInfo(last.Unwrap()).Unwrap().stagingOffset, 48U);
+    auto full = stage(16);
+    ASSERT_TRUE(full.IsErr());
+    const auto initial = runtime.CaptureLedgerSnapshot().stagingRing;
+    ASSERT_TRUE(initial.lastBackpressure);
+    EXPECT_FALSE(initial.lastBackpressure->retryAfterProgress.IsValid());
+    EXPECT_EQ(initial.lastBackpressure->largestContiguousBytes, 0U);
+    EXPECT_EQ(initial.creationCount, 0U);
+    ASSERT_TRUE(runtime
+                    .AdvanceUploadSubmittedByRenderOwner(
+                        first.Unwrap(), {.progress = GpuProgressValue{10}, .frameSerial = 1})
+                    .IsOk());
+    ASSERT_TRUE(runtime
+                    .AdvanceUploadSubmittedByRenderOwner(
+                        second.Unwrap(), {.progress = GpuProgressValue{11}, .frameSerial = 2})
+                    .IsOk());
+    ASSERT_TRUE(runtime.FailUpload(canceled.Unwrap()).IsOk());
+    auto wrapped = stage(16);
+    ASSERT_TRUE(wrapped.IsOk());
+    EXPECT_EQ(runtime.GetUploadInfo(wrapped.Unwrap()).Unwrap().stagingOffset, 32U);
+    const auto afterWrap = runtime.CaptureLedgerSnapshot().stagingRing;
+    EXPECT_EQ(afterWrap.wrapCount, 1U);
+    EXPECT_EQ(afterWrap.rollbackReleasedBytes, 16U);
+    EXPECT_EQ(afterWrap.submittedBytes, 32U);
+    EXPECT_EQ(afterWrap.reservedBytes, 32U);
+    device.MarkCompletedGpuProgressForTest(GpuProgressValue{10});
+    runtime.CollectRetired();
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRing.submittedBytes, 16U);
+    EXPECT_EQ(runtime.GetUploadState(second.Unwrap()).Unwrap(), TicketState::WaitingForGpu);
+}
+
 TEST(GpuRuntimeContracts, StagingRangeReservationFollowsResidentProofBeforeReuse) {
     MockDevice device;
     auto runtimeResult = Runtime::Create(CreateDesc{

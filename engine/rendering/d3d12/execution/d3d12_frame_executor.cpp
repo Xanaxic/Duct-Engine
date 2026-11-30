@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -297,7 +298,8 @@ auto FrameExecutor::SignalFence(const char* operation) -> Result<std::uint64_t> 
     return Result<std::uint64_t>::Ok(value);
 }
 
-auto FrameExecutor::WaitForFenceValue(std::uint64_t value, const char* operation) -> Result<void> {
+auto FrameExecutor::WaitForFenceValue(std::uint64_t value, const char* operation,
+                                      std::uint64_t* waitNanoseconds) -> Result<void> {
     if (value == 0) {
         return Result<void>::Ok();
     }
@@ -330,8 +332,16 @@ auto FrameExecutor::WaitForFenceValue(std::uint64_t value, const char* operation
     }
 
     for (;;) {
+        using Clock = std::chrono::steady_clock;
+        const auto waitStart = waitNanoseconds != nullptr ? Clock::now() : Clock::time_point{};
         const DWORD waitResult =
             WaitForSingleObject(fenceEvent_, kFenceDeviceHealthPollMilliseconds);
+        const DWORD nativeError = waitResult == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
+        if (waitNanoseconds != nullptr) {
+            *waitNanoseconds += static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - waitStart)
+                    .count());
+        }
         if (waitResult == WAIT_OBJECT_0) {
             break;
         }
@@ -347,7 +357,6 @@ auto FrameExecutor::WaitForFenceValue(std::uint64_t value, const char* operation
             continue;
         }
 
-        const DWORD nativeError = GetLastError();
         return Result<void>::Err(MakeWin32Error("WaitForSingleObject(D3D12 fence)", nativeError));
     }
 
@@ -578,7 +587,8 @@ auto FrameExecutor::BeginInternalCopyCommandList(const char* operation)
 }
 
 auto FrameExecutor::SubmitAndWaitInternalCopy(InternalCopyCommandList& command,
-                                              const char* operation) -> Result<void> {
+                                              const char* operation, std::uint64_t* waitNanoseconds)
+    -> Result<void> {
     auto init = RequireInitialized("D3D12 SubmitAndWaitInternalCopy");
     if (init.IsErr()) {
         return init;
@@ -605,8 +615,13 @@ auto FrameExecutor::SubmitAndWaitInternalCopy(InternalCopyCommandList& command,
     std::string waitOperation = "ID3D12Fence::SetEventOnCompletion(";
     waitOperation += operation != nullptr ? operation : "copy";
     waitOperation += ")";
-    auto waitResult = WaitForFenceValue(submittedFence, waitOperation.c_str());
+    auto waitResult = WaitForFenceValue(submittedFence, waitOperation.c_str(), waitNanoseconds);
     if (waitResult.IsErr()) {
+        if (waitNanoseconds != nullptr && !deviceLostTracker_->IsDeviceLost()) {
+            return Result<void>::Err(MakeUntrackableSubmissionError(
+                *deviceLostTracker_, "D3D12 could not prove blocking upload retirement",
+                std::move(waitResult).TakeError(), [this]() { return WaitForGpu(); }));
+        }
         return waitResult;
     }
     completedGpuProgress_ = GpuProgressValue{submittedFence};

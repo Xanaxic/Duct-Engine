@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <numeric>
 #include <string>
@@ -36,11 +37,20 @@ namespace {
             .byteSize = request.data.size()};
 }
 
-// Align an offset without overflowing at the capacity boundary.
-[[nodiscard]] auto AlignWithin(std::uint64_t offset, std::uint64_t alignment,
-                               std::uint64_t capacity) noexcept -> std::uint64_t {
-    const auto padding = (alignment - offset % alignment) % alignment;
-    return padding <= capacity - offset ? offset + padding : capacity;
+[[nodiscard]] auto CombinedAlignment(std::initializer_list<std::uint64_t> factors)
+    -> Result<std::uint64_t> {
+    std::uint64_t alignment = 1;
+    for (auto factor : factors) {
+        factor = (std::max)(factor, std::uint64_t{1});
+        const auto multiplier = factor / std::gcd(alignment, factor);
+        if (alignment > (std::numeric_limits<std::uint64_t>::max)() / multiplier) {
+            return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
+                                              "GPU upload alignment overflows",
+                                              ErrorSubsystem::Rendering);
+        }
+        alignment *= multiplier;
+    }
+    return Result<std::uint64_t>::Ok(alignment);
 }
 
 } // namespace
@@ -57,58 +67,104 @@ struct Runtime::StagingUpload {
         source = ownedBytes;
     }
 
-    [[nodiscard]] auto Alignment(std::uint64_t deviceAlignment) const noexcept -> std::uint64_t {
-        const auto blockBytes =
-            target.kind == UploadResourceKind::Texture
-                ? rhi::FormatBlockLayout(target.textureDesc.format).bytesPerBlock
-                : 4U;
-        return std::lcm(deviceAlignment, static_cast<std::uint64_t>(blockBytes));
+    [[nodiscard]] auto Alignment(const State& state) const -> Result<std::uint64_t> {
+        if (target.kind == UploadResourceKind::Buffer) {
+            return Result<std::uint64_t>::Ok(
+                (std::max)(state.stagingRingAlignment, std::uint64_t{4}));
+        }
+        const auto& limits = state.device->GetFeatureProfile().limits;
+        return CombinedAlignment({state.stagingRingAlignment, 4,
+                                  rhi::FormatBlockLayout(target.textureDesc.format).bytesPerBlock,
+                                  limits.textureUploadOffsetAlignment,
+                                  limits.bufferCopyOffsetAlignment});
     }
 };
 
 struct Runtime::StagingChunk {
-    rhi::Device& device;
-    rhi::BufferHandle buffer;
-    const std::uint64_t capacity;
+    State& state;
     const char* operation;
-    std::uint64_t cursor = 0;
+    const char* target;
+    const std::uint64_t reservation;
     std::vector<rhi::BlockingCopyCommand> commands{};
     UploadSubmissionDiagnostics diagnostics{};
+
+    ~StagingChunk() { ReleaseRanges(true); }
 
     auto Flush() -> Result<void> {
         if (commands.empty())
             return Result<void>::Ok();
         const auto start = std::chrono::steady_clock::now();
-        auto copied = device.ExecuteBlockingCopyBatch(commands);
+        auto copied = state.device->ExecuteBlockingCopyBatch(commands);
         if (copied.IsErr())
             return duct::PropagateError(
                 std::move(copied).TakeError(),
                 std::string(operation) + ": copy failed at chunk " +
                     std::to_string(diagnostics.blockingSubmissionCount + 1));
         const auto elapsed = std::chrono::steady_clock::now() - start;
-        const auto count = copied.Unwrap().copyOperationCount;
+        const auto& completion = copied.Unwrap();
+        const auto count = completion.copyOperationCount;
         diagnostics.stagingCopyOperationCount += count;
         diagnostics.stagingCopyBytes += pendingBytes;
         ++diagnostics.blockingSubmissionCount;
         diagnostics.blockingSubmissionNanoseconds += static_cast<std::uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
+        diagnostics.blockingWaitNanoseconds += completion.blockingWaitNanoseconds;
         diagnostics.maxCopyOperationsPerSubmission =
             (std::max)(diagnostics.maxCopyOperationsPerSubmission, count);
         commands.clear();
-        pendingBytes = cursor = 0;
+        ReleaseRanges(false);
+        pendingBytes = 0;
         return Result<void>::Ok();
     }
 
-    auto Place(std::uint64_t alignment, std::uint64_t minimum) -> Result<std::uint64_t> {
-        const auto offset = AlignWithin(cursor, alignment, capacity);
-        if (capacity - offset >= minimum)
-            return Result<std::uint64_t>::Ok(offset);
-        DUCT_TRY(Flush());
-        return Result<std::uint64_t>::Ok(0);
+    auto Place(std::uint64_t alignment, std::uint64_t minimum, std::uint64_t desired,
+               const auto& selectSize) -> Result<StagingSpan> {
+        const auto find = [&] {
+            std::lock_guard lock(state.mutex);
+            std::uint64_t largest = 0;
+            const auto required =
+                state.stagingRingRecords.empty() && desired <= state.stagingRingCapacityBytes
+                    ? desired
+                    : minimum;
+            auto span = FindStagingSpanLocked(state, alignment, required, largest);
+            if (span.size != 0) {
+                span.size = selectSize(span.size);
+                ReserveStagingSpanLocked(state,
+                                         State::StagingRingRecord{.offset = span.offset,
+                                                                  .size = span.size,
+                                                                  .reservation = reservation},
+                                         span.wrapped);
+            }
+            return span;
+        };
+        auto range = find();
+        if (range.size == 0 && !commands.empty()) {
+            DUCT_TRY(Flush());
+            range = find();
+        }
+        if (range.size != 0) {
+            if (state.uploadStagingReservationProbe) {
+                auto probe = state.uploadStagingReservationProbe(target);
+                if (probe.IsErr()) {
+                    return Result<StagingSpan>::Err(std::move(probe).TakeError().WithContext(
+                        std::string(operation) + ": staging reservation refused"));
+                }
+            }
+            return Result<StagingSpan>::Ok(range);
+        }
+        std::lock_guard lock(state.mutex);
+        std::uint64_t largest = 0;
+        (void)FindStagingSpanLocked(state, alignment, minimum, largest);
+        RecordStagingBackpressureLocked(state, minimum, largest, target);
+        return Result<StagingSpan>::Err(
+            ErrorCode::OutOfMemory,
+            StagingRingFullMessage(state.stagingRingCapacityBytes, StagingRingInFlightBytes(state),
+                                   minimum, EarliestActiveStagingProgress(state)),
+            ErrorSubsystem::Rendering);
     }
 
     auto Write(std::uint64_t offset, std::span<const std::byte> bytes) -> Result<void> {
-        auto written = device.WriteBuffer(buffer, offset, bytes);
+        auto written = state.device->WriteBuffer(state.stagingBuffer, offset, bytes);
         if (written.IsErr())
             return duct::PropagateError(std::move(written).TakeError(),
                                         std::string(operation) + ": staging write failed");
@@ -119,18 +175,20 @@ struct Runtime::StagingChunk {
         auto remaining = upload.source;
         auto destination = upload.target.byteOffset;
         while (!remaining.empty()) {
-            DUCT_TRY_ASSIGN(const auto offset, Place(alignment, 4));
-            const auto size = (std::min)(static_cast<std::uint64_t>(remaining.size()),
-                                         (capacity - offset) / 4 * 4);
-            DUCT_TRY(Write(offset, remaining.first(static_cast<std::size_t>(size))));
-            commands.emplace_back(rhi::BlockingBufferCopy{.src = buffer,
+            DUCT_TRY_ASSIGN(const auto span,
+                            Place(alignment, 4, remaining.size(), [&](std::uint64_t available) {
+                                return (std::min)(std::uint64_t{remaining.size()},
+                                                  available / 4 * 4);
+                            }));
+            const auto size = span.size;
+            DUCT_TRY(Write(span.offset, remaining.first(static_cast<std::size_t>(size))));
+            commands.emplace_back(rhi::BlockingBufferCopy{.src = state.stagingBuffer,
                                                           .dst = upload.target.buffer,
-                                                          .srcOffset = offset,
+                                                          .srcOffset = span.offset,
                                                           .dstOffset = destination,
                                                           .size = size});
             destination += size;
             remaining = remaining.subspan(static_cast<std::size_t>(size));
-            cursor = offset + size;
             pendingBytes += size;
         }
         return Result<void>::Ok();
@@ -175,32 +233,38 @@ struct Runtime::StagingChunk {
         std::uint64_t row = 0;
         std::uint32_t slice = 0;
         while (slice < upload.region.depth) {
-            DUCT_TRY_ASSIGN(const auto offset, Place(alignment, layout.copyRowPitch));
-            const auto available = capacity - offset;
+            const auto desired =
+                layout.copySlicePitch * (upload.region.depth - slice) - row * layout.copyRowPitch;
             // Keep consecutive complete slices together. If even one slice cannot fit,
             // stream its block rows, including a partial block only at the original mip edge.
-            const auto depth = row == 0 && available >= layout.copySlicePitch
-                                   ? static_cast<std::uint32_t>(
-                                         (std::min)(std::uint64_t{upload.region.depth - slice},
-                                                    available / layout.copySlicePitch))
-                                   : 1U;
-            const auto bandRows =
-                depth > 1 ? rows : (std::min)(rows - row, available / layout.copyRowPitch);
+            std::uint32_t depth = 0;
+            std::uint64_t bandRows = 0;
+            DUCT_TRY_ASSIGN(
+                const auto span,
+                Place(alignment, layout.copyRowPitch, desired, [&](std::uint64_t available) {
+                    depth = row == 0 && available >= layout.copySlicePitch
+                                ? static_cast<std::uint32_t>(
+                                      (std::min)(std::uint64_t{upload.region.depth - slice},
+                                                 available / layout.copySlicePitch))
+                                : 1U;
+                    bandRows =
+                        depth > 1 ? rows : (std::min)(rows - row, available / layout.copyRowPitch);
+                    return bandRows * layout.copyRowPitch * depth;
+                }));
             const auto y = row * block.blockHeight;
             auto region = upload.region;
-            region.bufferOffset = offset;
+            region.bufferOffset = span.offset;
             region.offsetY += static_cast<std::uint32_t>(y);
             region.offsetZ += slice;
             region.height = static_cast<std::uint32_t>(
                 (std::min)(std::uint64_t{upload.region.height} - y, bandRows * block.blockHeight));
             region.depth = depth;
-            const auto size = bandRows * layout.copyRowPitch * depth;
-            DUCT_TRY(WriteTexture(upload, offset, slice * layout.slicePitch + row * layout.rowPitch,
-                                  bandRows, depth, rowBytes));
+            DUCT_TRY(WriteTexture(upload, span.offset,
+                                  slice * layout.slicePitch + row * layout.rowPitch, bandRows,
+                                  depth, rowBytes));
             commands.emplace_back(rhi::BlockingBufferToTextureCopy{
-                .src = buffer, .dst = upload.target.texture, .region = region});
-            cursor = offset + size;
-            pendingBytes += size;
+                .src = state.stagingBuffer, .dst = upload.target.texture, .region = region});
+            pendingBytes += span.size;
             row += bandRows;
             if (row == rows) {
                 row = 0;
@@ -211,12 +275,26 @@ struct Runtime::StagingChunk {
     }
 
   private:
+    void ReleaseRanges(bool rollback) noexcept {
+        // A lost device may still own the submitted memory. Device teardown releases it.
+        if (state.device->IsDeviceLost())
+            return;
+        std::lock_guard lock(state.mutex);
+        std::erase_if(state.stagingRingRecords, [&](const auto& record) {
+            if (record.reservation != reservation)
+                return false;
+            if (rollback)
+                state.stagingDiagnostics.rollbackReleasedBytes += record.size;
+            return true;
+        });
+    }
+
     std::uint64_t pendingBytes = 0;
 
   public:
-    StagingChunk(rhi::Device& deviceIn, rhi::BufferHandle bufferIn, std::uint64_t capacityIn,
-                 const char* operationIn)
-        : device(deviceIn), buffer(bufferIn), capacity(capacityIn), operation(operationIn) {}
+    StagingChunk(State& stateIn, const char* operationIn, const char* targetIn)
+        : state(stateIn), operation(operationIn), target(targetIn),
+          reservation(state.nextStagingReservation++) {}
 };
 
 struct UploadBatch::Impl {
@@ -445,11 +523,12 @@ auto Runtime::SubmitStagingUploads(std::span<const StagingUpload> uploads,
         return Result<UploadBatchCompletion>::Err(WithFailedStagedUploads(
             std::move(error).WithContext(std::move(context)), FailStagedUploads(tickets)));
     };
+    if (std::this_thread::get_id() != state_->ownerThread)
+        return fail(Error{ErrorCode::InvalidState, "Blocking upload requires the render owner",
+                          ErrorSubsystem::Rendering},
+                    operation);
+
     const auto limit = state_->stagingRingCapacityBytes;
-    const auto alignment =
-        (std::max)(std::uint64_t{4},
-                   state_->device->GetFeatureProfile().limits.bufferCopyOffsetAlignment);
-    std::uint64_t capacity = 0;
     std::uint64_t bytes = 0;
     for (const auto& upload : uploads) {
         const auto size = upload.target.byteSize;
@@ -462,30 +541,35 @@ auto Runtime::SubmitStagingUploads(std::span<const StagingUpload> uploads,
             upload.target.kind == UploadResourceKind::Buffer ? 4U : upload.layout.copyRowPitch;
         if (minimum > limit)
             return fail(Error{ErrorCode::OutOfMemory,
-                              "Upload staging capacity cannot hold one aligned copy unit",
+                              "Upload staging cannot hold one copy unit: required=" +
+                                  std::to_string(minimum) + " capacity=" + std::to_string(limit),
                               ErrorSubsystem::Rendering},
                         operation);
-        const auto offset = AlignWithin(capacity, upload.Alignment(alignment), limit);
-        capacity = offset + (std::min)(size, limit - offset);
     }
-    const rhi::BufferDesc desc{.size = capacity,
-                               .usage = rhi::BufferUsage::TransferSrc,
-                               .memoryUsage = rhi::MemoryUsage::CpuToGpu,
-                               .debugName = stagingName};
-    auto allocated = [&]() -> Result<rhi::BufferHandle> {
-        if (state_->uploadStagingAllocationProbe)
-            DUCT_TRY(state_->uploadStagingAllocationProbe(desc));
-        return state_->device->CreateBuffer(desc);
-    }();
-    if (allocated.IsErr())
-        return fail(std::move(allocated).TakeError(),
-                    std::string(operation) + ": staging creation failed");
+    if (!state_->stagingBuffer.IsValid()) {
+        const rhi::BufferDesc desc{.size = limit,
+                                   .usage = rhi::BufferUsage::TransferSrc,
+                                   .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                                   .debugName = "gpu_runtime_staging_ring",
+                                   .persistentHostWrite = true};
+        auto allocated = [&]() -> Result<rhi::BufferHandle> {
+            if (state_->uploadStagingAllocationProbe)
+                DUCT_TRY(state_->uploadStagingAllocationProbe(desc));
+            return state_->device->CreateBuffer(desc);
+        }();
+        if (allocated.IsErr())
+            return fail(std::move(allocated).TakeError(),
+                        std::string(operation) + ": staging creation failed");
 
-    const auto staging = allocated.Unwrap();
-    StagingChunk chunk{*state_->device, staging, capacity, operation};
+        std::lock_guard lock(state_->mutex);
+        state_->stagingBuffer = allocated.Unwrap();
+        state_->stagingDiagnostics.physicalBytes = limit;
+        ++state_->stagingDiagnostics.creationCount;
+    }
+    StagingChunk chunk{*state_, operation, stagingName};
     auto submitted = [&]() -> Result<void> {
         for (const auto& upload : uploads) {
-            const auto aligned = upload.Alignment(alignment);
+            DUCT_TRY_ASSIGN(const auto aligned, upload.Alignment(*state_));
             if (upload.target.kind == UploadResourceKind::Buffer) {
                 DUCT_TRY(chunk.AddBuffer(upload, aligned));
             } else {
@@ -494,7 +578,6 @@ auto Runtime::SubmitStagingUploads(std::span<const StagingUpload> uploads,
         }
         return chunk.Flush();
     }();
-    state_->device->DestroyBuffer(staging);
     const auto& completed = chunk.diagnostics;
     {
         std::lock_guard lock(state_->mutex);
@@ -503,6 +586,7 @@ auto Runtime::SubmitStagingUploads(std::span<const StagingUpload> uploads,
         diagnostics.stagingCopyBytes += completed.stagingCopyBytes;
         diagnostics.blockingSubmissionCount += completed.blockingSubmissionCount;
         diagnostics.blockingSubmissionNanoseconds += completed.blockingSubmissionNanoseconds;
+        diagnostics.blockingWaitNanoseconds += completed.blockingWaitNanoseconds;
         diagnostics.maxCopyOperationsPerSubmission =
             (std::max)(diagnostics.maxCopyOperationsPerSubmission,
                        completed.maxCopyOperationsPerSubmission);
@@ -617,16 +701,30 @@ auto Runtime::StageUpload(const UploadDesc& desc) -> Result<UploadTicket> {
     }
 
     const bool usesStagingRing = desc.path == UploadPath::StagingCopy;
-    std::uint64_t stagingOffset = 0;
+    StagingSpan stagingSpan;
     std::uint64_t stagingAllocatedBytes = 0;
     if (usesStagingRing) {
         const std::uint64_t alignment = (std::max)(state_->stagingRingAlignment, desc.alignment);
-        stagingAllocatedBytes = AlignUp(desc.size, alignment);
-        auto offsetResult = TryAllocateStagingRingRange(*state_, stagingAllocatedBytes, alignment);
-        if (offsetResult.IsErr()) {
-            return Result<UploadTicket>::Err(std::move(offsetResult).TakeError());
+        const auto padding = (alignment - desc.size % alignment) % alignment;
+        const auto cap = state_->stagingRingCapacityBytes;
+        if (desc.size > cap || padding > cap - desc.size) {
+            return Result<UploadTicket>::Err(ErrorCode::OutOfMemory,
+                                             "Aligned upload reservation exceeds staging capacity",
+                                             ErrorSubsystem::Rendering);
         }
-        stagingOffset = offsetResult.Unwrap();
+        stagingAllocatedBytes = desc.size + padding;
+        std::uint64_t largest = 0;
+        stagingSpan = FindStagingSpanLocked(*state_, alignment, stagingAllocatedBytes, largest);
+        if (stagingSpan.size == 0) {
+            RecordStagingBackpressureLocked(*state_, stagingAllocatedBytes, largest,
+                                            desc.debugName);
+            return Result<UploadTicket>::Err(
+                ErrorCode::OutOfMemory,
+                StagingRingFullMessage(cap, StagingRingInFlightBytes(*state_),
+                                       stagingAllocatedBytes,
+                                       EarliestActiveStagingProgress(*state_)),
+                ErrorSubsystem::Rendering);
+        }
     }
 
     std::uint32_t index = 0;
@@ -665,9 +763,9 @@ auto Runtime::StageUpload(const UploadDesc& desc) -> Result<UploadTicket> {
     if (usesStagingRing) {
         State::StagingRingRecord ringRecord;
         ringRecord.ticket = record.ticket;
-        ringRecord.offset = stagingOffset;
+        ringRecord.offset = stagingSpan.offset;
         ringRecord.size = stagingAllocatedBytes;
-        state_->stagingRingRecords.push_back(ringRecord);
+        ReserveStagingSpanLocked(*state_, ringRecord, stagingSpan.wrapped);
     }
     return Result<UploadTicket>::Ok(record.ticket);
 }
@@ -1037,8 +1135,9 @@ auto Runtime::ValidateTextureUploadLayout(const TextureUploadLayoutDesc& desc) c
             ErrorCode::InvalidData, "GpuTextureUploadLayout: required size overflow",
             duct::ErrorSubsystem::Rendering);
     }
-    const std::uint64_t rowAlignment =
-        limits.bufferCopyRowPitchAlignment == 0 ? 1 : limits.bufferCopyRowPitchAlignment;
+    DUCT_TRY_ASSIGN(const auto rowAlignment,
+                    CombinedAlignment({bytesPerBlock, limits.textureUploadRowPitchAlignment,
+                                       limits.bufferCopyRowPitchAlignment}));
     if (rowAlignment > 1 &&
         tightRowPitch > (std::numeric_limits<std::uint64_t>::max)() - (rowAlignment - 1U)) {
         return Result<TextureUploadLayoutInfo>::Err(

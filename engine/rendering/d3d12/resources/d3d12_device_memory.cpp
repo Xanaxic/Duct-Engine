@@ -20,6 +20,10 @@ namespace duct::rhi::d3d12 {
 using namespace device_detail;
 
 void Device::Impl::ReleaseBufferResources(BufferRecord& record) noexcept {
+    if (record.hostWriteMapping != nullptr) {
+        record.resource->Unmap(0, nullptr);
+        record.hostWriteMapping = nullptr;
+    }
     record.resource.Reset();
     if (record.allocation.IsValid()) {
         gpuAllocator_.Release(record.allocation);
@@ -234,6 +238,18 @@ auto Device::Impl::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> 
         return Result<BufferHandle>::Err(std::move(recordResult).TakeError());
     }
     BufferRecord& record = recordResult.Unwrap().get();
+    if (desc.persistentHostWrite) {
+        const D3D12_RANGE noCpuReads{0, 0};
+        void* mapping = nullptr;
+        const HRESULT result = allocation.resource->Map(0, &noCpuReads, &mapping);
+        if (FAILED(result)) {
+            gpuAllocator_.Release(allocation);
+            registries_.buffers.Destroy(handle);
+            return Result<BufferHandle>::Err(MakeError(
+                deviceLostTracker_, "ID3D12Resource::Map(CreateBuffer)", result, device_.Get()));
+        }
+        record.hostWriteMapping = static_cast<std::byte*>(mapping);
+    }
     record.resource = std::move(allocation.resource);
     record.allocation = std::move(allocation.allocation);
     record.desc = desc;
@@ -699,6 +715,11 @@ auto Device::WriteBuffer(BufferHandle handle, std::uint64_t offset, std::span<co
         return range;
     }
 
+    if (record.hostWriteMapping != nullptr) {
+        std::memcpy(record.hostWriteMapping + offset, data.data(), data.size());
+        return Result<void>::Ok();
+    }
+
     D3D12_RANGE readRange{0, 0};
     void* mapped = nullptr;
     HRESULT result = record.resource->Map(0, &readRange, &mapped);
@@ -1041,7 +1062,9 @@ auto Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> comma
         command.commandList->ResourceBarrier(static_cast<UINT>(afterBarriers.size()),
                                              afterBarriers.data());
     }
-    DUCT_TRY(impl_->SubmitAndWaitInternalCopy(command, "ExecuteBlockingCopyBatch"));
+    std::uint64_t waitNanoseconds = 0;
+    DUCT_TRY(
+        impl_->SubmitAndWaitInternalCopy(command, "ExecuteBlockingCopyBatch", &waitNanoseconds));
     for (const auto& destination : destinationTextures) {
         if (HasAnyFlag(destination.record->info.usage, TextureUsage::Sampled)) {
             destination.record->currentState = ResourceState::ShaderRead;
@@ -1050,7 +1073,8 @@ auto Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> comma
         }
     }
     return Result<BlockingCopyBatchCompletion>::Ok(
-        {.copyOperationCount = static_cast<std::uint64_t>(commands.size())});
+        {.copyOperationCount = static_cast<std::uint64_t>(commands.size()),
+         .blockingWaitNanoseconds = waitNanoseconds});
 }
 
 auto Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)

@@ -878,7 +878,9 @@ auto ResourceManager::WriteBuffer(BufferHandle handle, std::uint64_t offset,
 
     auto* mappedPtr = static_cast<std::byte*>(mapResult.Unwrap()) + offset;
     std::memcpy(mappedPtr, data.data(), data.size());
-    entry.buffer.Unmap();
+    if (!entry.desc.persistentHostWrite) {
+        entry.buffer.Unmap();
+    }
 
     return Result<void>::Ok();
 }

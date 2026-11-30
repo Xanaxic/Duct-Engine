@@ -10,6 +10,7 @@
 #include <limits>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -355,6 +356,7 @@ inline void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessRes
 }
 
 struct Runtime::State {
+    ~State();
     struct BufferRecord {
         rhi::BufferHandle handle{};
         std::uint64_t bytes = 0;
@@ -495,6 +497,8 @@ struct Runtime::State {
         // reuse while this reservation must stay until the submitted work retires.
         rhi::GpuRetirementToken retireToken{};
         bool submitted = false;
+        // Synchronous chunks share a reservation identity, distinct from logical tickets.
+        std::uint64_t reservation = 0;
     };
 
     rhi::Device* device = nullptr;
@@ -505,6 +509,11 @@ struct Runtime::State {
     BindlessTableCapacities bindlessHighWaterMarks{};
     std::uint64_t stagingRingCapacityBytes = 0;
     std::uint64_t stagingRingAlignment = 1;
+    std::uint64_t stagingWriteCursor = 0;
+    std::uint64_t nextStagingReservation = 1;
+    rhi::BufferHandle stagingBuffer{};
+    std::thread::id ownerThread{};
+    StagingRingDiagnostics stagingDiagnostics{};
     std::uint64_t readbackQueueCapacityBytes = 0;
     MemoryPressureLevel pressureLevel = MemoryPressureLevel::Normal;
     std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
@@ -520,6 +529,7 @@ struct Runtime::State {
     bool samplingMemoryBudget = false;
     bool memoryBudgetDeviceLost = false;
     std::function<Result<void>(const rhi::BufferDesc&)> uploadStagingAllocationProbe{};
+    std::function<Result<void>(std::string_view)> uploadStagingReservationProbe{};
     UploadSubmissionDiagnostics uploadSubmissionDiagnostics{};
 
     mutable std::mutex mutex;
@@ -598,6 +608,7 @@ inline void FailUploadRecordLocked(auto& state, auto& record) {
     const auto ringRecord = FindStagingRingRecordLocked(state, record.ticket);
     if (ringRecord != state.stagingRingRecords.end() &&
         (!ringRecord->submitted || !ringRecord->retireToken.IsValid())) {
+        state.stagingDiagnostics.rollbackReleasedBytes += ringRecord->size;
         state.stagingRingRecords.erase(ringRecord);
     }
     QueueReusableUpload(state, record);
@@ -722,51 +733,69 @@ inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocat
     return earliest;
 }
 
-[[nodiscard]] inline auto RangesOverlap(std::uint64_t aOffset, std::uint64_t aSize,
-                                        std::uint64_t bOffset, std::uint64_t bSize) noexcept
-    -> bool {
-    return aOffset < bOffset + bSize && bOffset < aOffset + aSize;
+struct StagingSpan {
+    std::uint64_t offset = 0;
+    std::uint64_t size = 0;
+    bool wrapped = false;
+};
+
+// The active intervals are ordered by start. Scan gaps, not the alignment lattice.
+[[nodiscard]] inline auto FindStagingSpanLocked(const auto& state, std::uint64_t alignment,
+                                                std::uint64_t minimum, std::uint64_t& largest)
+    -> StagingSpan {
+    const auto scan = [&](std::uint64_t start) -> StagingSpan {
+        const auto gap = [&](std::uint64_t end) -> StagingSpan {
+            if (end <= start)
+                return {};
+            const auto padding = (alignment - start % alignment) % alignment;
+            if (padding >= end - start)
+                return {};
+            const auto bytes = end - start - padding;
+            largest = (std::max)(largest, bytes);
+            return bytes >= minimum ? StagingSpan{start + padding, bytes} : StagingSpan{};
+        };
+        for (const auto& record : state.stagingRingRecords) {
+            if (const auto result = gap(record.offset); result.size != 0)
+                return result;
+            start = (std::max)(start, record.offset + record.size);
+        }
+        return gap(state.stagingRingCapacityBytes);
+    };
+    if (const auto next = scan(state.stagingWriteCursor); next.size != 0)
+        return next;
+    if (state.stagingWriteCursor != 0) {
+        auto next = scan(0);
+        next.wrapped = next.size != 0;
+        return next;
+    }
+    return {};
 }
 
-[[nodiscard]] inline auto TryAllocateStagingRingRange(const auto& state, std::uint64_t alignedSize,
-                                                      std::uint64_t requiredAlignment)
-    -> Result<std::uint64_t> {
-    if (alignedSize > state.stagingRingCapacityBytes) {
-        return Result<std::uint64_t>::Err(
-            ErrorCode::OutOfMemory,
-            StagingRingFullMessage(state.stagingRingCapacityBytes, StagingRingInFlightBytes(state),
-                                   alignedSize, EarliestActiveStagingProgress(state)),
-            duct::ErrorSubsystem::Rendering);
-    }
+inline void ReserveStagingSpanLocked(auto& state, auto record, bool wrapped) {
+    auto& entries = state.stagingRingRecords;
+    const auto at = std::ranges::lower_bound(entries, record.offset, {}, &decltype(record)::offset);
+    state.stagingWriteCursor = record.offset + record.size;
+    entries.insert(at, record);
+    state.stagingDiagnostics.peakOccupiedBytes =
+        (std::max)(state.stagingDiagnostics.peakOccupiedBytes, StagingRingInFlightBytes(state));
+    if (wrapped)
+        ++state.stagingDiagnostics.wrapCount;
+}
 
-    const std::uint64_t inFlight = StagingRingInFlightBytes(state);
-    if (alignedSize > state.stagingRingCapacityBytes - inFlight) {
-        return Result<std::uint64_t>::Err(
-            ErrorCode::OutOfMemory,
-            StagingRingFullMessage(state.stagingRingCapacityBytes, inFlight, alignedSize,
-                                   EarliestActiveStagingProgress(state)),
-            duct::ErrorSubsystem::Rendering);
+inline void RecordStagingBackpressureLocked(auto& state, std::uint64_t requested,
+                                            std::uint64_t largest, const char* target) {
+    StagingRingBackpressure record{
+        .capacityBytes = state.stagingRingCapacityBytes,
+        .requestedBytes = requested,
+        .largestContiguousBytes = largest,
+        .retryAfterProgress = EarliestActiveStagingProgress(state),
+        .target = target != nullptr ? target : "",
+    };
+    for (const auto& range : state.stagingRingRecords) {
+        (range.submitted ? record.submittedBytes : record.reservedBytes) += range.size;
     }
-
-    for (std::uint64_t candidate = 0; candidate + alignedSize <= state.stagingRingCapacityBytes;
-         candidate += requiredAlignment) {
-        bool overlaps = false;
-        for (const auto& record : state.stagingRingRecords) {
-            if (RangesOverlap(candidate, alignedSize, record.offset, record.size)) {
-                overlaps = true;
-                break;
-            }
-        }
-        if (!overlaps) {
-            return Result<std::uint64_t>::Ok(candidate);
-        }
-    }
-
-    return Result<std::uint64_t>::Err(ErrorCode::OutOfMemory,
-                                      StagingRingFullMessage(state.stagingRingCapacityBytes,
-                                                             inFlight, alignedSize,
-                                                             EarliestActiveStagingProgress(state)),
-                                      duct::ErrorSubsystem::Rendering);
+    ++state.stagingDiagnostics.ringFullCount;
+    state.stagingDiagnostics.lastBackpressure = std::move(record);
 }
 
 [[nodiscard]] inline auto ValidateUploadTarget(const UploadDesc& desc) -> Result<void> {
