@@ -302,6 +302,12 @@ auto LightingBake::Impl::Start(LightingBakeRequest next) -> Result<void> {
         }
     }
     const bool needIrradiance = !volumes.empty() && (!incremental || !finalGiFresh);
+    const bool reusePreview =
+        completedPreview && (incremental || preview) && needIrradiance &&
+        completedPreview->irradianceInputs == resolved.physical.irradiance &&
+        (!preview || !current || current->reflectionInputs != resolved.physical.reflections);
+    // A reused Preview can supply reflection capture immediately. A Bake still needs final GI.
+    const bool traceIrradiance = needIrradiance && !(preview && reusePreview);
     const bool needReflections =
         !probes.empty() && (!incremental || needIrradiance || needLightmaps || !reflectionsFresh);
     if (!needIrradiance && !needReflections && !needLightmaps) {
@@ -311,7 +317,7 @@ auto LightingBake::Impl::Start(LightingBakeRequest next) -> Result<void> {
         return Result<void>::Ok();
     }
 
-    if (needLightmaps || needIrradiance) {
+    if (needLightmaps || traceIrradiance) {
         const auto preference = next.rayBakeBackend.value_or(startupRayPreference);
         const auto& profile = gpu.GetDevice().GetFeatureProfile();
         if (preference == RayBakeBackendPreference::Hardware && !profile.supportsInlineRayQuery) {
@@ -341,10 +347,6 @@ auto LightingBake::Impl::Start(LightingBakeRequest next) -> Result<void> {
     DUCT_TRY(CloseProcessors());
     BeginTiming();
     status.worldClones = status.raySceneBuilds = status.maskAlphaUploads = 0;
-    const bool reusePreview =
-        completedPreview && (incremental || preview) && needIrradiance &&
-        completedPreview->irradianceInputs == resolved.physical.irradiance &&
-        (!preview || !current || current->reflectionInputs != resolved.physical.reflections);
     AdoptInputs(std::move(resolved));
     request = std::move(next);
     lightmapSettings = request->world->GetLightmapBakeSettings();
@@ -356,7 +358,7 @@ auto LightingBake::Impl::Start(LightingBakeRequest next) -> Result<void> {
     failureReported = false;
     serial = nextResourceScope.fetch_add(1, std::memory_order_relaxed) + 1;
     dependencies.clear();
-    bakeIrradiance = needIrradiance;
+    bakeIrradiance = traceIrradiance;
     bakeReflections = needReflections;
     cancelled = false;
     status.diagnostic.clear();
@@ -366,16 +368,16 @@ auto LightingBake::Impl::Start(LightingBakeRequest next) -> Result<void> {
     std::unique_ptr<FrozenLightingScene> clone;
     std::optional<RayBakeScene> rays;
     if (bakeIrradiance || bakeReflections) {
-        DUCT_TRY_ASSIGN(
-            clone,
-            FrozenLightingScene::Freeze(
-                *request->world, assets, resources, request->environmentFallback,
-                requestInputs.lightmaps, needLightmaps || needIrradiance ? &rays : nullptr,
-                needIrradiance ? render_runtime::kRayBakeProbe : render_runtime::kRayBakeLightmap));
+        DUCT_TRY_ASSIGN(clone, FrozenLightingScene::Freeze(
+                                   *request->world, assets, resources, request->environmentFallback,
+                                   requestInputs.lightmaps,
+                                   needLightmaps || traceIrradiance ? &rays : nullptr,
+                                   traceIrradiance ? render_runtime::kRayBakeProbe
+                                                   : render_runtime::kRayBakeLightmap));
     }
     status.worldClones += clone ? 1u : 0u;
     frozen = std::move(clone);
-    if (needLightmaps || needIrradiance) {
+    if (needLightmaps || traceIrradiance) {
         if (!rays) {
             DUCT_TRY_ASSIGN(
                 rays, FreezeLightmapBakeScene(*request->world, assets, resources,
@@ -393,7 +395,7 @@ auto LightingBake::Impl::Start(LightingBakeRequest next) -> Result<void> {
             jobs.Submit({.body =
                              [work = preparation.get(), backend = lightmapBackend, needLightmaps,
                               atlasLimits,
-                              shell = needIrradiance ? frozen.get() : nullptr](jobs::JobContext&) {
+                              shell = traceIrradiance ? frozen.get() : nullptr](jobs::JobContext&) {
                                  if (needLightmaps)
                                      work->result.emplace(PackLightmapBakeScene(
                                          work->source, work->cancelled, backend, atlasLimits));
@@ -448,6 +450,7 @@ auto LightingBake::Impl::Start(LightingBakeRequest next) -> Result<void> {
         DUCT_TRY(TimingStage(progressive ? "Irradiance preview" : "Irradiance final"));
         status.stage =
             progressive ? LightingBakeStage::IrradiancePreview : LightingBakeStage::IrradianceFinal;
+        status.completedProbes = status.totalProbes = 0;
         return Result<void>::Ok();
     }
     return ContinueAfterIrradiance();
