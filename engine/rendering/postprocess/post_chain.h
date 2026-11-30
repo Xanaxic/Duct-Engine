@@ -47,7 +47,7 @@ class PostChain final {
     auto operator=(PostChain&&) -> PostChain& = delete;
 
     [[nodiscard]] auto Configure(const PostChainConfig& config) -> Result<void>;
-    [[nodiscard]] auto Prepare(rhi::Format outputFormat) -> Result<void>;
+    [[nodiscard]] auto Prepare(rhi::Format outputFormat, bool prewarmTaa = false) -> Result<void>;
     [[nodiscard]] auto BindPhysicalized(const render::OutputId& outputId,
                                         rhi::TextureHandle sceneColor,
                                         const frame_graph::Physicalization& physical)

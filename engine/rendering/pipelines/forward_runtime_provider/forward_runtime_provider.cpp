@@ -224,6 +224,7 @@ class ForwardRuntimeProvider final : public render_runtime::PipelineProvider {
                 .shaderLibrary = request.shaderLibrary,
                 .options = ToForwardOptions(request.options),
                 .sceneSource = &request.sceneSource,
+                .initialAntiAliasing = request.initialAntiAliasing,
             }};
         auto instance = pipeline.CreateInstance(render::PipelineCreateContext{
             .pipelineId = request.pipelineId,

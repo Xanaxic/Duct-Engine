@@ -377,12 +377,19 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
         return failError(std::move(targetInfoResult).TakeError());
     }
     const auto targetInfo = targetInfoResult.Unwrap();
-    auto postPrepare =
-        instance->postChain_.Prepare(desc.options.output == ViewportOutput::ViewportTexture
-                                         ? instance->targetConfig_.viewportColorFormat
-                                         : targetInfo.colorFormat);
+    const bool prewarm = rhiDevice.GetPipelineCacheStats().seededRecipes != 0;
+    auto postPrepare = instance->postChain_.Prepare(
+        desc.options.output == ViewportOutput::ViewportTexture
+            ? instance->targetConfig_.viewportColorFormat
+            : targetInfo.colorFormat,
+        prewarm && desc.initialAntiAliasing == config::AntiAliasingMode::TAA);
     if (postPrepare.IsErr()) {
         return failError(std::move(postPrepare).TakeError());
+    }
+    if (prewarm) {
+        auto warmed = instance->geometry_->PrewarmKnownPipelines();
+        if (warmed.IsErr())
+            return failError(std::move(warmed).TakeError());
     }
 
     instance->residency_ = std::make_unique<render_residency::Manager>(

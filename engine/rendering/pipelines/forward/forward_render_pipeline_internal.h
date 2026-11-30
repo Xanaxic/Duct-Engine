@@ -71,6 +71,7 @@ struct PipelineCreateDesc {
     const shader::Library& shaderLibrary;
     PipelineCreateOptions options;
     const scene_renderer::RenderSceneSource* sceneSource = nullptr;
+    config::AntiAliasingMode initialAntiAliasing = config::AntiAliasingMode::Off;
 };
 
 class PipelineAssemblyServices final : public render::PipelineAssemblyServices {

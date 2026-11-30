@@ -1102,6 +1102,7 @@ auto CommandList::SetComputePipeline(PipelineHandle pipeline) -> Result<void> {
     }
     DUCT_TRY_ASSIGN(auto native, device_.GetComputePipeline(pipeline));
     vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, native.get().GetVkPipeline());
+    device_.ObservePipelineBind(pipeline);
     computeLayout_ = native.get().Layout();
     hasBoundGraphicsPipeline_ = false;
     return Result<void>::Ok();
@@ -1210,6 +1211,7 @@ auto CommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
     }
 
     vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineRef.GetVkPipeline());
+    device_.ObservePipelineBind(pipeline);
     computeLayout_.Reset();
     hasBoundGraphicsPipeline_ = true;
     boundPipelineColorAttachmentFormat_ = pipelineRef.GetColorAttachmentFormat();

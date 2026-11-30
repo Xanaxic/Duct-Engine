@@ -82,6 +82,7 @@ void PipelineManager::Shutdown() noexcept {
     if (cache_ != VK_NULL_HANDLE)
         vkDestroyPipelineCache(device_, std::exchange(cache_, VK_NULL_HANDLE), nullptr);
     cacheDirectory_.clear();
+    seedDirectory_.clear();
     cacheStats_ = {};
     cacheInitialized_ = attemptedCreation_ = cacheExported_ = cacheDirty_ = false;
     cacheHealthy_ = true;
@@ -138,6 +139,8 @@ auto PipelineManager::InitializePipelineCache(const PipelineCacheIdentity& ident
         report.available = true;
         report.nativeSeedAccepted = info.initialDataSize != 0;
         cacheDirectory_.insert(seed.directory.begin(), seed.directory.end());
+        seedDirectory_ = std::move(seed.directory);
+        cacheStats_.seededRecipes = seedDirectory_.size();
     }
     return InitResult::Ok(std::move(report));
 }
@@ -187,6 +190,15 @@ auto PipelineManager::ExportPipelineCacheData() -> Result<PipelineCacheExport> {
 
 void PipelineManager::ObserveCreation(const PipelineCreation& creation, PipelineDomain domain,
                                       bool created) {
+    if (creation.prewarm) {
+        ++cacheStats_.prewarmCandidates;
+        if (!creation.attempted)
+            return;
+        ++cacheStats_.prewarmAttempted;
+        cacheStats_.prewarmNs += creation.elapsedNs;
+        if (created)
+            ++cacheStats_.prewarmedPipelines;
+    }
     cacheStats_.nativeCreateNs += creation.elapsedNs;
     cacheStats_.slowestNativeNs = std::max(cacheStats_.slowestNativeNs, creation.elapsedNs);
     if (!created) {
@@ -549,7 +561,8 @@ auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     createInfo.width = 1;
     createInfo.height = 1;
 
-    PipelineCreation creation{.cache = cache_};
+    const bool prewarm = desc.creationMode == rhi::detail::PipelineCreationMode::PrewarmIfSeen;
+    PipelineCreation creation{.cache = cache_, .seedDirectory = seedDirectory_, .prewarm = prewarm};
     PipelineRecipeWriter recipe;
     if (cache_ != VK_NULL_HANDLE) {
         const PipelineShaderRecipe vertex{ShaderStage::Vertex, ShaderBytecodeFormat::Spirv,
@@ -569,6 +582,9 @@ auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     }
     auto created = GraphicsPipeline::Create(createInfo, &creation);
     ObserveCreation(creation, PipelineDomain::Graphics, created.IsOk());
+    if (prewarm &&
+        (!creation.attempted || (created.IsErr() && creation.result != VK_ERROR_DEVICE_LOST)))
+        return Result<PipelineHandle>::Ok({});
     DUCT_TRY_ASSIGN(auto pipeline, std::move(created));
 
     std::uint32_t index = 0;
@@ -578,9 +594,10 @@ auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
         freePipelineIndices_.pop_back();
         generation = ++pipelines_[index].generation;
         pipelines_[index].pipeline = std::move(pipeline);
+        pipelines_[index].prewarmed = prewarm;
     } else {
         index = static_cast<std::uint32_t>(pipelines_.size());
-        pipelines_.push_back({std::move(pipeline), generation});
+        pipelines_.push_back({std::move(pipeline), generation, prewarm});
     }
 
     return Result<PipelineHandle>::Ok(PipelineHandle(index, generation));
@@ -659,7 +676,8 @@ auto PipelineManager::CreateComputePipeline(const ComputePipelineDesc& desc)
                                            "CreateComputePipeline: shader stage must be Compute",
                                            ErrorSubsystem::Rendering);
     }
-    PipelineCreation creation{.cache = cache_};
+    const bool prewarm = desc.creationMode == rhi::detail::PipelineCreationMode::PrewarmIfSeen;
+    PipelineCreation creation{.cache = cache_, .seedDirectory = seedDirectory_, .prewarm = prewarm};
     PipelineRecipeWriter recipe;
     if (cache_ != VK_NULL_HANDLE) {
         const PipelineShaderRecipe stage{ShaderStage::Compute, ShaderBytecodeFormat::Spirv,
@@ -673,6 +691,9 @@ auto PipelineManager::CreateComputePipeline(const ComputePipelineDesc& desc)
         device_, shader.get().GetVkShaderModule(), shader.get().GetEntryPoint(),
         layout.get().GetVkPipelineLayout(), desc.pipelineLayout, desc.debugName, &creation);
     ObserveCreation(creation, PipelineDomain::Compute, created.IsOk());
+    if (prewarm &&
+        (!creation.attempted || (created.IsErr() && creation.result != VK_ERROR_DEVICE_LOST)))
+        return Result<PipelineHandle>::Ok({});
     DUCT_TRY_ASSIGN(auto pipeline, std::move(created));
     std::uint32_t index = 0;
     std::uint32_t generation = 0;
@@ -681,9 +702,10 @@ auto PipelineManager::CreateComputePipeline(const ComputePipelineDesc& desc)
         freePipelineIndices_.pop_back();
         generation = ++pipelines_[index].generation;
         pipelines_[index].pipeline = std::move(pipeline);
+        pipelines_[index].prewarmed = prewarm;
     } else {
         index = static_cast<std::uint32_t>(pipelines_.size());
-        pipelines_.push_back({std::move(pipeline), generation});
+        pipelines_.push_back({std::move(pipeline), generation, prewarm});
     }
 
     return Result<PipelineHandle>::Ok(PipelineHandle(index, generation));
@@ -703,6 +725,12 @@ void PipelineManager::DestroyComputePipeline(PipelineHandle handle) noexcept {
     entry.pipeline = ComputePipeline{};
     ++entry.generation;
     freePipelineIndices_.push_back(handle.index);
+}
+
+void PipelineManager::ObservePipelineBind(PipelineHandle handle) noexcept {
+    // Command recording calls this only after resolving and binding the live PSO.
+    if (std::exchange(pipelines_[handle.index].prewarmed, false))
+        ++cacheStats_.prewarmedThenUsed;
 }
 
 auto PipelineManager::GetComputePipeline(PipelineHandle handle)

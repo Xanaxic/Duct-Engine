@@ -18,6 +18,9 @@ struct PipelineCreation {
     VkResult result = VK_SUCCESS;
     std::uint64_t elapsedNs = 0;
     PipelineRecipeWriter* recipe = nullptr;
+    std::span<const PipelineRecipeSignature> seedDirectory;
+    bool prewarm = false;
+    bool attempted = false;
 };
 
 // Vulkan pipeline layout wrapper.

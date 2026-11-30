@@ -60,6 +60,12 @@ struct PipelineCacheStats {
     std::uint64_t unknown = 0;
     std::uint64_t duplicateStores = 0;
     std::uint64_t recipeMismatches = 0;
+    std::uint64_t seededRecipes = 0;
+    std::uint64_t prewarmCandidates = 0;
+    std::uint64_t prewarmAttempted = 0;
+    std::uint64_t prewarmedPipelines = 0;
+    std::uint64_t prewarmedThenUsed = 0;
+    std::uint64_t prewarmNs = 0;
 };
 
 enum class PipelineDomain : std::uint8_t { Graphics, Compute };

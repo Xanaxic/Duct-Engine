@@ -16,6 +16,11 @@
 
 namespace duct::rhi {
 
+namespace detail {
+// A prewarm miss returns a successful null handle; it never creates a demand fallback.
+enum class PipelineCreationMode : std::uint8_t { Demand, PrewarmIfSeen };
+} // namespace detail
+
 struct PushConstantRange {
     ShaderStageMask stages = ShaderStageMask::None;
     std::uint32_t offset = 0;
@@ -32,6 +37,7 @@ struct ComputePipelineDesc {
     ShaderHandle computeShader{};
     PipelineHandle pipelineLayout{};
     const char* debugName = nullptr;
+    detail::PipelineCreationMode creationMode = detail::PipelineCreationMode::Demand;
 };
 
 [[nodiscard]] inline auto Validate(const ComputePipelineDesc& desc) -> Result<void> {
@@ -140,6 +146,7 @@ struct GraphicsPipelineDesc {
     CullMode cullMode = CullMode::None;
     FrontFace frontFace = FrontFace::CounterClockwise;
     const char* debugName = nullptr;
+    detail::PipelineCreationMode creationMode = detail::PipelineCreationMode::Demand;
 };
 
 [[nodiscard]] constexpr auto VertexFormatByteSize(VertexFormat format) noexcept -> std::uint32_t {

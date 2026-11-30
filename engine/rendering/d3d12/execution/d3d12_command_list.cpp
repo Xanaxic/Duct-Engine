@@ -1362,6 +1362,7 @@ auto Device::Impl::CommandList::SetComputePipeline(PipelineHandle pipeline) -> R
                                      record.get().pipelineLayout, "SetComputePipeline layout"));
     commandList_.SetComputeRootSignature(layout.get().rootSignature.Native());
     commandList_.SetPipelineState(record.get().pipeline.Get());
+    owner_.pipelineLibrary_.ObserveBind(record.get().prewarmed);
     computeLayout_ = record.get().pipelineLayout;
     hasBoundGraphicsPipeline_ = false;
     if (std::find(usedComputePipelines_.begin(), usedComputePipelines_.end(), pipeline) ==
@@ -1506,6 +1507,7 @@ auto Device::Impl::CommandList::SetPipeline(PipelineHandle pipeline) -> Result<v
     if (boundPipelineLayout_ != pipelineRecord.pipelineLayout)
         commandList_.SetGraphicsRootSignature(layoutRecord.rootSignature.Native());
     commandList_.SetPipelineState(pipelineRecord.pipeline.Native());
+    owner_.pipelineLibrary_.ObserveBind(pipelineRecord.prewarmed);
     commandList_.IASetPrimitiveTopology(topology);
     TrackGraphicsPipelineUse(pipeline);
     TrackPipelineLayoutUse(pipelineRecord.pipelineLayout);

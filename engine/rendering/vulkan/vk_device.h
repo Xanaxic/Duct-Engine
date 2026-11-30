@@ -210,6 +210,7 @@ class Device final : public rhi::Device {
         -> Result<std::reference_wrapper<PipelineLayout>>;
     [[nodiscard]] auto GetGraphicsPipeline(PipelineHandle handle)
         -> Result<std::reference_wrapper<GraphicsPipeline>>;
+    void ObservePipelineBind(PipelineHandle handle) noexcept;
     [[nodiscard]] auto GetTexture(TextureHandle handle) -> Result<std::reference_wrapper<Texture>>;
     [[nodiscard]] auto GetTextureLayout(TextureHandle handle) const -> Result<VkImageLayout>;
     void SetTextureLayout(TextureHandle handle, VkImageLayout layout) noexcept;

@@ -80,6 +80,7 @@ class PipelineManager {
         -> Result<std::reference_wrapper<ComputePipeline>>;
     [[nodiscard]] auto GetGraphicsPipeline(PipelineHandle handle)
         -> Result<std::reference_wrapper<GraphicsPipeline>>;
+    void ObservePipelineBind(PipelineHandle handle) noexcept;
 
   private:
     struct ShaderEntry {
@@ -98,6 +99,7 @@ class PipelineManager {
     struct PipelineEntry {
         std::variant<GraphicsPipeline, ComputePipeline> pipeline;
         std::uint32_t generation = 0;
+        bool prewarmed = false;
     };
 
     [[nodiscard]] auto ValidateCallbacks() const -> Result<void>;
@@ -119,6 +121,7 @@ class PipelineManager {
     VkPipelineCache cache_ = VK_NULL_HANDLE;
     core::Sha256Digest cacheProfile_;
     std::set<PipelineRecipeSignature> cacheDirectory_;
+    std::vector<PipelineRecipeSignature> seedDirectory_;
     PipelineCacheStats cacheStats_;
     bool cacheInitialized_ = false;
     bool attemptedCreation_ = false;

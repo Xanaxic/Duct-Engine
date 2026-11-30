@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/config/engine_config.h"
 #include "engine/resource/resource_handle.h"
 
 #include "engine/rendering/render_core/render_indirect_lighting.h"
@@ -194,6 +195,7 @@ struct PipelineCreateRequest {
     render::PipelineId pipelineId;
     render::CapabilityReport capabilities;
     const scene_renderer::RenderSceneSource& sceneSource;
+    config::AntiAliasingMode initialAntiAliasing = config::AntiAliasingMode::Off;
 };
 
 struct PipelineCreation {

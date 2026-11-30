@@ -41,7 +41,8 @@ auto TaaPass::FrameIndex(const render::OutputId& output, render::Extent2D extent
     return it->second.nextIndex;
 }
 
-auto TaaPass::Prepare(gpu_runtime::Runtime& gpu, const shader::Library& shaders) -> Result<void> {
+auto TaaPass::Prepare(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
+                      rhi::detail::PipelineCreationMode mode) -> Result<void> {
     if (linear_.IsValid())
         return Result<void>::Ok();
     auto& device = gpu.GetDevice();
@@ -78,8 +79,11 @@ auto TaaPass::Prepare(gpu_runtime::Runtime& gpu, const shader::Library& shaders)
     if (!pipeline_.IsValid()) {
         DUCT_TRY_ASSIGN(pipeline_, device.CreateComputePipeline({.computeShader = shader_,
                                                                  .pipelineLayout = layout_,
-                                                                 .debugName = kLabel}));
+                                                                 .debugName = kLabel,
+                                                                 .creationMode = mode}));
     }
+    if (mode == rhi::detail::PipelineCreationMode::PrewarmIfSeen)
+        return Result<void>::Ok();
     constexpr std::uint64_t parameterBytes = 16;
     const auto alignment = device.GetFeatureProfile().limits.dynamicUniformBufferOffsetAlignment;
     uniformBytes_ = (parameterBytes + alignment - 1) / alignment * alignment;

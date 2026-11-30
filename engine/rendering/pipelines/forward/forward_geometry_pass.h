@@ -185,14 +185,18 @@ class GeometryPass final {
                                        const math::float4& color) -> Result<void>;
 
   private:
+    friend class PipelineInstance;
     GeometryPass() noexcept = default;
     void Destroy() noexcept;
-    [[nodiscard]] auto GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
-                                           const math::float4x4& model, bool shadowed,
-                                           bool indirectDebug, bool depthPrepassed, bool volumetric)
+    [[nodiscard]] auto PrewarmKnownPipelines() -> Result<void>;
+    [[nodiscard]] auto GetOrCreatePipeline(
+        scene_renderer::RenderQueue queue, bool doubleSided, const math::float4x4& model,
+        bool shadowed, bool indirectDebug, bool depthPrepassed, bool volumetric,
+        rhi::detail::PipelineCreationMode mode = rhi::detail::PipelineCreationMode::Demand)
         -> Result<rhi::PipelineHandle>;
-    [[nodiscard]] auto GetOrCreateDepthNormalPipeline(bool masked, bool doubleSided,
-                                                      const math::float4x4& model, bool shadowed)
+    [[nodiscard]] auto GetOrCreateDepthNormalPipeline(
+        bool masked, bool doubleSided, const math::float4x4& model, bool shadowed,
+        rhi::detail::PipelineCreationMode mode = rhi::detail::PipelineCreationMode::Demand)
         -> Result<rhi::PipelineHandle>;
     [[nodiscard]] auto GetOrCreateShadowPipeline(bool masked, bool doubleSided,
                                                  const math::float4x4& model, bool clipped = false)

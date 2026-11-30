@@ -21,27 +21,31 @@ class PipelineLibrary {
     [[nodiscard]] auto ProfileDigest() const noexcept -> const core::Sha256Digest& {
         return profile_;
     }
-    [[nodiscard]] auto Stats() const noexcept -> PipelineCacheStats { return stats_; }
+    [[nodiscard]] auto Stats() const noexcept -> PipelineCacheStats;
+    void ObserveBind(bool& prewarmed) noexcept;
     [[nodiscard]] auto HasLibrary() const noexcept -> bool {
         return library_ != nullptr && healthy_;
     }
 
     [[nodiscard]] auto Create(ID3D12Device& device, DeviceLostTracker& lost,
                               const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc,
-                              PipelineRecipeSignature signature)
+                              PipelineRecipeSignature signature,
+                              rhi::detail::PipelineCreationMode mode)
         -> Result<Microsoft::WRL::ComPtr<ID3D12PipelineState>>;
     [[nodiscard]] auto Create(ID3D12Device& device, DeviceLostTracker& lost,
                               const D3D12_COMPUTE_PIPELINE_STATE_DESC& desc,
-                              PipelineRecipeSignature signature)
+                              PipelineRecipeSignature signature,
+                              rhi::detail::PipelineCreationMode mode)
         -> Result<Microsoft::WRL::ComPtr<ID3D12PipelineState>>;
 
   private:
     template <typename Desc>
     auto CreateNative(ID3D12Device& device, DeviceLostTracker& lost, const Desc& desc,
-                      PipelineRecipeSignature signature, PipelineDomain domain)
+                      PipelineRecipeSignature signature, PipelineDomain domain,
+                      rhi::detail::PipelineCreationMode mode)
         -> Result<Microsoft::WRL::ComPtr<ID3D12PipelineState>>;
 
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     // ID3D12Device1 borrows this buffer until the library's final Release.
     std::vector<std::byte> seed_;
     Microsoft::WRL::ComPtr<ID3D12PipelineLibrary> library_;

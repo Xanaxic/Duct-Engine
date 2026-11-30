@@ -174,7 +174,10 @@ auto PostChain::RecreateTonemapResources(rhi::Format outputFormat) -> Result<voi
     return Result<void>::Ok();
 }
 
-auto PostChain::Prepare(rhi::Format outputFormat) -> Result<void> {
+auto PostChain::Prepare(rhi::Format outputFormat, bool prewarmTaa) -> Result<void> {
+    if (prewarmTaa)
+        DUCT_TRY(taaPass_.Prepare(*gpuRuntime_, *shaders_,
+                                  rhi::detail::PipelineCreationMode::PrewarmIfSeen));
     return RecreateTonemapResources(outputFormat);
 }
 

@@ -428,9 +428,21 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
     return Result<std::unique_ptr<GeometryPass>>::Ok(std::move(pass));
 }
 
+auto GeometryPass::PrewarmKnownPipelines() -> Result<void> {
+    constexpr auto mode = rhi::detail::PipelineCreationMode::PrewarmIfSeen;
+    constexpr auto identity = math::float4x4::Identity();
+    constexpr auto opaque = scene_renderer::RenderQueue::Opaque;
+    for (const bool prepass : {false, true}) {
+        DUCT_TRY(GetOrCreatePipeline(opaque, false, identity, false, false, prepass, false, mode)
+                     .Map([](auto) {}));
+    }
+    return GetOrCreateDepthNormalPipeline(false, false, identity, false, mode).Map([](auto) {});
+}
+
 auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
                                        const math::float4x4& model, bool shadowed,
-                                       bool indirectDebug, bool depthPrepassed, bool volumetric)
+                                       bool indirectDebug, bool depthPrepassed, bool volumetric,
+                                       rhi::detail::PipelineCreationMode mode)
     -> Result<rhi::PipelineHandle> {
     const bool reflected = IsReflectedTransform(model);
     const bool transparent = queue == scene_renderer::RenderQueue::Transparent;
@@ -493,12 +505,14 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
     desc.cullMode = doubleSided ? rhi::CullMode::None : rhi::CullMode::Back;
     desc.frontFace = reflected ? rhi::FrontFace::Clockwise : rhi::FrontFace::CounterClockwise;
     desc.debugName = "forward_material_pipeline";
+    desc.creationMode = mode;
     DUCT_TRY_ASSIGN(pipeline, device_->CreateGraphicsPipeline(desc));
     return Result<rhi::PipelineHandle>::Ok(pipeline);
 }
 
 auto GeometryPass::GetOrCreateDepthNormalPipeline(bool masked, bool doubleSided,
-                                                  const math::float4x4& model, bool shadowed)
+                                                  const math::float4x4& model, bool shadowed,
+                                                  rhi::detail::PipelineCreationMode mode)
     -> Result<rhi::PipelineHandle> {
     auto& programs = depthNormalPrograms_[shadowed];
     const bool reflected = IsReflectedTransform(model);
@@ -564,6 +578,7 @@ auto GeometryPass::GetOrCreateDepthNormalPipeline(bool masked, bool doubleSided,
     desc.cullMode = doubleSided ? rhi::CullMode::None : rhi::CullMode::Back;
     desc.frontFace = reflected ? rhi::FrontFace::Clockwise : rhi::FrontFace::CounterClockwise;
     desc.debugName = "forward_depth_normal_pipeline";
+    desc.creationMode = mode;
     DUCT_TRY_ASSIGN(pipeline, device_->CreateGraphicsPipeline(desc));
     return Result<rhi::PipelineHandle>::Ok(pipeline);
 }

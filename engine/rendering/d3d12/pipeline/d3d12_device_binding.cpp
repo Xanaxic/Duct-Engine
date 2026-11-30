@@ -392,6 +392,8 @@ auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
         return duct::PropagateError(std::move(pipelineResult).TakeError(),
                                     "Device::CreateGraphicsPipeline");
     }
+    if (!pipelineResult.Unwrap().IsValid())
+        return Result<PipelineHandle>::Ok({});
 
     const PipelineHandle handle = impl_->registries_.graphicsPipelines.Allocate(desc.debugName);
     auto recordResult =
@@ -415,6 +417,7 @@ auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
         record.vertexSlots |= 1U << vb.binding;
     }
     record.pipeline = std::move(pipelineResult).Unwrap();
+    record.prewarmed = desc.creationMode == rhi::detail::PipelineCreationMode::PrewarmIfSeen;
 
     return Result<PipelineHandle>::Ok(handle);
 }
@@ -485,13 +488,16 @@ auto Device::CreateComputePipeline(const ComputePipelineDesc& desc) -> Result<Pi
         signature = key.Signature();
     }
     DUCT_TRY_ASSIGN(auto pipeline, cache.Create(*impl_->device_.Get(), impl_->deviceLostTracker_,
-                                                native, signature));
+                                                native, signature, desc.creationMode));
+    if (!pipeline)
+        return Result<PipelineHandle>::Ok({});
     SetObjectName(*pipeline.Get(), desc.debugName, impl_->enableDebugLabels_);
     const auto handle = impl_->registries_.computePipelines.Allocate(desc.debugName);
     auto& record =
         impl_->registries_.computePipelines.Lookup(handle, "CreateComputePipeline").Unwrap().get();
     record.pipeline = std::move(pipeline);
     record.pipelineLayout = desc.pipelineLayout;
+    record.prewarmed = desc.creationMode == rhi::detail::PipelineCreationMode::PrewarmIfSeen;
     return Result<PipelineHandle>::Ok(handle);
 }
 

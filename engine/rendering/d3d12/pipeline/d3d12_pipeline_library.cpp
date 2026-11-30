@@ -74,6 +74,7 @@ auto PipelineLibrary::Initialize(ID3D12Device1& device, DeviceLostTracker& lost,
     }
     directory_.insert(seed.directory.begin(), seed.directory.end());
     seedDirectory_ = std::move(seed.directory);
+    stats_.seededRecipes = seedDirectory_.size();
     report.available = true;
     report.nativeSeedAccepted = !seed_.empty();
     return InitResult::Ok(std::move(report));
@@ -81,8 +82,8 @@ auto PipelineLibrary::Initialize(ID3D12Device1& device, DeviceLostTracker& lost,
 
 template <typename Desc>
 auto PipelineLibrary::CreateNative(ID3D12Device& device, DeviceLostTracker& lost, const Desc& desc,
-                                   PipelineRecipeSignature signature, PipelineDomain domain)
-    -> Result<NativePso> {
+                                   PipelineRecipeSignature signature, PipelineDomain domain,
+                                   rhi::detail::PipelineCreationMode mode) -> Result<NativePso> {
     const std::lock_guard lock(mutex_);
     if (exported_)
         return Result<NativePso>::Err(ErrorCode::InvalidState,
@@ -90,6 +91,14 @@ auto PipelineLibrary::CreateNative(ID3D12Device& device, DeviceLostTracker& lost
                                       ErrorSubsystem::Rendering);
     attemptedCreation_ = true;
     constexpr bool graphics = std::is_same_v<Desc, D3D12_GRAPHICS_PIPELINE_STATE_DESC>;
+    const bool prewarm = mode == rhi::detail::PipelineCreationMode::PrewarmIfSeen;
+    const bool seen = std::ranges::binary_search(seedDirectory_, signature);
+    if (prewarm) {
+        ++stats_.prewarmCandidates;
+        if (!HasLibrary() || !seen)
+            return Result<NativePso>::Ok({});
+        ++stats_.prewarmAttempted;
+    }
     const auto name = HasLibrary() ? Name(signature, domain) : std::wstring{};
     const auto load = [&](NativePso& pso) {
         const auto begin = Clock::now();
@@ -100,7 +109,10 @@ auto PipelineLibrary::CreateNative(ID3D12Device& device, DeviceLostTracker& lost
         else
             hr = library_->LoadComputePipeline(name.c_str(), &desc,
                                                IID_PPV_ARGS(pso.ReleaseAndGetAddressOf()));
+        const auto preceding = stats_.nativeLoadNs;
         RecordTime(stats_.nativeLoadNs, stats_, begin);
+        if (prewarm)
+            stats_.prewarmNs += stats_.nativeLoadNs - preceding;
         return hr;
     };
     NativePso pso;
@@ -109,13 +121,17 @@ auto PipelineLibrary::CreateNative(ID3D12Device& device, DeviceLostTracker& lost
         if (SUCCEEDED(hr)) {
             ++stats_.confirmedHits;
             ++(graphics ? stats_.graphicsHits : stats_.computeHits);
-            if (std::ranges::binary_search(seedDirectory_, signature))
+            if (seen)
                 ++(graphics ? stats_.graphicsSeedHits : stats_.computeSeedHits);
+            if (prewarm)
+                ++stats_.prewarmedPipelines;
             return Result<NativePso>::Ok(std::move(pso));
         }
         auto error = MakeError(lost, "LoadPipeline", hr, &device);
         if (error.Code() == ErrorCode::DeviceLost)
             return Result<NativePso>::Err(std::move(error));
+        if (prewarm)
+            return Result<NativePso>::Ok({});
         if (hr != E_INVALIDARG) {
             healthy_ = false;
             DUCT_LOG_WARN(kLogCategory, "Load failed: %s", std::string(error.Message()).c_str());
@@ -173,16 +189,30 @@ auto PipelineLibrary::CreateNative(ID3D12Device& device, DeviceLostTracker& lost
 
 auto PipelineLibrary::Create(ID3D12Device& device, DeviceLostTracker& lost,
                              const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc,
-                             PipelineRecipeSignature signature) -> Result<NativePso> {
-    return CreateNative(device, lost, desc, signature, PipelineDomain::Graphics);
+                             PipelineRecipeSignature signature,
+                             rhi::detail::PipelineCreationMode mode) -> Result<NativePso> {
+    return CreateNative(device, lost, desc, signature, PipelineDomain::Graphics, mode);
 }
 
 auto PipelineLibrary::Create(ID3D12Device& device, DeviceLostTracker& lost,
                              const D3D12_COMPUTE_PIPELINE_STATE_DESC& desc,
-                             PipelineRecipeSignature signature) -> Result<NativePso> {
-    return CreateNative(device, lost, desc, signature, PipelineDomain::Compute);
+                             PipelineRecipeSignature signature,
+                             rhi::detail::PipelineCreationMode mode) -> Result<NativePso> {
+    return CreateNative(device, lost, desc, signature, PipelineDomain::Compute, mode);
 }
 
+auto PipelineLibrary::Stats() const noexcept -> PipelineCacheStats {
+    const std::lock_guard lock(mutex_);
+    return stats_;
+}
+
+void PipelineLibrary::ObserveBind(bool& prewarmed) noexcept {
+    if (prewarmed) {
+        const std::lock_guard lock(mutex_);
+        ++stats_.prewarmedThenUsed;
+        prewarmed = false;
+    }
+}
 auto PipelineLibrary::Export(DeviceLostTracker& lost, ID3D12Device& device)
     -> Result<PipelineCacheExport> {
     const std::lock_guard lock(mutex_);

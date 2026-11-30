@@ -160,7 +160,8 @@ TEST(ForwardPipelineDiskCache, RendersAndRetiresRealGraphicsAndComputePipelines)
     const auto mode = stage.Unwrap().value_or("cold");
     const bool timing = mode.starts_with("timing-");
     const bool disabled = mode == "timing-disabled";
-    const bool warm = mode.ends_with("warm");
+    const bool taa = mode != "start-taa-off";
+    const bool warm = mode.ends_with("warm") || !taa;
     auto temp = TempDir::Create("pipeline-cache");
     ASSERT_TRUE(temp.IsOk()) << FormatError(temp.GetError());
     auto path = temp.Unwrap().Path();
@@ -169,6 +170,7 @@ TEST(ForwardPipelineDiskCache, RendersAndRetiresRealGraphicsAndComputePipelines)
         ASSERT_TRUE(decoded.IsOk()) << FormatError(decoded.GetError());
         path = decoded.Unwrap();
     }
+    const auto cacheDirectory = path / (mode == "read-only" ? "cache" : ".");
     RequiredValidationDiagnosticsGuard validation;
     const auto started = Clock::now();
     auto setup = CreateGpuWindowTestContext({
@@ -192,7 +194,7 @@ TEST(ForwardPipelineDiskCache, RendersAndRetiresRealGraphicsAndComputePipelines)
         app::StartPipelineDiskCache(device,
                                     {.mode = disabled ? app::PipelineDiskCacheMode::Disabled
                                                       : app::PipelineDiskCacheMode::Directory,
-                                     .directory = path},
+                                     .directory = cacheDirectory},
                                     DUCT_SHADER_DIR);
     ASSERT_TRUE(cache.IsOk()) << FormatError(cache.GetError());
     EXPECT_EQ(cache.Unwrap().has_value(), !disabled);
@@ -202,22 +204,35 @@ TEST(ForwardPipelineDiskCache, RendersAndRetiresRealGraphicsAndComputePipelines)
         const auto authored = AuthorWorkload(scene, workload);
         ASSERT_TRUE(authored.IsOk()) << FormatError(authored.GetError());
     });
-    const auto created =
-        scene.Start(setup.context, DUCT_SHADER_DIR,
-                    {.output = render_runtime::ViewportOutput::ViewportTexture,
-                     .preserveSceneDepth = true,
-                     .environmentPolicy = render_runtime::EnvironmentPolicy::AllowNoEnvironment},
-                    kRenderOwner);
+    const auto created = scene.Start(
+        setup.context, DUCT_SHADER_DIR,
+        {.output = render_runtime::ViewportOutput::ViewportTexture,
+         .preserveSceneDepth = true,
+         .environmentPolicy = render_runtime::EnvironmentPolicy::AllowNoEnvironment},
+        kRenderOwner, nullptr,
+        {.antiAliasing = taa ? config::AntiAliasingMode::TAA : config::AntiAliasingMode::Off});
     ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
-    scene.runtime->SetTemporalAntiAliasing({.antiAliasing = config::AntiAliasingMode::TAA});
+    const auto startup = device.GetPipelineCacheStats();
+    EXPECT_EQ(startup.prewarmCandidates, warm ? 3U + static_cast<unsigned>(taa) : 0U);
+    EXPECT_EQ(startup.prewarmAttempted, startup.prewarmCandidates);
+    EXPECT_EQ(startup.prewarmedPipelines, startup.prewarmAttempted);
+    EXPECT_EQ(startup.prewarmedThenUsed, 0U);
+    if (!timing) {
+        const auto whileLive = device.ExportPipelineCacheData();
+        ASSERT_TRUE(whileLive.IsErr());
+        EXPECT_EQ(whileLive.GetError().Code(), ErrorCode::InvalidState);
+        const auto lateInit = device.InitializePipelineCache({});
+        ASSERT_TRUE(lateInit.IsErr());
+        EXPECT_EQ(lateInit.GetError().Code(), ErrorCode::InvalidState);
+    }
     const auto overlays = ConfigureOverlays(scene, device);
     ASSERT_TRUE(overlays.IsOk()) << FormatError(overlays.GetError());
     auto camera = MakeExternalCameraView();
     ASSERT_TRUE(camera.IsOk()) << FormatError(camera.GetError());
 
-    const auto firstFrame = Clock::now();
-    std::uint64_t firstSubmitNs = 0;
+    std::uint64_t firstSubmitNs = 0, firstPrepassSubmitNs = 0;
     auto draw = [&](bool prepass, bool shadows = false) {
+        const auto frameBegin = Clock::now();
         return RenderAndReadViewport(
             *setup.context.platform, device, setup.context.primaryPresentationTarget,
             *scene.runtime, *scene.lifecycle, camera.Unwrap(), {},
@@ -228,8 +243,10 @@ TEST(ForwardPipelineDiskCache, RendersAndRetiresRealGraphicsAndComputePipelines)
               .enableDepthNormalPrepass = prepass}},
             nullptr, {}, nullptr,
             [&] {
-                if (firstSubmitNs == 0)
-                    firstSubmitNs = ElapsedNs(firstFrame);
+                if (!prepass)
+                    firstSubmitNs = ElapsedNs(frameBegin);
+                else if (!shadows)
+                    firstPrepassSubmitNs = ElapsedNs(frameBegin);
             },
             [&](frame_graph::Graph& graph) -> Result<void> {
                 EXPECT_GE(scene.runtime->GetFrameDiagnostics().preparedGeometryCount, 3U);
@@ -240,7 +257,7 @@ TEST(ForwardPipelineDiskCache, RendersAndRetiresRealGraphicsAndComputePipelines)
                 };
                 EXPECT_EQ(hasPass("scene_depth_normal/"), prepass);
                 EXPECT_EQ(hasPass("shadow_depth_"), shadows);
-                EXPECT_EQ(hasPass("taa_resolve/"), prepass);
+                EXPECT_EQ(hasPass("taa_resolve/"), prepass && taa);
                 for (const auto* name : {"scene_color/", "bloom_", "analytic_grid_overlay/",
                                          "editor_selection_outline/"}) {
                     EXPECT_TRUE(hasPass(name)) << name;
@@ -253,6 +270,7 @@ TEST(ForwardPipelineDiskCache, RendersAndRetiresRealGraphicsAndComputePipelines)
     const auto deviceToFirstFrameNs = ElapsedNs(deviceReady);
     const auto prepass = draw(true);
     ASSERT_TRUE(prepass.IsOk()) << FormatError(prepass.GetError());
+    EXPECT_EQ(device.GetPipelineCacheStats().prewarmedThenUsed, startup.prewarmedPipelines);
     ASSERT_TRUE(scene.scene.SetLightmaps(workload.lightmaps).IsOk());
     scene.world.TryGetComponent<scene::DirectionalLight>(workload.sun)->castsShadow = true;
     const auto capture = draw(true, true);
@@ -271,7 +289,7 @@ TEST(ForwardPipelineDiskCache, RendersAndRetiresRealGraphicsAndComputePipelines)
         EXPECT_FALSE(seed.Unwrap()->directory.empty());
     }
     const auto stats = device.GetPipelineCacheStats();
-    if (warm && kBackend == rhi::Backend::D3D12) {
+    if (warm && taa && kBackend == rhi::Backend::D3D12) {
         EXPECT_GT(stats.graphicsSeedHits, 0U);
         EXPECT_GT(stats.computeSeedHits, 0U);
     }
@@ -283,11 +301,13 @@ TEST(ForwardPipelineDiskCache, RendersAndRetiresRealGraphicsAndComputePipelines)
         const auto metrics = io::WriteTextFileAtomic(
             path / (mode + ".json"),
             std::format(
-                R"({{"deviceCreateNs":{},"deviceToFirstReadbackNs":{},"firstFrameCpuNs":{},"nativeCreateNs":{},"nativeLoadNs":{},"slowestNativeNs":{},"graphicsHits":{},"computeHits":{},"misses":{},"unknown":{},"duplicateStores":{}}})",
+                R"({{"deviceCreateNs":{},"deviceToFirstReadbackNs":{},"firstFrameCpuNs":{},"firstPrepassFrameCpuNs":{},"nativeCreateNs":{},"nativeLoadNs":{},"slowestNativeNs":{},"graphicsHits":{},"computeHits":{},"graphicsSeedHits":{},"computeSeedHits":{},"misses":{},"unknown":{},"duplicateStores":{},"prewarmCandidates":{},"prewarmAttempted":{},"prewarmedPipelines":{},"prewarmedThenUsed":{},"prewarmNs":{}}})",
                 std::chrono::duration_cast<std::chrono::nanoseconds>(deviceReady - started).count(),
-                deviceToFirstFrameNs, firstSubmitNs, stats.nativeCreateNs, stats.nativeLoadNs,
-                stats.slowestNativeNs, stats.graphicsHits, stats.computeHits, stats.misses,
-                stats.unknown, stats.duplicateStores));
+                deviceToFirstFrameNs, firstSubmitNs, firstPrepassSubmitNs, stats.nativeCreateNs,
+                stats.nativeLoadNs, stats.slowestNativeNs, stats.graphicsHits, stats.computeHits,
+                stats.graphicsSeedHits, stats.computeSeedHits, stats.misses, stats.unknown,
+                stats.duplicateStores, stats.prewarmCandidates, stats.prewarmAttempted,
+                stats.prewarmedPipelines, stats.prewarmedThenUsed, stats.prewarmNs));
         ASSERT_TRUE(metrics.IsOk()) << FormatError(metrics.GetError());
     }
 }

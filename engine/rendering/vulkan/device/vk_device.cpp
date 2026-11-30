@@ -1175,6 +1175,10 @@ auto Device::CreateComputePipeline(const ComputePipelineDesc& desc) -> Result<Pi
     return impl_->pipelineManager_.CreateComputePipeline(desc);
 }
 
+void Device::ObservePipelineBind(PipelineHandle handle) noexcept {
+    impl_->pipelineManager_.ObservePipelineBind(handle);
+}
+
 void Device::DestroyComputePipeline(PipelineHandle handle) noexcept {
     if (impl_) {
         impl_->pipelineManager_.DestroyComputePipeline(handle);

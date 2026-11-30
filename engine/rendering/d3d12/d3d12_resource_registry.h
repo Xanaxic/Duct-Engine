@@ -226,6 +226,7 @@ struct GraphicsPipelineRecord {
     VertexBufferStrides vertexStrides{};
     std::uint32_t vertexSlots = 0;
     GraphicsPipeline pipeline{};
+    bool prewarmed = false;
 };
 
 struct ComputePipelineRecord {
@@ -236,6 +237,7 @@ struct ComputePipelineRecord {
     std::string debugName;
     PipelineHandle pipelineLayout{};
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
+    bool prewarmed = false;
 };
 
 struct AccelerationStructureRecord {

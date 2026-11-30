@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/rendering/render_core/render_graph_semantics.h"
+#include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_presentation.h"
 
 #include <array>
@@ -45,6 +46,7 @@ class TaaPass final {
     [[nodiscard]] auto HasResources() const noexcept -> bool { return bindings_.IsValid(); }
 
   private:
+    friend class PostChain;
     struct Images {
         render::Extent2D extent{};
         std::array<rhi::TextureHandle, 2> texture{};
@@ -73,7 +75,9 @@ class TaaPass final {
         bool off = false;
     };
 
-    [[nodiscard]] auto Prepare(gpu_runtime::Runtime& gpu, const shader::Library& shaders)
+    [[nodiscard]] auto
+    Prepare(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
+            rhi::detail::PipelineCreationMode mode = rhi::detail::PipelineCreationMode::Demand)
         -> Result<void>;
     [[nodiscard]] auto Record(gpu_runtime::Runtime& gpu, Slot& slot,
                               frame_graph::ExecuteContext& execution, render::Extent2D extent,

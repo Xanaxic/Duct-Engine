@@ -18,6 +18,10 @@ namespace {
 template <typename Info, typename Create>
 auto CreateNativePipeline(VkDevice device, Info& info, VkPipeline& pipeline,
                           PipelineCreation* creation, Create create) -> VkResult {
+    if (creation && creation->prewarm &&
+        (!creation->recipe ||
+         !std::ranges::binary_search(creation->seedDirectory, creation->recipe->Signature())))
+        return VK_SUCCESS;
     VkPipelineCreationFeedbackCreateInfo feedback{
         VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO};
     if (creation && creation->cache != VK_NULL_HANDLE) {
@@ -29,6 +33,7 @@ auto CreateNativePipeline(VkDevice device, Info& info, VkPipeline& pipeline,
     const auto result =
         create(device, creation ? creation->cache : VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
     if (creation) {
+        creation->attempted = true;
         creation->result = result;
         creation->elapsedNs =
             static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -393,6 +398,8 @@ auto GraphicsPipeline::Create(const CreateInfo& info, PipelineCreation* creation
     VkPipeline pipeline = VK_NULL_HANDLE;
     const auto result = CreateNativePipeline(info.device, pipelineInfo, pipeline, creation,
                                              vkCreateGraphicsPipelines);
+    if (creation && creation->prewarm && !creation->attempted)
+        return Result<GraphicsPipeline>::Ok({});
     if (result != VK_SUCCESS) {
         return Result<GraphicsPipeline>::Err(MakeVkError("vkCreateGraphicsPipelines", result));
     }
@@ -463,6 +470,8 @@ auto ComputePipeline::Create(VkDevice device, VkShaderModule shader, const char*
     pipeline.device_ = device;
     const auto result =
         CreateNativePipeline(device, info, pipeline.pipeline_, creation, vkCreateComputePipelines);
+    if (creation && creation->prewarm && !creation->attempted)
+        return Result<ComputePipeline>::Ok({});
     if (result != VK_SUCCESS) {
         return Result<ComputePipeline>::Err(MakeVkError("vkCreateComputePipelines", result));
     }

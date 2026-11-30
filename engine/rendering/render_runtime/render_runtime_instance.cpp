@@ -138,6 +138,7 @@ auto Instance::Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>> {
         .pipelineId = desc.pipelineId,
         .capabilities = desc.capabilities,
         .sceneSource = *sceneSource,
+        .initialAntiAliasing = desc.temporalAntiAliasing.antiAliasing,
     });
     if (creation.IsErr()) {
         return duct::PropagateError(std::move(creation).TakeError(),

@@ -35,7 +35,9 @@ class ForwardGpuScene {
     [[nodiscard]] auto Start(GpuWindowTestContext& gpu, const std::filesystem::path& shaderRoot,
                              const render_runtime::CreateOptions& options,
                              render::OwnerThreadToken owner,
-                             camera::CameraSystem* cameraSystem = nullptr) -> Result<void> {
+                             camera::CameraSystem* cameraSystem = nullptr,
+                             config::TemporalAntiAliasingConfig temporalAntiAliasing = {})
+        -> Result<void> {
         DUCT_TRY(jobs_.Initialize(jobs::JobSystemDesc{}));
         DUCT_TRY_ASSIGN(auto shaders, shader::Library::LoadFromPackageRoot(shaderRoot));
         shaderLibrary.emplace(std::move(shaders));
@@ -69,6 +71,7 @@ class ForwardGpuScene {
                             .options = options,
                             .pipelineId = render_pipeline_forward::kRenderPipelineId,
                             .pipelineRegistry = &pipelines_,
+                            .temporalAntiAliasing = temporalAntiAliasing,
                         }));
         return runtime->BindFrameLifecycle(*lifecycle);
     }

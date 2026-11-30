@@ -567,8 +567,10 @@ auto GraphicsPipeline::Create(ID3D12Device& device, const GraphicsPipelineDesc& 
             AppendNativeGraphics(key, pipelineDesc);
             signature = key.Signature();
         }
-        DUCT_TRY_ASSIGN(pipelineState,
-                        library.Create(device, persistence->lost, pipelineDesc, signature));
+        DUCT_TRY_ASSIGN(pipelineState, library.Create(device, persistence->lost, pipelineDesc,
+                                                      signature, persistence->recipe.creationMode));
+        if (!pipelineState)
+            return Result<GraphicsPipeline>::Ok({});
         SetObjectName(*pipelineState.Get(), desc.debugName, desc.enableDebugLabels);
         return Result<GraphicsPipeline>::Ok(GraphicsPipeline(std::move(pipelineState)));
     }
