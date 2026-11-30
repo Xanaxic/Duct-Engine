@@ -8,6 +8,7 @@
 #include "engine/rendering/d3d12/d3d12_resource_registry.h"
 #include "engine/rendering/d3d12/d3d12_validation_diagnostics.h"
 #include "engine/rendering/d3d12/execution/d3d12_frame_executor.h"
+#include "engine/rendering/d3d12/pipeline/d3d12_pipeline_library.h"
 #include "engine/rendering/d3d12/presentation/d3d12_presentation_owner_internal.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -250,6 +251,7 @@ struct Device::Impl {
     // methods that existed on Device5. Do not call Device10 methods until a product path needs
     // them.
     Microsoft::WRL::ComPtr<ID3D12Device10> device_;
+    PipelineLibrary pipelineLibrary_;
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> commandQueue_;
     DeviceLostTracker deviceLostTracker_;
     std::unique_ptr<PresentationOwner> presentationOwner_;

@@ -8,6 +8,7 @@
 #include "rhi_device_lost.h"
 #include "rhi_gpu_diagnostics.h"
 #include "rhi_pipeline.h"
+#include "rhi_pipeline_cache.h"
 #include "rhi_presentation.h"
 #include "rhi_resource_desc.h"
 #include "rhi_shader.h"
@@ -165,6 +166,22 @@ class Device {
 
     [[nodiscard]] virtual Backend GetBackend() const noexcept = 0;
     [[nodiscard]] virtual auto GetFeatureProfile() const noexcept -> const FeatureProfile& = 0;
+    [[nodiscard]] virtual auto QueryPipelineCacheIdentity() const -> Result<PipelineCacheIdentity> {
+        return Result<PipelineCacheIdentity>::Ok(
+            {.backend = GetBackend(), .unavailableReason = "Backend has no native pipeline cache"});
+    }
+    // Owner thread only; once, before the first attempted PSO creation.
+    [[nodiscard]] virtual auto InitializePipelineCache(PipelineCacheSeed)
+        -> Result<PipelineCacheInitReport> {
+        return Result<PipelineCacheInitReport>::Ok({});
+    }
+    // The caller must have stopped PSO creation, destroyed all PSOs and drained the device.
+    [[nodiscard]] virtual auto ExportPipelineCacheData() -> Result<PipelineCacheExport> {
+        return Result<PipelineCacheExport>::Ok({});
+    }
+    [[nodiscard]] virtual auto GetPipelineCacheStats() const noexcept -> PipelineCacheStats {
+        return {};
+    }
     [[nodiscard]] virtual auto GetValidationDiagnostics() const noexcept
         -> ValidationDiagnosticsHandle = 0;
     // Backend-owned terminal state: confirmed native loss, or software tracking failure after

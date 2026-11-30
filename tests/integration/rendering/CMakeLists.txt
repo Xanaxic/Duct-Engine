@@ -19,6 +19,7 @@ set(duct_forward_test_sources
     bake/test_forward_sponza_lighting.cpp
     bake/test_forward_reflection_bake.cpp
     forward/test_forward_local_reflections.cpp
+    forward/test_forward_pipeline_disk_cache.cpp
     forward/forward_frame_fixture.cpp
     forward/forward_surface_fixture.cpp
     bake/forward_bake_fixture.cpp
@@ -520,7 +521,7 @@ foreach(target duct_test_forward_transparency duct_test_d3d12_forward_pipeline)
     if(TARGET ${target})
         target_sources(${target} PRIVATE bake/test_irradiance_product.cpp bake/test_lightmap_product.cpp
             ${PROJECT_SOURCE_DIR}/runtime-app/runtime_project_scene.cpp)
-        target_link_libraries(${target} PRIVATE duct_editor_app duct_asset_manifest_io)
+        target_link_libraries(${target} PRIVATE duct_editor_app duct_asset_manifest_io duct_application)
         target_compile_definitions(${target} PRIVATE
             DUCT_REFLECTION_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/reflection_probes"
             DUCT_INDIRECT_BASELINE_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden/indirect_lighting"

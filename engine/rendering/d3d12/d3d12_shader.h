@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/rendering/rhi/rhi_pipeline_cache.h"
+
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_shader.h"
@@ -69,12 +71,16 @@ class ShaderModule {
     }
 
     [[nodiscard]] auto IsValid() const noexcept -> bool { return !bytecode_.empty(); }
+    [[nodiscard]] auto Recipe() const noexcept -> PipelineShaderRecipe {
+        return {Stage(), ShaderBytecodeFormat::Dxil, digest_, EntryPoint()};
+    }
 
   private:
     ShaderModule(std::vector<std::byte> bytecode, ShaderReflection reflection);
 
     std::vector<std::byte> bytecode_;
     ShaderReflection reflection_;
+    core::Sha256Digest digest_;
 };
 
 } // namespace duct::rhi::d3d12

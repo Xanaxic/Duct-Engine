@@ -104,6 +104,8 @@ int main(int argc, char** argv) {
     }
 
     app::ApplicationDesc desc;
+    desc.pipelineDiskCache = {.mode = app::PipelineDiskCacheMode::UserLocal,
+                              .product = app::PipelineDiskCacheProduct::Runtime};
     desc.simulateMainWorld = true;
     desc.projectPath = std::move(launchArgs.projectPath);
     desc.engineResourceRoot = std::move(launchArgs.engineResourceRoot);

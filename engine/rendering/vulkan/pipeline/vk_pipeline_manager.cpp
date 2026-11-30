@@ -7,6 +7,24 @@
 #include <utility>
 
 namespace duct::rhi::vulkan {
+namespace {
+
+auto MatchesCacheHeader(std::span<const std::byte> blob, const PipelineCacheIdentity& identity)
+    -> bool {
+    if (blob.size() < 32)
+        return false;
+    const auto field = [&](std::size_t offset) {
+        std::uint32_t value = 0;
+        for (std::size_t i = 0; i < 4; ++i)
+            value |= std::to_integer<std::uint32_t>(blob[offset + i]) << (8 * i);
+        return value;
+    };
+    return field(0) == 32 && field(4) == VK_PIPELINE_CACHE_HEADER_VERSION_ONE &&
+           field(8) == identity.vendorId && field(12) == identity.deviceId &&
+           std::ranges::equal(blob.subspan(16, 16), identity.cacheUuid);
+}
+
+} // namespace
 
 PipelineManager::~PipelineManager() {
     Shutdown();
@@ -61,11 +79,137 @@ void PipelineManager::Shutdown() noexcept {
     shaders_.clear();
     freeShaderIndices_.clear();
 
+    if (cache_ != VK_NULL_HANDLE)
+        vkDestroyPipelineCache(device_, std::exchange(cache_, VK_NULL_HANDLE), nullptr);
+    cacheDirectory_.clear();
+    cacheStats_ = {};
+    cacheInitialized_ = attemptedCreation_ = cacheExported_ = cacheDirty_ = false;
+    cacheHealthy_ = true;
     callbacks_ = {};
     featureProfile_ = nullptr;
     maxBindGroups_ = 0;
     maxPushConstantBytes_ = 0;
     device_ = VK_NULL_HANDLE;
+}
+
+auto PipelineManager::InitializePipelineCache(const PipelineCacheIdentity& identity,
+                                              PipelineCacheSeed seed)
+    -> Result<PipelineCacheInitReport> {
+    using InitResult = Result<PipelineCacheInitReport>;
+    if (cacheInitialized_ || attemptedCreation_ || cacheExported_)
+        return InitResult::Err(ErrorCode::InvalidState,
+                               "Vulkan pipeline cache must initialize once before PSO creation",
+                               ErrorSubsystem::Rendering);
+    if (IsDeviceLost())
+        return InitResult::Err(ErrorCode::DeviceLost, DeviceLostMessage("InitializePipelineCache"),
+                               ErrorSubsystem::Rendering);
+    cacheInitialized_ = true;
+    cacheProfile_ = identity.backendProfileDigest;
+    PipelineCacheInitReport report;
+    if (seed.nativeBlob.size() > kPipelineCacheBlobLimit ||
+        seed.directory.size() > kPipelineCacheKeyLimit ||
+        !IsPipelineCacheDirectoryOrdered(seed.directory) ||
+        (seed.nativeBlob.empty() ? !seed.directory.empty()
+                                 : !MatchesCacheHeader(seed.nativeBlob, identity))) {
+        report.discardReason = "invalid Vulkan pipeline cache header or signature directory";
+        seed = {};
+    }
+    report.seedBytes = seed.nativeBlob.size();
+    VkPipelineCacheCreateInfo info{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+    info.initialDataSize = seed.nativeBlob.size();
+    info.pInitialData = seed.nativeBlob.empty() ? nullptr : seed.nativeBlob.data();
+    auto result = vkCreatePipelineCache(device_, &info, nullptr, &cache_);
+    if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST && info.initialDataSize != 0) {
+        report.discardReason = BuildVkErrorMessage("vkCreatePipelineCache(seed)", result);
+        seed.directory.clear();
+        info.initialDataSize = 0;
+        info.pInitialData = nullptr;
+        result = vkCreatePipelineCache(device_, &info, nullptr, &cache_);
+    }
+    if (result == VK_ERROR_DEVICE_LOST) {
+        if (callbacks_.recordFailure)
+            callbacks_.recordFailure("vkCreatePipelineCache", result);
+        return InitResult::Err(MakeVkError("vkCreatePipelineCache", result));
+    }
+    if (result != VK_SUCCESS) {
+        report.discardReason = BuildVkErrorMessage("vkCreatePipelineCache", result);
+        cache_ = VK_NULL_HANDLE;
+    } else {
+        report.available = true;
+        report.nativeSeedAccepted = info.initialDataSize != 0;
+        cacheDirectory_.insert(seed.directory.begin(), seed.directory.end());
+    }
+    return InitResult::Ok(std::move(report));
+}
+
+auto PipelineManager::ExportPipelineCacheData() -> Result<PipelineCacheExport> {
+    using ExportResult = Result<PipelineCacheExport>;
+    if (cacheExported_ || !std::ranges::all_of(pipelines_, [](const auto& entry) {
+            return std::visit([](const auto& pipeline) { return !pipeline.IsValid(); },
+                              entry.pipeline);
+        }))
+        return ExportResult::Err(ErrorCode::InvalidState,
+                                 "Vulkan pipeline cache export requires retired PSOs",
+                                 ErrorSubsystem::Rendering);
+    if (IsDeviceLost())
+        return ExportResult::Err(ErrorCode::DeviceLost, DeviceLostMessage("ExportPipelineCache"),
+                                 ErrorSubsystem::Rendering);
+    cacheExported_ = true;
+    if (cache_ == VK_NULL_HANDLE || !cacheDirty_ || !cacheHealthy_)
+        return ExportResult::Ok({});
+    const auto failure = [&](VkResult result) {
+        if (callbacks_.recordFailure)
+            callbacks_.recordFailure("vkGetPipelineCacheData", result);
+        return ExportResult::Err(MakeVkError("vkGetPipelineCacheData", result));
+    };
+    PipelineCacheExport output;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        std::size_t bytes = 0;
+        auto result = vkGetPipelineCacheData(device_, cache_, &bytes, nullptr);
+        if (result != VK_SUCCESS)
+            return failure(result);
+        if (bytes < 32 || bytes > kPipelineCacheBlobLimit)
+            return ExportResult::Err(ErrorCode::InvalidData,
+                                     "Vulkan pipeline cache size is invalid",
+                                     ErrorSubsystem::Rendering);
+        output.data.nativeBlob.resize(bytes);
+        result = vkGetPipelineCacheData(device_, cache_, &bytes, output.data.nativeBlob.data());
+        if (result == VK_INCOMPLETE)
+            continue;
+        if (result != VK_SUCCESS)
+            return failure(result);
+        output.data.nativeBlob.resize(bytes);
+        output.data.directory.assign(cacheDirectory_.begin(), cacheDirectory_.end());
+        return ExportResult::Ok(std::move(output));
+    }
+    return failure(VK_INCOMPLETE);
+}
+
+void PipelineManager::ObserveCreation(const PipelineCreation& creation, PipelineDomain domain,
+                                      bool created) {
+    cacheStats_.nativeCreateNs += creation.elapsedNs;
+    cacheStats_.slowestNativeNs = std::max(cacheStats_.slowestNativeNs, creation.elapsedNs);
+    if (!created) {
+        if (creation.result == VK_ERROR_DEVICE_LOST && callbacks_.recordFailure)
+            callbacks_.recordFailure("vkCreatePipelines", creation.result);
+        return;
+    }
+    if (!creation.recipe)
+        return;
+    const auto flags = creation.feedback.flags;
+    if ((flags & VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) == 0) {
+        ++cacheStats_.unknown;
+    } else if ((flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT) != 0) {
+        ++cacheStats_.confirmedHits;
+        ++(domain == PipelineDomain::Graphics ? cacheStats_.graphicsHits : cacheStats_.computeHits);
+    } else {
+        ++cacheStats_.misses;
+    }
+    const auto signature = creation.recipe->Signature();
+    if (cacheDirectory_.size() < kPipelineCacheKeyLimit)
+        cacheDirty_ |= cacheDirectory_.insert(signature).second;
+    else if (!cacheDirectory_.contains(signature))
+        cacheHealthy_ = false;
 }
 
 auto PipelineManager::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> {
@@ -94,6 +238,7 @@ auto PipelineManager::CreateShaderModule(const ShaderModuleDesc& desc) -> Result
     }
 
     auto shader = std::move(shaderResult).Unwrap();
+    const auto digest = core::Sha256(desc.bytecode);
 
     std::uint32_t index = 0;
     std::uint32_t generation = 0;
@@ -102,9 +247,10 @@ auto PipelineManager::CreateShaderModule(const ShaderModuleDesc& desc) -> Result
         freeShaderIndices_.pop_back();
         generation = ++shaders_[index].generation;
         shaders_[index].shader = std::move(shader);
+        shaders_[index].digest = digest;
     } else {
         index = static_cast<std::uint32_t>(shaders_.size());
-        shaders_.push_back({std::move(shader), generation});
+        shaders_.push_back({std::move(shader), generation, digest});
     }
 
     return Result<ShaderHandle>::Ok(ShaderHandle(index, generation));
@@ -188,12 +334,15 @@ auto PipelineManager::CreatePipelineLayout(const PipelineLayoutDesc& desc)
     vkLayouts.reserve(desc.bindGroupLayouts.size());
     std::vector<BindGroupLayoutHandle> bindGroupLayouts;
     bindGroupLayouts.reserve(desc.bindGroupLayouts.size());
+    std::vector<core::Sha256Digest> groupDigests;
+    groupDigests.reserve(desc.bindGroupLayouts.size());
     for (const auto& descriptorLayout : desc.bindGroupLayouts) {
         auto layoutResult = callbacks_.getDescriptorLayout(descriptorLayout);
         if (layoutResult.IsErr()) {
             return duct::PropagateError(std::move(layoutResult).TakeError(), "PipelineLayoutDesc");
         }
         vkLayouts.push_back(layoutResult.Unwrap().get().GetVkDescriptorSetLayout());
+        groupDigests.push_back(layoutResult.Unwrap().get().Digest());
         bindGroupLayouts.push_back(descriptorLayout);
     }
 
@@ -214,6 +363,7 @@ auto PipelineManager::CreatePipelineLayout(const PipelineLayoutDesc& desc)
     }
 
     auto layout = std::move(layoutResult).Unwrap();
+    const auto digest = DescribePipelineLayout(groupDigests, desc.pushConstantRanges);
 
     std::uint32_t index = 0;
     std::uint32_t generation = 0;
@@ -223,9 +373,11 @@ auto PipelineManager::CreatePipelineLayout(const PipelineLayoutDesc& desc)
         generation = ++pipelineLayouts_[index].generation;
         pipelineLayouts_[index].layout = std::move(layout);
         pipelineLayouts_[index].bindGroupLayouts = std::move(bindGroupLayouts);
+        pipelineLayouts_[index].digest = digest;
     } else {
         index = static_cast<std::uint32_t>(pipelineLayouts_.size());
-        pipelineLayouts_.push_back({std::move(layout), std::move(bindGroupLayouts), generation});
+        pipelineLayouts_.push_back(
+            {std::move(layout), std::move(bindGroupLayouts), generation, digest});
     }
 
     return Result<PipelineHandle>::Ok(PipelineHandle(index, generation));
@@ -310,6 +462,11 @@ auto PipelineManager::GetPipelineLayoutBindGroupLayouts(PipelineHandle handle) c
 
 auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     -> Result<PipelineHandle> {
+    if (cacheExported_)
+        return Result<PipelineHandle>::Err(ErrorCode::InvalidState,
+                                           "Vulkan PSO creation after pipeline cache export",
+                                           ErrorSubsystem::Rendering);
+    attemptedCreation_ = true;
     if (device_ == VK_NULL_HANDLE) {
         return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                            duct::ErrorSubsystem::Rendering);
@@ -392,7 +549,27 @@ auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     createInfo.width = 1;
     createInfo.height = 1;
 
-    DUCT_TRY_ASSIGN(auto pipeline, GraphicsPipeline::Create(createInfo));
+    PipelineCreation creation{.cache = cache_};
+    PipelineRecipeWriter recipe;
+    if (cache_ != VK_NULL_HANDLE) {
+        const PipelineShaderRecipe vertex{ShaderStage::Vertex, ShaderBytecodeFormat::Spirv,
+                                          shaders_[desc.vertexShader.index].digest,
+                                          createInfo.vertexEntryPoint};
+        const auto fragment =
+            fragmentModule == VK_NULL_HANDLE
+                ? std::nullopt
+                : std::optional{PipelineShaderRecipe{
+                      ShaderStage::Fragment, ShaderBytecodeFormat::Spirv,
+                      shaders_[desc.fragmentShader.index].digest, createInfo.fragmentEntryPoint}};
+        recipe = BeginPipelineRecipe(Backend::Vulkan, PipelineDomain::Graphics, cacheProfile_,
+                                     pipelineLayouts_[desc.pipelineLayout.index].digest, vertex,
+                                     fragment ? &*fragment : nullptr);
+        AppendGraphicsRecipe(recipe, desc);
+        creation.recipe = &recipe;
+    }
+    auto created = GraphicsPipeline::Create(createInfo, &creation);
+    ObserveCreation(creation, PipelineDomain::Graphics, created.IsOk());
+    DUCT_TRY_ASSIGN(auto pipeline, std::move(created));
 
     std::uint32_t index = 0;
     std::uint32_t generation = 0;
@@ -460,6 +637,11 @@ auto PipelineManager::GetGraphicsPipeline(PipelineHandle handle)
 
 auto PipelineManager::CreateComputePipeline(const ComputePipelineDesc& desc)
     -> Result<PipelineHandle> {
+    if (cacheExported_)
+        return Result<PipelineHandle>::Err(ErrorCode::InvalidState,
+                                           "Vulkan PSO creation after pipeline cache export",
+                                           ErrorSubsystem::Rendering);
+    attemptedCreation_ = true;
     if (device_ == VK_NULL_HANDLE) {
         return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                            ErrorSubsystem::Rendering);
@@ -477,10 +659,21 @@ auto PipelineManager::CreateComputePipeline(const ComputePipelineDesc& desc)
                                            "CreateComputePipeline: shader stage must be Compute",
                                            ErrorSubsystem::Rendering);
     }
-    DUCT_TRY_ASSIGN(auto pipeline,
-                    ComputePipeline::Create(
-                        device_, shader.get().GetVkShaderModule(), shader.get().GetEntryPoint(),
-                        layout.get().GetVkPipelineLayout(), desc.pipelineLayout, desc.debugName));
+    PipelineCreation creation{.cache = cache_};
+    PipelineRecipeWriter recipe;
+    if (cache_ != VK_NULL_HANDLE) {
+        const PipelineShaderRecipe stage{ShaderStage::Compute, ShaderBytecodeFormat::Spirv,
+                                         shaders_[desc.computeShader.index].digest,
+                                         shader.get().GetEntryPoint()};
+        recipe = BeginPipelineRecipe(Backend::Vulkan, PipelineDomain::Compute, cacheProfile_,
+                                     pipelineLayouts_[desc.pipelineLayout.index].digest, stage);
+        creation.recipe = &recipe;
+    }
+    auto created = ComputePipeline::Create(
+        device_, shader.get().GetVkShaderModule(), shader.get().GetEntryPoint(),
+        layout.get().GetVkPipelineLayout(), desc.pipelineLayout, desc.debugName, &creation);
+    ObserveCreation(creation, PipelineDomain::Compute, created.IsOk());
+    DUCT_TRY_ASSIGN(auto pipeline, std::move(created));
     std::uint32_t index = 0;
     std::uint32_t generation = 0;
     if (!freePipelineIndices_.empty()) {

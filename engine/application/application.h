@@ -53,6 +53,15 @@ struct RenderPathCreateContext {
 using RenderPathFactory =
     std::function<Result<RenderPathRuntimeContract>(RenderPathCreateContext context)>;
 
+enum class PipelineDiskCacheMode : std::uint8_t { Disabled, UserLocal, Directory };
+enum class PipelineDiskCacheProduct : std::uint8_t { Editor, ProjectManager, Runtime };
+
+struct PipelineDiskCacheDesc {
+    PipelineDiskCacheMode mode = PipelineDiskCacheMode::Disabled;
+    PipelineDiskCacheProduct product = PipelineDiskCacheProduct::Runtime;
+    std::filesystem::path directory;
+};
+
 /// Descriptor for Application creation.
 struct ApplicationDesc {
     const char* configPath = "config/engine.toml";
@@ -93,6 +102,7 @@ struct ApplicationDesc {
     // Optional product composition step after project mounts and main-world creation, before the
     // built-in render path consumes the world. The context and config are borrowed for this call.
     std::function<Result<void>(EngineContext&, const config::EngineConfig&)> prepareMainScene;
+    PipelineDiskCacheDesc pipelineDiskCache{};
 };
 
 namespace game_loop {

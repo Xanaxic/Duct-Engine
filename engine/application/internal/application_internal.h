@@ -9,6 +9,7 @@
 #include "engine/application/application_worlds.h"
 #include "engine/application/engine_context.h"
 #include "engine/application/memory_sampling.h"
+#include "engine/application/pipeline_cache_file.h"
 #include "engine/application/render_path_runtime_contract.h"
 #include "engine/core/config/engine_config.h"
 #include "engine/core/config/project_config.h"
@@ -78,6 +79,8 @@ struct Application::Impl final : IApplicationControl {
     platform::Input input_;
     platform::Timer timer_;
     std::unique_ptr<rhi::Device> rhiDevice_;
+    std::optional<PipelineCacheFile> pipelineCacheFile_;
+    bool publishPipelineCache_ = false;
     rhi::PresentationTargetHandle primaryPresentationTarget_{};
     // Outlives runtimeState_'s workers, including implicit Impl teardown.
     std::unique_ptr<profiler::Recorder> cpuScopeRecorder_;

@@ -96,3 +96,9 @@ duct_add_gtest(duct_test_application_resource_root
         duct_core
     LABELS "unit;application"
 )
+
+duct_add_gtest(duct_test_pipeline_cache_file
+    SOURCES test_pipeline_cache_file.cpp
+    LIBS duct_application duct_rhi duct_core
+    LABELS "unit;application"
+)

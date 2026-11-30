@@ -93,6 +93,74 @@ void Device::Impl::ReleaseRetiredDescriptors() noexcept {
     return Result<void>::Ok();
 }
 
+auto Device::QueryPipelineCacheIdentity() const -> Result<PipelineCacheIdentity> {
+    if (!impl_ || !impl_->device_)
+        return Result<PipelineCacheIdentity>::Err(
+            ErrorCode::NotInitialized, "D3D12 device not initialized", ErrorSubsystem::Rendering);
+    PipelineCacheIdentity identity{.backend = Backend::D3D12};
+    DXGI_ADAPTER_DESC1 properties{};
+    const auto queried = impl_->adapter_->GetDesc1(&properties);
+    if (FAILED(queried))
+        return Result<PipelineCacheIdentity>::Err(
+            MakeError(impl_->deviceLostTracker_, "GetDesc1", queried, impl_->device_.Get()));
+    identity.vendorId = properties.VendorId;
+    identity.deviceId = properties.DeviceId;
+    D3D12_FEATURE_DATA_SHADER_CACHE support{};
+    const auto feature =
+        impl_->device_->CheckFeatureSupport(D3D12_FEATURE_SHADER_CACHE, &support, sizeof(support));
+    if (FAILED(feature)) {
+        auto error = MakeError(impl_->deviceLostTracker_, "CheckFeatureSupport(shader cache)",
+                               feature, impl_->device_.Get());
+        if (error.Code() == ErrorCode::DeviceLost)
+            return Result<PipelineCacheIdentity>::Err(std::move(error));
+    }
+    if ((support.SupportFlags & D3D12_SHADER_CACHE_SUPPORT_LIBRARY) == 0) {
+        identity.unavailableReason = "D3D12 driver has no pipeline library support";
+        return Result<PipelineCacheIdentity>::Ok(std::move(identity));
+    }
+    LARGE_INTEGER driver{};
+    const auto version = impl_->adapter_->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver);
+    if (FAILED(version) || driver.QuadPart == 0) {
+        identity.unavailableReason = "D3D12 driver version is unavailable";
+        return Result<PipelineCacheIdentity>::Ok(std::move(identity));
+    }
+    identity.driverVersion = static_cast<std::uint64_t>(driver.QuadPart);
+    identity.backendProfileDigest = PipelineProfileDigest(GetFeatureProfile(), D3D12_SDK_VERSION,
+                                                          impl_->device_->GetNodeCount());
+    identity.persistent = true;
+    return Result<PipelineCacheIdentity>::Ok(std::move(identity));
+}
+
+auto Device::InitializePipelineCache(PipelineCacheSeed seed) -> Result<PipelineCacheInitReport> {
+    DUCT_TRY_ASSIGN(auto identity, QueryPipelineCacheIdentity());
+    return impl_->pipelineLibrary_.Initialize(*impl_->device_.Get(), impl_->deviceLostTracker_,
+                                              identity, std::move(seed));
+}
+
+auto Device::ExportPipelineCacheData() -> Result<PipelineCacheExport> {
+    if (!impl_ || !impl_->device_ || impl_->IsFrameInProgress() || IsDeviceLost())
+        return Result<PipelineCacheExport>::Err(
+            ErrorCode::InvalidState, "D3D12 pipeline cache export requires an idle device",
+            ErrorSubsystem::Rendering);
+    impl_->ReleaseRetired();
+    bool live = false;
+    const auto check = [&](std::uint32_t, const auto& record) {
+        live |= record.state == RegistryRecordState::Live ||
+                record.state == RegistryRecordState::Retired;
+    };
+    impl_->registries_.graphicsPipelines.ForEachRecord(check);
+    impl_->registries_.computePipelines.ForEachRecord(check);
+    if (live)
+        return Result<PipelineCacheExport>::Err(ErrorCode::InvalidState,
+                                                "D3D12 pipeline cache export requires retired PSOs",
+                                                ErrorSubsystem::Rendering);
+    return impl_->pipelineLibrary_.Export(impl_->deviceLostTracker_, *impl_->device_.Get());
+}
+
+auto Device::GetPipelineCacheStats() const noexcept -> PipelineCacheStats {
+    return impl_ ? impl_->pipelineLibrary_.Stats() : PipelineCacheStats{};
+}
+
 auto Device::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<ShaderHandle>::Err(ErrorCode::NotInitialized,
@@ -196,6 +264,12 @@ auto Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<Pipe
     }
     RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
     RootSignaturePlan rootSignaturePlan = rootSignature.Plan();
+    std::vector<core::Sha256Digest> groupDigests;
+    groupDigests.reserve(bindGroupLayoutDescs.size());
+    for (const auto& group : bindGroupLayoutDescs)
+        groupDigests.push_back(DescribeBindGroupLayout(group));
+    const auto recipe =
+        DescribePipelineLayout(groupDigests, pushConstantRanges, &rootSignature.Digest());
 
     const PipelineHandle handle = impl_->registries_.pipelineLayouts.Allocate(desc.debugName);
     auto recordResult = impl_->registries_.pipelineLayouts.Lookup(handle, "CreatePipelineLayout");
@@ -210,6 +284,7 @@ auto Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<Pipe
     record.pushConstantRanges = std::move(pushConstantRanges);
     record.rootSignature = std::move(rootSignature);
     record.rootSignaturePlan = std::move(rootSignaturePlan);
+    record.recipe = recipe;
 
     return Result<PipelineHandle>::Ok(handle);
 }
@@ -309,7 +384,10 @@ auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
     pipelineDesc.debugName = desc.debugName;
     pipelineDesc.enableDebugLabels = impl_->enableDebugLabels_;
 
-    auto pipelineResult = GraphicsPipeline::Create(*impl_->device_.Get(), pipelineDesc);
+    const GraphicsPipelinePersistence persistence{
+        impl_->pipelineLibrary_, impl_->deviceLostTracker_, layoutData.recipe, desc};
+    auto pipelineResult =
+        GraphicsPipeline::Create(*impl_->device_.Get(), pipelineDesc, &persistence);
     if (pipelineResult.IsErr()) {
         return duct::PropagateError(std::move(pipelineResult).TakeError(),
                                     "Device::CreateGraphicsPipeline");
@@ -396,13 +474,18 @@ auto Device::CreateComputePipeline(const ComputePipelineDesc& desc) -> Result<Pi
     native.pRootSignature = layout.get().rootSignature.Native();
     const auto bytes = shader.get().module.Bytecode();
     native.CS = {bytes.data(), bytes.size()};
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
-    const auto result =
-        impl_->device_->CreateComputePipelineState(&native, IID_PPV_ARGS(&pipeline));
-    if (FAILED(result)) {
-        return Result<PipelineHandle>::Err(
-            MakeError("CreateComputePipelineState", result, ErrorCode::PipelineCreationFailed));
+    auto& cache = impl_->pipelineLibrary_;
+    PipelineRecipeSignature signature;
+    if (cache.HasLibrary()) {
+        auto key =
+            BeginPipelineRecipe(Backend::D3D12, PipelineDomain::Compute, cache.ProfileDigest(),
+                                layout.get().recipe, shader.get().module.Recipe());
+        key.Put(native.NodeMask);
+        key.Put(native.Flags);
+        signature = key.Signature();
     }
+    DUCT_TRY_ASSIGN(auto pipeline, cache.Create(*impl_->device_.Get(), impl_->deviceLostTracker_,
+                                                native, signature));
     SetObjectName(*pipeline.Get(), desc.debugName, impl_->enableDebugLabels_);
     const auto handle = impl_->registries_.computePipelines.Allocate(desc.debugName);
     auto& record =

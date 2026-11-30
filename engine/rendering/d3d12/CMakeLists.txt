@@ -34,6 +34,8 @@ set(DUCT_RHI_D3D12_SOURCES
     pipeline/d3d12_device_binding.cpp
     pipeline/d3d12_dxc_blob.cpp
     pipeline/d3d12_pipeline.cpp
+    pipeline/d3d12_pipeline_library.cpp
+    pipeline/d3d12_pipeline_library.h
     pipeline/d3d12_root_signature.cpp
     pipeline/d3d12_shader.cpp
     presentation/d3d12_device_presentation.cpp

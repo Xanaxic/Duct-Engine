@@ -440,8 +440,8 @@ auto ValidateRootSignatureCompatibility(const RootSignaturePlan& plan,
 }
 
 RootSignature::RootSignature(Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature,
-                             RootSignaturePlan plan)
-    : rootSignature_(std::move(rootSignature)), plan_(std::move(plan)) {}
+                             RootSignaturePlan plan, core::Sha256Digest digest)
+    : rootSignature_(std::move(rootSignature)), plan_(std::move(plan)), digest_(digest) {}
 
 auto RootSignature::Create(ID3D12Device& device, const RootSignatureDesc& desc)
     -> Result<RootSignature> {
@@ -466,7 +466,10 @@ auto RootSignature::Create(ID3D12Device& device, const RootSignatureDesc& desc)
     }
     SetObjectName(*rootSignature.Get(), desc.debugName, desc.enableDebugLabels);
 
-    return Result<RootSignature>::Ok(RootSignature(std::move(rootSignature), std::move(plan)));
+    const auto digest = core::Sha256(
+        {static_cast<const std::byte*>(blob->GetBufferPointer()), blob->GetBufferSize()});
+    return Result<RootSignature>::Ok(
+        RootSignature(std::move(rootSignature), std::move(plan), digest));
 }
 
 } // namespace duct::rhi::d3d12

@@ -22,6 +22,16 @@
 
 namespace duct::rhi::d3d12 {
 
+class PipelineLibrary;
+class DeviceLostTracker;
+
+struct GraphicsPipelinePersistence {
+    PipelineLibrary& library;
+    DeviceLostTracker& lost;
+    const core::Sha256Digest& layout;
+    const rhi::GraphicsPipelineDesc& recipe;
+};
+
 struct GraphicsPipelineDesc {
     const ShaderModule* vertexShader = nullptr;
     const ShaderModule* fragmentShader = nullptr;
@@ -47,7 +57,8 @@ class GraphicsPipeline {
     GraphicsPipeline(GraphicsPipeline&&) noexcept = default;
     auto operator=(GraphicsPipeline&&) noexcept -> GraphicsPipeline& = default;
 
-    [[nodiscard]] static auto Create(ID3D12Device& device, const GraphicsPipelineDesc& desc)
+    [[nodiscard]] static auto Create(ID3D12Device& device, const GraphicsPipelineDesc& desc,
+                                     const GraphicsPipelinePersistence* persistence = nullptr)
         -> Result<GraphicsPipeline>;
 
     [[nodiscard]] auto Native() const noexcept -> ID3D12PipelineState* {

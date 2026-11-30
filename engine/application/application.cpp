@@ -573,6 +573,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     DUCT_TRY(beginApplicationGate(CreateRhiDeviceGate()));
     std::unique_ptr<rhi::Device> rhiDevice;
     std::unique_ptr<GpuFrameTimer> gpuFrameTimer;
+    std::optional<PipelineCacheFile> pipelineCacheFile;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
     if (desc.enableRendering) {
         rhi::Config rhiConfig{
@@ -615,6 +616,12 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             }
             DUCT_LOG_INFO(kLogCategory, "RHI device created (backend: %s)",
                           rhi::BackendName(rhiDevice->GetBackend()));
+            if (desc.pipelineDiskCache.mode != PipelineDiskCacheMode::Disabled) {
+                DUCT_TRY_ASSIGN(auto packageRoot, io::PathFromUtf8(shaderDir));
+                DUCT_TRY_ASSIGN(
+                    pipelineCacheFile,
+                    StartPipelineDiskCache(*rhiDevice, desc.pipelineDiskCache, packageRoot));
+            }
             DUCT_TRY_ASSIGN(gpuFrameTimer,
                             GpuFrameTimer::Create(*rhiDevice, rhiConfig.maxFramesInFlight));
         } else {
@@ -768,6 +775,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
     impl->gpuFrameTimer_ = std::move(gpuFrameTimer);
+    impl->pipelineCacheFile_ = std::move(pipelineCacheFile);
     profiler::RegisterThread(0);
     auto recorder = profiler::Recorder::Create(platform::ReadMonotonicTimeNs,
                                                impl->runtimeState_->jobSystem.WorkerCount());
@@ -900,6 +908,9 @@ Application::~Application() {
                          static_cast<int>(primaryRetirement.size()), primaryRetirement.data());
         }
 
+        if (impl_->pipelineCacheFile_ && impl_->publishPipelineCache_ &&
+            !impl_->rhiDevice_->IsDeviceLost() && primaryRetirement == "retired")
+            FinishPipelineDiskCache(*impl_->rhiDevice_, *impl_->pipelineCacheFile_);
         impl_->rhiDevice_.reset();
         DUCT_LOG_INFO(kLogCategory, "RHI device shut down");
     }
@@ -933,6 +944,7 @@ auto Application::Run() -> Result<void> {
     // Runtime failure remains the fail-closed teardown default until the loop proves a normal
     // return. Startup-aware ownership may refine this to StartupFailed before destruction.
     impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::RuntimeFailure;
+    impl_->publishPipelineCache_ = false;
     auto runResult = game_loop::Run(*this);
     if (runResult.IsErr()) {
         // Preserve the original frame error before render-path/resource teardown can fail.
@@ -944,6 +956,9 @@ auto Application::Run() -> Result<void> {
     }
     if (runResult.IsOk()) {
         impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::NormalExit;
+        impl_->publishPipelineCache_ =
+            !impl_->startupTransaction_ ||
+            impl_->startupTransaction_->State() == StartupTransactionState::Ready;
     } else if (impl_->startupHandoff_.has_value()) {
         impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::StartupFailed;
     }

@@ -679,6 +679,10 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                 -> Result<std::reference_wrapper<DescriptorLayout>> {
                 return implRaw->descriptorBinder_.GetDescriptorLayout(handle);
             },
+            .recordFailure =
+                [implRaw](const char* operation, VkResult result) {
+                    implRaw->RecordVkFailure(operation, result);
+                },
         },
     });
     if (pipelineManagerInit.IsErr()) {
@@ -1040,6 +1044,39 @@ auto Device::GetBuffer(BufferHandle handle) -> Result<std::reference_wrapper<Buf
 }
 
 // ── Shader module ────────────────────────────────────────────────
+
+auto Device::QueryPipelineCacheIdentity() const -> Result<PipelineCacheIdentity> {
+    if (!impl_)
+        return Result<PipelineCacheIdentity>::Err(
+            ErrorCode::NotInitialized, "Vulkan device not initialized", ErrorSubsystem::Rendering);
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(impl_->physicalDevice_, &properties);
+    PipelineCacheIdentity identity{.backend = Backend::Vulkan,
+                                   .vendorId = properties.vendorID,
+                                   .deviceId = properties.deviceID,
+                                   .driverVersion = properties.driverVersion,
+                                   .backendProfileDigest = PipelineProfileDigest(
+                                       impl_->featureProfile_, properties.apiVersion),
+                                   .persistent = true};
+    std::memcpy(identity.cacheUuid.data(), properties.pipelineCacheUUID, identity.cacheUuid.size());
+    return Result<PipelineCacheIdentity>::Ok(std::move(identity));
+}
+
+auto Device::InitializePipelineCache(PipelineCacheSeed seed) -> Result<PipelineCacheInitReport> {
+    DUCT_TRY_ASSIGN(auto identity, QueryPipelineCacheIdentity());
+    return impl_->pipelineManager_.InitializePipelineCache(identity, std::move(seed));
+}
+
+auto Device::ExportPipelineCacheData() -> Result<PipelineCacheExport> {
+    if (!impl_)
+        return Result<PipelineCacheExport>::Err(
+            ErrorCode::NotInitialized, "Vulkan device not initialized", ErrorSubsystem::Rendering);
+    return impl_->pipelineManager_.ExportPipelineCacheData();
+}
+
+auto Device::GetPipelineCacheStats() const noexcept -> PipelineCacheStats {
+    return impl_ ? impl_->pipelineManager_.CacheStats() : PipelineCacheStats{};
+}
 
 auto Device::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> {
     if (!impl_) {

@@ -7,6 +7,7 @@ set(DUCT_APPLICATION_SOURCES
     game_loop.cpp
     gpu_frame_timer.cpp
     memory_sampling.cpp
+    pipeline_cache_file.cpp
     prepared_render_frame_cleanup.cpp
     product_render_frame_driver.cpp
     rendering_backend_selection.cpp
@@ -37,6 +38,7 @@ set(DUCT_APPLICATION_HEADERS
     application_worlds.h
     internal/render_frame_transaction.h
     memory_sampling.h
+    pipeline_cache_file.h
     prepared_render_frame_cleanup.h
     product_render_frame_driver.h
     product_render_frame_driver_detail.h

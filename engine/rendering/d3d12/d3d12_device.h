@@ -106,6 +106,12 @@ class Device final : public rhi::Device {
                                            const BufferTextureCopyRegion& region)
         -> Result<void> override;
 
+    [[nodiscard]] auto QueryPipelineCacheIdentity() const -> Result<PipelineCacheIdentity> override;
+    [[nodiscard]] auto InitializePipelineCache(PipelineCacheSeed seed)
+        -> Result<PipelineCacheInitReport> override;
+    [[nodiscard]] auto ExportPipelineCacheData() -> Result<PipelineCacheExport> override;
+    [[nodiscard]] auto GetPipelineCacheStats() const noexcept -> PipelineCacheStats override;
+
     [[nodiscard]] auto CreateShaderModule(const ShaderModuleDesc& desc)
         -> Result<ShaderHandle> override;
     void DestroyShaderModule(ShaderHandle handle) noexcept override;

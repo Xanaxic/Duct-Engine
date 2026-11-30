@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
+#include "engine/rendering/rhi/rhi_pipeline_cache.h"
 
 #include <vulkan/vulkan.h>
 
@@ -10,6 +11,14 @@
 #include <vector>
 
 namespace duct::rhi::vulkan {
+
+struct PipelineCreation {
+    VkPipelineCache cache = VK_NULL_HANDLE;
+    VkPipelineCreationFeedback feedback{};
+    VkResult result = VK_SUCCESS;
+    std::uint64_t elapsedNs = 0;
+    PipelineRecipeWriter* recipe = nullptr;
+};
 
 // Vulkan pipeline layout wrapper.
 // Move-only. Destructor releases VkPipelineLayout.
@@ -85,7 +94,8 @@ class GraphicsPipeline {
         const char* debugName = nullptr;
     };
 
-    static auto Create(const CreateInfo& info) -> Result<GraphicsPipeline>;
+    static auto Create(const CreateInfo& info, PipelineCreation* creation = nullptr)
+        -> Result<GraphicsPipeline>;
 
     [[nodiscard]] VkPipeline GetVkPipeline() const noexcept { return pipeline_; }
     [[nodiscard]] VkFormat GetColorAttachmentFormat() const noexcept {
@@ -122,8 +132,8 @@ class ComputePipeline {
     ComputePipeline(ComputePipeline&& other) noexcept;
     auto operator=(ComputePipeline&& other) noexcept -> ComputePipeline&;
     static auto Create(VkDevice device, VkShaderModule shader, const char* entryPoint,
-                       VkPipelineLayout layout, PipelineHandle layoutHandle, const char* debugName)
-        -> Result<ComputePipeline>;
+                       VkPipelineLayout layout, PipelineHandle layoutHandle, const char* debugName,
+                       PipelineCreation* creation = nullptr) -> Result<ComputePipeline>;
     [[nodiscard]] auto GetVkPipeline() const noexcept -> VkPipeline { return pipeline_; }
     [[nodiscard]] auto Layout() const noexcept -> PipelineHandle { return layout_; }
     [[nodiscard]] auto IsValid() const noexcept -> bool { return pipeline_ != VK_NULL_HANDLE; }

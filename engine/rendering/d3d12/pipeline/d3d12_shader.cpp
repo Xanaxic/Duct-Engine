@@ -312,7 +312,8 @@ class DxcLibrary {
 } // namespace
 
 ShaderModule::ShaderModule(std::vector<std::byte> bytecode, ShaderReflection reflection)
-    : bytecode_(std::move(bytecode)), reflection_(std::move(reflection)) {}
+    : bytecode_(std::move(bytecode)), reflection_(std::move(reflection)),
+      digest_(core::Sha256(bytecode_)) {}
 
 auto ShaderModule::Create(const ShaderModuleDesc& desc) -> Result<ShaderModule> {
     DUCT_TRY(Validate(desc));

@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -27,6 +28,7 @@ struct PipelineManagerCallbacks {
     std::function<std::string(const char*)> deviceLostMessage;
     std::function<Result<std::reference_wrapper<DescriptorLayout>>(BindGroupLayoutHandle)>
         getDescriptorLayout;
+    std::function<void(const char*, VkResult)> recordFailure;
 };
 
 struct PipelineManagerInitInfo {
@@ -49,6 +51,11 @@ class PipelineManager {
 
     [[nodiscard]] auto Init(PipelineManagerInitInfo info) -> Result<void>;
     void Shutdown() noexcept;
+    [[nodiscard]] auto InitializePipelineCache(const PipelineCacheIdentity& identity,
+                                               PipelineCacheSeed seed)
+        -> Result<PipelineCacheInitReport>;
+    [[nodiscard]] auto ExportPipelineCacheData() -> Result<PipelineCacheExport>;
+    [[nodiscard]] auto CacheStats() const noexcept -> PipelineCacheStats { return cacheStats_; }
 
     [[nodiscard]] auto CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle>;
     void DestroyShaderModule(ShaderHandle handle) noexcept;
@@ -78,12 +85,14 @@ class PipelineManager {
     struct ShaderEntry {
         ShaderModule shader;
         std::uint32_t generation = 0;
+        core::Sha256Digest digest;
     };
 
     struct PipelineLayoutEntry {
         PipelineLayout layout;
         std::vector<BindGroupLayoutHandle> bindGroupLayouts;
         std::uint32_t generation = 0;
+        core::Sha256Digest digest;
     };
 
     struct PipelineEntry {
@@ -94,6 +103,7 @@ class PipelineManager {
     [[nodiscard]] auto ValidateCallbacks() const -> Result<void>;
     [[nodiscard]] auto IsDeviceLost() const noexcept -> bool;
     [[nodiscard]] auto DeviceLostMessage(const char* operation) const -> std::string;
+    void ObserveCreation(const PipelineCreation& creation, PipelineDomain domain, bool created);
 
     VkDevice device_ = VK_NULL_HANDLE;
     const FeatureProfile* featureProfile_ = nullptr;
@@ -106,6 +116,15 @@ class PipelineManager {
     std::vector<std::uint32_t> freePipelineLayoutIndices_;
     std::vector<PipelineEntry> pipelines_;
     std::vector<std::uint32_t> freePipelineIndices_;
+    VkPipelineCache cache_ = VK_NULL_HANDLE;
+    core::Sha256Digest cacheProfile_;
+    std::set<PipelineRecipeSignature> cacheDirectory_;
+    PipelineCacheStats cacheStats_;
+    bool cacheInitialized_ = false;
+    bool attemptedCreation_ = false;
+    bool cacheExported_ = false;
+    bool cacheDirty_ = false;
+    bool cacheHealthy_ = true;
 };
 
 } // namespace duct::rhi::vulkan

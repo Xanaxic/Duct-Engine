@@ -1,5 +1,6 @@
 #include "vk_descriptor.h"
 
+#include "engine/rendering/rhi/rhi_pipeline_cache.h"
 #include "engine/rendering/vulkan/vk_common.h"
 
 #include "engine/core/log/log.h"
@@ -43,7 +44,7 @@ DescriptorLayout::~DescriptorLayout() {
 }
 
 DescriptorLayout::DescriptorLayout(DescriptorLayout&& other) noexcept
-    : device_(other.device_), layout_(other.layout_) {
+    : device_(other.device_), layout_(other.layout_), digest_(other.digest_) {
     other.device_ = VK_NULL_HANDLE;
     other.layout_ = VK_NULL_HANDLE;
 }
@@ -53,6 +54,7 @@ auto DescriptorLayout::operator=(DescriptorLayout&& other) noexcept -> Descripto
         Destroy();
         device_ = other.device_;
         layout_ = other.layout_;
+        digest_ = other.digest_;
         other.device_ = VK_NULL_HANDLE;
         other.layout_ = VK_NULL_HANDLE;
     }
@@ -124,7 +126,9 @@ auto DescriptorLayout::Create(VkDevice device, const BindGroupLayoutDesc& desc)
     DUCT_LOG_VERBOSE(log::Category{"Vulkan"}, "Bind group layout created: name=%s, bindings=%zu",
                      desc.debugName ? desc.debugName : "(unnamed)", vkBindings.size());
 
-    return Result<DescriptorLayout>::Ok(DescriptorLayout(device, layout));
+    DescriptorLayout resultLayout(device, layout);
+    resultLayout.digest_ = DescribeBindGroupLayout(desc);
+    return Result<DescriptorLayout>::Ok(std::move(resultLayout));
 }
 
 void DescriptorLayout::Destroy() noexcept {

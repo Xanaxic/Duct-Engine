@@ -207,6 +207,7 @@ struct PipelineLayoutRecord {
     std::vector<PushConstantRange> pushConstantRanges;
     RootSignature rootSignature{};
     RootSignaturePlan rootSignaturePlan{};
+    core::Sha256Digest recipe;
 };
 
 struct GraphicsPipelineRecord {

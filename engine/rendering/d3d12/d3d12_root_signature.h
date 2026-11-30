@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/core/hash/sha256.h"
+
 #include "engine/core/error/result.h"
 #include "engine/rendering/d3d12/d3d12_shader.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
@@ -95,15 +97,17 @@ class RootSignature {
     }
 
     [[nodiscard]] const RootSignaturePlan& Plan() const noexcept { return plan_; }
+    [[nodiscard]] auto Digest() const noexcept -> const core::Sha256Digest& { return digest_; }
 
     [[nodiscard]] auto IsValid() const noexcept -> bool { return rootSignature_ != nullptr; }
 
   private:
-    RootSignature(Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature,
-                  RootSignaturePlan plan);
+    RootSignature(Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature, RootSignaturePlan plan,
+                  core::Sha256Digest digest);
 
     Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature_;
     RootSignaturePlan plan_;
+    core::Sha256Digest digest_;
 };
 
 } // namespace duct::rhi::d3d12

@@ -90,6 +90,7 @@ void Device::Impl::Destroy() noexcept {
     presentationOwner_.reset();
     commandQueue_.Reset();
     ReleaseAllRegisteredResources();
+    pipelineLibrary_.Shutdown();
     auto allocatorReset = gpuAllocator_.Reset();
     if (allocatorReset.IsErr()) {
         DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, allocatorReset.GetError());

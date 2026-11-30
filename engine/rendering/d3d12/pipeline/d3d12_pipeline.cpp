@@ -1,4 +1,5 @@
 #include "engine/rendering/d3d12/d3d12_pipeline.h"
+#include "d3d12_pipeline_library.h"
 
 #include "engine/rendering/d3d12/d3d12_debug.h"
 #include "engine/rendering/d3d12/d3d12_device_lost.h"
@@ -441,12 +442,88 @@ namespace {
     return Result<void>::Ok();
 }
 
+void AppendNativeGraphics(PipelineRecipeWriter& writer,
+                          const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc) {
+    const auto& raster = desc.RasterizerState;
+    writer.Put(raster.FillMode);
+    writer.Put(raster.CullMode);
+    writer.Put(raster.FrontCounterClockwise);
+    writer.Put(static_cast<std::uint32_t>(raster.DepthBias));
+    writer.Float(raster.DepthBiasClamp);
+    writer.Float(raster.SlopeScaledDepthBias);
+    writer.Put(raster.DepthClipEnable);
+    writer.Put(raster.MultisampleEnable);
+    writer.Put(raster.AntialiasedLineEnable);
+    writer.Put(raster.ForcedSampleCount);
+    writer.Put(raster.ConservativeRaster);
+    writer.Put(desc.SampleDesc.Count);
+    writer.Put(desc.SampleDesc.Quality);
+    writer.Put(desc.SampleMask);
+    writer.Put(desc.PrimitiveTopologyType);
+    writer.Put(desc.NumRenderTargets);
+    for (const auto format : desc.RTVFormats)
+        writer.Put(format);
+    writer.Put(desc.DSVFormat);
+
+    writer.Put(desc.BlendState.AlphaToCoverageEnable);
+    writer.Put(desc.BlendState.IndependentBlendEnable);
+    for (const auto& rt : desc.BlendState.RenderTarget) {
+        writer.Put(rt.BlendEnable);
+        writer.Put(rt.LogicOpEnable);
+        writer.Put(rt.SrcBlend);
+        writer.Put(rt.DestBlend);
+        writer.Put(rt.BlendOp);
+        writer.Put(rt.SrcBlendAlpha);
+        writer.Put(rt.DestBlendAlpha);
+        writer.Put(rt.BlendOpAlpha);
+        writer.Put(rt.LogicOp);
+        writer.Put(rt.RenderTargetWriteMask);
+    }
+
+    const auto& depth = desc.DepthStencilState;
+    writer.Put(depth.DepthEnable);
+    writer.Put(depth.DepthWriteMask);
+    writer.Put(depth.DepthFunc);
+    writer.Put(depth.StencilEnable);
+    writer.Put(depth.StencilReadMask);
+    writer.Put(depth.StencilWriteMask);
+    for (const auto& face : {depth.FrontFace, depth.BackFace}) {
+        writer.Put(face.StencilFailOp);
+        writer.Put(face.StencilDepthFailOp);
+        writer.Put(face.StencilPassOp);
+        writer.Put(face.StencilFunc);
+    }
+
+    writer.Put(desc.InputLayout.NumElements);
+    for (const auto& input :
+         std::span(desc.InputLayout.pInputElementDescs, desc.InputLayout.NumElements)) {
+        writer.Text(input.SemanticName);
+        writer.Put(input.SemanticIndex);
+        writer.Put(input.Format);
+        writer.Put(input.InputSlot);
+        writer.Put(input.AlignedByteOffset);
+        writer.Put(input.InputSlotClass);
+        writer.Put(input.InstanceDataStepRate);
+    }
+    writer.Put(desc.NodeMask);
+    writer.Put(desc.Flags);
+    writer.Put(desc.IBStripCutValue);
+    // RHI has no tessellation, geometry shader or stream output stages.
+    writer.Put64(desc.HS.BytecodeLength);
+    writer.Put64(desc.DS.BytecodeLength);
+    writer.Put64(desc.GS.BytecodeLength);
+    writer.Put(desc.StreamOutput.NumEntries);
+    writer.Put(desc.StreamOutput.NumStrides);
+    writer.Put(desc.StreamOutput.RasterizedStream);
+}
+
 } // namespace
 
 GraphicsPipeline::GraphicsPipeline(Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState)
     : pipelineState_(std::move(pipelineState)) {}
 
-auto GraphicsPipeline::Create(ID3D12Device& device, const GraphicsPipelineDesc& desc)
+auto GraphicsPipeline::Create(ID3D12Device& device, const GraphicsPipelineDesc& desc,
+                              const GraphicsPipelinePersistence* persistence)
     -> Result<GraphicsPipeline> {
     DUCT_TRY(ValidatePipelineDesc(desc));
 
@@ -477,6 +554,24 @@ auto GraphicsPipeline::Create(ID3D12Device& device, const GraphicsPipelineDesc& 
     pipelineDesc.SampleDesc.Quality = 0;
 
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState;
+    if (persistence) {
+        auto& library = persistence->library;
+        PipelineRecipeSignature signature;
+        if (library.HasLibrary()) {
+            const auto fragment =
+                desc.fragmentShader ? std::optional{desc.fragmentShader->Recipe()} : std::nullopt;
+            auto key = BeginPipelineRecipe(
+                Backend::D3D12, PipelineDomain::Graphics, library.ProfileDigest(),
+                persistence->layout, desc.vertexShader->Recipe(), fragment ? &*fragment : nullptr);
+            AppendGraphicsRecipe(key, persistence->recipe);
+            AppendNativeGraphics(key, pipelineDesc);
+            signature = key.Signature();
+        }
+        DUCT_TRY_ASSIGN(pipelineState,
+                        library.Create(device, persistence->lost, pipelineDesc, signature));
+        SetObjectName(*pipelineState.Get(), desc.debugName, desc.enableDebugLabels);
+        return Result<GraphicsPipeline>::Ok(GraphicsPipeline(std::move(pipelineState)));
+    }
     const HRESULT result = device.CreateGraphicsPipelineState(
         &pipelineDesc, IID_PPV_ARGS(pipelineState.GetAddressOf()));
     if (FAILED(result)) {

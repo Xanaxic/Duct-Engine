@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/hash/sha256.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 
@@ -30,6 +31,7 @@ class DescriptorLayout {
         return layout_;
     }
     [[nodiscard]] bool IsValid() const noexcept { return layout_ != VK_NULL_HANDLE; }
+    [[nodiscard]] auto Digest() const noexcept -> const core::Sha256Digest& { return digest_; }
 
   private:
     DescriptorLayout(VkDevice device, VkDescriptorSetLayout layout);
@@ -37,6 +39,7 @@ class DescriptorLayout {
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout layout_ = VK_NULL_HANDLE;
+    core::Sha256Digest digest_;
 };
 
 } // namespace duct::rhi::vulkan

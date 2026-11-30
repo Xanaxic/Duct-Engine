@@ -7,12 +7,38 @@
 #include <vulkan/vulkan.h>
 
 #include <array>
+#include <chrono>
 #include <span>
 #include <utility>
 
 namespace duct::rhi::vulkan {
 
-// ── Helpers ──────────────────────────────────────────────────────
+namespace {
+
+template <typename Info, typename Create>
+auto CreateNativePipeline(VkDevice device, Info& info, VkPipeline& pipeline,
+                          PipelineCreation* creation, Create create) -> VkResult {
+    VkPipelineCreationFeedbackCreateInfo feedback{
+        VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO};
+    if (creation && creation->cache != VK_NULL_HANDLE) {
+        feedback.pNext = info.pNext;
+        feedback.pPipelineCreationFeedback = &creation->feedback;
+        info.pNext = &feedback;
+    }
+    const auto begin = std::chrono::steady_clock::now();
+    const auto result =
+        create(device, creation ? creation->cache : VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
+    if (creation) {
+        creation->result = result;
+        creation->elapsedNs =
+            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                           std::chrono::steady_clock::now() - begin)
+                                           .count());
+    }
+    return result;
+}
+
+} // namespace
 
 // ── VulkanPipelineLayout ─────────────────────────────────────────
 
@@ -135,7 +161,8 @@ auto GraphicsPipeline::operator=(GraphicsPipeline&& other) noexcept -> GraphicsP
 
 // ── Create ────────────────────────────────────────────────────────
 
-auto GraphicsPipeline::Create(const CreateInfo& info) -> Result<GraphicsPipeline> {
+auto GraphicsPipeline::Create(const CreateInfo& info, PipelineCreation* creation)
+    -> Result<GraphicsPipeline> {
     // Validate inputs
     if (info.device == VK_NULL_HANDLE) {
         return Result<GraphicsPipeline>::Err(ErrorCode::InvalidData,
@@ -299,9 +326,73 @@ auto GraphicsPipeline::Create(const CreateInfo& info) -> Result<GraphicsPipeline
     pipelineInfo.basePipelineHandle = VK_NULL_HANDLE;
     pipelineInfo.basePipelineIndex = -1;
 
+    if (creation && creation->recipe) {
+        auto& key = *creation->recipe;
+        key.Put(pipelineInfo.flags);
+        key.Put(inputAssembly.topology);
+        key.Put(inputAssembly.primitiveRestartEnable);
+        key.Put(renderingInfo.viewMask);
+        key.Put(renderingInfo.colorAttachmentCount);
+        key.Put(info.colorAttachmentFormat);
+        key.Put(renderingInfo.depthAttachmentFormat);
+        key.Put(renderingInfo.stencilAttachmentFormat);
+        key.Put(viewportState.viewportCount);
+        key.Put(viewportState.scissorCount);
+        for (const auto state : dynamicStates)
+            key.Put(state);
+        key.Put(rasterizer.depthClampEnable);
+        key.Put(rasterizer.rasterizerDiscardEnable);
+        key.Put(rasterizer.polygonMode);
+        key.Put(rasterizer.cullMode);
+        key.Put(rasterizer.frontFace);
+        key.Put(rasterizer.depthBiasEnable);
+        key.Float(rasterizer.depthBiasConstantFactor);
+        key.Float(rasterizer.depthBiasClamp);
+        key.Float(rasterizer.depthBiasSlopeFactor);
+        key.Float(rasterizer.lineWidth);
+        key.Put(multisampling.rasterizationSamples);
+        key.Put(multisampling.sampleShadingEnable);
+        key.Put(multisampling.pSampleMask ? *multisampling.pSampleMask : UINT32_MAX);
+        key.Float(multisampling.minSampleShading);
+        key.Put(multisampling.alphaToCoverageEnable);
+        key.Put(multisampling.alphaToOneEnable);
+        key.Put(depthStencil.depthTestEnable);
+        key.Put(depthStencil.depthWriteEnable);
+        key.Put(depthStencil.depthCompareOp);
+        key.Put(depthStencil.stencilTestEnable);
+        key.Put(depthStencil.depthBoundsTestEnable);
+        key.Float(depthStencil.minDepthBounds);
+        key.Float(depthStencil.maxDepthBounds);
+        for (const auto& face : {depthStencil.front, depthStencil.back}) {
+            key.Put(face.failOp);
+            key.Put(face.passOp);
+            key.Put(face.depthFailOp);
+            key.Put(face.compareOp);
+            key.Put(face.compareMask);
+            key.Put(face.writeMask);
+            key.Put(face.reference);
+        }
+        key.Put(colorBlending.logicOpEnable);
+        key.Put(colorBlending.logicOp);
+        for (const auto blendConstant : colorBlending.blendConstants)
+            key.Float(blendConstant);
+        if (renderingInfo.colorAttachmentCount != 0) {
+            key.Put(colorBlendAttachment.blendEnable);
+            key.Put(colorBlendAttachment.srcColorBlendFactor);
+            key.Put(colorBlendAttachment.dstColorBlendFactor);
+            key.Put(colorBlendAttachment.colorBlendOp);
+            key.Put(colorBlendAttachment.srcAlphaBlendFactor);
+            key.Put(colorBlendAttachment.dstAlphaBlendFactor);
+            key.Put(colorBlendAttachment.alphaBlendOp);
+            key.Put(colorBlendAttachment.colorWriteMask);
+        }
+        for (const auto& attribute : info.vertexAttributes)
+            key.Put(attribute.format);
+        key.Put(pipelineInfo.subpass);
+    }
     VkPipeline pipeline = VK_NULL_HANDLE;
-    VkResult result = vkCreateGraphicsPipelines(info.device, VK_NULL_HANDLE, 1, &pipelineInfo,
-                                                nullptr, &pipeline);
+    const auto result = CreateNativePipeline(info.device, pipelineInfo, pipeline, creation,
+                                             vkCreateGraphicsPipelines);
     if (result != VK_SUCCESS) {
         return Result<GraphicsPipeline>::Err(MakeVkError("vkCreateGraphicsPipelines", result));
     }
@@ -358,17 +449,20 @@ auto ComputePipeline::operator=(ComputePipeline&& other) noexcept -> ComputePipe
 
 auto ComputePipeline::Create(VkDevice device, VkShaderModule shader, const char* entryPoint,
                              VkPipelineLayout layout, PipelineHandle layoutHandle,
-                             const char* debugName) -> Result<ComputePipeline> {
+                             const char* debugName, PipelineCreation* creation)
+    -> Result<ComputePipeline> {
     VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
     info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
     info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
     info.stage.module = shader;
     info.stage.pName = entryPoint;
     info.layout = layout;
+    if (creation && creation->recipe)
+        creation->recipe->Put(info.flags);
     ComputePipeline pipeline;
     pipeline.device_ = device;
     const auto result =
-        vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline.pipeline_);
+        CreateNativePipeline(device, info, pipeline.pipeline_, creation, vkCreateComputePipelines);
     if (result != VK_SUCCESS) {
         return Result<ComputePipeline>::Err(MakeVkError("vkCreateComputePipelines", result));
     }
