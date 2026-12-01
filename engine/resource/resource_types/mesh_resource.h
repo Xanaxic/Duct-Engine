@@ -9,8 +9,10 @@
 #include "engine/resource/resource_base.h"
 #include "engine/resource/resource_traits.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -277,11 +279,15 @@ class MeshResource : public Resource {
     [[nodiscard]] auto GetVertexCount() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetIndexCount() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetSubMeshes() const noexcept -> std::span<const SubMesh>;
+    // Maximum local metres per unit UV. Empty denotes missing or degenerate UVs.
+    [[nodiscard]] auto UvDensity(std::uint32_t submesh, std::uint32_t uvSet) const noexcept
+        -> std::optional<double>;
     [[nodiscard]] auto HasIndices() const noexcept -> bool;
     [[nodiscard]] auto HasValidatedPayload() const noexcept -> bool { return validated_; }
 
   private:
     void RebuildStaticSchema();
+    void BuildUvDensities();
 
     MeshVertexFormat format_ = MeshVertexFormat::StaticPbr;
     MeshAsset asset_{};
@@ -291,6 +297,7 @@ class MeshResource : public Resource {
     std::vector<std::uint32_t> indices_;
     duct::math::AABB boundingBox_;
     std::vector<SubMesh> subMeshes_;
+    std::vector<std::array<std::optional<double>, 2>> uvDensities_;
     bool validated_ = false;
 };
 

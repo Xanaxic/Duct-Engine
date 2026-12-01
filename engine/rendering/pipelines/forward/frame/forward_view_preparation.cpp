@@ -394,6 +394,13 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         }
         auto& view = *owner;
         view.scene = {frame.view.worldId, frame.view.exposureContext.key.documentGeneration};
+        if (!reflectionOnly &&
+            settings.materialTextureRole == render::MaterialTextureViewRole::MainView) {
+            const auto& camera = frame.view.exposureContext;
+            if (camera.cameraCut || (view.textureCamera && view.textureCamera != camera.key))
+                residency_->ResetMaterialMipObservation();
+            view.textureCamera = camera.key;
+        }
         view.sceneLoading = false;
         view.settings = settings;
         view.taa = taaForView(viewIndex);
@@ -731,6 +738,13 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             view.environment = std::move(environment).Unwrap();
         }
         // Count atomic environment copies before admitting mesh and material spans.
+        const render_residency::MaterialTextureView materialView{
+            .clipFromWorld = frame.view.camera.viewProjectionMatrix,
+            .extent = frame.view.extent,
+            .priority = reflectionOnly && settings.materialTextureRole !=
+                                              render::MaterialTextureViewRole::FrozenCapture
+                            ? render::MaterialTextureViewRole::None
+                            : settings.materialTextureRole};
         auto geometry = view.geometry->Prepare(
             view.draws, items, view.camera.viewMatrix, *device_.assetRegistry,
             *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload,
@@ -738,7 +752,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                            : std::span<const scene_renderer::RenderItem>{},
             view.shadowsEnabled, settings.indirectLightingView, &probes,
             view.settings.enableDepthNormalPrepass, view.taa, view.fogGrid.has_value(),
-            std::holds_alternative<ViewLitShading>(view.settings.shading));
+            std::holds_alternative<ViewLitShading>(view.settings.shading), &materialView);
         if (geometry.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
@@ -847,12 +861,16 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                                           sceneBudget, allowOversizeRow));
         (void)record;
     }
+    bool mainLoading = false;
     if (device_.materialTextureReader != nullptr) {
         for (auto* view : activeViews_) {
             auto& draws = view->draws;
             view->sceneLoading = view->activatedScene != view->scene && draws.pendingUploads;
             if (!view->sceneLoading)
                 continue;
+            mainLoading |=
+                !view->settings.captureReflectionRadiance &&
+                view->settings.materialTextureRole == render::MaterialTextureViewRole::MainView;
             // Uploads still execute. Never draw just the ready subset of a cold scene.
             draws.opaque.clear();
             draws.alphaTest.clear();
@@ -866,6 +884,9 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             view->temporal.draws.clear();
         }
     }
+    if (!mainLoading)
+        DUCT_TRY(residency_->AdvanceMaterialMips(upload, *device_.resourceRegistry,
+                                                 *device_.assetRegistry));
     auto prepared = residency_->PrepareFrameUploadTransaction(upload, synchronousActivation);
     const auto& metrics = residency_->Metrics();
     frameDiagnostics_.materialResidentBytes =

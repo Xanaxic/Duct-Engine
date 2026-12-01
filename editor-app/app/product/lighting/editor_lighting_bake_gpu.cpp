@@ -148,6 +148,7 @@ auto LightingBake::Impl::StartReflectionCapture() -> Result<void> {
                         static_cast<std::uint32_t>(request->quality.sampleStages.size())));
     DUCT_TRY_ASSIGN(work->processor, Processing(request->quality.cubeSize, 1));
     render_runtime::CubeCaptureSchedule schedule;
+    schedule.frozenMaterialTextures = true;
     if (reflectionInput)
         schedule.irradianceVolume = IrradiancePreview{reflectionInput, &*reflectionInput->volume};
     schedule.gpuFace = [work, samples = request->quality.sampleStages](

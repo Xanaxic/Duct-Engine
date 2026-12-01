@@ -1,3 +1,4 @@
+#include "engine/core/error/result_macros.h"
 #include "engine/core/math/mat4.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
@@ -473,6 +474,7 @@ TEST_F(IndexedShadowDepth, SamplesBothIndicesWithinAWaveAndReadsTwoSelectorsInOn
     const auto texUpload = Buffer(
         {.size = pitch, .usage = BufferUsage::TransferSrc, .memoryUsage = MemoryUsage::CpuToGpu});
     std::array<BindlessSlotHandle, 3> dependencies;
+    std::array<TextureHandle, 2> materialImages;
     for (std::uint32_t i = 0; i < 2; ++i) {
         const auto texture =
             device_->CreateTexture({.width = 2,
@@ -481,6 +483,7 @@ TEST_F(IndexedShadowDepth, SamplesBothIndicesWithinAWaveAndReadsTwoSelectorsInOn
                                     .usage = TextureUsage::Sampled | TextureUsage::TransferDst});
         ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
         textures_.push_back(texture.Unwrap());
+        materialImages[i] = texture.Unwrap();
         std::vector<std::byte> source(pitch);
         source[0] = i ? std::byte{64} : std::byte{0};
         source[4] = i ? std::byte{191} : std::byte{255};
@@ -580,6 +583,38 @@ TEST_F(IndexedShadowDepth, SamplesBothIndicesWithinAWaveAndReadsTwoSelectorsInOn
     const auto pixel = [&](unsigned x, unsigned y, unsigned channel) {
         return pixels[std::size_t{pitch} * y + 4 * x + channel];
     };
+    const auto record = [&](CommandList& commands, const IndexedVersionBuffers& buffers,
+                            const IndexedVersionLease& lease, BufferHandle destination,
+                            unsigned mode) -> duct::Result<void> {
+        ResourceBarrierDesc barrier{.kind = ResourceBarrierKind::Buffer,
+                                    .buffer = buffers.records,
+                                    .before = buffers.recordsInitialized ? ResourceState::ShaderRead
+                                                                         : ResourceState::Common,
+                                    .after = ResourceState::CopyDst};
+        DUCT_TRY(commands.TransitionResources({&barrier, 1}));
+        DUCT_TRY(gpu.EncodeIndexedCopies(lease, commands));
+        barrier.before = ResourceState::CopyDst;
+        barrier.after = ResourceState::ShaderRead;
+        DUCT_TRY(commands.TransitionResources({&barrier, 1}));
+        RenderingInfo info;
+        info.renderWidth = info.renderHeight = size;
+        info.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::Texture,
+                                       .texture = output.Unwrap()};
+        info.colorAttachment.format = format;
+        info.colorAttachment.finalState = ResourceState::CopySrc;
+        DUCT_TRY(commands.BeginRendering(info));
+        DUCT_TRY(commands.SetViewport({.width = size, .height = size}));
+        DUCT_TRY(commands.SetScissor({.width = size, .height = size}));
+        DUCT_TRY(commands.SetPipeline(pso.Unwrap()));
+        DUCT_TRY(commands.SetBindGroup(1, pipelineLayout.Unwrap(), lease.Group()));
+        DUCT_TRY(commands.SetVertexBufferAt(
+            2, gpu.IndexedSelectorBuffer(),
+            mode == 0 ? 0 : std::uint64_t{capacity - 1} * sizeof(std::uint32_t)));
+        DUCT_TRY(commands.SetIndexBuffer(indexBuffer));
+        DUCT_TRY(commands.DrawIndexed(3, mode + 1, mode * 3));
+        DUCT_TRY(commands.EndRendering());
+        return commands.CopyTextureToBuffer(output.Unwrap(), destination, pitch);
+    };
     for (unsigned mode = 0; mode < 2; ++mode) {
         auto* commands = BeginCommands();
         ASSERT_NE(commands, nullptr);
@@ -589,36 +624,8 @@ TEST_F(IndexedShadowDepth, SamplesBothIndicesWithinAWaveAndReadsTwoSelectorsInOn
         ASSERT_TRUE(buffers.IsOk()) << buffers.GetError().Message();
         auto lease = gpu.PrepareIndexedVersion(active.Unwrap());
         ASSERT_TRUE(lease.IsOk()) << lease.GetError().Message();
-        ResourceBarrierDesc barrier{.kind = ResourceBarrierKind::Buffer,
-                                    .buffer = buffers.Unwrap().records,
-                                    .before = ResourceState::Common,
-                                    .after = ResourceState::CopyDst};
-        ASSERT_TRUE(commands->TransitionResources({&barrier, 1}).IsOk());
-        ASSERT_TRUE(gpu.EncodeIndexedCopies(lease.Unwrap(), *commands).IsOk());
-        barrier.before = ResourceState::CopyDst;
-        barrier.after = ResourceState::ShaderRead;
-        ASSERT_TRUE(commands->TransitionResources({&barrier, 1}).IsOk());
-        RenderingInfo info;
-        info.renderWidth = info.renderHeight = size;
-        info.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::Texture,
-                                       .texture = output.Unwrap()};
-        info.colorAttachment.format = format;
-        info.colorAttachment.finalState = ResourceState::CopySrc;
-        ASSERT_TRUE(commands->BeginRendering(info).IsOk());
-        ASSERT_TRUE(commands->SetViewport({.width = size, .height = size}).IsOk());
-        ASSERT_TRUE(commands->SetScissor({.width = size, .height = size}).IsOk());
-        ASSERT_TRUE(commands->SetPipeline(pso.Unwrap()).IsOk());
-        ASSERT_TRUE(
-            commands->SetBindGroup(1, pipelineLayout.Unwrap(), lease.Unwrap().Group()).IsOk());
-        ASSERT_TRUE(commands
-                        ->SetVertexBufferAt(
-                            2, gpu.IndexedSelectorBuffer(),
-                            mode == 0 ? 0 : std::uint64_t{capacity - 1} * sizeof(std::uint32_t))
-                        .IsOk());
-        ASSERT_TRUE(commands->SetIndexBuffer(indexBuffer).IsOk());
-        ASSERT_TRUE(commands->DrawIndexed(3, mode + 1, mode * 3).IsOk());
-        ASSERT_TRUE(commands->EndRendering().IsOk());
-        ASSERT_TRUE(commands->CopyTextureToBuffer(output.Unwrap(), readback, pitch).IsOk());
+        const auto recorded = record(*commands, buffers.Unwrap(), lease.Unwrap(), readback, mode);
+        ASSERT_TRUE(recorded.IsOk()) << duct::FormatError(recorded.GetError());
         GpuProgressValue progress;
         ASSERT_TRUE(SubmitAndWait(*commands, &progress));
         ASSERT_TRUE(gpu.SubmitIndexedVersion(
@@ -649,6 +656,49 @@ TEST_F(IndexedShadowDepth, SamplesBothIndicesWithinAWaveAndReadsTwoSelectorsInOn
     }
     EXPECT_EQ(gpu.CaptureLedgerSnapshot().indexedSelectorUploads, 1U);
     EXPECT_EQ(gpu.CaptureLedgerSnapshot().indexedMaterialRowCopies, 4U);
+
+    // Record with the old table, then replace only the logical texture slot. The old GPU
+    // command list must still see its original binding, even when both frames are queued.
+    const auto refinedReadback = Buffer({.size = std::uint64_t{pitch} * size,
+                                         .usage = BufferUsage::TransferDst,
+                                         .memoryUsage = MemoryUsage::GpuToCpu});
+    const auto before = gpu.CaptureLedgerSnapshot();
+    std::array<FrameResourceContext, 2> contexts{};
+    for (std::size_t frame = 0; frame < contexts.size(); ++frame) {
+        auto* commands = BeginCommands();
+        ASSERT_NE(commands, nullptr);
+        const auto active = device_->GetFrameResourceContext();
+        ASSERT_TRUE(active.IsOk()) << duct::FormatError(active.GetError());
+        contexts[frame] = active.Unwrap();
+        const auto buffers = gpu.GetIndexedVersionBuffers(contexts[frame]);
+        ASSERT_TRUE(buffers.IsOk()) << duct::FormatError(buffers.GetError());
+        auto lease = gpu.PrepareIndexedVersion(contexts[frame]);
+        ASSERT_TRUE(lease.IsOk()) << duct::FormatError(lease.GetError());
+        const auto recorded = record(*commands, buffers.Unwrap(), lease.Unwrap(),
+                                     frame == 0 ? readback : refinedReadback, 0);
+        ASSERT_TRUE(recorded.IsOk()) << duct::FormatError(recorded.GetError());
+        if (frame == 0)
+            ASSERT_TRUE(
+                gpu.UpdateBindlessSlot(dependencies[0], {.texture = materialImages[1]}).IsOk());
+        GpuProgressValue progress;
+        ASSERT_TRUE(SubmitFixtureCommands(*commands, &progress));
+        ASSERT_TRUE(gpu.SubmitIndexedVersion(
+                           std::move(lease).Unwrap(),
+                           {.progress = progress, .frameSerial = contexts[frame].frameSerial})
+                        .IsOk());
+    }
+    EXPECT_NE(contexts[0].frameSlot, contexts[1].frameSlot);
+    ASSERT_TRUE(device_->WaitForFrameCompletion(contexts[1]).IsOk());
+    const auto bytes = std::as_writable_bytes(std::span{pixels});
+    ASSERT_TRUE(device_->ReadBuffer(readback, 0, bytes).IsOk());
+    EXPECT_EQ(pixel(4, 4, 0), 0);
+    EXPECT_EQ(pixel(4, 5, 0), 64);
+    ASSERT_TRUE(device_->ReadBuffer(refinedReadback, 0, bytes).IsOk());
+    EXPECT_EQ(pixel(4, 4, 0), 64);
+    EXPECT_NEAR(pixel(4, 5, 0), 96, 1);
+    const auto after = gpu.CaptureLedgerSnapshot();
+    EXPECT_EQ(after.indexedMaterialRowCopies, before.indexedMaterialRowCopies);
+    EXPECT_EQ(after.indexedSelectorUploads, before.indexedSelectorUploads);
 }
 
 TEST_F(RhiResourceContract, CsmGatherFiltersLogicalYDownWithPerTexelReceiverDepth) {

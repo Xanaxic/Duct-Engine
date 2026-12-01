@@ -182,6 +182,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         using SceneIdentity = std::pair<render::WorldId, std::uint64_t>;
         SceneIdentity scene{};
         std::optional<SceneIdentity> activatedScene;
+        std::optional<render::ExposureHistoryKey> textureCamera;
         bool sceneLoading = false;
         GeometryPass* geometry = nullptr;
         std::uint32_t lastReflectionCandidateCount = 0;

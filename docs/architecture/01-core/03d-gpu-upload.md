@@ -61,3 +61,23 @@ numbers, maps that first source mip to physical mip zero, and publishes only aft
 copies are submitted. A cold view reports `Loading` while its first-draw mesh or texture
 dependencies remain pending. It keeps submitting graphics frames to advance the same upload
 budget, even when those dependencies exceed the total ring capacity.
+
+After activation, visible Forward materials request finer source mips from the unjittered
+view's output extent and conservative UV projection. Mesh ingestion caches metres per UV
+for each submesh and supported UV set; a view only reads those summaries. Primary views
+merge their requests before admitting work. Thumbnails, shadow-only casters and ordinary
+reflection captures cannot raise quality. Authored reflection bakes use the full material
+textures held by their frozen inputs.
+
+Residency keeps the tail and at most one candidate per file generation and texture policy.
+Three submitted observations beyond the 0.25-mip upgrade margin allow finer mips; a
+coarser choice needs 60 observations beyond its 0.5-mip margin. Returning to the tail
+needs no allocation. The two-candidate, 128 MiB cap includes canceled images whose
+submissions have not retired.
+
+Candidates upload just the missing rows with the ordinary 8 MiB frame budget left after
+scene work. Already-resident mips copy on the graphics queue with a separate 8 MiB limit.
+Copies restore the old image to shader read even if the frame has no draw for it. The next
+frame publishes a submitted complete candidate into the existing indexed texture slot
+before taking a descriptor version. Older descriptor versions continue holding their images
+until their last graphics use retires.

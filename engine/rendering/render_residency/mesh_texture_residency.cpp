@@ -498,7 +498,7 @@ auto Manager::PrepareFrameTexture(core::AssetId asset,
         DUCT_TRY_ASSIGN(const auto record,
                         GetOrUploadTexture(handle, texture, policy, &transaction));
         auto& entry = textures_.at(key);
-        if (entry.frameAsset != asset) {
+        if (!asset.IsNull() && entry.frameAsset != asset) {
             entry.frameAsset = asset;
             transaction.impl_->commitActions.emplace_back(publish);
         }
@@ -506,7 +506,7 @@ auto Manager::PrepareFrameTexture(core::AssetId asset,
     }
     if (found != textures_.end() && found->second.state == State::Resident) {
         found->second.lastUseFrame = frameIndex_;
-        if (found->second.frameAsset != asset)
+        if (!asset.IsNull() && found->second.frameAsset != asset)
             publish();
         return R::Ok(&found->second);
     }
@@ -744,6 +744,7 @@ void Manager::DestroyMeshRecord(MeshRecord& record) noexcept {
 
 void Manager::DestroyTextureRecord(TextureRecord& record) noexcept {
     AbandonGenerationIfDeviceLost();
+    DestroyMaterialMipStream(record);
     if (!deviceLost_ && gpuRuntime_ != nullptr) {
         ReleaseIndexedTexture(record.handle);
         if (record.texture.IsValid()) {

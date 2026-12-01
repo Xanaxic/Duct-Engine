@@ -53,7 +53,7 @@ auto ResolveTexture(resource::AssetRegistry& assets, resource::Registry& resourc
                     const resource::Ref<resource::TextureResource>& textureRef,
                     const render_residency::TextureRecord& fallbackEntry,
                     resource::MaterialTextureSlot slot, const char* role,
-                    render_residency::UploadTransaction* upload)
+                    render_residency::UploadTransaction* upload, bool frozen)
     -> Result<const render_residency::TextureRecord*> {
     if (textureRef.IsNull()) {
         ++diagnostics.fallbackTextureUseCount;
@@ -62,7 +62,7 @@ auto ResolveTexture(resource::AssetRegistry& assets, resource::Registry& resourc
 
     DUCT_TRY_ASSIGN(
         const auto reference,
-        (upload != nullptr
+        (upload != nullptr && !frozen
              ? resource::FindMaterialTexture(resources, assets, textureRef.assetId)
              : scene_renderer::FindLoadedResourceRef(textureRef, assets, resources)
                    .Map([](auto handle) { return resource::MaterialTextureLease{handle}; })),
@@ -81,8 +81,9 @@ auto ResolveTexture(resource::AssetRegistry& assets, resource::Registry& resourc
                         ErrorSubsystem::Rendering);
                 return residency.PrepareFrameTexture(handle, texture.get(), policy, *upload);
             } else {
-                return upload ? residency.PrepareFrameTexture(textureRef.assetId, handle,
-                                                              texture.get(), policy, *upload)
+                return upload ? residency.PrepareFrameTexture(
+                                    frozen ? core::AssetId{} : textureRef.assetId, handle,
+                                    texture.get(), policy, *upload)
                               : residency.GetOrUploadTexture(handle, texture.get(), policy)
                                     .Map([](const auto& record) { return &record.get(); });
             }
@@ -175,13 +176,12 @@ auto CreateStandardPBRFallbackTextures(render_residency::Manager& residency,
     });
 }
 
-auto ResolveItemMaterial(resource::AssetRegistry& assets, resource::Registry& resources,
-                         render_residency::Manager& residency,
-                         PipelineFrameDiagnostics& diagnostics,
-                         const scene_renderer::RenderItem& item,
-                         const resource::MaterialResource& material,
-                         const MaterialTextureFallbacks& fallbacks,
-                         render_residency::UploadTransaction* upload)
+auto ResolveItemMaterial(
+    resource::AssetRegistry& assets, resource::Registry& resources,
+    render_residency::Manager& residency, PipelineFrameDiagnostics& diagnostics,
+    const scene_renderer::RenderItem& item, const resource::MaterialResource& material,
+    const MaterialTextureFallbacks& fallbacks, render_residency::UploadTransaction* upload,
+    const resource::MeshResource* mesh, const render_residency::MaterialTextureView* materialView)
     -> Result<const render_residency::MaterialRecord*> {
     auto materialValidation = ValidateStandardPBRMaterial(material);
     if (materialValidation.IsErr()) {
@@ -189,37 +189,41 @@ auto ResolveItemMaterial(resource::AssetRegistry& assets, resource::Registry& re
                                     "Forward material validation failed");
     }
 
-    auto albedo = ResolveTexture(assets, resources, residency, diagnostics,
-                                 material.GetBaseColorMap(), fallbacks.albedo.get(),
-                                 resource::MaterialTextureSlot::BaseColor, "albedo", upload);
+    const auto role = materialView ? materialView->priority : render::MaterialTextureViewRole::None;
+    const bool frozen = role == render::MaterialTextureViewRole::FrozenCapture;
+    auto albedo = ResolveTexture(
+        assets, resources, residency, diagnostics, material.GetBaseColorMap(),
+        fallbacks.albedo.get(), resource::MaterialTextureSlot::BaseColor, "albedo", upload, frozen);
     if (albedo.IsErr()) {
         return Result<const render_residency::MaterialRecord*>::Err(std::move(albedo).TakeError());
     }
     auto normal = ResolveTexture(assets, resources, residency, diagnostics, material.GetNormalMap(),
                                  fallbacks.normal.get(), resource::MaterialTextureSlot::Normal,
-                                 "normal", upload);
+                                 "normal", upload, frozen);
     if (normal.IsErr()) {
         return Result<const render_residency::MaterialRecord*>::Err(std::move(normal).TakeError());
     }
     auto metallicRoughness = ResolveTexture(
         assets, resources, residency, diagnostics, material.GetMetallicRoughnessMap(),
         fallbacks.metallicRoughness.get(), resource::MaterialTextureSlot::MetallicRoughness,
-        "metallic-roughness", upload);
+        "metallic-roughness", upload, frozen);
     if (metallicRoughness.IsErr()) {
         return Result<const render_residency::MaterialRecord*>::Err(
             std::move(metallicRoughness).TakeError());
     }
-    auto emissive = ResolveTexture(assets, resources, residency, diagnostics,
-                                   material.GetEmissiveMap(), fallbacks.emissive.get(),
-                                   resource::MaterialTextureSlot::Emissive, "emissive", upload);
+    auto emissive =
+        ResolveTexture(assets, resources, residency, diagnostics, material.GetEmissiveMap(),
+                       fallbacks.emissive.get(), resource::MaterialTextureSlot::Emissive,
+                       "emissive", upload, frozen);
     if (emissive.IsErr()) {
         return Result<const render_residency::MaterialRecord*>::Err(
             std::move(emissive).TakeError());
     }
 
-    auto occlusion = ResolveTexture(assets, resources, residency, diagnostics,
-                                    material.GetOcclusionMap(), fallbacks.metallicRoughness.get(),
-                                    resource::MaterialTextureSlot::Occlusion, "occlusion", upload);
+    auto occlusion =
+        ResolveTexture(assets, resources, residency, diagnostics, material.GetOcclusionMap(),
+                       fallbacks.metallicRoughness.get(), resource::MaterialTextureSlot::Occlusion,
+                       "occlusion", upload, frozen);
     if (occlusion.IsErr()) {
         return Result<const render_residency::MaterialRecord*>::Err(
             std::move(occlusion).TakeError());
@@ -227,6 +231,31 @@ auto ResolveItemMaterial(resource::AssetRegistry& assets, resource::Registry& re
     if (!albedo.Unwrap() || !normal.Unwrap() || !metallicRoughness.Unwrap() || !emissive.Unwrap() ||
         !occlusion.Unwrap())
         return Result<const render_residency::MaterialRecord*>::Ok(nullptr);
+
+    const std::array records{albedo.Unwrap(), normal.Unwrap(), metallicRoughness.Unwrap(),
+                             emissive.Unwrap(), occlusion.Unwrap()};
+    if (mesh && materialView && role != render::MaterialTextureViewRole::None && !frozen &&
+        item.queue != scene_renderer::RenderQueue::ShadowCaster &&
+        std::ranges::any_of(
+            records, [](const auto* texture) { return texture->sourceLayout.has_value(); })) {
+        const auto& submeshes = mesh->GetAsset().submeshes;
+        const auto local = item.submeshIndex < submeshes.size()
+                               ? submeshes[item.submeshIndex].bounds.aabb
+                               : mesh->GetBoundingBox();
+        const auto projection = render_residency::ProjectMaterialBounds(
+            *materialView, math::TransformAABB(item.worldFromLocal, local));
+        const auto stretch = render_residency::MaterialWorldStretch(item.worldFromLocal);
+        for (const auto& ref : material.TextureRefs()) {
+            const auto& texture = *records[static_cast<std::size_t>(ref.slot)];
+            if (!texture.sourceLayout)
+                continue;
+            const auto& sampling = ref.binding->sampling;
+            const auto mip = render_residency::EstimateMaterialMip(
+                projection, stretch, mesh->UvDensity(item.submeshIndex, sampling.texCoord),
+                sampling, texture.sourceLayout->width, texture.sourceLayout->height);
+            residency.OfferMaterialMip(texture, materialView->priority, mip, projection.coverage);
+        }
+    }
 
     auto uploadResult = residency.GetOrUploadMaterial(
         item.resolvedMaterial, material, *albedo.Unwrap(), *normal.Unwrap(),

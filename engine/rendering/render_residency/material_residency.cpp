@@ -389,6 +389,14 @@ void Manager::ReleaseIndexedTexture(TextureHandle handle) noexcept {
     indexedTextures_.erase(entry);
 }
 
+auto Manager::UpdateIndexedTexture(TextureHandle handle, rhi::TextureHandle physical)
+    -> Result<void> {
+    const auto slot = indexedTextures_.find(IndexedTextureKey(handle));
+    if (slot == indexedTextures_.end())
+        return Result<void>::Ok();
+    return gpuRuntime_->UpdateBindlessSlot(slot->second, {physical});
+}
+
 auto Manager::GetOrUploadMaterial(
     resource::Handle<resource::MaterialResource> handle, const resource::MaterialResource& material,
     const TextureRecord& albedoTexture, const TextureRecord& normalTexture,
@@ -423,6 +431,9 @@ auto Manager::GetOrUploadMaterial(
                           .occlusionTexture = occlusionTexture.handle};
     if (auto it = materials_.find(key); it != materials_.end()) {
         it->second.lastUseFrame = frameIndex_;
+        it->second.indexedImages = {albedoTexture.texture, normalTexture.texture,
+                                    metallicRoughnessTexture.texture, emissiveTexture.texture,
+                                    occlusionTexture.texture};
         return Result<std::reference_wrapper<const MaterialRecord>>::Ok(std::cref(it->second));
     }
     auto record = CreateIndexedMaterialRecord(material, {&albedoTexture, &normalTexture,

@@ -28,6 +28,7 @@ struct CubeCaptureSchedule {
     // Consumer-defined owner-thread backpressure for scratch slot reuse.
     std::function<bool()> readyForBatch;
     bool strictLocalShadowBudget = false;
+    bool frozenMaterialTextures = false;
     std::string inputRevision;
 };
 

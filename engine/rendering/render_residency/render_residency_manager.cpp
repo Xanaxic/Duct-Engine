@@ -162,6 +162,11 @@ auto UploadTransaction::FramePlan() const noexcept -> const gpu_runtime::FrameUp
     return impl_->framePlan;
 }
 
+auto UploadTransaction::MipCopies() const noexcept -> std::span<const MaterialMipCopy> {
+    return impl_ ? std::span<const MaterialMipCopy>{impl_->overlapCopies}
+                 : std::span<const MaterialMipCopy>{};
+}
+
 Manager::Manager(rhi::Device& device, gpu_runtime::Runtime& gpuRuntime,
                  rhi::BindGroupLayoutHandle environmentBindGroupLayout,
                  resource::MaterialTextureReader* materialTextureReader)
@@ -325,6 +330,9 @@ auto Manager::SubmitFrameUploadTransaction(UploadTransaction& transaction,
     auto& job = *transaction.impl_;
     if (!job.framePlan.Copies().empty())
         DUCT_TRY(gpuRuntime_->SubmitFrameUploads(std::move(job.framePlan), token));
+    for (auto& action : job.submittedActions)
+        action(token);
+    job.submittedActions.clear();
     if (!job.commitActions.empty()) {
         for (auto& action : job.commitActions)
             action();
@@ -840,6 +848,14 @@ auto Manager::ApplyMemoryPressure(rhi::GpuMemoryPressureLevel pressure, std::uin
 
     DUCT_TRY(
         evictOldest(textures_, &Manager::RetireTextureRecord, [&](const TextureRecord& record) {
+            if (record.sourceLayout) {
+                const auto& source = *record.sourceLayout;
+                const auto& last = source.levels.back();
+                if ((std::max)(source.width, source.height) > 128 &&
+                    (std::max)(last.width, last.height) <= 128)
+                    return false; // The file lease pins its tail; pressure adapts quality
+                                  // separately.
+            }
             if (std::find(referencedTextures.begin(), referencedTextures.end(), record.handle) !=
                 referencedTextures.end()) {
                 return false;

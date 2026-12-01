@@ -76,6 +76,7 @@ struct PipelineViewSettings {
     profiler::Owner owner = profiler::Owner::Scene;
     std::string displayNamePrefix;
     bool captureReflectionRadiance = false;
+    render::MaterialTextureViewRole materialTextureRole = render::MaterialTextureViewRole::MainView;
     std::shared_ptr<render::ReflectionShadowCapture> reflectionShadows{};
     bool enableDepthNormalPrepass = false;
     bool requestSceneMotionReadback =

@@ -30,6 +30,7 @@
 namespace duct::render_residency {
 class Manager;
 class UploadTransaction;
+struct MaterialTextureView;
 } // namespace duct::render_residency
 
 namespace duct::resource {
@@ -166,7 +167,8 @@ class GeometryPass final {
             render::IndirectLightingView indirectView = render::IndirectLightingView::Normal,
             const scene_renderer::ViewReflectionProbes* reflectionProbes = nullptr,
             bool depthPrepassed = false, bool useMipBias = false, bool volumetric = false,
-            bool lit = true) -> Result<void>;
+            bool lit = true, const render_residency::MaterialTextureView* materialView = nullptr)
+        -> Result<void>;
 
     [[nodiscard]] auto RecordDepthNormal(rhi::CommandList& commandList, const GeometryDraws& draws,
                                          rhi::BindGroupHandle frameBindGroup,

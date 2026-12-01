@@ -527,6 +527,7 @@ auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> R
     auto& gpu = *device_.gpuRuntime;
     gpu.RefreshMemoryBudgetIfDue(std::chrono::steady_clock::now());
     (void)residency_->ReleaseUnloadedResources(*device_.resourceRegistry, device_.assetRegistry);
+    DUCT_TRY(residency_->PublishMaterialMips(*device_.resourceRegistry, *device_.assetRegistry));
     DUCT_TRY_ASSIGN(
         [[maybe_unused]] auto eviction,
         residency_->ApplyMemoryPressure(gpu.GetLocalVramBudget().pressure, ++residencyFrameIndex_));

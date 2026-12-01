@@ -483,6 +483,175 @@ TEST_F(ForwardChunkedUploads, ImportedOnlyFramePreservesMeshAndEveryTextureSubre
                         .IsOk());
 }
 
+TEST_F(ForwardChunkedUploads, OverlapCopiesKeepCompressedNpotAndTailMipBytes) {
+    using namespace duct;
+    namespace fg = frame_graph;
+    auto& context = setup_->context;
+    auto& device = *context.device;
+    auto& gpu = *context.gpuRuntime;
+    constexpr auto usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferSrc |
+                           rhi::TextureUsage::TransferDst;
+    for (const auto format :
+         {rhi::Format::BC7_SRGB, rhi::Format::BC5_UNorm, rhi::Format::R8G8B8A8_SRGB}) {
+        SCOPED_TRACE(rhi::FormatName(format));
+        const rhi::TextureDesc sourceDesc{
+            .width = 132, .height = 92, .mipLevels = 8, .format = format, .usage = usage};
+        auto destinationDesc = sourceDesc;
+        destinationDesc.width *= 2;
+        destinationDesc.height *= 2;
+        ++destinationDesc.mipLevels;
+        const auto source = gpu.CreateTexture(sourceDesc);
+        ASSERT_TRUE(source.IsOk()) << FormatError(source.GetError());
+        const auto destination = gpu.CreateTexture(destinationDesc);
+        ASSERT_TRUE(destination.IsOk()) << FormatError(destination.GetError());
+        auto batch = gpu.BeginUploadBatch("test source mips").Unwrap();
+        const auto block = rhi::FormatBlockLayout(format);
+        std::vector<std::vector<std::byte>> expected;
+        auto extent = [&](std::uint32_t mip) {
+            return std::pair{(std::max)(1U, sourceDesc.width >> mip),
+                             (std::max)(1U, sourceDesc.height >> mip)};
+        };
+        for (std::uint32_t mip = 0; mip < sourceDesc.mipLevels; ++mip) {
+            const auto [width, height] = extent(mip);
+            expected.push_back(UploadPattern(block.RowBytes(width) * block.Rows(height), 23 + mip));
+            const auto queued = gpu.QueueUpload(
+                batch, gpu_runtime::TextureUploadRequest{.dst = source.Unwrap(),
+                                                         .mipLevel = mip,
+                                                         .width = width,
+                                                         .height = height,
+                                                         .rowPitch = block.RowBytes(width),
+                                                         .format = format,
+                                                         .data = expected.back()});
+            ASSERT_TRUE(queued.IsOk()) << FormatError(queued.GetError());
+        }
+        auto plan = gpu.PrepareFrameUploads(batch, 8U * 1024 * 1024);
+        ASSERT_TRUE(plan.IsOk()) << FormatError(plan.GetError());
+        const std::array images{UploadTexture{source.Unwrap(), sourceDesc}};
+        const auto target = context.primaryPresentationTarget;
+        auto seeded = RunImportedUpload(device, gpu, std::move(plan.Unwrap().plan), {}, images,
+                                        UploadFrameEnd::Submitted, target);
+        ASSERT_TRUE(seeded.IsOk()) << FormatError(seeded.GetError());
+        const auto before = gpu.CaptureUploadSubmissionDiagnostics();
+        fg::Graph graph;
+        auto& builder = graph.GetBuilder();
+        const auto import = [&](const char* name, rhi::TextureHandle handle,
+                                const rhi::TextureDesc& desc, rhi::ResourceState state) {
+            return builder.ImportTexture(
+                name, handle,
+                {.width = desc.width,
+                 .height = desc.height,
+                 .mipLevels = desc.mipLevels,
+                 .usage = usage,
+                 .format = format,
+                 .initialState = state,
+                 .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                 .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                 .outputKind = fg::FrameOutputKind::Offscreen,
+                 .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+                 .finalShaderReadStages = rhi::ShaderStageMask::Fragment});
+        };
+        const auto src =
+            import("active", source.Unwrap(), sourceDesc, rhi::ResourceState::ShaderRead);
+        const auto dst =
+            import("candidate", destination.Unwrap(), destinationDesc, rhi::ResourceState::Common);
+        ASSERT_TRUE(builder
+                        .BeginPass("overlap", fg::PassType::Copy,
+                                   [&](fg::ExecuteContext& execute) -> Result<void> {
+                                       for (std::uint32_t mip = 0; mip < sourceDesc.mipLevels;
+                                            ++mip) {
+                                           const auto [width, height] = extent(mip);
+                                           DUCT_TRY(execute.commandList.CopyTextureRegion(
+                                               {.kind = rhi::RenderingAttachmentTargetKind::Texture,
+                                                .texture = source.Unwrap()},
+                                               destination.Unwrap(),
+                                               {.sourceSubresource = {mip, 0},
+                                                .destinationSubresource = {mip + 1, 0},
+                                                .width = width,
+                                                .height = height}));
+                                       }
+                                       return Result<void>::Ok();
+                                   },
+                                   {.hasSideEffects = true})
+                        .IsOk());
+        ASSERT_TRUE(builder
+                        .Read(src, rhi::ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                              fg::FrameQueueIntent::Graphics)
+                        .IsOk());
+        ASSERT_TRUE(builder
+                        .Write(dst, rhi::ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
+                               fg::FrameQueueIntent::Graphics)
+                        .IsOk());
+        const auto compiled = graph.Compile();
+        ASSERT_TRUE(compiled.IsOk()) << FormatError(compiled.GetError());
+        auto presented = BeginPresentationFrame(device, target);
+        ASSERT_TRUE(presented.IsOk()) << FormatError(presented.GetError());
+        auto frame = std::move(presented).Unwrap();
+        auto commands = [&]() -> Result<rhi::CommandList*> {
+            DUCT_TRY_ASSIGN(auto* list, device.BeginCommandList());
+            DUCT_TRY(list->Begin());
+            DUCT_TRY(graph.Execute(device, *list, {}));
+            const auto& acquired = frame.acquired.front();
+            rhi::RenderingInfo clear;
+            clear.colorAttachment.target = {
+                .kind = rhi::RenderingAttachmentTargetKind::PresentationTarget,
+                .presentationTarget = acquired.target};
+            clear.colorAttachment.format = acquired.info.colorFormat;
+            clear.colorAttachment.finalState = rhi::ResourceState::Present;
+            clear.renderWidth = acquired.info.width;
+            clear.renderHeight = acquired.info.height;
+            DUCT_TRY(list->BeginRendering(clear));
+            DUCT_TRY(list->EndRendering());
+            DUCT_TRY(list->End());
+            return Result<rhi::CommandList*>::Ok(list);
+        }();
+        if (commands.IsErr()) {
+            const auto aborted = device.AbortPresentationBatch(std::move(frame.batch));
+            EXPECT_TRUE(aborted.IsOk()) << FormatError(aborted.GetError());
+            FAIL() << FormatError(commands.GetError());
+        }
+        auto submitted = device.SubmitAndPresent(std::move(frame.batch), *commands.Unwrap());
+        ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+        ASSERT_TRUE(std::holds_alternative<rhi::SubmittedPresentationBatch>(submitted.Unwrap()));
+        const auto copied = gpu.CaptureUploadSubmissionDiagnostics();
+        EXPECT_EQ(copied.blockingSubmissionCount, before.blockingSubmissionCount);
+        EXPECT_EQ(copied.frameCopyBytes, before.frameCopyBytes);
+
+        const auto readback = gpu.CreateBuffer({.size = 256U * 1024,
+                                                .usage = rhi::BufferUsage::TransferDst,
+                                                .memoryUsage = rhi::MemoryUsage::GpuToCpu});
+        ASSERT_TRUE(readback.IsOk()) << FormatError(readback.GetError());
+        for (std::uint32_t mip = 0; mip < sourceDesc.mipLevels; ++mip) {
+            const auto [width, height] = extent(mip);
+            const auto row = block.RowBytes(width);
+            const auto alignment =
+                std::lcm(std::uint64_t{block.bytesPerBlock},
+                         device.GetFeatureProfile().limits.bufferCopyRowPitchAlignment);
+            const bool tight = device.GetBackend() == rhi::Backend::Vulkan;
+            const auto pitch = tight ? row : (row + alignment - 1) / alignment * alignment;
+            auto read = device.CopyTextureToBuffer(
+                destination.Unwrap(), readback.Unwrap(),
+                {.bufferRowLength = tight ? 0U
+                                          : static_cast<std::uint32_t>(pitch / block.bytesPerBlock *
+                                                                       block.blockWidth),
+                 .subresource = {.mipLevel = mip + 1},
+                 .width = width,
+                 .height = height});
+            ASSERT_TRUE(read.IsOk()) << FormatError(read.GetError());
+            std::vector<std::byte> bytes(pitch * block.Rows(height));
+            ASSERT_TRUE(device.ReadBuffer(readback.Unwrap(), 0, bytes).IsOk());
+            for (std::size_t y = 0; y < block.Rows(height); ++y)
+                EXPECT_EQ(
+                    std::memcmp(bytes.data() + y * pitch, expected[mip].data() + y * row, row), 0)
+                    << "mip=" << mip << " row=" << y;
+        }
+        ASSERT_TRUE(
+            gpu_runtime::RetireAfterCompletedWork(gpu, readback.Unwrap(), "mip readback").IsOk());
+        ASSERT_TRUE(
+            gpu_runtime::RetireAfterCompletedWork(gpu, destination.Unwrap(), "candidate").IsOk());
+        ASSERT_TRUE(gpu_runtime::RetireAfterCompletedWork(gpu, source.Unwrap(), "active").IsOk());
+    }
+}
+
 TEST_F(ForwardChunkedUploads, FrameRingWrapsAndRollsBackOnlyUnsubmittedSlices) {
     constexpr std::size_t kCapacity = 2U << 20;
     constexpr std::size_t kSlice = kCapacity * 3 / 8;

@@ -3,6 +3,8 @@ add_library(duct_render_residency STATIC
     lightmap_atlas_residency.h
     lightmap_atlas_residency.cpp
     material_residency.cpp
+    material_texture_streaming.cpp
+    material_texture_streaming.h
     mesh_texture_residency.cpp
     render_residency_internal.h
     render_residency_manager.h
@@ -31,6 +33,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     lightmap_atlas_residency.h
     lightmap_atlas_residency.cpp
     material_residency.cpp
+    material_texture_streaming.cpp
+    material_texture_streaming.h
     mesh_texture_residency.cpp
     render_residency_internal.h
     render_residency_manager.h

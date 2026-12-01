@@ -734,7 +734,10 @@ void AssignOutputFinalStates(CompilePlan& plan) {
         if (requiredFinalState == rhi::ResourceState::Undefined) {
             continue;
         }
-        if (resource.firstWriterPassIndex == kInvalidPassIndex) {
+        if (resource.firstWriterPassIndex == kInvalidPassIndex &&
+            (resource.lifetimeInterval.firstUsePassIndex == kInvalidPassIndex ||
+             resource.lifetime != FrameResourceLifetime::ImportedPersistent ||
+             resource.finalShaderReadStages == rhi::ShaderStageMask::None)) {
             continue;
         }
         resource.finalState = requiredFinalState;

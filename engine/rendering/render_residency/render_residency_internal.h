@@ -20,6 +20,9 @@ struct UploadTransaction::Impl {
     UploadTransactionState state = UploadTransactionState::Open;
     std::optional<std::uint64_t> frameBudget;
     bool allowOversizeRow = true;
+    std::uint64_t overlapBytes = 0;
+    std::vector<MaterialMipCopy> overlapCopies;
+    std::vector<std::function<void(rhi::GpuRetirementToken)>> submittedActions;
     std::vector<std::function<void()>> commitActions{};
     std::vector<std::function<void()>> rollbackActions{};
 

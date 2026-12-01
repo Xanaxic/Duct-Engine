@@ -138,6 +138,9 @@ auto HdrCubeCapture::MakeView(std::size_t index) const -> Result<CubeCaptureView
         .extent = {size_, size_},
         .displayNamePrefix = "Reflection capture",
         .captureReflectionRadiance = true,
+        .materialTextureRole = schedule_.frozenMaterialTextures
+                                   ? render::MaterialTextureViewRole::FrozenCapture
+                                   : render::MaterialTextureViewRole::None,
         .reflectionShadows = reflectionShadows_,
         .irradianceVolume = schedule_.irradianceVolume};
     return Result<CubeCaptureView>::Ok(std::move(result));

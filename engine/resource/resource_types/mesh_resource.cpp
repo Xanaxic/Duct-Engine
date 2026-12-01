@@ -271,6 +271,7 @@ MeshResource::MeshResource(MeshResource&& other) noexcept : Resource(std::move(o
     validated_ = std::exchange(other.validated_, false);
     indices_ = std::move(other.indices_);
     subMeshes_ = std::move(other.subMeshes_);
+    uvDensities_ = std::move(other.uvDensities_);
 }
 
 MeshResource::MeshResource(std::vector<StaticMeshVertex> vertices,
@@ -283,6 +284,7 @@ MeshResource::MeshResource(std::vector<StaticMeshVertex> vertices,
         ValidateSubMeshes(indices_, subMeshes_);
     }
     RebuildStaticSchema();
+    BuildUvDensities();
 }
 
 auto MeshResource::CreateFromCookedAsset(std::vector<StaticMeshVertex> vertices,
@@ -323,6 +325,7 @@ auto MeshResource::CreateFromCookedAsset(std::vector<StaticMeshVertex> vertices,
 
     DUCT_TRY(ValidateMeshAsset(mesh));
     mesh.validated_ = true;
+    mesh.BuildUvDensities();
     return Result<MeshResource>::Ok(std::move(mesh));
 }
 
@@ -336,6 +339,84 @@ MeshResource::MeshResource(std::vector<StaticMeshVertex> vertices,
         ValidateSubMeshes(indices_, subMeshes_);
     }
     RebuildStaticSchema();
+    BuildUvDensities();
+}
+
+void MeshResource::BuildUvDensities() {
+    uvDensities_.clear();
+    uvDensities_.resize(asset_.submeshes.size());
+    if (asset_.indexDesc.topology != MeshPrimitiveTopology::TriangleList)
+        return;
+    const auto hasUv = [&](MeshVertexAttributeSemantic semantic) {
+        return std::ranges::any_of(asset_.vertexAttributes, [&](const auto& attribute) {
+            return attribute.semantic == semantic;
+        });
+    };
+    for (std::size_t submesh = 0; submesh < asset_.submeshes.size(); ++submesh) {
+        const auto& range = asset_.submeshes[submesh];
+        const auto first = std::size_t{range.indexOffset};
+        const auto count = std::size_t{range.indexCount};
+        if (first > indices_.size() || count > indices_.size() - first || count % 3 != 0)
+            continue;
+        std::array valid{hasUv(MeshVertexAttributeSemantic::TexCoord0),
+                         hasUv(MeshVertexAttributeSemantic::TexCoord1)};
+        std::array<double, 2> maximum{};
+        for (std::size_t index = first; index < first + count && (valid[0] || valid[1]);
+             index += 3) {
+            const auto a = indices_[index], b = indices_[index + 1], c = indices_[index + 2];
+            if ((std::max)({a, b, c}) >= vertices_.size()) {
+                valid.fill(false);
+                break;
+            }
+            const auto& v0 = vertices_[a];
+            const auto& v1 = vertices_[b];
+            const auto& v2 = vertices_[c];
+            const std::array<double, 3> e1{double(v1.position.x) - v0.position.x,
+                                           double(v1.position.y) - v0.position.y,
+                                           double(v1.position.z) - v0.position.z};
+            const std::array<double, 3> e2{double(v2.position.x) - v0.position.x,
+                                           double(v2.position.y) - v0.position.y,
+                                           double(v2.position.z) - v0.position.z};
+            if (e1[0] * e2[1] == e1[1] * e2[0] && e1[0] * e2[2] == e1[2] * e2[0] &&
+                e1[1] * e2[2] == e1[2] * e2[1])
+                continue;
+            for (unsigned set = 0; set < 2; ++set) {
+                if (!valid[set])
+                    continue;
+                const auto uv0 = set == 0 ? v0.texCoord0 : v0.texCoord1;
+                const auto uv1 = set == 0 ? v1.texCoord0 : v1.texCoord1;
+                const auto uv2 = set == 0 ? v2.texCoord0 : v2.texCoord1;
+                const double u = double(uv1.x) - uv0.x, v = double(uv1.y) - uv0.y;
+                const double x = double(uv2.x) - uv0.x, y = double(uv2.y) - uv0.y;
+                const auto det = u * y - v * x;
+                if (!std::isfinite(det) || det == 0) {
+                    valid[set] = false;
+                    continue;
+                }
+                double aa = 0, ab = 0, bb = 0;
+                for (unsigned axis = 0; axis < 3; ++axis) {
+                    const auto t = (e1[axis] * y - e2[axis] * v) / det;
+                    const auto s = (e2[axis] * u - e1[axis] * x) / det;
+                    aa += t * t;
+                    ab += t * s;
+                    bb += s * s;
+                }
+                const auto sigma = std::sqrt((aa + bb + std::hypot(aa - bb, 2 * ab)) / 2);
+                if (std::isfinite(sigma))
+                    maximum[set] = (std::max)(maximum[set], sigma);
+                else
+                    valid[set] = false;
+            }
+        }
+        for (unsigned set = 0; set < 2; ++set)
+            if (valid[set] && maximum[set] > 0)
+                uvDensities_[submesh][set] = maximum[set];
+    }
+}
+
+auto MeshResource::UvDensity(std::uint32_t submesh, std::uint32_t uvSet) const noexcept
+    -> std::optional<double> {
+    return submesh < uvDensities_.size() && uvSet < 2 ? uvDensities_[submesh][uvSet] : std::nullopt;
 }
 
 void MeshResource::RebuildStaticSchema() {
@@ -1285,5 +1366,6 @@ auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
 
     DUCT_TRY(ValidateMeshAsset(mesh));
     mesh.validated_ = true;
+    mesh.BuildUvDensities();
     return duct::Result<MeshResource>::Ok(std::move(mesh));
 }

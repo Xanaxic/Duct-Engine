@@ -55,6 +55,34 @@ auto PipelineInstance::AppendFrameUploads(frame_graph::Builder& builder) -> Resu
     const auto lifetime = FrameResourceLifetime::ImportedPersistent;
     constexpr auto shaderReaders = rhi::ShaderStageMask::Vertex | rhi::ShaderStageMask::Fragment |
                                    rhi::ShaderStageMask::Compute;
+    const auto importTexture = [&](rhi::TextureHandle texture, bool sampledSource) -> Result<void> {
+        if (FindFrameUpload(texture) != kInvalidResourceHandle)
+            return Result<void>::Ok();
+        DUCT_TRY_ASSIGN(const auto info, device_.rhiDevice->GetTextureInfo(texture));
+        const auto resource = builder.ImportTexture(
+            "Forward upload texture", texture,
+            {.width = info.width,
+             .height = info.height,
+             .depth = info.depth,
+             .mipLevels = info.mipLevels,
+             .arrayLayers = info.arrayLayers,
+             .dimension = info.dimension,
+             .usage = info.usage,
+             .samples = info.samples,
+             .format = info.format,
+             .initialState = sampledSource || residency_->HasSubmittedUploadImage(texture)
+                                 ? rhi::ResourceState::ShaderRead
+                                 : rhi::ResourceState::Common,
+             .importedOwnership = imported,
+             .lifetime = lifetime,
+             .outputKind = FrameOutputKind::Offscreen,
+             .outputPolicy = FrameOutputPolicy::SameFrame,
+             .initialShaderReadStages = shaderReaders,
+             .finalShaderReadStages = shaderReaders});
+        uploadedTextures_.emplace_back(texture, resource);
+
+        return Result<void>::Ok();
+    };
     for (const auto* pending : {&previewUploads_, &sceneUploads_}) {
         if (!*pending)
             continue;
@@ -86,64 +114,63 @@ auto PipelineInstance::AppendFrameUploads(frame_graph::Builder& builder) -> Resu
                 continue;
             }
             const auto texture = std::get<rhi::BlockingBufferToTextureCopy>(copy).dst;
-            if (FindFrameUpload(texture) != kInvalidResourceHandle)
-                continue;
-            DUCT_TRY_ASSIGN(const auto info, device_.rhiDevice->GetTextureInfo(texture));
-            const auto resource =
-                builder.ImportTexture("Forward upload texture", texture,
-                                      {.width = info.width,
-                                       .height = info.height,
-                                       .depth = info.depth,
-                                       .mipLevels = info.mipLevels,
-                                       .arrayLayers = info.arrayLayers,
-                                       .dimension = info.dimension,
-                                       .usage = info.usage,
-                                       .samples = info.samples,
-                                       .format = info.format,
-                                       .initialState = residency_->HasSubmittedUploadImage(texture)
-                                                           ? rhi::ResourceState::ShaderRead
-                                                           : rhi::ResourceState::Common,
-                                       .importedOwnership = imported,
-                                       .lifetime = lifetime,
-                                       .outputKind = FrameOutputKind::Offscreen,
-                                       .outputPolicy = FrameOutputPolicy::SameFrame,
-                                       .initialShaderReadStages = shaderReaders,
-                                       .finalShaderReadStages = shaderReaders});
-            uploadedTextures_.emplace_back(texture, resource);
+            DUCT_TRY(importTexture(texture, false));
         }
     }
-    if (!source.IsValid())
+    const auto overlaps = sceneUploads_ ? sceneUploads_->MipCopies()
+                                        : std::span<const render_residency::MaterialMipCopy>{};
+    std::vector<rhi::TextureHandle> copySources;
+    for (const auto& copy : overlaps) {
+        DUCT_TRY(importTexture(copy.source, true));
+        DUCT_TRY(importTexture(copy.destination, false));
+        if (std::ranges::find(copySources, copy.source) == copySources.end())
+            copySources.push_back(copy.source);
+    }
+    if (!source.IsValid() && overlaps.empty())
         return Result<void>::Ok();
-    DUCT_TRY_ASSIGN(const auto staging, device_.rhiDevice->GetBufferInfo(source));
-    const auto ring = builder.ImportBuffer("Forward staging ring", source,
-                                           {.sizeBytes = staging.size,
-                                            .usage = staging.usage,
-                                            .memoryUsage = staging.memoryUsage,
-                                            .initialState = rhi::ResourceState::CopySrc,
-                                            .importedOwnership = imported,
-                                            .lifetime = lifetime});
-    DUCT_TRY(builder.BeginPass("upload_scene_resources", PassType::Copy,
-                               [this](ExecuteContext& execute) -> Result<void> {
-                                   for (const auto* pending : {&previewUploads_, &sceneUploads_}) {
-                                       if (*pending && !(*pending)->FramePlan().Copies().empty()) {
-                                           DUCT_TRY(device_.gpuRuntime->EncodeFrameUploads(
-                                               (*pending)->FramePlan(), execute.commandList));
-                                       }
-                                   }
-                                   return Result<void>::Ok();
-                               },
-                               {.hasSideEffects = true, .displayName = "Scene uploads"}));
-    DUCT_TRY(builder.Read(ring, rhi::ResourceState::CopySrc, FrameAccessStage::Transfer,
-                          FrameQueueIntent::Graphics));
+    auto ring = kInvalidResourceHandle;
+    if (source.IsValid()) {
+        DUCT_TRY_ASSIGN(const auto staging, device_.rhiDevice->GetBufferInfo(source));
+        ring = builder.ImportBuffer("Forward staging ring", source,
+                                    {.sizeBytes = staging.size,
+                                     .usage = staging.usage,
+                                     .memoryUsage = staging.memoryUsage,
+                                     .initialState = rhi::ResourceState::CopySrc,
+                                     .importedOwnership = imported,
+                                     .lifetime = lifetime});
+    }
+    DUCT_TRY(builder.BeginPass(
+        "upload_scene_resources", PassType::Copy,
+        [this, overlaps](ExecuteContext& execute) -> Result<void> {
+            for (const auto* pending : {&previewUploads_, &sceneUploads_}) {
+                if (*pending && !(*pending)->FramePlan().Copies().empty()) {
+                    DUCT_TRY(device_.gpuRuntime->EncodeFrameUploads((*pending)->FramePlan(),
+                                                                    execute.commandList));
+                }
+            }
+            for (const auto& copy : overlaps) {
+                DUCT_TRY(execute.commandList.CopyTextureRegion(
+                    {.kind = rhi::RenderingAttachmentTargetKind::Texture, .texture = copy.source},
+                    copy.destination, copy.region));
+            }
+            return Result<void>::Ok();
+        },
+        {.hasSideEffects = true, .displayName = "Scene uploads"}));
+    if (ring != kInvalidResourceHandle)
+        DUCT_TRY(builder.Read(ring, rhi::ResourceState::CopySrc, FrameAccessStage::Transfer,
+                              FrameQueueIntent::Graphics));
     for (const auto& [buffer, resource] : uploadedBuffers_) {
         (void)buffer;
         DUCT_TRY(builder.Write(resource, rhi::ResourceState::CopyDst, FrameAccessStage::Transfer,
                                FrameQueueIntent::Graphics));
     }
     for (const auto& [texture, resource] : uploadedTextures_) {
-        (void)texture;
-        DUCT_TRY(builder.Write(resource, rhi::ResourceState::CopyDst, FrameAccessStage::Transfer,
-                               FrameQueueIntent::Graphics));
+        if (std::ranges::find(copySources, texture) != copySources.end())
+            DUCT_TRY(builder.Read(resource, rhi::ResourceState::CopySrc, FrameAccessStage::Transfer,
+                                  FrameQueueIntent::Graphics));
+        else
+            DUCT_TRY(builder.Write(resource, rhi::ResourceState::CopyDst,
+                                   FrameAccessStage::Transfer, FrameQueueIntent::Graphics));
     }
     return Result<void>::Ok();
 }

@@ -30,6 +30,7 @@ namespace duct::render_residency {
 class Manager;
 class UploadTransaction;
 struct MaterialRecord;
+struct MaterialTextureView;
 struct TextureRecord;
 } // namespace duct::render_residency
 
@@ -63,7 +64,9 @@ struct MaterialTextureFallbacks {
     resource::AssetRegistry& assets, resource::Registry& resources,
     render_residency::Manager& residency, PipelineFrameDiagnostics& diagnostics,
     const scene_renderer::RenderItem& item, const resource::MaterialResource& material,
-    const MaterialTextureFallbacks& fallbacks, render_residency::UploadTransaction* upload)
+    const MaterialTextureFallbacks& fallbacks, render_residency::UploadTransaction* upload,
+    const resource::MeshResource* mesh = nullptr,
+    const render_residency::MaterialTextureView* materialView = nullptr)
     -> Result<const render_residency::MaterialRecord*>;
 
 class MaterialBindings final {

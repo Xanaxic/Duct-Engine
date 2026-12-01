@@ -1340,8 +1340,12 @@ auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarge
         .bottom = region.sourceOffsetY + copyHeight,
         .back = 1,
     };
+    // A full BC tail mip is a whole subresource, not a logical 1x1/2x2 source box.
+    const bool fullSource = region.sourceOffsetX == 0 && region.sourceOffsetY == 0 &&
+                            region.width == sourceWidth && region.height == sourceHeight;
     commandList_.CopyTextureRegion(&destinationLocation, region.destinationOffsetX,
-                                   region.destinationOffsetY, 0, &sourceLocation, &sourceBox);
+                                   region.destinationOffsetY, 0, &sourceLocation,
+                                   fullSource ? nullptr : &sourceBox);
     TrackTextureUse(destination);
     if (source.kind == RenderingAttachmentTargetKind::Texture) {
         TrackTextureUse(source.texture);

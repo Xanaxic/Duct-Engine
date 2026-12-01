@@ -19,9 +19,11 @@
 #include "tests/shared/temp_dir.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
 #include <span>
@@ -335,6 +337,77 @@ TEST(RenderResidencyLightmap, FrameBudgetCommitsRowsAndRectanglesOnlyOnSubmissio
     EXPECT_EQ(diag.blockingWaitNanoseconds, 0U);
 }
 
+TEST(MaterialMipDemand, UsesPerSubmeshUvSetAndConservativeProjection) {
+    using namespace duct;
+    using namespace duct::render_residency;
+    std::vector<StaticMeshVertex> vertices(4);
+    vertices[0].position = {0, 0, 0};
+    vertices[1].position = {2, 0, 0};
+    vertices[2].position = {0, 1, 0};
+    vertices[1].texCoord0 = {1, 0};
+    vertices[2].texCoord0 = {0, 1};
+    vertices[1].texCoord1 = {.25F, 0};
+    vertices[2].texCoord1 = {0, .25F};
+    vertices[3].position = {0, 2, 0}; // zero-area face is ignored even with degenerate UVs
+    const MeshResource mesh(vertices, {0, 1, 2, 0, 2, 3, 0, 1, 3},
+                            std::vector<MeshResource::SubMesh>{{0, 6, 0}, {6, 3, 1}});
+    ASSERT_EQ(mesh.UvDensity(0, 0), 2);
+    ASSERT_EQ(mesh.UvDensity(0, 1), 8);
+    EXPECT_FALSE(mesh.UvDensity(1, 1));
+    EXPECT_EQ(EstimateMaterialMip({100, 1}, 1, mesh.UvDensity(1, 1), {}, 1024, 1024), -1);
+
+    const auto perspective = math::float4x4::TryPerspective(1.F, 1.F, .1F, 100.F).Unwrap();
+    const MaterialTextureView view{perspective, {800, 800}, TextureDemandClass::MainView};
+    const auto centred = ProjectMaterialBounds(view, {{-.2F, -.2F, -5}, {.2F, .2F, -4}});
+    const auto offAxis = ProjectMaterialBounds(view, {{2, -.2F, -5}, {2.4F, .2F, -4}});
+    EXPECT_GT(offAxis.pixelsPerMetre, centred.pixelsPerMetre);
+    const auto near = ProjectMaterialBounds(view, {{-.2F, -.2F, -.2F}, {.2F, .2F, -.05F}});
+    EXPECT_EQ(EstimateMaterialMip(near, 1, 2, {}, 1024, 1024), -1);
+    const auto ortho = math::float4x4::Ortho(-4, 4, -4, 4, .1F, 100.F);
+    const MaterialTextureView orthoView{ortho, {800, 800}, TextureDemandClass::MainView};
+    EXPECT_DOUBLE_EQ(
+        ProjectMaterialBounds(orthoView, {{-.2F, -.2F, -5}, {.2F, .2F, -4}}).pixelsPerMetre,
+        ProjectMaterialBounds(orthoView, {{-.2F, -.2F, -20}, {.2F, .2F, -19}}).pixelsPerMetre);
+
+    resource::TextureSampling tiled;
+    tiled.transform.scale = {4, 4};
+    const auto base = EstimateMaterialMip(centred, 1, 2, {}, 1024, 1024);
+    EXPECT_NEAR(EstimateMaterialMip(centred, 1, 2, tiled, 1024, 1024) - base, 2, 1e-10);
+    EXPECT_NEAR(EstimateMaterialMip(centred, 2, 2, {}, 1024, 1024) - base, -1, 1e-10);
+    tiled.sampler.minFilter = resource::TextureMinFilter::Linear;
+    EXPECT_EQ(EstimateMaterialMip(centred, 1, 2, tiled, 1024, 1024), -1);
+}
+
+TEST(MaterialMipDemand, MergesVisibleViewsAndRequiresConsecutiveHysteresis) {
+    using namespace duct::render_residency;
+    MaterialMipDemand vote;
+    vote.Merge(TextureDemandClass::MainView, 4, .8);
+    vote.Merge(TextureDemandClass::None, -1, 1);
+    vote.Merge(TextureDemandClass::MainView, 1.9, .3);
+    vote.Merge(TextureDemandClass::MaterialPreview, 3, .1);
+    EXPECT_DOUBLE_EQ(vote.mip, 1.9);
+    EXPECT_EQ(vote.priority, TextureDemandClass::MainView);
+
+    MaterialMipHistory history;
+    history.Observe({TextureDemandClass::MainView, 3.8}, 4);
+    EXPECT_EQ(history.finer, 0U);
+    for (unsigned frame = 1; frame <= 3; ++frame) {
+        history.Observe(vote, 4);
+        EXPECT_EQ(history.Target(vote, 4, 4), frame == 3 ? 1U : 4U);
+    }
+    history = {}; // camera change retains the selected image but resets the observation window
+    EXPECT_EQ(history.Target(vote, 4, 4), 4U);
+    const MaterialMipDemand borderline{TextureDemandClass::MainView, 2.49};
+    history.Observe(borderline, 1);
+    EXPECT_EQ(history.coarser, 0U);
+    const MaterialMipDemand far{TextureDemandClass::MainView, 2.51};
+    for (unsigned frame = 1; frame <= 60; ++frame) {
+        history.Observe(far, 1);
+        EXPECT_EQ(history.Target(far, 1, 4), frame == 60 ? 2U : 1U);
+    }
+    EXPECT_EQ(history.Target({}, 1, 4), 4U);
+}
+
 TEST(RenderResidencyManager, FileTailUsesSourceMipNumbersAndReplaysAnAbortedBand) {
     using namespace duct;
     using namespace duct::resource;
@@ -345,6 +418,7 @@ TEST(RenderResidencyManager, FileTailUsesSourceMipNumbersAndReplaysAnAbortedBand
         std::vector<MaterialTextureBand> requests;
         std::vector<std::byte> data;
         bool closed = false;
+        bool failNextBand = false;
 
         auto TryOpen(Handle<MaterialTextureSource>, std::filesystem::path)
             -> Result<std::optional<FileId>> override {
@@ -360,10 +434,18 @@ TEST(RenderResidencyManager, FileTailUsesSourceMipNumbersAndReplaysAnAbortedBand
                 .Map([] { return true; });
         }
         auto PollBand(FileId) -> Result<std::span<const std::byte>> override {
+            if (std::exchange(failNextBand, false))
+                return Result<std::span<const std::byte>>::Err(ErrorCode::InvalidData,
+                                                               "Material source band was truncated",
+                                                               ErrorSubsystem::Resource);
             return Result<std::span<const std::byte>>::Ok(data);
         }
         void ReleaseBand(FileId) noexcept override { data.clear(); }
-        void Close(FileId) noexcept override { closed = true; }
+        void Close(FileId) noexcept override {
+            // A closed file no longer owns its completed band.
+            data.clear();
+            closed = true;
+        }
         void Stop() noexcept override {}
     } reader;
     const TextureResource image(256, 256, TextureFormat::R8G8B8A8_UNorm,
@@ -371,9 +453,23 @@ TEST(RenderResidencyManager, FileTailUsesSourceMipNumbersAndReplaysAnAbortedBand
     auto file = WriteTextureToBytes(image).Unwrap();
     reader.input.str(std::string(reinterpret_cast<const char*>(file.data()), file.size()));
     reader.layout = ReadTextureFileLayout(reader.input, file.size()).Unwrap();
+    auto scratch = tests::TempDir::Create("material_mip_residency");
+    ASSERT_TRUE(scratch.IsOk());
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scratch.Unwrap().Path() / "map.ducttex", file).IsOk());
+    io::VFS vfs;
+    ASSERT_TRUE(vfs.Mount({"/streaming", scratch.Unwrap().Path()}).IsOk());
+    Registry resources(vfs);
+    AssetRegistry assets;
+    constexpr core::AssetId asset{1, 2};
+    ASSERT_TRUE(assets
+                    .RegisterAsset(asset, "/streaming/map.ducttex",
+                                   Traits<TextureResource>::GetTypeHash(), {3, 4})
+                    .IsOk());
+    const auto leased = AcquireMaterialTexture(resources, assets, asset);
+    ASSERT_TRUE(leased.IsOk());
+    const auto handle = std::get<Handle<MaterialTextureSource>>(leased.Unwrap());
+    const auto& source = resources.Get(handle).Unwrap().get();
     ResidencyHarness h(32 * 1024, &reader);
-    const MaterialTextureSource source(core::AssetId{1, 2}, core::ArtifactId{3, 4}, {});
-    const Handle<MaterialTextureSource> handle{7, 1};
     constexpr auto budget = 16U * 1024;
     bool aborted = false;
     bool submitted = false;
@@ -383,7 +479,7 @@ TEST(RenderResidencyManager, FileTailUsesSourceMipNumbersAndReplaysAnAbortedBand
     for (unsigned round = 0; round < 20 && !complete; ++round) {
         auto upload = h.manager->BeginUploadTransaction(budget).Unwrap();
         const auto current = h.manager->PrepareFrameTexture(
-            handle, source, {.colorSpace = MaterialColorSpace::Linear}, upload);
+            handle, source, {.colorSpace = MaterialColorSpace::SRGB}, upload);
         ASSERT_TRUE(current.IsOk()) << current.GetError().Message();
         complete = current.Unwrap();
         if (complete) {
@@ -434,6 +530,339 @@ TEST(RenderResidencyManager, FileTailUsesSourceMipNumbersAndReplaysAnAbortedBand
     EXPECT_FALSE(complete->mipReadiness[0].resident);
     EXPECT_TRUE(complete->mipReadiness[1].resident);
     EXPECT_EQ(h.gpuRuntime->CaptureUploadSubmissionDiagnostics().blockingSubmissionCount, 0U);
+
+    using namespace render_residency;
+    const auto tail = complete->texture;
+    const auto logical = complete->handle;
+    const auto table = h.gpuRuntime->EnsureIndexedMaterialTable(MaterialRowHandle::kStride,
+                                                                MaterialRowHandle::kCapacity);
+    ASSERT_TRUE(table.IsOk()) << FormatError(table.GetError());
+    const auto materialHandle =
+        resources.RegisterLoaded<MaterialResource>("/streaming/material", MaterialResource{});
+    ASSERT_TRUE(materialHandle.IsOk());
+    const auto& material = resources.Get(materialHandle.Unwrap()).Unwrap().get();
+    const auto fallback = [&](MaterialTextureSlot slot, const char* name) {
+        namespace pbr = render_assets::material;
+        auto image = pbr::MakeStandardPBRFallbackTexture(slot).Unwrap();
+        return h.manager->CreateExplicitTextureEntry(
+            image, name, {.colorSpace = pbr::ExpectedStandardPBRTextureColorSpace(slot).Unwrap()});
+    };
+    const auto normal = fallback(MaterialTextureSlot::Normal, "streaming test normal");
+    const auto data = fallback(MaterialTextureSlot::MetallicRoughness, "streaming test data");
+    ASSERT_TRUE(normal.IsOk());
+    ASSERT_TRUE(data.IsOk());
+    const auto binding = [&] {
+        return h.manager->GetOrUploadMaterial(materialHandle.Unwrap(), material, *complete,
+                                              normal.Unwrap().get(), data.Unwrap().get(), *complete,
+                                              data.Unwrap().get());
+    };
+    const auto originalMaterial = binding();
+    ASSERT_TRUE(originalMaterial.IsOk()) << FormatError(originalMaterial.GetError());
+    const auto row = originalMaterial.Unwrap().get().indexedRow;
+    const auto samplers = originalMaterial.Unwrap().get().indexedSamplers;
+    const auto version = [&](std::uint32_t bank) {
+        return h.gpuRuntime->PrepareIndexedVersion(
+            {.frameSlot = bank, .framesInFlight = 2, .frameSerial = ++serial});
+    };
+    auto oldVersion = version(0);
+    ASSERT_TRUE(oldVersion.IsOk()) << FormatError(oldVersion.GetError());
+    const auto slotFor = [&](rhi::BindGroupHandle group, rhi::TextureHandle image) {
+        const auto& writes = h.device.GetBindGroupWrites(group);
+        const auto found = std::ranges::find_if(writes, [&](const auto& write) {
+            return write.type == rhi::BindingType::SampledTexture &&
+                   write.sampledTexture.texture == image;
+        });
+        EXPECT_NE(found, writes.end());
+        return found == writes.end() ? ~0U : found->arrayElement;
+    };
+    const auto textureSlot = slotFor(oldVersion.Unwrap().Group(), tail);
+    ASSERT_NE(textureSlot, ~0U);
+    const auto beforeStreaming = h.gpuRuntime->CaptureUploadSubmissionDiagnostics();
+    const auto tick = [&](std::optional<double> visibleMip, bool shouldAbort,
+                          bool completeSubmission = true) {
+        ASSERT_TRUE(
+            h.manager->ApplyMemoryPressure(rhi::GpuMemoryPressureLevel::Normal, ++serial).IsOk());
+        ASSERT_TRUE(h.manager->PublishMaterialMips(resources, assets).IsOk());
+        auto transaction =
+            h.manager
+                ->BeginUploadTransaction(
+                    (std::min)(std::uint64_t{budget}, h.gpuRuntime->AvailableFrameUploadBytes()))
+                .Unwrap();
+        if (visibleMip)
+            h.manager->OfferMaterialMip(*complete, TextureDemandClass::MainView, *visibleMip, 1);
+        auto advancement = h.manager->AdvanceMaterialMips(transaction, resources, assets);
+        ASSERT_TRUE(advancement.IsOk()) << FormatError(advancement.GetError());
+        auto prepared = h.manager->PrepareFrameUploadTransaction(transaction, false);
+        ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+        ASSERT_TRUE(h.manager->SealFrameUploadTransaction(transaction, prepared.Unwrap()).IsOk());
+        if (!transaction.FramePlan().Copies().empty()) {
+            tests::rendering::MockCommandList commands;
+            ASSERT_TRUE(h.gpuRuntime->EncodeFrameUploads(transaction.FramePlan(), commands).IsOk());
+        }
+        if (shouldAbort) {
+            const auto copies = transaction.MipCopies();
+            ASSERT_EQ(copies.size(), 2U);
+            EXPECT_EQ(copies.front().source, tail);
+            EXPECT_EQ(copies.front().region.sourceSubresource.mipLevel, 0U);
+            EXPECT_EQ(copies.front().region.destinationSubresource.mipLevel, 1U);
+            ASSERT_TRUE(h.manager->AbortUploadTransaction(transaction).IsOk());
+            return;
+        }
+        const rhi::GpuProgressValue progress{serial};
+        h.device.MarkSubmittedGpuProgressForTest(progress);
+        ASSERT_TRUE(h.manager
+                        ->SubmitFrameUploadTransaction(
+                            transaction, {.progress = progress, .frameSerial = serial})
+                        .IsOk());
+        if (completeSubmission) {
+            h.device.MarkCompletedGpuProgressForTest(progress);
+            h.gpuRuntime->CollectRetired();
+        }
+    };
+    for (unsigned observation = 0; observation < 3; ++observation) {
+        ASSERT_NO_FATAL_FAILURE(tick(-1, false));
+        ASSERT_EQ(complete->texture, tail);
+        EXPECT_EQ(complete->streamingMipRange.requestedBaseMip, 1U);
+    }
+    ASSERT_NO_FATAL_FAILURE(tick(-1, true));
+    EXPECT_EQ(complete->texture, tail);
+    EXPECT_FALSE(complete->mipReadiness[0].resident);
+    {
+        // A native submission from other frame work owns the entire ring. The ready source
+        // band remains borrowed and must replay at its original row after that token retires.
+        constexpr auto ringBytes = 32U * 1024;
+        const auto buffer =
+            h.gpuRuntime->CreateBuffer({.size = ringBytes, .usage = rhi::BufferUsage::TransferDst})
+                .Unwrap();
+        const std::vector<std::byte> unrelated(ringBytes);
+        auto batch = h.gpuRuntime->BeginUploadBatch("material mip ring contention").Unwrap();
+        ASSERT_TRUE(h.gpuRuntime
+                        ->QueueUpload(batch, gpu_runtime::BufferUploadRequest{.dst = buffer,
+                                                                              .data = unrelated})
+                        .IsOk());
+        auto obstruction = h.gpuRuntime->PrepareFrameUploads(batch, ringBytes).Unwrap();
+        ASSERT_EQ(obstruction.status, gpu_runtime::FrameUploadStatus::Complete);
+        tests::rendering::MockCommandList commands;
+        ASSERT_TRUE(h.gpuRuntime->EncodeFrameUploads(obstruction.plan, commands).IsOk());
+        const rhi::GpuProgressValue pending{++serial};
+        h.device.MarkSubmittedGpuProgressForTest(pending);
+        ASSERT_TRUE(h.gpuRuntime
+                        ->SubmitFrameUploads(std::move(obstruction.plan),
+                                             {.progress = pending, .frameSerial = serial})
+                        .IsOk());
+        ASSERT_EQ(h.gpuRuntime->AvailableFrameUploadBytes(), 0U);
+        const auto beforeBusy = h.gpuRuntime->CaptureUploadSubmissionDiagnostics().frameCopyBytes;
+        ASSERT_NO_FATAL_FAILURE(tick(-1, false, false));
+        EXPECT_EQ(h.gpuRuntime->CaptureUploadSubmissionDiagnostics().frameCopyBytes, beforeBusy);
+        EXPECT_EQ(complete->texture, tail);
+        EXPECT_FALSE(reader.data.empty());
+        h.device.MarkCompletedGpuProgressForTest(rhi::GpuProgressValue{serial});
+        h.gpuRuntime->CollectRetired();
+        ASSERT_TRUE(
+            gpu_runtime::RetireAfterCompletedWork(*h.gpuRuntime, buffer, "busy ring").IsOk());
+    }
+    for (unsigned frame = 0; frame < 40 && complete->texture == tail; ++frame)
+        ASSERT_NO_FATAL_FAILURE(tick(-1, false));
+    ASSERT_NE(complete->texture, tail);
+    EXPECT_EQ(complete->handle, logical);
+    EXPECT_EQ(complete->width, 256U);
+    EXPECT_EQ(complete->streamingMipRange.residentBaseMip, 0U);
+    ASSERT_EQ(reader.requests.size(), 3U);
+    EXPECT_EQ(reader.requests.back().mip, 0U); // neither overlapping mip was reread
+    const auto upgraded = complete->texture;
+    const auto updatedMaterial = binding();
+    ASSERT_TRUE(updatedMaterial.IsOk()) << FormatError(updatedMaterial.GetError());
+    EXPECT_EQ(updatedMaterial.Unwrap().get().indexedRow, row);
+    EXPECT_EQ(updatedMaterial.Unwrap().get().indexedSamplers, samplers);
+    EXPECT_EQ(updatedMaterial.Unwrap().get().indexedImages[0], upgraded);
+    auto newVersion = version(1);
+    ASSERT_TRUE(newVersion.IsOk()) << FormatError(newVersion.GetError());
+    EXPECT_EQ(slotFor(newVersion.Unwrap().Group(), upgraded), textureSlot);
+    EXPECT_EQ(slotFor(oldVersion.Unwrap().Group(), tail), textureSlot);
+    for (unsigned frame = 0; frame < 60; ++frame)
+        ASSERT_NO_FATAL_FAILURE(tick(std::nullopt, false));
+    EXPECT_EQ(complete->texture, upgraded);
+    ASSERT_NO_FATAL_FAILURE(tick(std::nullopt, false));
+    ASSERT_NO_FATAL_FAILURE(tick(std::nullopt, false));
+    EXPECT_EQ(complete->texture, tail);
+    EXPECT_EQ(complete->handle, logical);
+    EXPECT_TRUE(h.device.GetTextureInfo(upgraded).IsOk()); // old descriptor version still pinned
+    h.gpuRuntime->CancelIndexedVersion(std::move(newVersion).Unwrap());
+    h.gpuRuntime->CancelIndexedVersion(std::move(oldVersion).Unwrap());
+    h.gpuRuntime->CollectRetired();
+    EXPECT_FALSE(h.device.GetTextureInfo(upgraded).IsOk());
+    EXPECT_EQ(reader.requests.size(), 3U);
+    EXPECT_EQ(h.gpuRuntime->CaptureUploadSubmissionDiagnostics().blockingSubmissionCount,
+              beforeStreaming.blockingSubmissionCount);
+
+    // A cut discards observations, without replacing the texture that is already visible.
+    ASSERT_NO_FATAL_FAILURE(tick(-1, false));
+    ASSERT_NO_FATAL_FAILURE(tick(-1, false));
+    h.manager->ResetMaterialMipObservation();
+    for (unsigned frame = 0; frame < 3; ++frame) {
+        ASSERT_NO_FATAL_FAILURE(tick(-1, false));
+        EXPECT_EQ(complete->streamingMipRange.requestedBaseMip, 1U);
+    }
+    ASSERT_NO_FATAL_FAILURE(tick(-1, false, false)); // overlap submitted; host band still pending
+    EXPECT_EQ(complete->streamingMipRange.requestedBaseMip, 0U);
+    EXPECT_EQ(complete->texture, tail);
+    reader.failNextBand = true;
+    ASSERT_NO_FATAL_FAILURE(tick(-1, false));
+    EXPECT_FALSE(reader.failNextBand);
+    EXPECT_EQ(complete->texture, tail);
+    EXPECT_EQ(complete->streamingMipRange.requestedBaseMip, 1U);
+    ASSERT_EQ(reader.requests.size(), 4U);
+
+    // Replacing the artifact retires this generation, including any retained source band.
+    ASSERT_TRUE(assets.Unregister(asset).IsOk());
+    ASSERT_TRUE(assets
+                    .RegisterAsset(asset, "/streaming/map.ducttex",
+                                   Traits<TextureResource>::GetTypeHash(), {5, 6})
+                    .IsOk());
+    const auto replacement = AcquireMaterialTexture(resources, assets, asset);
+    ASSERT_TRUE(replacement.IsOk());
+    const auto newHandle = std::get<Handle<MaterialTextureSource>>(replacement.Unwrap());
+    EXPECT_NE(newHandle, handle);
+    ASSERT_NO_FATAL_FAILURE(tick(-1, false));
+    EXPECT_EQ(complete->texture, tail);
+    EXPECT_EQ(reader.requests.size(), 4U);
+    ASSERT_TRUE(resources.Unload(handle).IsOk());
+    ASSERT_TRUE(resources.Unload(newHandle).IsOk());
+}
+
+TEST(RenderResidencyManager, CandidateCapacityAndGpuCopyBudgetAreSharedAcrossTextures) {
+    using namespace duct;
+    using namespace duct::resource;
+    using namespace render_residency;
+    class GeneratedBands final : public MaterialTextureReader {
+      public:
+        TextureFileLayout layout{8192, 4096, TextureFormat::R8G8B8A8_UNorm, 14, 28, {}};
+        std::array<std::vector<std::byte>, 3> bands;
+        std::uint32_t sharpBands = 0;
+        std::uint32_t tailBase = 6;
+
+        GeneratedBands() {
+            for (std::uint32_t mip = 0; mip < layout.mipCount; ++mip) {
+                const auto w = (std::max)(1U, layout.width >> mip);
+                const auto h = (std::max)(1U, layout.height >> mip);
+                const auto pitch = std::uint64_t{w} * 4;
+                layout.levels.push_back({w, h, layout.fileBytes, pitch, h, pitch * h});
+                layout.fileBytes += pitch * h;
+            }
+        }
+        auto TryOpen(Handle<MaterialTextureSource>, std::filesystem::path path)
+            -> Result<std::optional<FileId>> override {
+            return Result<std::optional<FileId>>::Ok(
+                static_cast<FileId>(path.string().front() - '0'));
+        }
+        auto PollLayout(FileId) -> Result<const TextureFileLayout*> override {
+            return Result<const TextureFileLayout*>::Ok(&layout);
+        }
+        auto TryRead(FileId file, MaterialTextureBand band) -> Result<bool> override {
+            EXPECT_LE(band.rowCount * layout.levels[band.mip].tightRowBytes, 2U << 20);
+            sharpBands += band.mip < tailBase;
+            bands.at(file - 1).resize(band.rowCount * layout.levels[band.mip].tightRowBytes);
+            return Result<bool>::Ok(true);
+        }
+        auto PollBand(FileId file) -> Result<std::span<const std::byte>> override {
+            return Result<std::span<const std::byte>>::Ok(bands.at(file - 1));
+        }
+        void ReleaseBand(FileId file) noexcept override { bands[file - 1].clear(); }
+        void Close(FileId file) noexcept override { ReleaseBand(file); }
+        void Stop() noexcept override {}
+    } reader;
+    constexpr auto budget = 8U << 20;
+    ResidencyHarness h(2U * budget, &reader);
+    io::VFS vfs;
+    Registry resources(vfs);
+    AssetRegistry assets;
+    constexpr core::ArtifactId artifact{5, 6};
+    std::array<Handle<MaterialTextureSource>, 3> handles;
+    std::array<const TextureRecord*, 3> records{};
+    for (std::uint32_t i = 0; i < handles.size(); ++i) {
+        const auto name = std::to_string(i + 1);
+        const auto path = "/candidate/" + name;
+        const core::AssetId asset{1, i + 1};
+        ASSERT_TRUE(
+            assets.RegisterAsset(asset, path, Traits<TextureResource>::GetTypeHash(), artifact)
+                .IsOk());
+        handles[i] = resources
+                         .RegisterLoaded(path, MaterialTextureSource(asset, artifact,
+                                                                     std::filesystem::path(name)))
+                         .Unwrap();
+    }
+    std::uint64_t serial = 0;
+    std::uint64_t highestOverlap = 0;
+    const auto tick = [&](std::size_t voters, double mip) {
+        ASSERT_TRUE(
+            h.manager->ApplyMemoryPressure(rhi::GpuMemoryPressureLevel::Normal, ++serial).IsOk());
+        ASSERT_TRUE(h.manager->PublishMaterialMips(resources, assets).IsOk());
+        auto upload = h.manager->BeginUploadTransaction(budget).Unwrap();
+        for (std::size_t i = 0; i < handles.size(); ++i) {
+            const auto& source = resources.Get(handles[i]).Unwrap().get();
+            auto prepared = h.manager->PrepareFrameTexture(handles[i], source, {}, upload);
+            ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+            records[i] = prepared.Unwrap();
+            if (i < voters && records[i])
+                h.manager->OfferMaterialMip(*records[i], TextureDemandClass::MainView, mip,
+                                            1. - .1 * i);
+        }
+        const auto advanced = h.manager->AdvanceMaterialMips(upload, resources, assets);
+        ASSERT_TRUE(advanced.IsOk()) << FormatError(advanced.GetError());
+        std::uint64_t overlap = 0;
+        for (const auto& copy : upload.MipCopies())
+            overlap += std::uint64_t{copy.region.width} * copy.region.height * 4;
+        EXPECT_LE(overlap, budget);
+        highestOverlap = (std::max)(highestOverlap, overlap);
+        auto prepared = h.manager->PrepareFrameUploadTransaction(upload, false);
+        ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+        ASSERT_TRUE(h.manager->SealFrameUploadTransaction(upload, prepared.Unwrap()).IsOk());
+        const auto before = h.gpuRuntime->CaptureUploadSubmissionDiagnostics().frameCopyBytes;
+        if (!upload.FramePlan().Copies().empty()) {
+            tests::rendering::MockCommandList commands;
+            ASSERT_TRUE(h.gpuRuntime->EncodeFrameUploads(upload.FramePlan(), commands).IsOk());
+        }
+        const rhi::GpuProgressValue progress{serial};
+        h.device.MarkSubmittedGpuProgressForTest(progress);
+        ASSERT_TRUE(h.manager
+                        ->SubmitFrameUploadTransaction(
+                            upload, {.progress = progress, .frameSerial = serial})
+                        .IsOk());
+        EXPECT_LE(h.gpuRuntime->CaptureUploadSubmissionDiagnostics().frameCopyBytes - before,
+                  budget);
+        h.device.MarkCompletedGpuProgressForTest(progress);
+        h.gpuRuntime->CollectRetired();
+    };
+    for (unsigned frame = 0; frame < 28 && !records.back(); ++frame)
+        ASSERT_NO_FATAL_FAILURE(tick(0, 0));
+    for (const auto* record : records) {
+        ASSERT_NE(record, nullptr);
+        ASSERT_EQ(record->streamingMipRange.residentBaseMip, reader.tailBase);
+    }
+    for (unsigned frame = 0; frame < 4; ++frame)
+        ASSERT_NO_FATAL_FAILURE(tick(3, -1));
+    for (unsigned i = 0; i < 2; ++i) {
+        EXPECT_TRUE(records[i]->streamingMipRange.capacityLimited);
+        EXPECT_EQ(records[i]->streamingMipRange.requestedBaseMip, 1U);
+        EXPECT_EQ(records[i]->streamingMipRange.residentBaseMip, reader.tailBase);
+    }
+    EXPECT_EQ(records[2]->streamingMipRange.requestedBaseMip, reader.tailBase);
+    for (unsigned frame = 0; frame < 120 && records[1]->streamingMipRange.residentBaseMip != 1;
+         ++frame)
+        ASSERT_NO_FATAL_FAILURE(tick(2, 1.15));
+    ASSERT_EQ(records[0]->streamingMipRange.residentBaseMip, 1U);
+    ASSERT_EQ(records[1]->streamingMipRange.residentBaseMip, 1U);
+    ASSERT_EQ(records[2]->streamingMipRange.residentBaseMip, reader.tailBase);
+    const auto sharpBands = reader.sharpBands;
+    const auto host = h.gpuRuntime->CaptureUploadSubmissionDiagnostics().frameCopyBytes;
+    for (unsigned frame = 0; frame < 70 && records[1]->streamingMipRange.residentBaseMip != 2;
+         ++frame)
+        ASSERT_NO_FATAL_FAILURE(tick(2, 2.55));
+    EXPECT_EQ(records[0]->streamingMipRange.residentBaseMip, 2U);
+    EXPECT_EQ(records[1]->streamingMipRange.residentBaseMip, 2U);
+    EXPECT_EQ(reader.sharpBands, sharpBands);
+    EXPECT_EQ(h.gpuRuntime->CaptureUploadSubmissionDiagnostics().frameCopyBytes, host);
+    EXPECT_EQ(highestOverlap, budget);
 }
 
 TEST(RenderResidencyManager, TextureReplacementSharesFrameBudgetAndKeepsPublishedGeneration) {

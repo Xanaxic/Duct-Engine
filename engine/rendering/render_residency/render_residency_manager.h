@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/rendering/render_residency/material_texture_streaming.h"
+
 #include "engine/resource/material_texture_source.h"
 
 #include "engine/rendering/render_core/material_color_metrics.h"
@@ -77,6 +79,7 @@ class UploadTransaction {
 
     [[nodiscard]] auto GetState() const noexcept -> UploadTransactionState;
     [[nodiscard]] auto FramePlan() const noexcept -> const gpu_runtime::FrameUploadPlan&;
+    [[nodiscard]] auto MipCopies() const noexcept -> std::span<const MaterialMipCopy>;
 
   private:
     friend class Manager;
@@ -117,6 +120,7 @@ struct TextureStreamingMipRange {
     std::uint32_t residentMipCount = 0;
     std::uint32_t requestedBaseMip = 0;
     std::uint32_t requestedMipCount = 0;
+    bool capacityLimited = false;
 };
 
 struct VirtualTextureHandle {
@@ -364,6 +368,14 @@ class Manager {
         -> Result<void>;
     [[nodiscard]] auto SubmitFrameUploadTransaction(UploadTransaction& transaction,
                                                     rhi::GpuRetirementToken token) -> Result<void>;
+    void OfferMaterialMip(const TextureRecord& record, TextureDemandClass priority, double mip,
+                          double coverage);
+    void ResetMaterialMipObservation() noexcept;
+    [[nodiscard]] auto AdvanceMaterialMips(UploadTransaction& transaction,
+                                           const resource::Registry& resources,
+                                           const resource::AssetRegistry& assets) -> Result<void>;
+    [[nodiscard]] auto PublishMaterialMips(const resource::Registry& resources,
+                                           const resource::AssetRegistry& assets) -> Result<void>;
 
     [[nodiscard]] auto GetOrUploadMesh(resource::Handle<resource::MeshResource> handle,
                                        const resource::MeshResource& mesh,
@@ -532,6 +544,8 @@ class Manager {
         -> Result<gpu_runtime::BindlessSlotHandle>;
     [[nodiscard]] auto RefreshIndexedSamplerBias(float bias) -> Result<void>;
     void ReleaseIndexedTexture(TextureHandle handle) noexcept;
+    [[nodiscard]] auto UpdateIndexedTexture(TextureHandle handle, rhi::TextureHandle physical)
+        -> Result<void>;
 
     [[nodiscard]] auto CreateTextureRecord(resource::Handle<resource::TextureResource> handle,
                                            const resource::TextureResource& texture,
@@ -564,6 +578,44 @@ class Manager {
         std::uint32_t bandRows = 0;
     };
     void ClosePendingTextureRead(PendingFrameUpload& upload) noexcept;
+    struct MaterialMipCandidate {
+        rhi::TextureHandle image;
+        rhi::GpuRetirementToken submitted;
+        gpu_runtime::UploadBatchCursor hostCursor;
+        resource::MaterialTextureReader::FileId file = 0;
+        std::uint64_t allocationBytes = 0;
+        std::uint32_t target = 0;
+        std::uint32_t wantedTarget = 0;
+        std::uint32_t hostMip = 0, hostRow = 0, bandRows = 0;
+        std::uint32_t copyMip = 0, copyRow = 0;
+        bool ready = false;
+    };
+    struct MaterialMipStream {
+        rhi::TextureHandle tail;
+        std::size_t tailBytes = 0;
+        std::uint32_t tailBase = 0;
+        MaterialMipHistory history;
+        MaterialMipDemand vote;
+        std::uint64_t voteFrame = 0;
+        std::uint64_t waitingSince = 0;
+        std::uint64_t lastWorkFrame = 0;
+        std::optional<MaterialMipCandidate> candidate;
+        std::optional<std::uint32_t> failedTarget;
+        bool returnToTail = false;
+    };
+    struct RetiringMipCandidate {
+        std::uint64_t bytes;
+        rhi::GpuRetirementToken token;
+    };
+    std::unordered_map<TextureRecord*, MaterialMipStream> materialMipStreams_;
+    std::vector<RetiringMipCandidate> retiringMipCandidates_;
+    [[nodiscard]] auto AdvanceMipCandidate(TextureRecord& record, MaterialMipStream& stream,
+                                           UploadTransaction& transaction,
+                                           const resource::MaterialTextureSource& source)
+        -> Result<void>;
+    [[nodiscard]] auto CancelMipCandidate(TextureRecord& record, MaterialMipStream& stream)
+        -> Result<void>;
+    void DestroyMaterialMipStream(TextureRecord& record) noexcept;
     template <typename PendingMap, typename Key>
     [[nodiscard]] auto AppendPendingFrameUpload(UploadTransaction& transaction, PendingMap& jobs,
                                                 Key key,

@@ -324,7 +324,13 @@ auto Manager::GetLightmap(LightmapHandle handle) const -> const LightmapAtlasRec
 }
 
 auto Manager::HasSubmittedUploadImage(rhi::TextureHandle texture) const noexcept -> bool {
-    return std::ranges::any_of(pendingTextures_,
+    return std::ranges::any_of(materialMipStreams_,
+                               [&](const auto& entry) {
+                                   const auto& candidate = entry.second.candidate;
+                                   return candidate && candidate->image == texture &&
+                                          candidate->submitted.IsValid();
+                               }) ||
+           std::ranges::any_of(pendingTextures_,
                                [&](const auto& entry) {
                                    const auto& pending = entry.second;
                                    return pending.image == texture &&

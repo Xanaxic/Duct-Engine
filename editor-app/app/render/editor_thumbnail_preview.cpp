@@ -250,7 +250,8 @@ auto ThumbnailPreview::Request(render::FrameKind kind, rhi::ClearColor clear) co
                                                         scene_renderer::kDefaultEnvironmentAssetId,
                                                     .drawSkybox = false},
             .owner = profiler::Owner::Editor,
-            .displayNamePrefix = "Thumbnail"};
+            .displayNamePrefix = "Thumbnail",
+            .materialTextureRole = render::MaterialTextureViewRole::None};
 }
 
 void ThumbnailPreview::Clear() {

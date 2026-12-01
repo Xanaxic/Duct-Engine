@@ -3055,6 +3055,41 @@ TEST(FrameGraph, ImportedBufferExportsToItsOwnerStateWithoutAReadyPass) {
     EXPECT_EQ(barriers.back().beforePassIndex, frame_graph::kInvalidPassIndex);
 }
 
+TEST(FrameGraph, ReadOnlyMipCopySourceReturnsToShaderReadWithoutADraw) {
+    using namespace duct;
+    namespace fg = frame_graph;
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto image =
+        builder.ImportTexture("published mips", rhi::TextureHandle{3, 1},
+                              {.width = 8,
+                               .height = 8,
+                               .mipLevels = 4,
+                               .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferSrc,
+                               .format = rhi::Format::BC7_UNorm,
+                               .initialState = rhi::ResourceState::ShaderRead,
+                               .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                               .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                               .outputKind = fg::FrameOutputKind::Offscreen,
+                               .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+                               .finalShaderReadStages = rhi::ShaderStageMask::Fragment});
+    ASSERT_TRUE(
+        builder.BeginPass("copy", fg::PassType::Copy, OkCallback(), {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(image, rhi::ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                          fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    auto compiled = graph.Compile();
+    ASSERT_TRUE(compiled.IsOk()) << FormatError(compiled.GetError());
+    const auto& barriers = graph.GetCompilePlan().Unwrap().get().barriers;
+    ASSERT_EQ(barriers.size(), 2U);
+    EXPECT_EQ(barriers.front().srcState, rhi::ResourceState::ShaderRead);
+    EXPECT_EQ(barriers.front().dstState, rhi::ResourceState::CopySrc);
+    EXPECT_EQ(barriers.back().srcState, rhi::ResourceState::CopySrc);
+    EXPECT_EQ(barriers.back().dstState, rhi::ResourceState::ShaderRead);
+}
+
 TEST(FrameGraph, ConsecutiveCopyWritesNeedAMemoryDependencyWithoutALayoutChange) {
     using namespace duct;
     for (bool buffer : {false, true}) {

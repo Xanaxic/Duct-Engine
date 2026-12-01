@@ -24,6 +24,13 @@ enum class ViewportExtentPolicy : std::uint8_t {
     Fixed,
 };
 
+enum class MaterialTextureViewRole : std::uint8_t {
+    None,
+    MaterialPreview,
+    MainView,
+    FrozenCapture
+};
+
 struct Extent2D {
     std::uint32_t width = 0;
     std::uint32_t height = 0;

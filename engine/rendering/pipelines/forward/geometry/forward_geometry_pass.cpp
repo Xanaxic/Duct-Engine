@@ -933,7 +933,8 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                            std::span<const scene_renderer::RenderItem> shadowCasters, bool shadowed,
                            render::IndirectLightingView indirectView,
                            const scene_renderer::ViewReflectionProbes* reflectionProbes,
-                           bool depthPrepassed, bool useMipBias, bool volumetric, bool lit)
+                           bool depthPrepassed, bool useMipBias, bool volumetric, bool lit,
+                           const render_residency::MaterialTextureView* materialView)
     -> Result<void> {
     draws.opaqueColor = {};
     draws.transparentColor = {};
@@ -1026,7 +1027,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             }
             DUCT_TRY_ASSIGN(const auto* resident,
                             ResolveItemMaterial(assets, resources, residency, diagnostics, item,
-                                                material, *fallbacks, upload));
+                                                material, *fallbacks, upload, &mesh, materialView));
             if (!resident) {
                 draws.pendingUploads = true;
                 return Result<void>::Ok();
