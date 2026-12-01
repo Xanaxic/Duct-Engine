@@ -370,7 +370,8 @@ TEST(Physicalize, AliasNeedsCausalOrderNotJustDisjointPassIndices) {
                                      &ResourceBarrierDesc::kind),
                   batch.batchId == handoff ? 1 : 0);
     }
-    EXPECT_TRUE(pool->Destroy(device, sink, CompletedToken()).IsOk());
+    pool->Destroy(device, sink, CompletedToken());
+    EXPECT_TRUE(sink.AllReleased());
 }
 
 TEST(TransientResourcePool, InitializeRejectsZeroFrames) {

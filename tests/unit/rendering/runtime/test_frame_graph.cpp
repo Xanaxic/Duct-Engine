@@ -2265,6 +2265,72 @@ TEST(FrameGraph, BatchesKeepIndependentPassesAndJoinReadersOfOnePhysicalImport) 
     EXPECT_TRUE(graph.GetCompilePlan().Unwrap().get().queuePlan.batches.empty());
 }
 
+TEST(FrameGraph, QueueExportPublishesOnlyAfterTheLastReaderSubmits) {
+    namespace fg = duct::frame_graph;
+    using namespace duct::rhi;
+    using enum fg::FrameAccessStage;
+    using QueueIntent = fg::FrameQueueIntent;
+
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto table =
+        builder.ImportBuffer("cluster table", BufferHandle{7, 3},
+                             {.sizeBytes = 256,
+                              .usage = BufferUsage::Storage | BufferUsage::TransferDst,
+                              .initialState = ResourceState::Common,
+                              .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                              .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+    ASSERT_TRUE(
+        builder.BeginPass("shadow", fg::PassType::Graphics, OkCallback(), {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("local copy", fg::PassType::Copy, OkCallback(),
+                               {.preferredQueue = GpuQueueClass::Compute})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.Write(table, ResourceState::CopyDst, Transfer, QueueIntent::Compute).IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("cluster", fg::PassType::Compute, OkCallback(),
+                               {.preferredQueue = GpuQueueClass::Compute})
+                    .IsOk());
+    ASSERT_TRUE(builder.ReadWriteStorage(table).IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("fog", fg::PassType::Compute, OkCallback(), {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(builder.Read(table, ResourceState::ShaderRead, ComputeShader, QueueIntent::Graphics)
+                    .IsOk());
+    std::optional<fg::SubmittedQueueRelease> returned;
+    builder.ExportBufferOwnership({.resource = table,
+                                   .destination = GpuQueueClass::Compute,
+                                   .state = ResourceState::CopyDst,
+                                   .onSubmitted = [&](auto release) { returned = release; }});
+
+    QueueTopology topology;
+    topology.actual[QueueIndex(GpuQueueClass::Compute)] = GpuQueueClass::Compute;
+    topology.channels[QueueIndex(GpuQueueClass::Compute)].compute = true;
+    topology.channels[QueueIndex(GpuQueueClass::Compute)].copy = true;
+    topology.exclusiveQueueOwnership = true;
+    ASSERT_TRUE(graph.Compile(topology).IsOk());
+    const auto& plan = graph.GetCompilePlan().Unwrap().get().queuePlan;
+    ASSERT_EQ(plan.batches.size(), 3U);
+    EXPECT_EQ(plan.passBatches[1], plan.passBatches[2]);
+    EXPECT_FALSE(fg::HappensBefore(plan, plan.passBatches[2], plan.passBatches[0]));
+    EXPECT_TRUE(fg::HappensBefore(plan, plan.passBatches[2], plan.passBatches[3]));
+    MockDevice device;
+    MockCommandList list;
+    ASSERT_TRUE(graph.ExecuteBatch(device, plan.passBatches[3], list, {}).IsOk());
+    EXPECT_FALSE(returned);
+    ASSERT_TRUE(
+        graph.NotifyBatchSubmitted(plan.passBatches[2], {GpuQueueClass::Compute, 5, 1}).IsOk());
+    EXPECT_FALSE(returned);
+    const QueuePoint graphics{GpuQueueClass::Graphics, 9, 1};
+    ASSERT_TRUE(graph.NotifyBatchSubmitted(plan.passBatches[3], graphics).IsOk());
+    ASSERT_TRUE(returned);
+    EXPECT_EQ(FrontierAt(returned->point), FrontierAt(graphics));
+    EXPECT_EQ(returned->before, ResourceState::ShaderRead);
+    EXPECT_EQ(returned->after, ResourceState::CopyDst);
+}
+
 TEST(FrameGraph, QueueHazardProducesSyncPlan) {
     duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();

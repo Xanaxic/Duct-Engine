@@ -1,5 +1,6 @@
 #include "engine/rendering/pipelines/forward/forward_light_clusters.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/core/math/geometry.h"
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <string>
 
@@ -29,6 +31,31 @@ constexpr auto kTableUsage =
 constexpr std::uint32_t kMaxDispatchAxis = 65535;
 
 } // namespace
+
+auto LightClusterProgram::Route(const rhi::Device& device, const LightClusterInput& input,
+                                bool hasIndependentGraphics) -> rhi::GpuQueueClass {
+    using enum rhi::GpuQueueClass;
+    if (!hasIndependentGraphics || input.prefix.empty() ||
+        device.GetQueueTopology().Resolve(Compute) != Compute)
+        return Graphics;
+    // Explicit evidence-driver override. Default admission stays at Graphics until
+    // measured cluster grid/light-count buckets repay the extra queue boundary.
+    static const bool calibrating = [] {
+        constexpr auto key = "DUCT_CALIBRATE_ASYNC_LIGHT_CLUSTERS";
+#if defined(_MSC_VER) && defined(_WIN32)
+        char* value = nullptr;
+        std::size_t length = 0;
+        const bool enabled =
+            _dupenv_s(&value, &length, key) == 0 && value && std::string_view(value) == "1";
+        std::free(value);
+        return enabled;
+#else
+        const auto* value = std::getenv(key);
+        return value && std::string_view(value) == "1";
+#endif
+    }();
+    return calibrating ? Compute : Graphics;
+}
 
 auto BuildLightClusterInput(std::span<const scene_renderer::RenderLocalLight> lights,
                             const scene_renderer::RenderViewData& camera, render::Extent2D extent)
@@ -156,18 +183,28 @@ auto LightClusterProgram::Retire(gpu_runtime::Runtime& gpu, LightClusterSlot& sl
 auto LightClusterProgram::Append(frame_graph::Builder& graph, gpu_runtime::Runtime& gpu,
                                  const LightClusterInput& input, rhi::FrameResourceContext frame,
                                  LightClusterSlot& slot, rhi::GpuRetirementToken previousUse,
-                                 std::string_view output) -> Result<frame_graph::ResourceHandle> {
+                                 std::string_view output, rhi::GpuQueueClass queue)
+    -> Result<frame_graph::ResourceHandle> {
     namespace fg = frame_graph;
     auto& device = gpu.GetDevice();
     const auto sourceBytes = std::as_bytes(std::span{input.prefix});
     const auto uniformBytes = AlignUniformBindingRange(device, sizeof(LightClusterUniforms));
+    const auto intent = queue == rhi::GpuQueueClass::Compute ? fg::FrameQueueIntent::Compute
+                                                             : fg::FrameQueueIntent::Graphics;
+    const bool exclusiveAsync =
+        queue == rhi::GpuQueueClass::Compute && device.GetQueueTopology().exclusiveQueueOwnership;
     const auto details = "view " + std::string(output) + " (" +
                          std::to_string(input.uniforms.extent[0]) + "x" +
                          std::to_string(input.uniforms.extent[1]) +
                          ", lights=" + std::to_string(input.prefix.size()) +
                          ", bytes=" + std::to_string(input.byteSize) + ")";
-    if (!slot.computeBindings.IsValid() || slot.storageBytes < input.byteSize ||
-        slot.stagingBytes < sourceBytes.size()) {
+    if (slot.lastUse.IsValid()) {
+        DUCT_ASSERT(device.IsFrontierRetired(slot.lastUse.frontier),
+                    "The acquired frame slot must retire all prior local light reads");
+        previousUse = slot.lastUse;
+    }
+    if (!slot.computeBindings.IsValid() || slot.queue != queue ||
+        slot.storageBytes < input.byteSize || slot.stagingBytes < sourceBytes.size()) {
         std::uint64_t deviceLocalBudget = 0;
         for (const auto& heap : gpu.CaptureMemoryBudgetSnapshot().heaps) {
             if (heap.budgetSupported && heap.domain == rhi::GpuMemoryDomain::DeviceLocal)
@@ -181,6 +218,7 @@ auto LightClusterProgram::Append(frame_graph::Builder& graph, gpu_runtime::Runti
         }
         DUCT_TRY(Retire(gpu, slot, previousUse));
         slot.allocatedFrame = frame.frameSerial;
+        slot.queue = queue;
         slot.stagingBytes = sourceBytes.size();
         slot.storageBytes = input.byteSize;
         DUCT_TRY_ASSIGN(slot.staging,
@@ -232,24 +270,49 @@ auto LightClusterProgram::Append(frame_graph::Builder& graph, gpu_runtime::Runti
                             .initialState = rhi::ResourceState::CopySrc,
                             .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
                             .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+    const auto uniforms =
+        graph.ImportBuffer("local_light_cluster_uniforms", slot.uniforms,
+                           {.sizeBytes = uniformBytes,
+                            .usage = rhi::BufferUsage::Uniform,
+                            .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                            .initialState = rhi::ResourceState::UniformBuffer,
+                            .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                            .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
     const auto table =
         graph.ImportBuffer(("local_light_table/" + std::string(output)).c_str(), slot.storage,
                            {.sizeBytes = slot.storageBytes,
                             .usage = kTableUsage,
-                            .initialState = rhi::ResourceState::Common,
+                            .initialState = slot.returningToCompute ? slot.returningToCompute->after
+                                                                    : rhi::ResourceState::Common,
                             .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
                             .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
-                            .finalState = rhi::ResourceState::Common});
+                            .finalState = exclusiveAsync ? rhi::ResourceState::Undefined
+                                                         : rhi::ResourceState::Common});
+    if (slot.returningToCompute) {
+        auto release = *slot.returningToCompute;
+        release.resource = table;
+        graph.AcquireSubmittedRelease(release);
+    }
     DUCT_TRY(graph.BeginPass(
         "local_light_copy/" + std::string(output), fg::PassType::Copy,
         [source = slot.staging, dest = slot.storage, bytes = sourceBytes.size()](auto& context) {
             return context.commandList.CopyBufferRegion(source, 0, dest, 0, bytes);
         },
-        {.displayName = "Local light upload"}));
-    DUCT_TRY(graph.Read(staging, rhi::ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
-                        fg::FrameQueueIntent::Graphics));
-    DUCT_TRY(graph.Write(table, rhi::ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
-                         fg::FrameQueueIntent::Graphics));
+        {.displayName = "Local light upload", .preferredQueue = queue}));
+    DUCT_TRY(
+        graph.Read(staging, rhi::ResourceState::CopySrc, fg::FrameAccessStage::Transfer, intent));
+    DUCT_TRY(
+        graph.Write(table, rhi::ResourceState::CopyDst, fg::FrameAccessStage::Transfer, intent));
+    fg::Builder::PassOptions options{.displayName = "Local light clusters",
+                                     .preferredQueue = queue};
+    if (queue == rhi::GpuQueueClass::Compute) {
+        options.onSubmitted = [&slot, frame](rhi::QueuePoint point) -> Result<void> {
+            slot.lastUse = {rhi::FrontierAt(point), frame.frameSerial};
+            slot.computeSubmitted = true;
+            slot.returningToCompute.reset();
+            return Result<void>::Ok();
+        };
+    }
     DUCT_TRY(graph.BeginPass(
         "local_light_clusters/" + std::string(output), fg::PassType::Compute,
         [pipeline = pipeline_, layout = layout_, group = slot.computeBindings,
@@ -271,8 +334,19 @@ auto LightClusterProgram::Append(frame_graph::Builder& graph, gpu_runtime::Runti
             }
             return Result<void>::Ok();
         },
-        {.displayName = "Local light clusters"}));
+        std::move(options)));
     DUCT_TRY(graph.ReadWriteStorage(table));
+    DUCT_TRY(graph.Read(uniforms, rhi::ResourceState::UniformBuffer,
+                        fg::FrameAccessStage::ComputeShader, intent));
+    if (exclusiveAsync) {
+        graph.ExportBufferOwnership({
+            .resource = table,
+            .destination = queue,
+            .state = rhi::ResourceState::CopyDst,
+            .onSubmitted =
+                [&slot](fg::SubmittedQueueRelease release) { slot.returningToCompute = release; },
+        });
+    }
     return Result<fg::ResourceHandle>::Ok(table);
 }
 

@@ -356,6 +356,9 @@ struct QueueBatch {
     std::vector<std::uint32_t> predecessors;
     // Greatest causally preceding batch on each lane (kInvalidPassIndex when absent).
     std::array<std::uint32_t, rhi::kGpuQueueCount> precedesThrough{};
+    // Later lists are recorded before earlier batches are submitted. D3D12 uses the planned
+    // predecessor state for resources carried between lists on the same actual lane.
+    std::vector<Barrier> sameQueueEntries;
 };
 
 struct QueueResourceUse {

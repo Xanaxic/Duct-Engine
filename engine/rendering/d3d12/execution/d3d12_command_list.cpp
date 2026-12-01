@@ -238,35 +238,48 @@ using namespace device_detail;
 auto Device::Impl::CommandList::ExpectBatchEntryStates(std::span<const ResourceBarrierDesc> states)
     -> Result<void> {
     DUCT_TRY(RequireRecording("D3D12 batch entry state"));
+    const auto predict = [&](auto& recorded, auto handle, ResourceState state,
+                             D3D12_RESOURCE_STATES native) {
+        if (commandList_.GetType() == D3D12_COMMAND_LIST_TYPE_COMPUTE &&
+            (native & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) != 0)
+            native = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        SetRecordedState(recorded, handle, state, native);
+        return native;
+    };
     for (const auto& state : states) {
-        DUCT_ASSERT(state.before == ResourceState::Common, "Batch handoffs enter COMMON");
-        if (state.kind == ResourceBarrierKind::Texture)
-            SetRecordedState(recordedTextureStates_, state.texture.texture, state.before,
-                             D3D12_RESOURCE_STATE_COMMON);
-        else
-            SetRecordedState(recordedBufferStates_, state.buffer, state.before,
-                             D3D12_RESOURCE_STATE_COMMON);
-        entryStates_.push_back(state);
+        D3D12_RESOURCE_STATES native;
+        if (state.kind == ResourceBarrierKind::Texture) {
+            DUCT_TRY_ASSIGN(native, ToD3D12TextureState(state.before));
+            native = predict(recordedTextureStates_, state.texture.texture, state.before, native);
+        } else {
+            DUCT_TRY_ASSIGN(const auto buffer,
+                            owner_.registries_.buffers.Lookup(state.buffer, "D3D12 batch entry"));
+            DUCT_TRY_ASSIGN(native, ToD3D12BufferState(state.before));
+            if (buffer.get().info.memoryUsage == MemoryUsage::CpuToGpu)
+                native = buffer.get().nativeState;
+            native = predict(recordedBufferStates_, state.buffer, state.before, native);
+        }
+        entryStates_.emplace_back(state, native);
     }
     return Result<void>::Ok();
 }
 
 auto Device::Impl::CommandList::ValidateBatchEntryStates() const -> Result<void> {
-    const auto validate = [](const auto& registry, auto handle,
-                             ResourceState state) -> Result<void> {
+    const auto validate = [](const auto& registry, auto handle, ResourceState state,
+                             D3D12_RESOURCE_STATES native) -> Result<void> {
         DUCT_TRY_ASSIGN(const auto entry, registry.Lookup(handle, "D3D12 batch entry state"));
-        if (entry.get().currentState != state ||
-            entry.get().nativeState != D3D12_RESOURCE_STATE_COMMON)
+        if (entry.get().currentState != state || entry.get().nativeState != native)
             return Result<void>::Err(ErrorCode::InvalidState,
-                                     "D3D12 producer did not establish the expected COMMON state",
+                                     "D3D12 producer did not establish the expected entry state",
                                      ErrorSubsystem::Rendering);
         return Result<void>::Ok();
     };
-    for (const auto& state : entryStates_) {
+    for (const auto& [state, native] : entryStates_) {
         if (state.kind == ResourceBarrierKind::Texture)
-            DUCT_TRY(validate(owner_.registries_.textures, state.texture.texture, state.before));
+            DUCT_TRY(
+                validate(owner_.registries_.textures, state.texture.texture, state.before, native));
         else
-            DUCT_TRY(validate(owner_.registries_.buffers, state.buffer, state.before));
+            DUCT_TRY(validate(owner_.registries_.buffers, state.buffer, state.before, native));
     }
     return Result<void>::Ok();
 }

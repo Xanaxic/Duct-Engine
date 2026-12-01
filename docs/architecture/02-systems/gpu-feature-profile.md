@@ -137,7 +137,8 @@ if (profile.SupportsTier1()) {
 
 ### Feature Query Code (特性查询代码)
 
-The snippet above shows *population* of the VkPhysicalDeviceVulkan13Features struct before device creation.
+The snippet enables `dynamicRendering` and `synchronization2` through `VkPhysicalDeviceVulkan13Features`,
+and `timelineSemaphore` through `VkPhysicalDeviceVulkan12Features` before device creation.
 Below is the full `DetectGPUFeatureProfile` query-and-validate logic, which runs once at engine startup before
 any device is created. This code queries physical device features, validates the mandatory set,
 and populates the `GPUFeatureProfile` struct used by all downstream systems.
@@ -371,7 +372,7 @@ auto DetectGPUFeatureProfile(VkPhysicalDevice, VkSurfaceKHR) -> GPUFeatureProfil
 ### Detection Flow
 
 1. Enumerate `VkPhysicalDevice` list.
-2. For each device, query `VkPhysicalDeviceVulkan13Features` — reject if a required Vulkan 1.3 feature is unsupported (dynamicRendering, synchronization2) or the Vulkan 1.2 timelineSemaphore feature is unsupported. maintenance4 and hostQueryReset are optional.
+2. For each device, query `VkPhysicalDeviceVulkan13Features` for `dynamicRendering` and `synchronization2`, and `VkPhysicalDeviceVulkan12Features` for `timelineSemaphore`. Reject a device missing any of those three features. `maintenance4` and `hostQueryReset` are optional.
 3. Query device extensions via `vkEnumerateDeviceExtensionProperties`.
 4. Populate `GPUFeatureProfile` from extension presence + feature queries — Tier 1 features (bufferDeviceAddress, descriptor indexing, mesh shader, VRS) are checked but not required for Tier 0.
 5. Query `VkPhysicalDeviceMemoryProperties2` for VRAM budget.

@@ -827,7 +827,18 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
     }
     physicalizedTransientSlot_ = true;
     if (!compilePlan.queuePlan.batches.empty()) {
-        physicalization.retirePartialSubmission = [this, slot](rhi::GpuRetirementToken token) {
+        physicalization.retirePartialSubmission =
+            [this, slot](rhi::GpuRetirementToken token) -> Result<void> {
+            if (token.frontier.values[rhi::QueueIndex(rhi::GpuQueueClass::Graphics)] != 0) {
+                for (auto& entry : localShadowWorlds_)
+                    if (auto* plane = entry.second->planeSlot)
+                        plane->lastUse = token;
+                if (indexedMaterialLease_) {
+                    DUCT_TRY(device_.gpuRuntime->SubmitIndexedVersion(
+                        std::move(*indexedMaterialLease_), token));
+                    indexedMaterialLease_.reset();
+                }
+            }
             physicalizedTransientSlot_ = false;
             for (auto* view : activeViews_)
                 view->targets.EndFrame(false);
@@ -859,8 +870,11 @@ auto PipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameRe
     CommitLocalShadowHistory();
     for (auto* view : activeViews_) {
         view->lastSubmission = token;
-        if (view->activeLights)
+        if (view->activeLights) {
             view->activeLights->allocatedFrame = 0;
+            view->activeLights->lastUse = token;
+            view->activeLights->computeSubmitted = false;
+        }
     }
     if (indexedMaterialLease_) {
         DUCT_TRY(

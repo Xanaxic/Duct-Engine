@@ -139,6 +139,7 @@ class MaterialBindings final {
                          rhi::FrameResourceContext frame, const LocalShadowMetadata& metadata)
         -> Result<frame_graph::ResourceHandle>;
     void ConfirmShadowFallbacks() noexcept { shadowFallbacksReady_ = true; }
+    [[nodiscard]] bool ShadowFallbacksReady() const noexcept { return shadowFallbacksReady_; }
     [[nodiscard]] auto RetireView(const render::OutputId& outputId, rhi::GpuRetirementToken token)
         -> Result<void>;
 

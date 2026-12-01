@@ -125,8 +125,8 @@ Editor Lightmap 的默认 `Auto` 使用该能力选择 Inline RayQuery 或软件
 
 > descriptor/bindless、pipeline cache、GPU memory、frame-resource sync 的细化合约分别以
 > `03e-descriptor-bindless.md`、`03f-pipeline-cache.md`、`03g-gpu-memory.md`、
-> `03h-frame-resources-sync.md` 为准。本文中的 VMA、自动 barrier、shader reflection、磁盘 pipeline
-> cache、timeline retirement 和 bindless table 是计划目标。完成度见
+> `03h-frame-resources-sync.md` 为准。已投产的通道时间线、真实队列回执及分队列时钟见 03h；
+> 其他规划的完成度见
 > [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)。
 
 ## 依赖
@@ -146,7 +146,7 @@ Editor Lightmap 的默认 `Auto` 使用该能力选择 Inline RayQuery 或软件
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
 | Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`Config::preferredBackend`、`FeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；公共工厂定义在 `duct_rhi_dispatch`。Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter、通过同一 selected-adapter resolver 查询 presentation、映射 `ResourceState`、校验 DXIL/reflection metadata，并在 public device path 创建 D3D12-backed resources、bind group descriptors、shader modules、pipeline layouts/root signatures 与 graphics PSO；D3D12 public device 已接通 D3D12MA-backed committed/placed buffer/texture/sampler 资源路径、阻塞 setup copy/readback helper、command-list recording、texture/buffer/swapchain barriers、SetBindGroup、draw、submit/present 和 feature profile 能力暴露。RF-00 后 D3D12 是 public backend parity target，不是 proof-only backend；shared RHI/rendering contract 的完成标准必须包含 D3D12 可解释结果或显式 unsupported gate，不能以 Vulkan-only 成功替代。 | 本文 RHI 章节 / D3D12 spike plan / RF-00 rendering foundation |
 | FrameGraph | 支持 builder-only pass 注册、显式 `CompilePlan`、backend-neutral state/barrier/queue/culling/debug/history/AS-scratch contract、conservative compile alias plan、RF-11.2 transient physicalization plan，以及按 live execution plan 执行；imported texture/buffer/presentation target 必须声明 concrete initial RHI state。`ImportPresentationTarget()` 要求显式 valid target、imported current-frame lifetime、`Present` initial state 与 current frame serial/slot；presentation resource 不参与 transient physicalization/aliasing。执行路径会在 live pass 前和 final-state 阶段把可解析的 texture/presentation target 与有物理 RHI handle 的 buffer/scratch/transient barrier 转为公共 `ResourceBarrierDesc` batch。 | 本文 Frame Graph 章节 / RF-00 rendering foundation |
-| Barriers | 公共 RHI 暴露 backend-neutral `CommandList::TransitionResources(std::span<const ResourceBarrierDesc>)`，覆盖 presentation target、texture、buffer、acceleration structure barrier kind；`RenderingAttachmentTarget` 必须显式选择 `PresentationTarget` 或 `Texture`，默认值不再表示隐式输出。Vulkan 当前执行 texture/presentation-target、buffer 和 aliasing barrier；D3D12 command path 执行 presentation-target/texture/buffer barriers 并更新 tracked state。AS barrier 在缺 native AS resource owner 时返回显式 `InvalidData`；async queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
+| Barriers | 公共 RHI 暴露 backend-neutral `CommandList::TransitionResources(std::span<const ResourceBarrierDesc>)`，覆盖 presentation target、texture、buffer、acceleration structure barrier kind；`RenderingAttachmentTarget` 必须显式选择 `PresentationTarget` 或 `Texture`，默认值不再表示隐式输出。Vulkan 当前执行 texture/presentation-target、buffer 和 aliasing barrier；D3D12 command path 执行 presentation-target/texture/buffer barriers 并更新 tracked state。AS barrier 在缺 native AS resource owner 时返回显式 `InvalidData`。Vulkan 对独占资源发出两半队列族交接；D3D12 用 `COMMON` 与实际通道 fence 交接。预录的后续列表使用编译计划的入口状态，提交时校验前批已建立该状态；取消不把预测写入设备的资源状态。 | `03h-frame-resources-sync.md` |
 | Blocking copy batch | `Device::ExecuteBlockingCopyBatch()` 接收 backend-neutral buffer / buffer-to-texture command variant；整批 preflight 后在一个 native command buffer/list 中执行，一次 submit + 一次 wait，并返回 copy 数与 bytes。空批次不提交；active frame、device lost、无效 handle/range/usage/layout 或同一 buffer 同时作为 src/dst 均整批失败且无部分执行。既有单 copy/readback helper 保持兼容签名。 | `03b-gpu-runtime.md` |
 | Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；D3D12 backend 已将 bounded CBV/SRV/UAV + SAMPLER descriptor storage 接入 public bind group layout/group/update/free 和 command-list `SetBindGroup`，root signature table 映射将 `UniformBuffer` 映射为 CBV table、`CombinedImageSampler` 拆成 SRV table + sampler table，未写 descriptor 在 bind 时显式失败；`duct_gpu_runtime` 已定义 backend-neutral descriptor/bindless runtime handle、固定容量记录、stale-safety、write-token 和 retirement data model；shader-visible bindless table、per-frame backend pool reset 和 reflection-owned layout 尚未接入。 | `03e-descriptor-bindless.md` |
 | Pipeline cache | Graphics / Compute 使用 schema 3 内容签名和可选原生磁盘缓存；各 pass 仍独占自己的 pipeline handle。产品 Forward 只暖查上次确知的四项配方。 | `03f-pipeline-cache.md` |
@@ -158,9 +158,9 @@ Editor Lightmap 的默认 `Auto` 使用该能力选择 Inline RayQuery 或软件
 - `ComputePipelineDesc` / `Device::CreateComputePipeline` 使用已有 shader / pipeline-layout handle；
   `DestroyComputePipeline` 遵守现有完成证明和退休规则。Vulkan 管线由现有 PipelineManager 持有，
   D3D12 注册表记录 command-list 使用并按提交 progress 退休。调用方不得提前释放仍在使用的布局或资源。
-- `SetComputePipeline`、`SetComputeBindGroup`、`Dispatch` 在 rendering scope 外录制，使用现有 graphics queue。
+- `SetComputePipeline`、`SetComputeBindGroup`、`Dispatch` 在 rendering scope 外的 Graphics 或实际 Compute 命令列表录制。
   group count 每轴为 1–65535；compute push constants 使用 `ShaderStageMask::Compute`。
-  不新增独立队列。
+  没有独立通道或显式单队列模式时，保留 Graphics 路径。
 - `BindingType::StorageBuffer` 只支持 compute 阶段的读写 structured buffer，对应
   `RWStructuredBuffer<T>`；`BufferBinding::stride` 是元素字节数，必须为 4 的倍数且不超过 2048。
   offset/range 必须覆盖完整元素；资源必须是 `GpuOnly` 且有 `BufferUsage::Storage`。
@@ -191,7 +191,7 @@ Editor Lightmap 的默认 `Auto` 使用该能力选择 Inline RayQuery 或软件
   原生 footprint 由后端向完整块取整，不接收 caller-provided image stride。
 - FrameGraph 声明 ComputeShader / ShaderWrite、Transfer / CopySrc / CopyDst，生成 buffer 屏障；
   连续 ShaderWrite 使用保留 UAV 内存依赖，同布局的 ShaderRead 跨 compute / graphics 新增 reader scope 时也生成屏障，既有 graphics read/read 合并规则不变。
-  compute pass 的 queue intent 仍填 Graphics，不能声明尚无执行 owner 的独立 compute queue。
+  只在有明确异步消费者时声明 Compute intent；FrameGraph 根据实际 topology 折叠队列。
   `Builder::ReadWriteStorage` 声明同一 compute pass 读取既有内容并写回同一 Storage buffer
   或 Storage texture；
   两种访问合为一条依赖。逐帧上传可将帧槽的 CpuToGpu staging 导入为 CopySrc，由 Copy pass

@@ -989,6 +989,13 @@ void AnalyzeBarriers(CompilePlan& plan, const PhysicalIdentities& aliases,
         const auto srcState = currentState[resource];
         const auto srcQueue = currentQueue[resource];
         const auto previous = multiQueue ? previousUses[resource] : PreviousUse{};
+        if (previous.pass != kInvalidPassIndex && srcQueue == queue) {
+            const auto before = plan.queuePlan.passBatches[previous.pass];
+            const auto current = plan.queuePlan.passBatches[passIndex];
+            if (before != current)
+                plan.queuePlan.batches[current].sameQueueEntries.push_back(
+                    {.resource = resource, .srcState = srcState, .dstState = srcState});
+        }
         const bool exclusive = multiQueue && topology.exclusiveQueueOwnership &&
                                !FindResourceRecord(plan, resource)->concurrentQueueRead;
         const bool queueTransfer = previous.pass != kInvalidPassIndex && srcQueue != queue &&
@@ -1521,7 +1528,8 @@ auto BuildCompilePlan(const Builder& builder, const rhi::QueueTopology& topology
         pass.type = declaration.type;
         pass.preferredQueue = declaration.options.preferredQueue;
         const auto preferred = pass.preferredQueue;
-        if ((preferred == rhi::GpuQueueClass::Compute && pass.type != PassType::Compute) ||
+        if ((preferred == rhi::GpuQueueClass::Compute && pass.type != PassType::Compute &&
+             pass.type != PassType::Copy) ||
             (preferred == rhi::GpuQueueClass::Copy && pass.type != PassType::Copy)) {
             return Result<CompilePlan>::Err(ErrorCode::InvalidData,
                                             "Incompatible preferred queue for FrameGraph pass '" +

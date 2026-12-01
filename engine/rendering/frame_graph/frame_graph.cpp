@@ -1157,6 +1157,7 @@ auto Builder::BeginPass(const std::string& name, PassType type, ExecuteCallback 
 
 void Builder::Reset() {
     releases_.clear();
+    exports_.clear();
     scope_ = Scope{std::make_shared<const Scope::Epoch>()};
     declarations_.clear();
     resources_.clear();
@@ -1309,6 +1310,7 @@ auto Builder::ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle
 // ── FrameGraph ───────────────────────────────────────────────────
 
 auto Graph::Compile(const rhi::QueueTopology& topology) -> Result<void> {
+    exports_.clear();
     auto plan = BuildCompilePlan(builder_, topology);
     if (plan.IsErr()) {
         compiled_ = false;
@@ -1330,6 +1332,43 @@ auto Graph::Compile(const rhi::QueueTopology& topology) -> Result<void> {
                                      "Submitted queue release requires a live resource and point",
                                      ErrorSubsystem::Rendering);
         }
+    }
+    for (const auto& outgoing : builder_.QueueExports()) {
+        const auto* resource = FindResourceRecord(compilePlan_, outgoing.resource);
+        const auto destination = QueueIndex(outgoing.destination);
+        const auto fail = [&]() {
+            compiled_ = false;
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Queue ownership export requires a live imported buffer, "
+                                     "a distinct actual owner, and a submission receiver",
+                                     ErrorSubsystem::Rendering);
+        };
+        if (!topology.exclusiveQueueOwnership || destination >= rhi::kGpuQueueCount ||
+            topology.Resolve(outgoing.destination) != outgoing.destination || !resource ||
+            resource->kind != ResourceKind::ImportedBuffer || !outgoing.onSubmitted ||
+            resource->finalState != rhi::ResourceState::Undefined ||
+            outgoing.state == rhi::ResourceState::Undefined)
+            return fail();
+        const auto& uses = compilePlan_.queuePlan.resources;
+        auto use =
+            std::ranges::lower_bound(uses, outgoing.resource, {}, &QueueResourceUse::resource);
+        if (use == uses.end() || use->resource != outgoing.resource ||
+            use->finalOwner == outgoing.destination ||
+            std::ranges::any_of(exports_, [&](const auto& entry) {
+                return entry.barrier.resource == outgoing.resource;
+            }))
+            return fail();
+        exports_.push_back({
+            .barrier = {.resource = outgoing.resource,
+                        .srcState = use->finalState,
+                        .dstState = outgoing.state,
+                        .srcShaderReadStages = rhi::ShaderStageMask::Vertex |
+                                               rhi::ShaderStageMask::Fragment |
+                                               rhi::ShaderStageMask::Compute,
+                        .reason = "external queue ownership release"},
+            .lastPass = use->lastPass,
+            .declaration = exports_.size(),
+        });
     }
     lastDebugDump_ = compilePlan_.debugDump;
     compiled_ = true;
@@ -1389,6 +1428,20 @@ auto Graph::ExecuteBatch(rhi::Device& device, std::uint32_t id, rhi::CommandList
         return Result<void>::Err(ErrorCode::InvalidData, "Unknown FrameGraph batch",
                                  ErrorSubsystem::Rendering);
     const auto& batch = ref.get().queuePlan.batches[id];
+    if (!batch.sameQueueEntries.empty()) {
+        std::vector<rhi::ResourceBarrierDesc> entry;
+        entry.reserve(batch.sameQueueEntries.size());
+        for (const auto& barrier : batch.sameQueueEntries) {
+            if (const auto* resource = FindResourceRecord(ref.get(), barrier.resource);
+                resource->kind == ResourceKind::AccelerationStructure ||
+                resource->kind == ResourceKind::ImportedPresentationTarget)
+                continue;
+            DUCT_TRY_ASSIGN(auto desc, ResolveBarrierDesc(ref.get(), physicalization, barrier));
+            entry.push_back(desc);
+        }
+        if (!entry.empty())
+            DUCT_TRY(commandList.ExpectBatchEntryStates(entry));
+    }
     return RecordPasses(device, commandList, physicalization, batch.passes, &batch, timestamps);
 }
 
@@ -1400,6 +1453,12 @@ auto Graph::NotifyBatchSubmitted(std::uint32_t id, rhi::QueuePoint point) -> Res
             declarations[compilePlan_.passes[pass].declarationIndex].options.onSubmitted;
         if (onSubmitted)
             DUCT_TRY(onSubmitted(point));
+    }
+    for (const auto& outgoing : exports_) {
+        if (compilePlan_.queuePlan.passBatches[outgoing.lastPass] == id)
+            builder_.QueueExports()[outgoing.declaration].onSubmitted(
+                {outgoing.barrier.resource, point, outgoing.barrier.srcState,
+                 outgoing.barrier.dstState});
     }
     return Result<void>::Ok();
 }
@@ -1512,6 +1571,15 @@ auto Graph::RecordPasses(rhi::Device& device, rhi::CommandList& commandList,
         if (batch != nullptr) {
             DUCT_TRY(ExecuteQueueBarriers(plan, physicalization, commandList, *batch,
                                           pass.passIndex, device.GetBackend(), true));
+            for (const auto& outgoing : exports_) {
+                if (outgoing.lastPass != passIndex)
+                    continue;
+                DUCT_TRY_ASSIGN(auto release,
+                                ResolveBarrierDesc(plan, physicalization, outgoing.barrier));
+                release.releaseQueue = batch->queue;
+                release.acquireQueue = builder_.QueueExports()[outgoing.declaration].destination;
+                DUCT_TRY(commandList.TransitionResources({&release, 1}));
+            }
         }
         if (timed) {
             DUCT_TRY(commandList.WriteTimestamp(timestamps->pool, timestampIndex + 1));
@@ -1538,6 +1606,7 @@ auto Graph::RetainExecutionOwner(std::shared_ptr<const void> owner) -> Result<vo
 
 void Graph::Reset() {
     builder_.Reset();
+    exports_.clear();
     compilePlan_ = {};
     lastDebugDump_ = {};
     compiled_ = false;

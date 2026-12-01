@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -64,16 +65,23 @@ struct LightClusterSlot {
     std::uint64_t stagingBytes = 0;
     std::uint64_t storageBytes = 0;
     std::uint64_t allocatedFrame = 0;
+    rhi::GpuQueueClass queue = rhi::GpuQueueClass::Graphics;
+    rhi::GpuRetirementToken lastUse;
+    std::optional<frame_graph::SubmittedQueueRelease> returningToCompute;
+    bool computeSubmitted = false;
 };
 
 class LightClusterProgram final {
   public:
     [[nodiscard]] auto Ensure(rhi::Device& device, const shader::Library& shaders) -> Result<void>;
     void Destroy(rhi::Device& device) noexcept;
+    [[nodiscard]] static auto Route(const rhi::Device& device, const LightClusterInput& input,
+                                    bool hasIndependentGraphics) -> rhi::GpuQueueClass;
     [[nodiscard]] auto Append(frame_graph::Builder& graph, gpu_runtime::Runtime& gpu,
                               const LightClusterInput& input, rhi::FrameResourceContext frame,
                               LightClusterSlot& slot, rhi::GpuRetirementToken previousUse,
-                              std::string_view output) -> Result<frame_graph::ResourceHandle>;
+                              std::string_view output, rhi::GpuQueueClass queue)
+        -> Result<frame_graph::ResourceHandle>;
     [[nodiscard]] static auto Retire(gpu_runtime::Runtime& gpu, LightClusterSlot& slot,
                                      rhi::GpuRetirementToken token) -> Result<void>;
 

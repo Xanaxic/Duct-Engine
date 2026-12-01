@@ -747,8 +747,15 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
         DUCT_TRY(TemporalPass::Finish(*device_.gpuRuntime, view->temporal,
                                       context.submitted ? context.serial : render::FrameSerial{},
                                       temporalToken));
-        if (!context.submitted && view->activeLights && view->activeLights->allocatedFrame != 0 &&
-            !device_.rhiDevice->IsDeviceLost()) {
+        if (!context.submitted && view->activeLights && !device_.rhiDevice->IsDeviceLost() &&
+            view->activeLights->computeSubmitted) {
+            // A submitted producer is not an unsubmitted Graphics rollback. Its table may
+            // still be released to Graphics; retire the whole slot on the submitted frontier.
+            auto token = view->activeLights->lastUse;
+            token.Include(device_.rhiDevice->LastSubmittedRetirementToken());
+            DUCT_TRY(LightClusterProgram::Retire(*device_.gpuRuntime, *view->activeLights, token));
+        } else if (!context.submitted && view->activeLights &&
+                   view->activeLights->allocatedFrame != 0 && !device_.rhiDevice->IsDeviceLost()) {
             // This slot was allocated for an unsubmitted frame; it has no commands on the GPU.
             const rhi::GpuRetirementToken token = device_.rhiDevice->LastSubmittedRetirementToken();
             if (token.IsValid())

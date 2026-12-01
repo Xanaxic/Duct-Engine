@@ -225,6 +225,8 @@ class CommandList final : public rhi::CommandList {
         -> Result<void> override;
     auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)
         -> Result<void> override;
+    auto ExpectBatchEntryStates(std::span<const ResourceBarrierDesc> states)
+        -> Result<void> override;
     auto CopyTextureRegion(const RenderingAttachmentTarget& source, TextureHandle destination,
                            const TextureCopyRegion& region) -> Result<void> override;
     auto CopyBufferToTexture(BufferHandle src, std::uint64_t srcOffset,
@@ -265,6 +267,7 @@ class CommandList final : public rhi::CommandList {
     [[nodiscard]] auto TimestampRanges() const noexcept -> std::span<const TimestampQueryRange> {
         return timestampRanges_;
     }
+    auto ValidateBatchEntryStates() const -> Result<void>;
     auto ValidateTimestampSubmission() const -> Result<void>;
     void ResetHostTimestamps() noexcept;
     void CommitTimestampSubmission(QueuePoint point) noexcept;
@@ -282,6 +285,8 @@ class CommandList final : public rhi::CommandList {
         std::variant<VkImageMemoryBarrier2, VkBufferMemoryBarrier2, VkMemoryBarrier2>;
     [[nodiscard]] auto PrepareAliasingBarrier(const ResourceAliasingBarrierDesc& desc)
         -> Result<NativeBarrier>;
+    [[nodiscard]] auto PredictedTextureLayout(TextureHandle texture) const noexcept
+        -> std::optional<VkImageLayout>;
     enum class ActiveTargetKind : std::uint8_t {
         None,
         PresentationTarget,
@@ -304,6 +309,7 @@ class CommandList final : public rhi::CommandList {
     TextureHandle activeDepthTexture_{};
     VkImageLayout activeDepthFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
     std::vector<std::pair<TextureHandle, VkImageLayout>> pendingTextureLayouts_;
+    std::vector<std::pair<TextureHandle, VkImageLayout>> entryTextureLayouts_;
     std::vector<QueueHandoff> queueHandoffs_;
     std::vector<TimestampQueryRange> timestampRanges_;
     std::vector<std::pair<PresentationTargetHandle, VkImageLayout>> pendingPresentationLayouts_;

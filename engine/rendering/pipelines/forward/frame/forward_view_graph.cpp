@@ -105,18 +105,46 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
 
     auto& builder = context.frameGraph.GetBuilder();
     const auto frameResource = *context.frameResource;
+    const bool lit = std::holds_alternative<ViewLitShading>(view.settings.shading);
+    const bool hasOpaqueShading =
+        lit && (!view.draws.opaque.empty() || !view.draws.alphaTest.empty());
+    const bool hasTransparentPass = lit && !view.draws.transparent.empty();
     auto lightTable = frame_graph::kInvalidResourceHandle;
-    if (!view.lightInput.prefix.empty()) {
+    bool asyncClusters = false;
+    if (!view.lightInput.prefix.empty() &&
+        (hasOpaqueShading || hasTransparentPass || view.fogGrid)) {
         if (view.lightSlots.size() < frameResource.framesInFlight)
             view.lightSlots.resize(frameResource.framesInFlight);
         view.activeLights = &view.lightSlots[frameResource.frameSlot];
         const auto token =
             view.lastSubmission.value_or(device_.rhiDevice->LastSubmittedRetirementToken());
+        const bool shadows = view.csmEnabled && std::ranges::any_of(view.draws.cascadeCasters,
+                                                                    [](const auto& casters) {
+                                                                        return !casters.empty();
+                                                                    });
+        const bool localShadows = view.localShadowsEnabled && !view.draws.shadowCasters.empty();
+        const bool depthNormal = view.targets.PublishedSceneViewNormal().has_value() &&
+                                 (!view.draws.opaque.empty() || !view.draws.alphaTest.empty());
+        // Measure cluster overlap on populated views. Graphics uploads keep their single
+        // commit point rather than publishing an incomplete activation on a split frame.
+        const bool settledInputs = !HasFrameUploads() && view.lastSubmission.has_value() &&
+                                   (shadowFallbacks_.depth == frame_graph::kInvalidResourceHandle ||
+                                    materialBindings_->ShadowFallbacksReady());
+        auto queue = LightClusterProgram::Route(*device_.rhiDevice, view.lightInput,
+                                                frameSettings_->queueBatches && settledInputs &&
+                                                    (shadows || localShadows || depthNormal));
+        if (queue == rhi::GpuQueueClass::Compute && indexedMaterialLease_) {
+            DUCT_TRY_ASSIGN(const auto materialRows,
+                            device_.gpuRuntime->GetIndexedVersionBuffers(frameResource));
+            if (materialRows.hasDirtyRows)
+                queue = rhi::GpuQueueClass::Graphics;
+        }
+        asyncClusters = queue == rhi::GpuQueueClass::Compute;
         DUCT_TRY(lightClusters_.Ensure(*device_.rhiDevice, *localShaderLibrary_));
         DUCT_TRY_ASSIGN(lightTable,
                         lightClusters_.Append(builder, *device_.gpuRuntime, view.lightInput,
                                               frameResource, *view.activeLights, token,
-                                              view.settings.outputId.value));
+                                              view.settings.outputId.value, queue));
     }
     const auto readLightTable = [&]() -> Result<void> {
         if (lightTable == frame_graph::kInvalidResourceHandle)
@@ -254,8 +282,6 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                                 view.settings.outputId, *view.aerialParameters,
                                                 skyReads, view.fogGrid.has_value()));
     }
-    const bool hasTransparentPass = std::holds_alternative<ViewLitShading>(view.settings.shading) &&
-                                    !view.draws.transparent.empty();
     const bool hasProbePreviews =
         !view.reflectionProbePreviews.empty() || view.irradianceProbePreviewCount != 0;
     const bool hasFollowingScenePass = hasTransparentPass || hasProbePreviews;
@@ -331,7 +357,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                                        builder, view.settings.outputId,
                                                        frameResource, *view.localShadowMetadata));
     }
-    if (view.fogGrid) {
+    const auto appendFog = [&]() -> Result<void> {
+        if (!view.fogGrid)
+            return Result<void>::Ok();
         namespace fg = frame_graph;
         constexpr auto readers = rhi::ShaderStageMask::Compute | rhi::ShaderStageMask::Fragment;
         auto& inputs = view.volumetricFog.inputs;
@@ -384,7 +412,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                         fogPass_.Append(builder, view.volumetricFog, *view.fogGrid, view.fogSample,
                                         historyContext.cameraCut, view.settings.outputId,
                                         frameResource, token));
-    }
+        return Result<void>::Ok();
+    };
+    if (!asyncClusters)
+        DUCT_TRY(appendFog());
     const auto readShadows = [&]() -> Result<void> {
         if (!view.shadowsEnabled)
             return Result<void>::Ok();
@@ -462,6 +493,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY(builder.SetDepthAttachment(sceneDepthResource, rhi::LoadOp::Clear,
                                             rhi::StoreOp::Store));
     }
+    if (asyncClusters)
+        DUCT_TRY(appendFog());
     const auto& ao = frame.scene.environment.scene.ambientOcclusion;
     const bool activeAo = view.allowsScreenSpaceAo && sceneViewNormal && ao.enabled &&
                           ao.intensity > 0.0F && renderWidth && renderHeight;
@@ -678,11 +711,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY(ReadShadedUploads(builder, view));
     }
     DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::FragmentShader));
-    DUCT_TRY(readLightTable());
     DUCT_TRY(readShadows());
     DUCT_TRY(skyReads.Declare(builder, view.environment.drawSkybox));
-    if (std::holds_alternative<ViewLitShading>(view.settings.shading) &&
-        (!view.draws.opaque.empty() || !view.draws.alphaTest.empty())) {
+    if (hasOpaqueShading) {
+        DUCT_TRY(readLightTable());
         DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
                               frame_graph::FrameAccessStage::FragmentShader,
                               frame_graph::FrameQueueIntent::Graphics));

@@ -218,7 +218,7 @@ struct Device::Impl {
         std::vector<BufferHandle> copyScratch_;
         std::vector<RecordedResourceState<TextureHandle>> recordedTextureStates_;
         std::vector<RecordedResourceState<BufferHandle>> recordedBufferStates_;
-        std::vector<ResourceBarrierDesc> entryStates_;
+        std::vector<std::pair<ResourceBarrierDesc, D3D12_RESOURCE_STATES>> entryStates_;
         std::vector<RecordedResourceState<AccelerationStructureHandle>> recordedAsStates_;
     };
 

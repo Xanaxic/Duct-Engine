@@ -59,6 +59,13 @@ struct SubmittedQueueRelease {
     rhi::ResourceState after = rhi::ResourceState::Undefined;
 };
 
+struct QueueExport {
+    ResourceHandle resource = kInvalidResourceHandle;
+    rhi::GpuQueueClass destination = rhi::GpuQueueClass::Graphics;
+    rhi::ResourceState state = rhi::ResourceState::Undefined;
+    std::function<void(SubmittedQueueRelease)> onSubmitted;
+};
+
 // Aliasing hazard record for diagnostics. The actual barrier is emitted by Execute before the
 // after-resource's first use; this record is for debug dump and failure attribution. The current
 // physicalize producer resolves the group and resource references.
@@ -266,6 +273,14 @@ class Builder {
         -> std::span<const SubmittedQueueRelease> {
         return releases_;
     }
+    // Release an imported buffer after its actual last use, for acquisition in a later graph.
+    void ExportBufferOwnership(QueueExport outgoing) {
+        exports_.push_back(std::move(outgoing));
+        Touch();
+    }
+    [[nodiscard]] auto QueueExports() const noexcept -> std::span<const QueueExport> {
+        return exports_;
+    }
     auto GetResourceDeclarations() const -> const std::vector<ResourceDeclaration>& {
         return resources_;
     }
@@ -294,6 +309,7 @@ class Builder {
     std::vector<PassDeclaration> declarations_;
     std::vector<ResourceDeclaration> resources_;
     std::vector<SubmittedQueueRelease> releases_;
+    std::vector<QueueExport> exports_;
     std::uint64_t mutationGeneration_ = 0;
     profiler::Owner defaultOwner_ = profiler::Owner::Scene;
     std::string_view displayNamePrefix_;
@@ -368,6 +384,12 @@ class Graph {
     void Reset();
 
   private:
+    struct CompiledExport {
+        Barrier barrier;
+        std::uint32_t lastPass = kInvalidPassIndex;
+        std::size_t declaration = 0;
+    };
+    std::vector<CompiledExport> exports_;
     auto RecordPasses(rhi::Device& device, rhi::CommandList& commandList,
                       const Physicalization& physicalization, std::span<const std::uint32_t> passes,
                       const QueueBatch* batch, PassTimestamps* timestamps) -> Result<void>;

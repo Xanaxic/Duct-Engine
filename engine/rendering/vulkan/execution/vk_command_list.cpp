@@ -1,5 +1,6 @@
 #include "engine/rendering/vulkan/vk_command_list.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/rhi/rhi_barrier_batch.h"
 #include "engine/rendering/rhi/rhi_copy.h"
@@ -106,6 +107,37 @@ constexpr VkAccessFlags2 kAliasingDstAccess =
 
 } // namespace
 
+auto CommandList::PredictedTextureLayout(TextureHandle texture) const noexcept
+    -> std::optional<VkImageLayout> {
+    auto predicted = detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, texture);
+    return predicted ? predicted
+                     : detail::FindLatestPendingTextureLayout(entryTextureLayouts_, texture);
+}
+
+auto CommandList::ExpectBatchEntryStates(std::span<const ResourceBarrierDesc> states)
+    -> Result<void> {
+    DUCT_ASSERT(isRecording_ && !isInRendering_, "Expected batch layouts precede recording");
+    for (const auto& state : states) {
+        if (state.kind == ResourceBarrierKind::Texture) {
+            DUCT_ASSERT(state.texture.kind == RenderingAttachmentTargetKind::Texture,
+                        "Vulkan predicts layouts for ordinary images only");
+            entryTextureLayouts_.emplace_back(state.texture.texture, ToVkImageLayout(state.before));
+        }
+    }
+    return Result<void>::Ok();
+}
+
+auto CommandList::ValidateBatchEntryStates() const -> Result<void> {
+    for (const auto& [texture, expected] : entryTextureLayouts_) {
+        DUCT_TRY_ASSIGN(const auto committed, device_.GetTextureLayout(texture));
+        if (committed != expected)
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Vulkan producer did not establish the expected image layout",
+                                     ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
 // ── Begin / End ──────────────────────────────────────────────────
 
 auto CommandList::Begin() -> Result<void> {
@@ -115,6 +147,7 @@ auto CommandList::Begin() -> Result<void> {
     }
 
     pendingTextureLayouts_.clear();
+    entryTextureLayouts_.clear();
     queueHandoffs_.clear();
     timestampRanges_.clear();
     isExecutable_ = false;
@@ -232,8 +265,7 @@ auto CommandList::BeginRendering(const RenderingInfo& info) -> Result<void> {
             if (textureResult.IsErr()) {
                 return duct::PropagateError(std::move(textureResult).TakeError(), "BeginRendering");
             }
-            if (auto pendingLayout =
-                    detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, textureHandle);
+            if (auto pendingLayout = PredictedTextureLayout(textureHandle);
                 pendingLayout.has_value()) {
                 oldLayout = *pendingLayout;
             } else {
@@ -324,9 +356,7 @@ auto CommandList::BeginRendering(const RenderingInfo& info) -> Result<void> {
         }
         auto& depthTextureRef = depthTextureResult.Unwrap().get();
 
-        if (auto pendingLayout =
-                detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, depthHandle);
-            pendingLayout.has_value()) {
+        if (auto pendingLayout = PredictedTextureLayout(depthHandle); pendingLayout.has_value()) {
             depthOldLayout = *pendingLayout;
         } else {
             auto layoutResult = device_.GetTextureLayout(depthHandle);
@@ -667,7 +697,7 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
         VkImageLayout oldLayout = requestedOldLayout;
         auto pending = detail::FindLatestPendingTextureLayout(textureLayouts, textureHandle);
         if (!pending.has_value()) {
-            pending = detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, textureHandle);
+            pending = PredictedTextureLayout(textureHandle);
         }
         if (pending.has_value()) {
             oldLayout = *pending;
@@ -828,7 +858,7 @@ auto CommandList::CopyBufferToTexture(BufferHandle src, std::uint64_t srcOffset,
                                  "CopyBufferToTexture: region exceeds queue transfer granularity",
                                  ErrorSubsystem::Rendering);
     }
-    auto layout = detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, dst);
+    auto layout = PredictedTextureLayout(dst);
     if (!layout) {
         DUCT_TRY_ASSIGN(const auto currentLayout, device_.GetTextureLayout(dst));
         layout = currentLayout;
@@ -870,7 +900,7 @@ auto CommandList::CopyTextureToBuffer(TextureHandle src, BufferHandle dst, std::
         auto texelBytes,
         ValidateTextureReadback(sourceInfo, destinationInfo, rowPitch,
                                 device_.GetFeatureProfile().limits.bufferCopyRowPitchAlignment));
-    auto layout = detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, src);
+    auto layout = PredictedTextureLayout(src);
     if (!layout) {
         DUCT_TRY_ASSIGN(auto current, device_.GetTextureLayout(src));
         layout = current;
@@ -979,9 +1009,7 @@ auto CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
                                      duct::ErrorSubsystem::Rendering);
         }
         sourceImage = sourceTextureResult.Unwrap().get().GetVkImage();
-        if (auto pending =
-                detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, source.texture);
-            pending.has_value()) {
+        if (auto pending = PredictedTextureLayout(source.texture); pending.has_value()) {
             sourceLayout = *pending;
         } else {
             auto layout = device_.GetTextureLayout(source.texture);
@@ -993,8 +1021,7 @@ auto CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
     }
 
     VkImageLayout destinationLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    if (auto pending = detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, destination);
-        pending.has_value()) {
+    if (auto pending = PredictedTextureLayout(destination); pending.has_value()) {
         destinationLayout = *pending;
     } else {
         auto layout = device_.GetTextureLayout(destination);

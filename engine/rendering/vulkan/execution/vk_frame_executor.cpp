@@ -686,6 +686,7 @@ auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
             std::ranges::find(recordings, &*record) != recordings.end())
             return R::Err(ErrorCode::InvalidState, "Batch contains an invalid Vulkan command list",
                           ErrorSubsystem::Rendering);
+        DUCT_TRY(record->list->ValidateBatchEntryStates());
         DUCT_TRY(record->list->ValidateTimestampSubmission());
         for (const auto* prior : recordings)
             if (TimestampRangesOverlap(prior->list->TimestampRanges(),
@@ -796,6 +797,7 @@ auto FrameExecutor::Submit(rhi::CommandList& cmdList, std::span<const VkSemaphor
             {GpuQueueClass::Graphics, lastSubmittedGpuProgress_.value + 1, generation_},
             dependencies));
     }
+    DUCT_TRY(vkCmdList->ValidateBatchEntryStates());
     DUCT_TRY(vkCmdList->ValidateTimestampSubmission());
     auto submitted = SubmitCommandBuffer(vkCmdList->GetVkCommandBuffer(), waitSemaphores,
                                          signalSemaphores, dependencies, vkCmdList);

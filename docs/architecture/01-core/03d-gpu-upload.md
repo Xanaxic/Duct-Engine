@@ -77,6 +77,12 @@ submissions have not retired.
 
 Candidates upload just the missing rows with the ordinary 8 MiB frame budget left after
 scene work. Already-resident mips copy on the graphics queue with a separate 8 MiB limit.
+The ordinary 8 MiB host-ring budget is shared by actual queues: on hardware with an independent
+Copy queue, eligible mesh, Tail and private mip uploads may use it; a folded topology or
+unsupported transfer granularity keeps them on Graphics. A private candidate can continue on
+Copy across frames. Before Graphics overlap or sampling, the graph consumes the actual Copy
+release and records the matching acquire. The first atomic environment/DIRV upload remains a
+Graphics bootstrap, charged before admitting ordinary incremental work.
 Copies restore the old image to shader read even if the frame has no draw for it. The next
 frame publishes a submitted complete candidate into the existing indexed texture slot
 before taking a descriptor version. Older descriptor versions continue holding their images

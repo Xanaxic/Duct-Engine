@@ -1222,6 +1222,9 @@ struct ForwardBudgetObservation {
     bool exerciseCopyPrefix = false;
     bool forceSingleQueue = false;
     bool disableCopyQueueTimestamps = false;
+    unsigned clusterLights = 0;
+    bool clusterFog = false;
+    duct::scene::EnvironmentComponent* clusterEnvironment = nullptr;
     std::optional<duct::rhi::QueuePoint> interruptedCopy;
     duct::rhi::GpuFrontier interruptedFrontier{};
     std::uint64_t interruptedCopyBytes = 0;
@@ -1358,7 +1361,10 @@ auto RegisterStreamingMaterial(duct::app::EngineContext& ctx,
             }
             auto& environmentSettings = environmentComponent.Unwrap().get();
             const bool stream = !budget->textureDirectory.empty();
-            const bool compact = budget->exerciseCopyPrefix || stream;
+            const bool clustered = budget->clusterLights != 0;
+            if (clustered)
+                budget->clusterEnvironment = &environmentSettings;
+            const bool compact = budget->exerciseCopyPrefix || stream || clustered;
             if (compact) {
                 environmentSettings.skyMode = duct::scene::SkyMode::Physical;
                 environmentSettings.environment = {};
@@ -1367,12 +1373,23 @@ auto RegisterStreamingMaterial(duct::app::EngineContext& ctx,
             }
             environmentSettings.aoEnabled = true;
             environmentSettings.bloomEnabled = true;
-            environmentSettings.fogEnabled = !compact;
-            environmentSettings.fogVolumetric = !compact;
+            environmentSettings.fogEnabled = !compact || budget->clusterFog;
+            environmentSettings.fogVolumetric = !compact || budget->clusterFog;
             environmentSettings.fogDensity = .02F;
             DUCT_TRY_ASSIGN(auto sun, sceneWorld->CreateEntity());
             DUCT_TRY_ASSIGN(auto sunlight, world->AddComponent<duct::scene::DirectionalLight>(sun));
             sunlight.get().castsShadow = true;
+            for (unsigned i = 0; i < budget->clusterLights; ++i) {
+                // The renderer accumulates lights in persistent-ID order.
+                DUCT_TRY_ASSIGN(auto source, sceneWorld->CreateEntityWithId({0x6b44a512, i + 1}));
+                DUCT_TRY_ASSIGN(auto point, world->AddComponent<duct::scene::PointLight>(source));
+                point.get().intensity = 2.0F;
+                point.get().range = 7.0F;
+                point.get().castsShadow = i == 0;
+                DUCT_TRY(sceneWorld->SetTransform(
+                    source, {.position = {static_cast<float>(i % 8) * .3F - 1.05F,
+                                          static_cast<float>(i / 8) * .3F - .6F, 2.3F}}));
+            }
             DUCT_TRY_ASSIGN(auto box, sceneWorld->CreateEntity());
             if (!compact)
                 DUCT_TRY(sceneWorld->SetTransform(box, {.position = {0.F, 0.F, -5.F}}));
@@ -1452,8 +1469,9 @@ auto RegisterStreamingMaterial(duct::app::EngineContext& ctx,
             auto& output = setup.outputSet.outputs.front();
             output.kind = duct::render::OutputKind::ViewportTexture;
             output.format = duct::rhi::Format::R16G16B16A16_SFloat;
-            output.extent =
-                compact ? duct::render::Extent2D{320, 180} : duct::render::Extent2D{1920, 1080};
+            output.extent = clustered ? duct::render::Extent2D{640, 360}
+                            : compact ? duct::render::Extent2D{320, 180}
+                                      : duct::render::Extent2D{1920, 1080};
             output.extentPolicy = duct::render::ViewportExtentPolicy::Fixed;
             return duct::app::SceneRenderPathAdapter::Create(
                        context.engine, std::string(context.shaderDirectory), std::move(setup),
@@ -1604,6 +1622,163 @@ TEST(SceneProductPathGpu, BuiltInSceneAdapterRendersThroughProductDriverAndConti
 }
 
 class ForwardLocalBudgetGpu : public ::testing::TestWithParam<duct::rhi::Backend> {};
+
+TEST_P(ForwardLocalBudgetGpu, AsyncClusterWaitsAtTheFirstReaderAndRecoversSubmittedPrefix) {
+    using namespace duct;
+    using enum rhi::GpuQueueClass;
+    namespace fg = frame_graph;
+    constexpr auto lane = rhi::QueueIndex(Compute);
+    for (const bool fog : {false, true}) {
+        SCOPED_TRACE(fog ? "Froxel first reader" : "Color first reader");
+        ViewportReadback native;
+        for (const bool folded : {false, true}) {
+            SCOPED_TRACE(folded ? "Graphics-only" : "Native Compute");
+            tests::rendering::RequiredValidationDiagnosticsGuard diagnostics;
+            bool inject = false;
+            unsigned plans = 0;
+            unsigned reclaimed = 0;
+            unsigned calibrated = 0;
+            std::array<rhi::BufferHandle, 3> interruptedBuffers{};
+            std::optional<rhi::QueuePoint> interruptedPoint;
+            ForwardBudgetObservation observation{
+                .validation = diagnostics,
+                .backend = GetParam(),
+                .forceSingleQueue = folded,
+                .clusterLights = 64,
+                .clusterFog = fog,
+                .observeCopy = [&](const auto& point, const fg::CompilePlan& plan) -> Result<void> {
+                    const auto find = [&](std::string_view prefix) {
+                        return std::ranges::find_if(plan.passes, [&](const auto& pass) {
+                            return !pass.culled && pass.name.starts_with(prefix);
+                        });
+                    };
+                    const auto cluster = find("local_light_clusters/");
+                    if (cluster == plan.passes.end() || cluster->executionQueue != Compute)
+                        return Result<void>::Ok();
+                    ++plans;
+                    const auto copy = find("local_light_copy/");
+                    const auto shadow = find("shadow_depth_");
+                    const auto depth = find("scene_depth_normal/");
+                    const auto first = find(fog ? "volumetric_fog_inject" : "scene_color/");
+                    if (copy == plan.passes.end() || shadow == plan.passes.end() ||
+                        depth == plan.passes.end() || first == plan.passes.end()) {
+                        ADD_FAILURE() << "Async fixture must retain shadow, depth and reader work";
+                        return Result<void>::Ok();
+                    }
+                    const auto& queue = plan.queuePlan;
+                    const auto batchOf = [&](const auto& pass) {
+                        return queue.passBatches[pass->passIndex];
+                    };
+                    EXPECT_EQ(batchOf(copy), batchOf(cluster));
+                    EXPECT_NE(batchOf(shadow), batchOf(first));
+                    EXPECT_NE(batchOf(depth), batchOf(first));
+                    EXPECT_FALSE(fg::HappensBefore(queue, batchOf(cluster), batchOf(shadow)));
+                    EXPECT_FALSE(fg::HappensBefore(queue, batchOf(cluster), batchOf(depth)));
+                    auto handoff = std::ranges::find_if(queue.syncPoints, [&](const auto& sync) {
+                        const auto* resource = fg::FindResourceRecord(plan, sync.resource);
+                        return resource && resource->name.starts_with("local_light_table/") &&
+                               sync.srcQueue == fg::FrameQueueIntent::Compute;
+                    });
+                    if (handoff == queue.syncPoints.end()) {
+                        ADD_FAILURE() << "Missing light table handoff";
+                        return Result<void>::Ok();
+                    }
+                    EXPECT_EQ(handoff->beforePassIndex, first->passIndex);
+                    const auto* table = fg::FindResourceRecord(plan, handoff->resource);
+                    reclaimed += table->initialState == rhi::ResourceState::CopyDst;
+                    if (!inject)
+                        return Result<void>::Ok();
+                    inject = false;
+                    EXPECT_EQ(point.queue, Compute);
+                    interruptedPoint = point;
+                    interruptedBuffers[0] = table->buffer;
+                    for (const auto& resource : plan.resources) {
+                        if (resource.name.starts_with("local_light_staging/"))
+                            interruptedBuffers[1] = resource.buffer;
+                        if (resource.name == "local_light_cluster_uniforms")
+                            interruptedBuffers[2] = resource.buffer;
+                    }
+                    return Result<void>::Err(ErrorCode::BackendFailure,
+                                             "interrupted after native cluster compute",
+                                             ErrorSubsystem::Application);
+                }};
+            auto created = CreateSceneProductApplication(&observation);
+            ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+            auto app = std::move(created).Unwrap();
+            const auto render = [&] {
+                return app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
+            };
+            const auto submitted = [&](unsigned count) {
+                for (unsigned frame = 0; frame < count; ++frame) {
+                    auto result = render();
+                    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+                    ASSERT_TRUE(std::holds_alternative<app::FramePresented>(result.Unwrap()));
+                    const auto& timing = app.GetGpuFrameTiming();
+                    const auto& compute = timing.queues[lane];
+                    if (!compute.batchCount)
+                        continue;
+                    EXPECT_FALSE(folded);
+                    EXPECT_EQ(compute.batchCount, 1U);
+                    EXPECT_EQ(compute.passCount, 2U);
+                    EXPECT_EQ(compute.signalCount, 1U);
+                    EXPECT_GT(compute.measuredPassNs.value_or(0), 0.0);
+                    EXPECT_TRUE(compute.calibrationDeviationNs);
+                    EXPECT_TRUE(timing.overlapNs);
+                    if (!calibrated++)
+                        std::printf("Cluster %s fog=%d compute=%.1f ns overlap=%.1f ns "
+                                    "deviation=%llu ns\n",
+                                    rhi::BackendName(GetParam()), fog,
+                                    compute.measuredPassNs.value_or(0),
+                                    timing.overlapNs.value_or(-1),
+                                    static_cast<unsigned long long>(
+                                        compute.calibrationDeviationNs.value_or(0)));
+                }
+            };
+            ASSERT_NO_FATAL_FAILURE(submitted(6));
+            if (!folded) {
+                ASSERT_GT(plans, 3U);
+                ASSERT_GT(calibrated, 0U);
+                if (GetParam() == rhi::Backend::Vulkan)
+                    EXPECT_GT(reclaimed, 0U);
+                inject = true;
+                auto broken = render();
+                ASSERT_TRUE(broken.IsOk()) << FormatError(broken.GetError());
+                ASSERT_TRUE(std::holds_alternative<app::FrameNotPresented>(broken.Unwrap()));
+                EXPECT_EQ(std::get<app::FrameNotPresented>(broken.Unwrap()).reason,
+                          app::FrameNotPresentedReason::RecoverableRenderPathFailure);
+                ASSERT_TRUE(interruptedPoint);
+                auto& device = *observation.device;
+                EXPECT_EQ(device.GetLastSubmittedFrontier().values[lane], interruptedPoint->value);
+                for (const auto handle : interruptedBuffers) {
+                    ASSERT_TRUE(handle.IsValid());
+                    if (!device.IsFrontierRetired(rhi::FrontierAt(*interruptedPoint)))
+                        EXPECT_TRUE(device.GetBufferInfo(handle).IsOk());
+                }
+            } else {
+                EXPECT_EQ(plans, 0U);
+                EXPECT_EQ(observation.device->GetLastSubmittedFrontier().values[lane], 0U);
+            }
+            if (fog) {
+                // An interrupted frame invalidates Froxel history. Start the comparison
+                // on both routes with the same valid author change, not different histories.
+                ASSERT_NE(observation.clusterEnvironment, nullptr);
+                observation.clusterEnvironment->fogDensity = .03F;
+                ASSERT_NO_FATAL_FAILURE(submitted(1));
+                observation.clusterEnvironment->fogDensity = .02F;
+            }
+            ASSERT_NO_FATAL_FAILURE(submitted(8));
+            ViewportReadback pixels;
+            ASSERT_NO_FATAL_FAILURE(
+                ReadEditorViewport(*observation.device, pixels, rhi::Format::R8G8B8A8_UNorm));
+            if (folded) {
+                ASSERT_NO_FATAL_FAILURE(ExpectSameViewport(native, pixels));
+                EXPECT_EQ(native.pixels, pixels.pixels);
+            } else {
+                native = std::move(pixels);
+            }
+        }
+    }
+}
 
 TEST_P(ForwardLocalBudgetGpu, CopyPrefixSurvivesInterruptedGraphicsSubmission) {
     using namespace duct;
