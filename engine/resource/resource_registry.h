@@ -53,6 +53,7 @@ class Registry {
 
     template <typename T> [[nodiscard]] auto IsValid(Handle<T> handle) const noexcept -> bool;
 
+    template <typename T> [[nodiscard]] auto Retain(Handle<T> handle) -> Result<void>;
     template <typename T> auto Unload(Handle<T> handle) -> Result<void>;
 
     [[nodiscard]] auto GetLoadedCount() const noexcept -> std::size_t;
@@ -431,6 +432,14 @@ template <typename T> auto Registry::IsValid(Handle<T> handle) const noexcept ->
     }
 
     return slot.base->GetTypeHash() == Traits<T>::GetTypeHash() && slot.base->IsReady();
+}
+
+template <typename T> auto Registry::Retain(Handle<T> handle) -> Result<void> {
+    auto resource = Get(handle);
+    if (resource.IsErr())
+        return Result<void>::Err(std::move(resource).TakeError());
+    resource.Unwrap().get().AddRef();
+    return Result<void>::Ok();
 }
 
 template <typename T> auto Registry::Unload(Handle<T> handle) -> Result<void> {

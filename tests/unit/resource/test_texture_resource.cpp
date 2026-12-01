@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <gtest/gtest.h>
+#include <sstream>
 #include <utility>
 #include <vector>
 
@@ -64,4 +65,39 @@ TEST(TextureResource, TextureLoadFromBytesError) {
     auto result = duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(dummy);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+}
+
+TEST(TextureResource, RangeReadRejectsSizeMismatchAndDetectsShortPayload) {
+    using namespace duct;
+    using namespace duct::resource;
+    // A legal truncated NPOT chain, ending at 4x2 rather than 1x1.
+    const TextureResource texture(9, 5, TextureFormat::BC7_UNorm,
+                                  std::vector<std::byte>((3 * 2 + 1) * 16), 2);
+    const auto encoded = WriteTextureToBytes(texture);
+    ASSERT_TRUE(encoded.IsOk()) << encoded.GetError().Message();
+    const auto& data = encoded.Unwrap();
+    const std::string file(reinterpret_cast<const char*>(data.data()), data.size());
+    std::istringstream input(file);
+    const auto result = ReadTextureFileLayout(input, file.size());
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& layout = result.Unwrap();
+    ASSERT_EQ(layout.mipCount, 2U);
+    EXPECT_EQ(layout.levels.back().width, 4U);
+    EXPECT_EQ(layout.levels.back().height, 2U);
+    std::vector<std::byte> block(16);
+    EXPECT_TRUE(ReadTextureMipRange(input, layout, 1, 1, block).IsOk());
+    EXPECT_TRUE(ReadTextureMipRange(input, layout, 1, 2, block).IsErr());
+    EXPECT_TRUE(ReadTextureMipRange(input, layout, 0, 1, block).IsErr());
+    EXPECT_TRUE(ReadTextureMipRows(input, layout, 1, 0, 2, block).IsErr());
+    EXPECT_TRUE(ReadTextureMipRows(input, layout, 1, 0, 1, std::span(block).first(15)).IsErr());
+
+    std::istringstream wrongLength(file);
+    const auto badLayout = ReadTextureFileLayout(wrongLength, file.size() - 1);
+    ASSERT_TRUE(badLayout.IsErr());
+    EXPECT_EQ(badLayout.GetError().Code(), ErrorCode::InvalidData);
+
+    std::istringstream shortPayload(file.substr(0, file.size() - 1));
+    const auto shortRead = ReadTextureMipRange(shortPayload, layout, 1, 1, block);
+    ASSERT_TRUE(shortRead.IsErr());
+    EXPECT_EQ(shortRead.GetError().Code(), ErrorCode::PlatformFailure);
 }

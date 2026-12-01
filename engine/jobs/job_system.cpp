@@ -84,7 +84,7 @@ class JobSystem::Impl {
     [[nodiscard]] std::size_t FreeSlotCount() const noexcept;
     [[nodiscard]] std::size_t FailedSlotCount() const noexcept;
 
-    auto Submit(JobDesc desc) -> Result<JobCounter>;
+    auto Submit(JobDesc desc, bool workerOnly = false) -> Result<JobCounter>;
     auto ParallelFor(ParallelForDesc desc) -> Result<JobCounter>;
     auto PumpMainThreadJobs() -> Result<void>;
     auto Wait(const JobCounter& counter) -> Result<void>;
@@ -278,8 +278,8 @@ class JobSystem::Impl {
                                      public std::enable_shared_from_this<PinnedFunctionTask> {
       public:
         PinnedFunctionTask(Impl& owner, std::function<void(JobContext&)> body,
-                           const char* debugName)
-            : enki::IPinnedTask(kMainThreadIndex), owner_(owner), body_(std::move(body)),
+                           const char* debugName, std::uint32_t target)
+            : enki::IPinnedTask(target), target_(target), owner_(owner), body_(std::move(body)),
               debugName_(debugName) {}
 
         [[nodiscard]] auto GetCompletable() noexcept -> enki::ICompletable* override {
@@ -290,7 +290,9 @@ class JobSystem::Impl {
             return this;
         }
 
-        [[nodiscard]] bool RequiresOwnerThreadPump() const noexcept override { return true; }
+        [[nodiscard]] bool RequiresOwnerThreadPump() const noexcept override {
+            return target_ == kMainThreadIndex;
+        }
 
         void Execute() override {
             auto keepAlive = shared_from_this();
@@ -309,6 +311,7 @@ class JobSystem::Impl {
         }
 
       private:
+        std::uint32_t target_;
         Impl& owner_;
         std::function<void(JobContext&)> body_;
         [[maybe_unused]] const char* debugName_ = nullptr;
@@ -591,7 +594,7 @@ std::size_t JobSystem::Impl::FailedSlotCount() const noexcept {
     return failedSlotCount_;
 }
 
-auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
+auto JobSystem::Impl::Submit(JobDesc desc, bool workerOnly) -> Result<JobCounter> {
     if (!desc.body) {
         return Result<JobCounter>::Err(ErrorCode::JobSubmitFailed, "Job body must be set",
                                        duct::ErrorSubsystem::Jobs);
@@ -616,6 +619,11 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
             return Result<JobCounter>::Err(ErrorCode::JobSystemShuttingDown,
                                            "JobSystem is shutting down and rejects new jobs",
                                            duct::ErrorSubsystem::Jobs);
+        }
+        if (workerOnly && (singleThread_ || desc.mainThreadOnly)) {
+            return Result<JobCounter>::Err(
+                ErrorCode::JobSubmitFailed,
+                "Worker-only work requires a background scheduler worker", ErrorSubsystem::Jobs);
         }
         if (singleThread_ && desc.mainThreadOnly && !IsOwnerThreadUnlocked()) {
             return Result<JobCounter>::Err(
@@ -643,9 +651,12 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
         runInline = singleThread_;
         if (!runInline) {
             try {
-                if (desc.mainThreadOnly) {
+                if (desc.mainThreadOnly || workerOnly) {
+                    const auto target =
+                        workerOnly ? 1U + static_cast<std::uint32_t>(slotIndex % (workerCount_ - 1))
+                                   : kMainThreadIndex;
                     pinnedTask = std::make_shared<PinnedFunctionTask>(*this, std::move(desc.body),
-                                                                      desc.debugName);
+                                                                      desc.debugName, target);
                     task = pinnedTask;
                 } else {
                     functionTask =
@@ -1307,6 +1318,10 @@ std::size_t JobSystem::FailedSlotCount() const noexcept {
 
 auto JobSystem::Submit(JobDesc desc) -> Result<JobCounter> {
     return impl_->Submit(std::move(desc));
+}
+
+auto JobSystem::SubmitWorker(JobDesc desc) -> Result<JobCounter> {
+    return impl_->Submit(std::move(desc), true);
 }
 
 auto JobSystem::ParallelFor(ParallelForDesc desc) -> Result<JobCounter> {

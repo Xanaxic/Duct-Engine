@@ -8,7 +8,7 @@
 
 namespace duct::render {
 
-enum class OutputCompleteness : std::uint8_t { Complete, Incomplete, Failed };
+enum class OutputCompleteness : std::uint8_t { Complete, Incomplete, Failed, Loading };
 
 // This-frame graph content, not GPU completion or persistent texture validity.
 // Optional material texture slots use their declared defaults and are not missing content.

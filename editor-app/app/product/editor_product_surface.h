@@ -77,6 +77,7 @@ struct ProductSurfaceDrawDesc {
     ProductFrameView frame{};
     float frameDeltaSeconds = 0.0F;
     std::array<ui_runtime::UiTextureHandle, kViewportSlotCount> viewportTextures{};
+    bool sceneLoading = false;
     bool interactionEnabled = true;
     std::optional<ViewportContextMenuRequest> viewportContextMenu{};
     const InputSession* inputSession = nullptr;

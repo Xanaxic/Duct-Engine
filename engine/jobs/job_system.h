@@ -39,6 +39,8 @@ class JobSystem {
     // a job for this JobSystem. Another instance's worker and unregistered threads are rejected
     // with JobSubmitFailed.
     auto Submit(JobDesc desc) -> Result<JobCounter>;
+    // Pins work to a background scheduler worker. Single-thread mode rejects the job.
+    auto SubmitWorker(JobDesc desc) -> Result<JobCounter>;
     // ParallelFor follows the same submission-thread rule as Submit.
     auto ParallelFor(ParallelForDesc desc) -> Result<JobCounter>;
     // Drives owner-thread-only pinned work. Only the thread that called Initialize may pump it;

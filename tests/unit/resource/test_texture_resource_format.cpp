@@ -3,12 +3,14 @@
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,6 +23,23 @@
 #endif
 
 namespace {
+
+class CountedTextureStream final : public std::stringbuf {
+  public:
+    explicit CountedTextureStream(std::span<const std::byte> bytes)
+        : std::stringbuf(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()),
+                         std::ios::in) {}
+
+    std::vector<std::pair<std::size_t, std::size_t>> reads;
+
+  protected:
+    auto xsgetn(char* output, std::streamsize count) -> std::streamsize override {
+        const auto offset = static_cast<std::size_t>(gptr() - eback());
+        const auto bytes = std::stringbuf::xsgetn(output, count);
+        reads.emplace_back(offset, static_cast<std::size_t>(bytes));
+        return bytes;
+    }
+};
 
 auto GetProcessIdForTempDir() -> int {
 #ifdef _WIN32
@@ -327,6 +346,62 @@ TEST(TextureResourceFormat, WriteRejectsDefaultTexture) {
 }
 
 } // namespace
+
+TEST(TextureResourceFormat, ReadsOnlyTheHeaderAndSelectedTailAndSupportsBlockRows) {
+    using namespace duct::resource;
+    constexpr auto formats = {TextureFormat::R8G8B8A8_UNorm, TextureFormat::R16G16B16A16_SFloat,
+                              TextureFormat::BC1_UNorm,      TextureFormat::BC3_UNorm,
+                              TextureFormat::BC5_UNorm,      TextureFormat::BC6H_UFloat,
+                              TextureFormat::BC7_UNorm};
+    for (const auto format : formats) {
+        SCOPED_TRACE(static_cast<int>(format));
+        for (const auto [width, height] : {std::pair{259U, 137U}, std::pair{1U, 259U}}) {
+            constexpr auto levels = 9U;
+            const auto block = TextureFormatBlockLayout(format);
+            std::vector<std::byte> pixels;
+            for (unsigned mip = 0; mip < levels; ++mip) {
+                const auto bytes = block.RowBytes((std::max)(width >> mip, 1U)) *
+                                   block.Rows((std::max)(height >> mip, 1U));
+                for (std::uint64_t i = 0; i < bytes; ++i)
+                    pixels.push_back(static_cast<std::byte>((37 * mip + i) % 251));
+            }
+            const TextureResource texture(width, height, format, std::move(pixels), levels);
+            auto encoded = WriteTextureToBytes(texture);
+            ASSERT_TRUE(encoded.IsOk()) << encoded.GetError().Message();
+            CountedTextureStream bytes(encoded.Unwrap());
+            std::istream input(&bytes);
+            auto result = ReadTextureFileLayout(input, encoded.Unwrap().size());
+            ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+            const auto& layout = result.Unwrap();
+            ASSERT_EQ(layout.mipCount, levels);
+            EXPECT_EQ(layout.width, width);
+            EXPECT_EQ(layout.height, height);
+            EXPECT_EQ(layout.format, format);
+            ASSERT_EQ(bytes.reads.size(), 1U);
+            EXPECT_EQ(bytes.reads.front(), (std::pair<std::size_t, std::size_t>{0, 28}));
+            constexpr auto tail = 2U; // 259 -> 129 -> 64
+            const auto skip = texture.GetMipData(0).size() + texture.GetMipData(1).size();
+            const auto expected = texture.GetData().subspan(skip);
+            std::vector<std::byte> output(expected.size());
+            ASSERT_TRUE(ReadTextureMipRange(input, layout, tail, levels - tail, output).IsOk());
+            ASSERT_EQ(bytes.reads.size(), 2U);
+            EXPECT_EQ(bytes.reads.back(),
+                      (std::pair<std::size_t, std::size_t>{28 + skip, expected.size()}));
+            EXPECT_TRUE(std::ranges::equal(output, expected));
+
+            for (unsigned mip = 0; mip < levels; ++mip) {
+                const auto& level = layout.levels[mip];
+                ASSERT_GT(level.blockRows, 0U);
+                const auto count = static_cast<std::size_t>(level.tightRowBytes);
+                const auto row = level.blockRows > 1 ? 1U : 0U;
+                output.resize(count);
+                ASSERT_TRUE(ReadTextureMipRows(input, layout, mip, row, 1, output).IsOk());
+                EXPECT_TRUE(std::ranges::equal(
+                    output, texture.GetMipData(mip).subspan(row * count, count)));
+            }
+        }
+    }
+}
 
 class CompressedTextureFormat : public testing::TestWithParam<duct::resource::TextureFormat> {};
 

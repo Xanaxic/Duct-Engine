@@ -71,6 +71,35 @@ TEST(JobSystem, SubmitBeforeInitializeReturnsNotInitialized) {
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::JobSystemNotInitialized);
 }
 
+TEST(JobSystem, WorkerOnlyJobsNeverRunOnTheOwner) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+    const auto owner = std::this_thread::get_id();
+    std::thread::id worker;
+    std::uint32_t index = 0;
+    const auto submitted = system.SubmitWorker({.body = [&](JobContext& context) {
+        worker = std::this_thread::get_id();
+        index = context.workerIndex;
+    }});
+    ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+    ASSERT_TRUE(WaitUntilComplete(system, submitted.Unwrap()));
+    ASSERT_TRUE(system.Wait(submitted.Unwrap()).IsOk());
+    EXPECT_NE(worker, owner);
+    EXPECT_NE(index, 0U);
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystem, WorkerOnlyJobsRejectSingleThreadModeWithoutExecuting) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.singleThread = true}).IsOk());
+    bool executed = false;
+    const auto submitted = system.SubmitWorker({.body = [&](JobContext&) { executed = true; }});
+    ASSERT_TRUE(submitted.IsErr());
+    EXPECT_EQ(submitted.GetError().Code(), ErrorCode::JobSubmitFailed);
+    EXPECT_FALSE(executed);
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
 TEST(JobSystem, DestructorFromNonOwnerTerminatesWhenSchedulerIsInitialized) {
     ::testing::FLAGS_gtest_death_test_style = "threadsafe";
 

@@ -93,6 +93,8 @@ struct EditorRenderPath::Impl {
     // scene preview pipeline begins the next frame.
     rhi::SamplerHandle viewportSampler{};
     std::array<ui_runtime::UiTextureHandle, kViewportSlotCount> viewportTextures{};
+    bool sceneLoading = false;
+    bool preparedSceneLoading = false;
     std::vector<render_runtime::ViewRequest> renderViews;
     std::unique_ptr<Workbench> workbench;
     rhi::ClearColor previewClearColor = ViewportController::BuildPreviewClearColor();

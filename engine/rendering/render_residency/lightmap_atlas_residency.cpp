@@ -328,7 +328,8 @@ auto Manager::HasSubmittedUploadImage(rhi::TextureHandle texture) const noexcept
                                [&](const auto& entry) {
                                    const auto& pending = entry.second;
                                    return pending.image == texture &&
-                                          (pending.cursor.copy != 0 || pending.cursor.offset != 0);
+                                          (pending.hasSubmittedImageData ||
+                                           pending.cursor.copy != 0 || pending.cursor.offset != 0);
                                }) ||
            std::ranges::any_of(lightmaps_, [&](const auto& entry) {
                return entry.second.atlas == texture && entry.second.hasSubmittedImageData;

@@ -218,6 +218,7 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
         .computeWorldTransforms = context.computeWorldTransforms,
         .cameraSystem = context.cameraSystem,
         .jobSystem = context.jobSystem,
+        .materialTextureReader = context.materialTextureReader,
     };
 }
 

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string_view>
 
 namespace duct::camera {
 class CameraSystem;
@@ -36,6 +37,7 @@ class Input;
 
 namespace duct::resource {
 class AssetRegistry;
+class MaterialTextureReader;
 class Registry;
 } // namespace duct::resource
 
@@ -95,6 +97,7 @@ struct EngineContext {
     platform::Platform* platform = nullptr;
     platform::Window* window = nullptr;
     platform::WindowId primaryWindowId{};
+    std::string_view windowTitle;
     const platform::Input* input = nullptr; // per-frame input snapshot (game loop owned)
     rhi::Device* rhiDevice = nullptr;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
@@ -113,6 +116,7 @@ struct EngineContext {
 
     gpu_runtime::Runtime* gpuRuntime = nullptr;
     jobs::JobSystem* jobSystem = nullptr;
+    resource::MaterialTextureReader* materialTextureReader = nullptr;
 
     // Opt-in bounded memory observation owned by Application. Sampling owners submit value copies
     // on the thread they already own; render paths must not cache this pointer or any sample.

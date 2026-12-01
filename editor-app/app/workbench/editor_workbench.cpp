@@ -1004,6 +1004,7 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
          .frame = impl_->frameSnapshot->View(),
          .frameDeltaSeconds = impl_->frameDeltaSeconds,
          .viewportTextures = drawContext.viewportTextures,
+         .sceneLoading = drawContext.sceneLoading,
          .interactionEnabled = !impl_->HasPendingInteraction(),
          .viewportContextMenu = std::exchange(impl_->viewportContextMenu, std::nullopt),
          .inputSession = &impl_->inputSession});

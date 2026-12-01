@@ -20,6 +20,7 @@ class Runtime;
 
 namespace duct::resource {
 class AssetRegistry;
+class MaterialTextureReader;
 class Registry;
 } // namespace duct::resource
 
@@ -31,6 +32,7 @@ struct PipelineDeviceServices {
     resource::AssetRegistry* assetRegistry = nullptr;
     resource::Registry* resourceRegistry = nullptr;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
+    resource::MaterialTextureReader* materialTextureReader = nullptr;
 };
 
 struct PipelineViewSettings {

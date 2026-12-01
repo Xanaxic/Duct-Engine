@@ -35,6 +35,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace duct::frame_graph {
@@ -178,6 +179,10 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     struct ViewState {
         FrameTargets targets;
         GeometryDraws draws;
+        using SceneIdentity = std::pair<render::WorldId, std::uint64_t>;
+        SceneIdentity scene{};
+        std::optional<SceneIdentity> activatedScene;
+        bool sceneLoading = false;
         GeometryPass* geometry = nullptr;
         std::uint32_t lastReflectionCandidateCount = 0;
         CascadedShadowManager shadows;

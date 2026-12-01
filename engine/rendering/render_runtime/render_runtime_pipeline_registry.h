@@ -91,6 +91,7 @@ struct Context {
     scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
     ecs::System* cameraSystem = nullptr;
     jobs::JobSystem* jobSystem = nullptr;
+    resource::MaterialTextureReader* materialTextureReader = nullptr;
 };
 
 enum class ViewportOutput : std::uint8_t {

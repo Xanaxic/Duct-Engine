@@ -239,12 +239,14 @@ auto ProductSurface::Impl::BuildPendingFrame(const ProductSurfaceDrawDesc& desc)
     std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures{};
     for (std::size_t slot = 0; slot < textures.size(); ++slot) {
         textures[slot] =
-            desc.viewportTextures[slot].IsValid()
+            desc.viewportTextures[slot].IsValid() && !desc.sceneLoading
                 ? scene_viewport::TextureSlot{.state = scene_viewport::TextureState::Valid,
                                               .texture = desc.viewportTextures[slot]}
                 : scene_viewport::TextureSlot{.state = scene_viewport::TextureState::Unavailable,
                                               .unavailableReason =
-                                                  "Scene preview texture is not ready."};
+                                                  desc.sceneLoading
+                                                      ? "Loading scene…"
+                                                      : "Scene preview texture is not ready."};
     }
     auto viewportCapabilities = SceneViewportDeviceCapabilities(*desc.engine);
     if (desc.domain->Viewport().PrimaryOnly())

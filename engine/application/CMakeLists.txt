@@ -5,6 +5,7 @@ set(DUCT_APPLICATION_SOURCES
     event_routing.cpp
     engine_context.cpp
     game_loop.cpp
+    material_texture_reader.cpp
     gpu_frame_timer.cpp
     memory_sampling.cpp
     pipeline_cache_file.cpp
@@ -38,6 +39,7 @@ set(DUCT_APPLICATION_HEADERS
     application_worlds.h
     internal/render_frame_transaction.h
     memory_sampling.h
+    material_texture_reader.h
     pipeline_cache_file.h
     prepared_render_frame_cleanup.h
     product_render_frame_driver.h

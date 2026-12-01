@@ -550,6 +550,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         drawContext.scenePreview = impl_->scene.get();
         drawContext.managedWindows = impl_->uiHost.get();
         drawContext.viewportTextures = impl_->viewportTextures;
+        drawContext.sceneLoading = impl_->sceneLoading;
         DUCT_TRY(impl_->workbench->Draw(engine, drawContext));
         DUCT_PROFILE_SCOPE("Prepare preview views", duct::profiler::Owner::Editor);
         DUCT_TRY_ASSIGN(impl_->renderViews,

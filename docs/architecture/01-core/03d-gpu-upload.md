@@ -41,9 +41,23 @@ copy and its first reader may share a Forward FrameGraph; residency publishes th
 only after the corresponding submission succeeds.
 
 Forward schedules mesh and sampled PBR texture replacements in bounded buffer spans and block
-rows. The source is the selected immutable CPU resource version; only the admitted spans are
-copied into the frame batch. Mesh, texture and lightmap atlas/rectangle uploads share a default
+rows. Only the admitted spans are copied into the frame batch. Mesh, texture and lightmap
+atlas/rectangle uploads share a default
 8 MiB incremental footprint allowance, including copy pitch and placement alignment. The last
 complete generation remains selected until a full replacement can be bound; a canceled frame
-does not consume the source cursor. Explicit startup and offline uploads still use the named
-blocking entry points.
+does not consume the source cursor. Explicit full-resource and offline uploads still use the
+named blocking entry points.
+
+When Runtime or Editor opens a scene, a published PBR texture is leased by artifact instead of
+being loaded as a full CPU `TextureResource`. Application workers read the DTEX layout and rows
+from one open file per request. The reader admits two jobs and reserves their row buffers against
+a shared 16 MiB limit before issuing reads. A normal row band is at most 2 MiB; a larger legal
+row is read alone and still counts against the 16 MiB limit. The app drains its reader before
+retiring GPU resources, without stopping the shared job system.
+
+For eligible files, Forward allocates a 2D image from the first existing mip at or below 128
+pixels on both axes through the end of the file. Residency keeps the original layout and mip
+numbers, maps that first source mip to physical mip zero, and publishes only after all tail
+copies are submitted. A cold view reports `Loading` while its first-draw mesh or texture
+dependencies remain pending. It keeps submitting graphics frames to advance the same upload
+budget, even when those dependencies exceed the total ring capacity.

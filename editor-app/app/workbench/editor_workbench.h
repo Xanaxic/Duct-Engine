@@ -92,6 +92,7 @@ struct WorkbenchDrawContext {
     // The host outlives Workbench; its borrow also serves the early HandleEvent capture path.
     IManagedWindowPlatform* managedWindows = nullptr;
     std::array<ui_runtime::UiTextureHandle, kViewportSlotCount> viewportTextures{};
+    bool sceneLoading = false;
 };
 
 struct InputCaptureState {

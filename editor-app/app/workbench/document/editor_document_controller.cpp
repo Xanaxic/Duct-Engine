@@ -15,6 +15,7 @@
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/rendering/scene_renderer/scene_lightmap_mount.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/material_texture_source.h"
 #include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
@@ -102,7 +103,15 @@ void CollectSceneResources(scene::World& world, resource::Registry& resources,
                     continue;
                 }
                 for (const auto& texture : material.Unwrap().get().TextureRefs()) {
-                    (void)holdLoaded(texture.binding->texture);
+                    const auto id = texture.binding->texture.assetId;
+                    if (id.IsNull())
+                        continue;
+                    auto source = resource::AcquireMaterialTexture(resources, assets, id);
+                    if (source.IsErr()) {
+                        LogSceneResourceFailure(std::move(source).TakeError());
+                        continue;
+                    }
+                    std::visit([&](auto handle) { lease.Hold(id, handle); }, source.Unwrap());
                 }
             }
         });

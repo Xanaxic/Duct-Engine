@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/resource/material_texture_source.h"
+
 #include "engine/rendering/render_core/material_color_metrics.h"
 #include "engine/rendering/render_core/render_pipeline.h"
 #include "engine/rendering/render_core/residency_metrics.h"
@@ -212,6 +214,8 @@ struct TextureRecord {
     State state = State::Missing;
     std::uint64_t lastUseFrame = 0;
     resource::Handle<resource::TextureResource> resourceHandle{};
+    resource::Handle<resource::MaterialTextureSource> fileSource{};
+    std::optional<resource::TextureFileLayout> sourceLayout;
     std::string explicitPolicyKey{};
     resource::MaterialColorSpace colorSpace = resource::MaterialColorSpace::SRGB;
     rhi::TextureHandle texture{};
@@ -333,7 +337,8 @@ enum class DestroyKind : std::uint8_t {
 class Manager {
   public:
     Manager(rhi::Device& device, gpu_runtime::Runtime& gpuRuntime,
-            rhi::BindGroupLayoutHandle environmentBindGroupLayout);
+            rhi::BindGroupLayoutHandle environmentBindGroupLayout,
+            resource::MaterialTextureReader* materialTextureReader = nullptr);
     ~Manager();
 
     Manager(const Manager&) = delete;
@@ -380,6 +385,10 @@ class Manager {
     [[nodiscard]] auto PrepareFrameTexture(core::AssetId asset,
                                            resource::Handle<resource::TextureResource> handle,
                                            const resource::TextureResource& texture,
+                                           TexturePolicy policy, UploadTransaction& transaction)
+        -> Result<const TextureRecord*>;
+    [[nodiscard]] auto PrepareFrameTexture(resource::Handle<resource::MaterialTextureSource> handle,
+                                           const resource::MaterialTextureSource& source,
                                            TexturePolicy policy, UploadTransaction& transaction)
         -> Result<const TextureRecord*>;
     [[nodiscard]] auto CreateExplicitTextureEntry(const resource::TextureResource& texture,
@@ -475,6 +484,7 @@ class Manager {
     struct TextureKey {
         resource::Handle<resource::TextureResource> resource{};
         TexturePolicy policy{};
+        resource::Handle<resource::MaterialTextureSource> fileSource{};
         bool operator==(const TextureKey&) const = default;
     };
 
@@ -532,16 +542,28 @@ class Manager {
                                              const resource::TextureResource& texture,
                                              std::string_view debugName, TexturePolicy policy,
                                              State state) -> Result<TextureRecord>;
+    [[nodiscard]] auto AllocateTextureImage(resource::TextureFormat sourceFormat,
+                                            std::uint32_t width, std::uint32_t height,
+                                            std::uint32_t mipLevels, std::size_t bytes,
+                                            bool transferSrc, std::string_view debugName,
+                                            TexturePolicy policy, State state)
+        -> Result<TextureRecord>;
     [[nodiscard]] auto CreateMeshRecord(MeshKey handle, const resource::MeshResource& mesh,
                                         gpu_runtime::UploadBatch* batch) -> Result<MeshRecord>;
     struct PendingFrameUpload {
         gpu_runtime::UploadBatchCursor cursor;
         const void* transaction = nullptr;
         bool completesInFrame = false;
+        bool hasSubmittedImageData = false;
         rhi::TextureHandle image;
         rhi::BufferHandle vertexBuffer;
         rhi::BufferHandle indexBuffer;
+        resource::MaterialTextureReader::FileId file = 0;
+        std::uint32_t nextMip = 0;
+        std::uint32_t nextRow = 0;
+        std::uint32_t bandRows = 0;
     };
+    void ClosePendingTextureRead(PendingFrameUpload& upload) noexcept;
     template <typename PendingMap, typename Key>
     [[nodiscard]] auto AppendPendingFrameUpload(UploadTransaction& transaction, PendingMap& jobs,
                                                 Key key,
@@ -585,6 +607,7 @@ class Manager {
 
     rhi::Device* device_ = nullptr;
     gpu_runtime::Runtime* gpuRuntime_ = nullptr;
+    resource::MaterialTextureReader* materialTextureReader_ = nullptr;
     rhi::BindGroupLayoutHandle environmentBindGroupLayout_{};
     std::uint32_t nextTextureHandleIndex_ = 1;
     std::uint64_t frameIndex_ = 0;

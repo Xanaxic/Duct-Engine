@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -112,7 +113,8 @@ struct ResidencyHarness {
     std::uint64_t samplerInspectionSerial = 0;
 
     explicit ResidencyHarness(
-        std::uint64_t stagingCapacity = duct::gpu_runtime::CreateDesc{}.stagingRingCapacityBytes) {
+        std::uint64_t stagingCapacity = duct::gpu_runtime::CreateDesc{}.stagingRingCapacityBytes,
+        duct::resource::MaterialTextureReader* reader = nullptr) {
         device.SetPrimaryPresentationTarget(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
         device.EnableIndexedMaterials();
         auto runtimeResult = duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{
@@ -121,7 +123,8 @@ struct ResidencyHarness {
         gpuRuntime =
             std::make_unique<duct::gpu_runtime::Runtime>(std::move(runtimeResult).Unwrap());
         auto environmentLayout = Manager::CreateEnvironmentBindGroupLayout(device);
-        manager = std::make_unique<Manager>(device, *gpuRuntime, environmentLayout.Unwrap());
+        manager =
+            std::make_unique<Manager>(device, *gpuRuntime, environmentLayout.Unwrap(), reader);
     }
 
     void EstablishCompletedFrame() {
@@ -330,6 +333,107 @@ TEST(RenderResidencyLightmap, FrameBudgetCommitsRowsAndRectanglesOnlyOnSubmissio
     const auto diag = h.gpuRuntime->CaptureUploadSubmissionDiagnostics();
     EXPECT_EQ(diag.blockingSubmissionCount, 0U);
     EXPECT_EQ(diag.blockingWaitNanoseconds, 0U);
+}
+
+TEST(RenderResidencyManager, FileTailUsesSourceMipNumbersAndReplaysAnAbortedBand) {
+    using namespace duct;
+    using namespace duct::resource;
+    class MemoryReader final : public MaterialTextureReader {
+      public:
+        std::istringstream input;
+        TextureFileLayout layout;
+        std::vector<MaterialTextureBand> requests;
+        std::vector<std::byte> data;
+        bool closed = false;
+
+        auto TryOpen(Handle<MaterialTextureSource>, std::filesystem::path)
+            -> Result<std::optional<FileId>> override {
+            return Result<std::optional<FileId>>::Ok(1);
+        }
+        auto PollLayout(FileId) -> Result<const TextureFileLayout*> override {
+            return Result<const TextureFileLayout*>::Ok(&layout);
+        }
+        auto TryRead(FileId, MaterialTextureBand band) -> Result<bool> override {
+            requests.push_back(band);
+            data.resize(layout.levels.at(band.mip).tightRowBytes * band.rowCount);
+            return ReadTextureMipRows(input, layout, band.mip, band.firstRow, band.rowCount, data)
+                .Map([] { return true; });
+        }
+        auto PollBand(FileId) -> Result<std::span<const std::byte>> override {
+            return Result<std::span<const std::byte>>::Ok(data);
+        }
+        void ReleaseBand(FileId) noexcept override { data.clear(); }
+        void Close(FileId) noexcept override { closed = true; }
+        void Stop() noexcept override {}
+    } reader;
+    const TextureResource image(256, 256, TextureFormat::R8G8B8A8_UNorm,
+                                std::vector<std::byte>(4 * MipChainTexelCount(256, 3)), 3);
+    auto file = WriteTextureToBytes(image).Unwrap();
+    reader.input.str(std::string(reinterpret_cast<const char*>(file.data()), file.size()));
+    reader.layout = ReadTextureFileLayout(reader.input, file.size()).Unwrap();
+    ResidencyHarness h(32 * 1024, &reader);
+    const MaterialTextureSource source(core::AssetId{1, 2}, core::ArtifactId{3, 4}, {});
+    const Handle<MaterialTextureSource> handle{7, 1};
+    constexpr auto budget = 16U * 1024;
+    bool aborted = false;
+    bool submitted = false;
+    std::uint64_t serial = 0;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> offsets;
+    const render_residency::TextureRecord* complete = nullptr;
+    for (unsigned round = 0; round < 20 && !complete; ++round) {
+        auto upload = h.manager->BeginUploadTransaction(budget).Unwrap();
+        const auto current = h.manager->PrepareFrameTexture(
+            handle, source, {.colorSpace = MaterialColorSpace::Linear}, upload);
+        ASSERT_TRUE(current.IsOk()) << current.GetError().Message();
+        complete = current.Unwrap();
+        if (complete) {
+            EXPECT_EQ(complete->streamingMipRange.residentMipCount, 0U);
+            EXPECT_EQ(complete->streamingMipRange.requestedBaseMip, 1U);
+        }
+        auto prepared = h.manager->PrepareFrameUploadTransaction(upload, false);
+        ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+        ASSERT_TRUE(h.manager->SealFrameUploadTransaction(upload, prepared.Unwrap()).IsOk());
+        const auto copies = upload.FramePlan().Copies();
+        if (!copies.empty()) {
+            const auto& copy = std::get<rhi::BlockingBufferToTextureCopy>(copies.front());
+            EXPECT_EQ(h.manager->HasSubmittedUploadImage(copy.dst), submitted)
+                << "Each subsequent band imports the image in ShaderRead, even after a mip ends";
+            offsets.emplace_back(copy.region.subresource.mipLevel, copy.region.offsetY);
+            tests::rendering::MockCommandList commands;
+            ASSERT_TRUE(h.gpuRuntime->EncodeFrameUploads(upload.FramePlan(), commands).IsOk());
+            if (!aborted) {
+                aborted = true;
+                ASSERT_TRUE(h.manager->AbortUploadTransaction(upload).IsOk());
+                continue;
+            }
+        }
+        const auto progress = rhi::GpuProgressValue{++serial};
+        h.device.MarkSubmittedGpuProgressForTest(progress);
+        ASSERT_TRUE(h.manager
+                        ->SubmitFrameUploadTransaction(
+                            upload, {.progress = progress, .frameSerial = serial})
+                        .IsOk());
+        submitted |= !copies.empty();
+        h.device.MarkCompletedGpuProgressForTest(progress);
+        h.gpuRuntime->CollectRetired();
+    }
+    ASSERT_NE(complete, nullptr);
+    ASSERT_GE(offsets.size(), 2U);
+    EXPECT_EQ(offsets[0], offsets[1]);
+    EXPECT_EQ(offsets.front(), (std::pair{0U, 0U}));
+    EXPECT_EQ(offsets.back().first, 1U);
+    ASSERT_EQ(reader.requests.size(), 2U);
+    EXPECT_EQ(reader.requests[0].mip, 1U);
+    EXPECT_EQ(reader.requests[1].mip, 2U);
+    EXPECT_TRUE(reader.closed);
+    EXPECT_TRUE(reader.data.empty());
+    EXPECT_EQ(complete->state, State::Resident);
+    EXPECT_EQ(complete->sourceLayout->width, 256U);
+    EXPECT_EQ(complete->width, 128U);
+    EXPECT_EQ(complete->streamingMipRange.residentMipCount, 2U);
+    EXPECT_FALSE(complete->mipReadiness[0].resident);
+    EXPECT_TRUE(complete->mipReadiness[1].resident);
+    EXPECT_EQ(h.gpuRuntime->CaptureUploadSubmissionDiagnostics().blockingSubmissionCount, 0U);
 }
 
 TEST(RenderResidencyManager, TextureReplacementSharesFrameBudgetAndKeepsPublishedGeneration) {

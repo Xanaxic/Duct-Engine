@@ -24,6 +24,7 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/material_texture_source.h"
 #include "engine/resource/resource_registry.h"
 
 #include <chrono>
@@ -41,6 +42,7 @@ struct ApplicationRuntimeState {
     }
 
     jobs::JobSystem jobSystem; // Destroyed last, after services that may submit jobs.
+    std::unique_ptr<resource::MaterialTextureReader> materialTextureReader;
 
     io::VFS vfs;
     resource::AssetRegistry assetRegistry;

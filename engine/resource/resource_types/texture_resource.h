@@ -67,6 +67,38 @@ struct TextureFileMip {
     std::uint32_t sourceHeight;
 };
 
+inline constexpr std::size_t kTextureFileHeaderBytes = 28;
+
+struct TextureFileLevel {
+    std::uint32_t width;
+    std::uint32_t height;
+    std::uint64_t fileOffset;
+    std::uint64_t tightRowBytes;
+    std::uint32_t blockRows;
+    std::uint64_t payloadBytes;
+};
+
+struct TextureFileLayout {
+    std::uint32_t width;
+    std::uint32_t height;
+    TextureFormat format;
+    std::uint32_t mipCount;
+    std::uint64_t fileBytes;
+    std::vector<TextureFileLevel> levels;
+};
+
+// The stream starts at byte zero. Reads the header only; payload size must match the file.
+[[nodiscard]] auto ReadTextureFileLayout(std::istream& input, std::uint64_t fileBytes)
+    -> Result<TextureFileLayout>;
+// Destinations contain exactly the requested tightly packed bytes (no GPU row alignment).
+[[nodiscard]] auto ReadTextureMipRange(std::istream& input, const TextureFileLayout& layout,
+                                       std::uint32_t firstMip, std::uint32_t mipCount,
+                                       std::span<std::byte> destination) -> Result<void>;
+[[nodiscard]] auto ReadTextureMipRows(std::istream& input, const TextureFileLayout& layout,
+                                      std::uint32_t mip, std::uint32_t firstBlockRow,
+                                      std::uint32_t blockRowCount, std::span<std::byte> destination)
+    -> Result<void>;
+
 // Seekable full DTEX stream positioned at byte zero. Reads the header and only the deepest
 // available mip whose longest edge is at least targetEdge, or the base mip for smaller sources.
 [[nodiscard]] auto ReadTextureMipForExtent(std::istream& input, std::size_t fileSize,

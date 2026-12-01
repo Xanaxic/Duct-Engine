@@ -347,7 +347,9 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     // The first scene has no prior preview to preserve. Measure its whole first-draw working set
     // together so an authored irradiance volume cannot mask an over-capacity cold activation.
     std::optional<render_residency::UploadTransaction> activation;
-    if (firstSceneActivation_) {
+    const bool synchronousActivation =
+        firstSceneActivation_ && device_.materialTextureReader == nullptr;
+    if (synchronousActivation) {
         DUCT_TRY_ASSIGN(auto opened, residency_->BeginUploadTransaction());
         activation.emplace(std::move(opened));
     }
@@ -391,6 +393,8 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             DUCT_TRY(owner->targets.Configure(targetConfig_));
         }
         auto& view = *owner;
+        view.scene = {frame.view.worldId, frame.view.exposureContext.key.documentGeneration};
+        view.sceneLoading = false;
         view.settings = settings;
         view.taa = taaForView(viewIndex);
         const auto localWorld = localShadowWorlds_.find(frame.view.worldId);
@@ -685,19 +689,6 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 stats.drawCalls += static_cast<std::uint32_t>(face.size());
             }
         }
-        auto geometry = view.geometry->Prepare(
-            view.draws, items, view.camera.viewMatrix, *device_.assetRegistry,
-            *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload,
-            prepareCasters ? frame.visibility.items.GetShadowCasterItems()
-                           : std::span<const scene_renderer::RenderItem>{},
-            view.shadowsEnabled, settings.indirectLightingView, &probes,
-            view.settings.enableDepthNormalPrepass, view.taa, view.fogGrid.has_value(),
-            std::holds_alternative<ViewLitShading>(view.settings.shading));
-        if (geometry.IsErr()) {
-            ++frameDiagnostics_.hardGpuErrorCount;
-            return duct::PropagateError(std::move(geometry).TakeError(),
-                                        "Forward geometry prepare failed");
-        }
         auto admission = Environment::ValidateAdmission(frame.scene.environment, environmentPolicy_,
                                                         frameDiagnostics_);
         if (admission.IsErr()) {
@@ -738,6 +729,20 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 return Result<void>::Err(std::move(environment).TakeError());
             }
             view.environment = std::move(environment).Unwrap();
+        }
+        // Count atomic environment copies before admitting mesh and material spans.
+        auto geometry = view.geometry->Prepare(
+            view.draws, items, view.camera.viewMatrix, *device_.assetRegistry,
+            *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload,
+            prepareCasters ? frame.visibility.items.GetShadowCasterItems()
+                           : std::span<const scene_renderer::RenderItem>{},
+            view.shadowsEnabled, settings.indirectLightingView, &probes,
+            view.settings.enableDepthNormalPrepass, view.taa, view.fogGrid.has_value(),
+            std::holds_alternative<ViewLitShading>(view.settings.shading));
+        if (geometry.IsErr()) {
+            ++frameDiagnostics_.hardGpuErrorCount;
+            return duct::PropagateError(std::move(geometry).TakeError(),
+                                        "Forward geometry prepare failed");
         }
         DUCT_TRY_ASSIGN(auto uniforms, BuildFrameUniforms(view.camera, lighting,
                                                           view.environment.useImageBasedLighting,
@@ -842,7 +847,26 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                                           sceneBudget, allowOversizeRow));
         (void)record;
     }
-    auto prepared = residency_->PrepareFrameUploadTransaction(upload, firstSceneActivation_);
+    if (device_.materialTextureReader != nullptr) {
+        for (auto* view : activeViews_) {
+            auto& draws = view->draws;
+            view->sceneLoading = view->activatedScene != view->scene && draws.pendingUploads;
+            if (!view->sceneLoading)
+                continue;
+            // Uploads still execute. Never draw just the ready subset of a cold scene.
+            draws.opaque.clear();
+            draws.alphaTest.clear();
+            draws.transparent.clear();
+            draws.shadowCasters.clear();
+            draws.geometry.clear();
+            for (auto& cascade : draws.cascadeCasters)
+                cascade.clear();
+            for (auto& face : draws.localShadowFaceCasters)
+                face.clear();
+            view->temporal.draws.clear();
+        }
+    }
+    auto prepared = residency_->PrepareFrameUploadTransaction(upload, synchronousActivation);
     const auto& metrics = residency_->Metrics();
     frameDiagnostics_.materialResidentBytes =
         static_cast<std::size_t>(metrics.current.materialBytes);

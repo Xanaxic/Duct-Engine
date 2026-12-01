@@ -13,6 +13,7 @@
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/scene_renderer/scene_lightmap_mount.h"
+#include "engine/resource/material_texture_source.h"
 #include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/lightmap_resource.h"
@@ -120,7 +121,22 @@ auto LoadSceneResources(app::EngineContext& engine) -> Result<void> {
             DUCT_TRY_ASSIGN(auto handle, load(ref));
             DUCT_TRY_ASSIGN(auto material, engine.resourceRegistry->Get(handle));
             for (const auto& slot : material.get().TextureRefs()) {
-                DUCT_TRY_ASSIGN([[maybe_unused]] auto texture, load(slot.binding->texture));
+                const auto asset = slot.binding->texture.assetId;
+                if (asset.IsNull())
+                    continue;
+                DUCT_TRY_ASSIGN(auto texture,
+                                resource::AcquireMaterialTexture(*engine.resourceRegistry,
+                                                                 *engine.assetRegistry, asset),
+                                "Leasing runtime material texture " + core::FormatGuid(asset));
+                std::visit(
+                    [&](auto handle) {
+                        lease->releases.emplace_back([registry = engine.resourceRegistry, handle] {
+                            if (auto released = registry->Unload(handle); released.IsErr())
+                                DUCT_LOG_ERROR_OBJECT(log::Category{"RuntimeProjectScene"},
+                                                      released.GetError());
+                        });
+                    },
+                    texture);
             }
         }
         return Result<void>::Ok();

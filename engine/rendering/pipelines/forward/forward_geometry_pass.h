@@ -104,6 +104,7 @@ struct GeometryDraws {
     rhi::BindGroupHandle indexedMaterials{};
     mutable render::MaterialColorCommands opaqueColor;
     mutable render::MaterialColorCommands transparentColor;
+    bool pendingUploads = false;
 };
 
 [[nodiscard]] auto MaterialSelectorInput(std::uint32_t location) -> rhi::VertexBufferLayoutDesc;

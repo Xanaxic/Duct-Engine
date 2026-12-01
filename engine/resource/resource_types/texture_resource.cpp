@@ -2,6 +2,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/resource/resource_file_extensions.h"
 #include "engine/resource/resource_types/resource_binary_io.h"
 
@@ -22,33 +23,36 @@ using duct::resource::detail::WriteU32LE;
 
 // --- Validation helpers ---
 
-[[nodiscard]] auto CheckedMul(std::size_t lhs, std::size_t rhs) noexcept
-    -> std::optional<std::size_t> {
-    if (lhs != 0 && rhs > std::numeric_limits<std::size_t>::max() / lhs) {
+template <typename Visitor>
+[[nodiscard]] auto WalkMipLayout(std::uint32_t width, std::uint32_t height,
+                                 duct::core::TextureBlockLayout block, std::uint32_t levels,
+                                 std::uint64_t offset, Visitor visit)
+    -> std::optional<std::uint64_t> {
+    if (width == 0 || height == 0 || block.bytesPerBlock == 0 || levels == 0 ||
+        levels > static_cast<std::uint32_t>(std::bit_width((std::max)(width, height)))) {
         return std::nullopt;
     }
-    return lhs * rhs;
+    for (std::uint32_t level = 0; level < levels; ++level) {
+        const auto pitch = block.RowBytes(width);
+        const auto rows = static_cast<std::uint32_t>(block.Rows(height));
+        if (rows > ((std::numeric_limits<std::uint64_t>::max)() - offset) / pitch)
+            return std::nullopt;
+        const auto bytes = pitch * rows;
+        visit(duct::resource::TextureFileLevel{width, height, offset, pitch, rows, bytes});
+        offset += bytes;
+        width = (std::max)(width / 2, 1U);
+        height = (std::max)(height / 2, 1U);
+    }
+    return offset;
 }
 
 [[nodiscard]] auto MipChainByteSize(std::uint32_t width, std::uint32_t height,
                                     duct::core::TextureBlockLayout block,
                                     std::uint32_t levels) noexcept -> std::optional<std::size_t> {
-    if (width == 0 || height == 0 || block.bytesPerBlock == 0 || levels == 0 ||
-        levels > static_cast<std::uint32_t>(std::bit_width((std::max)(width, height)))) {
+    const auto end = WalkMipLayout(width, height, block, levels, 0, [](auto) {});
+    if (!end || *end > (std::numeric_limits<std::size_t>::max)())
         return std::nullopt;
-    }
-    std::size_t total = 0;
-    for (std::uint32_t level = 0; level < levels; ++level) {
-        const auto bytes = CheckedMul(static_cast<std::size_t>(block.RowBytes(width)),
-                                      static_cast<std::size_t>(block.Rows(height)));
-        if (!bytes || *bytes > (std::numeric_limits<std::size_t>::max)() - total) {
-            return std::nullopt;
-        }
-        total += *bytes;
-        width = (std::max)(width / 2, 1U);
-        height = (std::max)(height / 2, 1U);
-    }
-    return total;
+    return static_cast<std::size_t>(*end);
 }
 
 [[nodiscard]] auto GetTextureFormatBytesPerPixel(duct::resource::TextureFormat format) noexcept
@@ -128,7 +132,6 @@ namespace duct::resource {
 
 static constexpr std::uint32_t kMagicDTEX = 0x58455444; // "DTEX" in LE
 static constexpr std::uint32_t kFormatVersion = 3;
-static constexpr std::size_t kHeaderSize = 28;
 
 auto TextureFormatBlockLayout(TextureFormat format) noexcept -> core::TextureBlockLayout {
     switch (format) {
@@ -250,7 +253,7 @@ auto WriteTextureToBytes(const TextureResource& texture) -> Result<std::vector<s
     }
 
     std::vector<std::byte> out;
-    out.reserve(kHeaderSize + *expectedSize);
+    out.reserve(kTextureFileHeaderBytes + *expectedSize);
 
     // Header
     WriteU32LE(out, kMagicDTEX);
@@ -269,21 +272,14 @@ auto WriteTextureToBytes(const TextureResource& texture) -> Result<std::vector<s
 
 namespace {
 
-struct TextureHeader {
-    std::uint32_t width;
-    std::uint32_t height;
-    TextureFormat format;
-    std::uint32_t mipLevels;
-};
-
-auto ParseTextureHeader(std::span<const std::byte> data, std::size_t fileSize)
-    -> Result<TextureHeader> {
-    if (fileSize < kHeaderSize) {
-        return Result<TextureHeader>::Err(
+auto ParseTextureHeader(std::span<const std::byte> data, std::uint64_t fileSize)
+    -> Result<TextureFileLayout> {
+    if (fileSize < kTextureFileHeaderBytes) {
+        return Result<TextureFileLayout>::Err(
             duct::ErrorCode::InvalidData,
             "Data too small for " + std::string(duct::resource::kTextureFileExtension) +
                 " header (got " + std::to_string(fileSize) +
-                " bytes, need >= " + std::to_string(kHeaderSize) + ")",
+                " bytes, need >= " + std::to_string(kTextureFileHeaderBytes) + ")",
             duct::ErrorSubsystem::Resource);
     }
 
@@ -291,112 +287,175 @@ auto ParseTextureHeader(std::span<const std::byte> data, std::size_t fileSize)
 
     std::uint32_t magic = ReadU32LE(ptr);
     if (magic != kMagicDTEX) {
-        return Result<TextureHeader>::Err(duct::ErrorCode::InvalidData,
-                                          "Bad magic: expected 0x" + std::to_string(kMagicDTEX) +
-                                              " (DTEX), got 0x" + std::to_string(magic),
-                                          duct::ErrorSubsystem::Resource);
+        return Result<TextureFileLayout>::Err(duct::ErrorCode::InvalidData,
+                                              "Bad magic: expected 0x" +
+                                                  std::to_string(kMagicDTEX) + " (DTEX), got 0x" +
+                                                  std::to_string(magic),
+                                              duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     std::uint32_t version = ReadU32LE(ptr);
     if (version != kFormatVersion) {
-        return Result<TextureHeader>::Err(duct::ErrorCode::InvalidData,
-                                          "Unsupported version: " + std::to_string(version) +
-                                              ", expected " + std::to_string(kFormatVersion) +
-                                              "; reimport the source or regenerate the texture",
-                                          duct::ErrorSubsystem::Resource);
+        return Result<TextureFileLayout>::Err(duct::ErrorCode::InvalidData,
+                                              "Unsupported version: " + std::to_string(version) +
+                                                  ", expected " + std::to_string(kFormatVersion) +
+                                                  "; reimport the source or regenerate the texture",
+                                              duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     std::uint32_t flags = ReadU32LE(ptr);
     if (flags != 0) {
-        return Result<TextureHeader>::Err(duct::ErrorCode::InvalidData,
-                                          "Non-zero flags: " + std::to_string(flags),
-                                          duct::ErrorSubsystem::Resource);
+        return Result<TextureFileLayout>::Err(duct::ErrorCode::InvalidData,
+                                              "Non-zero flags: " + std::to_string(flags),
+                                              duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     std::uint32_t width = ReadU32LE(ptr);
     if (width == 0) {
-        return Result<TextureHeader>::Err(duct::ErrorCode::InvalidData, "Zero width",
-                                          duct::ErrorSubsystem::Resource);
+        return Result<TextureFileLayout>::Err(duct::ErrorCode::InvalidData, "Zero width",
+                                              duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     std::uint32_t height = ReadU32LE(ptr);
     if (height == 0) {
-        return Result<TextureHeader>::Err(duct::ErrorCode::InvalidData, "Zero height",
-                                          duct::ErrorSubsystem::Resource);
+        return Result<TextureFileLayout>::Err(duct::ErrorCode::InvalidData, "Zero height",
+                                              duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     std::uint32_t formatValue = ReadU32LE(ptr);
     auto format = TextureFormatFromStorageId(formatValue);
     if (format == TextureFormat::Unknown) {
-        return Result<TextureHeader>::Err(duct::ErrorCode::InvalidData,
-                                          "Unsupported texture format value: " +
-                                              std::to_string(formatValue),
-                                          duct::ErrorSubsystem::Resource);
+        return Result<TextureFileLayout>::Err(duct::ErrorCode::InvalidData,
+                                              "Unsupported texture format value: " +
+                                                  std::to_string(formatValue),
+                                              duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     const std::uint32_t mipLevels = ReadU32LE(ptr);
 
-    const auto block = TextureFormatBlockLayout(format);
-    const auto pixelDataSize = MipChainByteSize(width, height, block, mipLevels);
-    if (!pixelDataSize.has_value()) {
-        return Result<TextureHeader>::Err(duct::ErrorCode::InvalidData,
-                                          "Texture mip layout is invalid or overflows",
-                                          duct::ErrorSubsystem::Resource);
+    TextureFileLayout layout{width, height, format, mipLevels, fileSize, {}};
+    const auto end =
+        WalkMipLayout(width, height, TextureFormatBlockLayout(format), mipLevels,
+                      kTextureFileHeaderBytes, [&](auto level) { layout.levels.push_back(level); });
+    if (!end) {
+        return Result<TextureFileLayout>::Err(ErrorCode::InvalidData,
+                                              "Texture mip layout is invalid or overflows",
+                                              ErrorSubsystem::Resource);
     }
-
-    if (fileSize - kHeaderSize != *pixelDataSize) {
-        return Result<TextureHeader>::Err(duct::ErrorCode::InvalidData,
-                                          "Size mismatch: have " + std::to_string(fileSize) +
-                                              " bytes, expected " + std::to_string(*pixelDataSize) +
-                                              " pixel bytes plus header",
-                                          duct::ErrorSubsystem::Resource);
+    if (*end != fileSize) {
+        return Result<TextureFileLayout>::Err(
+            ErrorCode::InvalidData,
+            "Size mismatch: have " + std::to_string(fileSize) + " bytes, expected " +
+                std::to_string(*end - kTextureFileHeaderBytes) + " pixel bytes plus header",
+            ErrorSubsystem::Resource);
     }
-
-    return Result<TextureHeader>::Ok({width, height, format, mipLevels});
+    return Result<TextureFileLayout>::Ok(std::move(layout));
 }
 
+auto InvalidMipRead() -> Result<void> {
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "DTEX mip read range or destination is invalid",
+                             ErrorSubsystem::Resource);
+}
+
+auto ReadMipBytes(std::istream& input, std::uint64_t fileBytes, std::uint64_t offset,
+                  std::uint64_t bytes, std::span<std::byte> destination) -> Result<void> {
+    constexpr auto maxOffset =
+        static_cast<std::uint64_t>((std::numeric_limits<std::streamoff>::max)());
+    constexpr auto maxRead =
+        static_cast<std::uint64_t>((std::numeric_limits<std::streamsize>::max)());
+    if (offset < kTextureFileHeaderBytes || offset > fileBytes || bytes > fileBytes - offset ||
+        offset > maxOffset || bytes > maxOffset - offset || bytes > maxRead ||
+        bytes != destination.size()) {
+        return InvalidMipRead();
+    }
+    input.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+    if (!input.read(reinterpret_cast<char*>(destination.data()),
+                    static_cast<std::streamsize>(bytes))) {
+        return Result<void>::Err(ErrorCode::PlatformFailure, "Cannot read DTEX mip",
+                                 ErrorSubsystem::Resource);
+    }
+    return Result<void>::Ok();
+}
 } // namespace
+
+auto ReadTextureFileLayout(std::istream& input, std::uint64_t fileBytes)
+    -> Result<TextureFileLayout> {
+    std::array<std::byte, kTextureFileHeaderBytes> headerBytes{};
+    if (!input.read(reinterpret_cast<char*>(headerBytes.data()),
+                    static_cast<std::streamsize>(headerBytes.size()))) {
+        return Result<TextureFileLayout>::Err(ErrorCode::InvalidData, "Cannot read DTEX header",
+                                              ErrorSubsystem::Resource);
+    }
+    return ParseTextureHeader(headerBytes, fileBytes);
+}
+
+auto ReadTextureMipRange(std::istream& input, const TextureFileLayout& layout,
+                         std::uint32_t firstMip, std::uint32_t mipCount,
+                         std::span<std::byte> destination) -> Result<void> {
+    if (layout.levels.size() != layout.mipCount || firstMip >= layout.mipCount || mipCount == 0 ||
+        mipCount > layout.mipCount - firstMip)
+        return InvalidMipRead();
+    const auto offset = layout.levels[firstMip].fileOffset;
+    auto end = offset;
+    for (const auto& mip : std::span(layout.levels).subspan(firstMip, mipCount)) {
+        if (mip.fileOffset != end || end > layout.fileBytes || mip.payloadBytes == 0 ||
+            mip.payloadBytes > layout.fileBytes - end)
+            return InvalidMipRead();
+        end += mip.payloadBytes;
+    }
+    return ReadMipBytes(input, layout.fileBytes, offset, end - offset, destination);
+}
+
+auto ReadTextureMipRows(std::istream& input, const TextureFileLayout& layout, std::uint32_t mip,
+                        std::uint32_t firstBlockRow, std::uint32_t blockRowCount,
+                        std::span<std::byte> destination) -> Result<void> {
+    if (mip >= layout.mipCount || layout.levels.size() != layout.mipCount)
+        return InvalidMipRead();
+    const auto& level = layout.levels[mip];
+    if (blockRowCount == 0 || firstBlockRow >= level.blockRows ||
+        blockRowCount > level.blockRows - firstBlockRow || level.tightRowBytes == 0 ||
+        level.fileOffset > layout.fileBytes ||
+        level.payloadBytes > layout.fileBytes - level.fileOffset ||
+        level.blockRows > level.payloadBytes / level.tightRowBytes)
+        return InvalidMipRead();
+    return ReadMipBytes(input, layout.fileBytes,
+                        level.fileOffset + firstBlockRow * level.tightRowBytes,
+                        blockRowCount * level.tightRowBytes, destination);
+}
 
 auto ReadTextureMipForExtent(std::istream& input, std::size_t fileSize, std::uint32_t targetEdge)
     -> Result<TextureFileMip> {
-    std::array<std::byte, kHeaderSize> headerBytes{};
-    if (!input.read(reinterpret_cast<char*>(headerBytes.data()), headerBytes.size())) {
-        return Result<TextureFileMip>::Err(ErrorCode::InvalidData, "Cannot read DTEX header",
-                                           ErrorSubsystem::Resource);
-    }
-    auto parsed = ParseTextureHeader(headerBytes, fileSize);
-    if (parsed.IsErr())
-        return Result<TextureFileMip>::Err(std::move(parsed).TakeError());
-    const auto header = parsed.Unwrap();
-    const auto block = TextureFormatBlockLayout(header.format);
-    auto width = header.width;
-    auto height = header.height;
-    auto offset = kHeaderSize;
-    for (std::uint32_t level = 1; level < header.mipLevels; ++level) {
-        const auto nextWidth = (std::max)(width / 2, 1U);
-        const auto nextHeight = (std::max)(height / 2, 1U);
-        if ((std::max)(nextWidth, nextHeight) < targetEdge)
+    DUCT_TRY_ASSIGN(const auto layout, ReadTextureFileLayout(input, fileSize));
+    std::uint32_t level = 0;
+    while (level + 1 < layout.mipCount) {
+        const auto& next = layout.levels[level + 1];
+        if ((std::max)(next.width, next.height) < targetEdge)
             break;
-        offset += static_cast<std::size_t>(block.RowBytes(width) * block.Rows(height));
-        width = nextWidth;
-        height = nextHeight;
+        ++level;
     }
-    const auto size = static_cast<std::size_t>(block.RowBytes(width) * block.Rows(height));
-    std::vector<std::byte> pixels(size);
-    input.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
-    if (!input.read(reinterpret_cast<char*>(pixels.data()), static_cast<std::streamsize>(size))) {
-        return Result<TextureFileMip>::Err(ErrorCode::PlatformFailure, "Cannot read DTEX mip",
+    const auto& mip = layout.levels[level];
+    if (mip.payloadBytes > (std::numeric_limits<std::size_t>::max)() ||
+        mip.fileOffset > static_cast<std::uint64_t>((std::numeric_limits<std::streamoff>::max)()) ||
+        mip.payloadBytes >
+            static_cast<std::uint64_t>((std::numeric_limits<std::streamsize>::max)()) ||
+        mip.payloadBytes >
+            static_cast<std::uint64_t>((std::numeric_limits<std::streamoff>::max)()) -
+                mip.fileOffset) {
+        return Result<TextureFileMip>::Err(ErrorCode::InvalidData, "DTEX mip exceeds stream limits",
                                            ErrorSubsystem::Resource);
     }
+    std::vector<std::byte> pixels(static_cast<std::size_t>(mip.payloadBytes));
+    DUCT_TRY(ReadTextureMipRange(input, layout, level, 1, pixels));
     return Result<TextureFileMip>::Ok(
-        {TextureResource(width, height, header.format, std::move(pixels)), header.width,
-         header.height});
+        {TextureResource(mip.width, mip.height, layout.format, std::move(pixels)), layout.width,
+         layout.height});
 }
 
 } // namespace duct::resource
@@ -407,8 +466,8 @@ auto duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(
     auto parsed = ParseTextureHeader(data, data.size());
     if (parsed.IsErr())
         return Result<TextureResource>::Err(std::move(parsed).TakeError());
-    const auto header = parsed.Unwrap();
-    std::vector<std::byte> pixels(data.begin() + kHeaderSize, data.end());
+    const auto& header = parsed.Unwrap();
+    std::vector<std::byte> pixels(data.begin() + kTextureFileHeaderBytes, data.end());
     return Result<TextureResource>::Ok(TextureResource(header.width, header.height, header.format,
-                                                       std::move(pixels), header.mipLevels));
+                                                       std::move(pixels), header.mipCount));
 }

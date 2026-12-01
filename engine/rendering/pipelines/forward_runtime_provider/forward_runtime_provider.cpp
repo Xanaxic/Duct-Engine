@@ -20,6 +20,7 @@ namespace {
         .assetRegistry = device.assetRegistry,
         .resourceRegistry = device.resourceRegistry,
         .primaryPresentationTarget = device.primaryPresentationTarget,
+        .materialTextureReader = device.materialTextureReader,
     };
 }
 

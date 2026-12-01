@@ -1,6 +1,7 @@
 #include "application.h"
 #include "create_render_path.h"
 #include "engine/application/internal/application_internal.h"
+#include "engine/application/material_texture_reader.h"
 #include "engine/application/memory_sampling.h"
 #include "engine/application/rendering_backend_selection.h"
 #include "engine/application/startup_gates.h"
@@ -78,6 +79,7 @@ auto Application::Impl::BuildEngineContext() -> EngineContext {
         .platform = &platform_,
         .window = &window_,
         .primaryWindowId = window_.Id(),
+        .windowTitle = config_.window.title,
         .input = &input_,
         .rhiDevice = rhiDevice_.get(),
         .primaryPresentationTarget = primaryPresentationTarget_,
@@ -92,6 +94,7 @@ auto Application::Impl::BuildEngineContext() -> EngineContext {
         .playWorld = runtimeState_->worlds.PlayWorld(),
         .gpuRuntime = runtimeState_->gpuRuntime.get(),
         .jobSystem = &runtimeState_->jobSystem,
+        .materialTextureReader = runtimeState_->materialTextureReader.get(),
         .memorySampler = &memorySampler_,
     };
 }
@@ -661,6 +664,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     DUCT_TRY(beginApplicationGate(InitializeRuntimeServicesGate()));
     DUCT_TRY(runtimeState->jobSystem.Initialize(jobs::JobSystemDesc{}),
              "Failed to initialize JobSystem");
+    runtimeState->materialTextureReader = MakeMaterialTextureReader(runtimeState->jobSystem);
     runtimeState->resourceRegistry = std::make_unique<resource::Registry>(runtimeState->vfs);
     runtimeState->worlds.simulateMainWorld = desc.simulateMainWorld;
     DUCT_TRY(runtimeState->worlds.mainWorld.Initialize(), "Application world initialization");
@@ -692,6 +696,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .platform = &plat,
             .window = &window,
             .primaryWindowId = window.Id(),
+            .windowTitle = config.window.title,
             .rhiDevice = rhiDevice.get(),
             .primaryPresentationTarget = primaryPresentationTarget,
             .vfs = &runtimeState->vfs,
@@ -704,6 +709,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .cameraSystem = &runtimeState->worlds.mainWorld.cameraSystem,
             .gpuRuntime = runtimeState->gpuRuntime.get(),
             .jobSystem = &runtimeState->jobSystem,
+            .materialTextureReader = runtimeState->materialTextureReader.get(),
         };
 
         if (desc.prepareMainScene) {
@@ -806,6 +812,7 @@ Application::~Application() {
         return;
 
     DUCT_LOG_INFO(kLogCategory, "Shutting down application");
+    impl_->runtimeState_->materialTextureReader->Stop();
 
     // Shutdown order: reverse of init
     // 1. Wait for GPU work, then destroy resources that borrow the RHI device.
@@ -917,6 +924,7 @@ Application::~Application() {
 
     // Shut down JobSystem unconditionally: it is initialized before the RHI block,
     // so it must be shut down after the render path (and any CullingSystem) is gone.
+    impl_->runtimeState_->materialTextureReader.reset();
     auto jobShutdownResult = impl_->runtimeState_->jobSystem.Shutdown();
     if (jobShutdownResult.IsErr()) {
         DUCT_LOG_ERROR(kLogCategory, "JobSystem shutdown reported error: %s",

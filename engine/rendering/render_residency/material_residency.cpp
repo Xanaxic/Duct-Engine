@@ -341,7 +341,8 @@ auto Manager::CreateIndexedMaterialRecord(const resource::MaterialResource& mate
             DUCT_TRY_ASSIGN(
                 entry.indexedSamplers[i],
                 AcquireIndexedSampler(MaterialSampler(
-                    ref.binding->sampling.sampler, texture.mipLevels,
+                    ref.binding->sampling.sampler,
+                    texture.sourceLayout ? texture.sourceLayout->mipCount : texture.mipLevels,
                     gpu.GetDevice().GetFeatureProfile().limits.maxSamplerAnisotropy, 0.F)));
             dependencies[5 + i] = entry.indexedSamplers[i];
         }

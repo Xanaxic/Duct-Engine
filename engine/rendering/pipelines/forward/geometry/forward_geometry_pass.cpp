@@ -937,6 +937,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
     -> Result<void> {
     draws.opaqueColor = {};
     draws.transparentColor = {};
+    draws.pendingUploads = false;
     draws.opaque.clear();
     draws.alphaTest.clear();
     draws.transparent.clear();
@@ -998,8 +999,10 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                                         "Forward mesh GPU upload failed for RenderItem");
         }
         const auto* meshRecord = meshGpuResult.Unwrap();
-        if (!meshRecord)
+        if (!meshRecord) {
+            draws.pendingUploads = true;
             return Result<void>::Ok();
+        }
         const auto& meshGpu = *meshRecord;
         const auto replacedMesh = meshGpu.resourceHandle != item.resolvedMesh;
         if (replacedMesh && item.submeshIndex >= meshGpu.subMeshes.size())
@@ -1024,8 +1027,10 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             DUCT_TRY_ASSIGN(const auto* resident,
                             ResolveItemMaterial(assets, resources, residency, diagnostics, item,
                                                 material, *fallbacks, upload));
-            if (!resident)
+            if (!resident) {
+                draws.pendingUploads = true;
                 return Result<void>::Ok();
+            }
             row = resident->indexedRow;
             materialImages = resident->indexedImages;
         }

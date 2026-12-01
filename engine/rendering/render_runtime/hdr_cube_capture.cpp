@@ -147,6 +147,11 @@ auto HdrCubeCapture::AppendCommands(frame_graph::Graph& graph, rhi::FrameResourc
                                     rhi::GpuRetirementToken unsubmittedRetirementToken)
     -> Result<void> {
     DUCT_TRY_ASSIGN(auto views, NextViews());
+    for (const auto& view : views) {
+        DUCT_TRY_ASSIGN(const auto content, renderer_.GetOutputContent(view.request.outputId));
+        if (content && content->completeness == render::OutputCompleteness::Loading)
+            return Result<void>::Ok(); // Submit uploads, then retry the same faces.
+    }
     if (!views.empty() && reflectionShadows_ && reflectionShadows_->recording) {
         auto record = std::make_shared<PendingFace>();
         record->frame = frame;
@@ -175,6 +180,7 @@ auto HdrCubeCapture::AppendViewCommands(frame_graph::Graph& graph, rhi::FrameRes
     // A cube face may contain only clear/sky radiance. Zero visible meshes is valid here;
     // skipped source resources and failed outputs must never become a baked face.
     if (!content || content->completeness == render::OutputCompleteness::Failed ||
+        content->completeness == render::OutputCompleteness::Loading ||
         content->skippedObjectCount != 0)
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Reflection capture scene content is incomplete",

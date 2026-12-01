@@ -1,5 +1,6 @@
 #include "scene_renderer.h"
 #include "engine/core/profiler/profiler.h"
+#include "engine/resource/material_texture_source.h"
 
 #include "loaded_resource_resolver.h"
 
@@ -68,25 +69,14 @@ auto SceneRenderer::OnUpdate(
             return true;
         }
 
-        auto texResolve = FindLoadedResourceRef<duct::resource::TextureResource>(
-            textureRef, *assetRegistry_, *resourceRegistry_);
+        auto texResolve = duct::resource::FindMaterialTexture(*resourceRegistry_, *assetRegistry_,
+                                                              textureRef.assetId);
         if (texResolve.IsErr()) {
             ++metrics_.hardResourceErrorCount;
-            auto error = texResolve.GetError();
+            auto error = std::move(texResolve).TakeError();
             extractError = duct::Result<void>::Err(std::move(error).WithContext(
                 std::string(duct::resource::MaterialTextureSlotName(slot)) +
                 " texture resolve failed"));
-            return false;
-        }
-
-        auto texHandle = std::move(texResolve).Unwrap();
-        auto texGetResult = resourceRegistry_->Get<duct::resource::TextureResource>(texHandle);
-        if (texGetResult.IsErr()) {
-            ++metrics_.hardResourceErrorCount;
-            auto error = texGetResult.GetError();
-            extractError = duct::Result<void>::Err(std::move(error).WithContext(
-                std::string(duct::resource::MaterialTextureSlotName(slot)) +
-                " texture lookup failed"));
             return false;
         }
         return true;

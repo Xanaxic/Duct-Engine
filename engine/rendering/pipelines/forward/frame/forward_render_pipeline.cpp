@@ -394,7 +394,8 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
     }
 
     instance->residency_ = std::make_unique<render_residency::Manager>(
-        rhiDevice, *desc.device.gpuRuntime, instance->environment_->Layout());
+        rhiDevice, *desc.device.gpuRuntime, instance->environment_->Layout(),
+        desc.device.materialTextureReader);
 
     log::Write(log::Level::Info, kLogCategory, "Forward render pipeline created (%ux%u)",
                targetInfo.width, targetInfo.height);
@@ -669,9 +670,11 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
             }
             content.drawnObjectCount = objects.size();
         }
-        // PrepareGpuFrame submits and consumes the shared upload transaction before graph build.
-        // No pending-upload draw is replaced or skipped; only extraction skips remain incomplete.
-        if (content.skippedObjectCount == 0 && content.drawnObjectCount != 0) {
+        if (view->sceneLoading) {
+            content.completeness = render::OutputCompleteness::Loading;
+            content.drawnObjectCount = 0;
+        } else if (!view->draws.pendingUploads && content.skippedObjectCount == 0 &&
+                   content.drawnObjectCount != 0) {
             content.completeness = render::OutputCompleteness::Complete;
         }
         view->content = std::move(content);
@@ -708,6 +711,13 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
     }
     if (context.submitted && !activeViews_.empty()) {
         firstSceneActivation_ = false;
+    }
+    if (context.submitted) {
+        for (auto* view : activeViews_) {
+            if (view->content &&
+                view->content->completeness == render::OutputCompleteness::Complete)
+                view->activatedScene = view->scene;
+        }
     }
     auto& color = context.submitted ? frameDiagnostics_.submittedColorMaterials
                                     : frameDiagnostics_.canceledColorMaterials;

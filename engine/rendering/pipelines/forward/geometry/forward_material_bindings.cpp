@@ -60,33 +60,34 @@ auto ResolveTexture(resource::AssetRegistry& assets, resource::Registry& resourc
         return Result<const render_residency::TextureRecord*>::Ok(&fallbackEntry);
     }
 
-    auto textureHandleResult = scene_renderer::FindLoadedResourceRef<resource::TextureResource>(
-        textureRef, assets, resources);
-    if (textureHandleResult.IsErr()) {
-        return duct::PropagateError(std::move(textureHandleResult).TakeError(),
-                                    "Forward " + std::string(role) + " texture resolve failed");
-    }
-    auto textureHandle = textureHandleResult.Unwrap();
-
-    auto textureResult = resources.Get<resource::TextureResource>(textureHandle);
-    if (textureResult.IsErr()) {
-        return duct::PropagateError(std::move(textureResult).TakeError(),
-                                    "Forward " + std::string(role) + " texture lookup failed");
-    }
-
-    auto colorSpaceResult = render_assets::material::ExpectedStandardPBRTextureColorSpace(slot);
-    if (colorSpaceResult.IsErr()) {
-        return duct::PropagateError(std::move(colorSpaceResult).TakeError(),
-                                    "Forward " + std::string(role) + " texture policy failed");
-    }
-
-    const render_residency::TexturePolicy policy{.colorSpace = colorSpaceResult.Unwrap()};
-    auto uploadResult =
-        upload != nullptr
-            ? residency.PrepareFrameTexture(textureRef.assetId, textureHandle,
-                                            textureResult.Unwrap().get(), policy, *upload)
-            : residency.GetOrUploadTexture(textureHandle, textureResult.Unwrap().get(), policy)
-                  .Map([](const auto& record) { return &record.get(); });
+    DUCT_TRY_ASSIGN(
+        const auto reference,
+        (upload != nullptr
+             ? resource::FindMaterialTexture(resources, assets, textureRef.assetId)
+             : scene_renderer::FindLoadedResourceRef(textureRef, assets, resources)
+                   .Map([](auto handle) { return resource::MaterialTextureLease{handle}; })),
+        "Forward " + std::string(role) + " texture resolve failed");
+    DUCT_TRY_ASSIGN(const auto colorSpace,
+                    render_assets::material::ExpectedStandardPBRTextureColorSpace(slot));
+    const render_residency::TexturePolicy policy{.colorSpace = colorSpace};
+    auto uploadResult = std::visit(
+        [&](auto handle) -> Result<const render_residency::TextureRecord*> {
+            DUCT_TRY_ASSIGN(const auto texture, resources.Get(handle));
+            using T = std::remove_cvref_t<decltype(texture.get())>;
+            if constexpr (std::is_same_v<T, resource::MaterialTextureSource>) {
+                if (!upload)
+                    return Result<const render_residency::TextureRecord*>::Err(
+                        ErrorCode::InvalidState, "A material file requires a frame upload",
+                        ErrorSubsystem::Rendering);
+                return residency.PrepareFrameTexture(handle, texture.get(), policy, *upload);
+            } else {
+                return upload ? residency.PrepareFrameTexture(textureRef.assetId, handle,
+                                                              texture.get(), policy, *upload)
+                              : residency.GetOrUploadTexture(handle, texture.get(), policy)
+                                    .Map([](const auto& record) { return &record.get(); });
+            }
+        },
+        reference);
     if (uploadResult.IsErr()) {
         return duct::PropagateError(std::move(uploadResult).TakeError(),
                                     "Forward " + std::string(role) +

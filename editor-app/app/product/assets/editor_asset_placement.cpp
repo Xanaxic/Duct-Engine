@@ -2,8 +2,8 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/io/vfs.h"
-#include "engine/jobs/job_system.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/material_texture_source.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
@@ -12,7 +12,6 @@
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 #include <algorithm>
 #include <array>
-#include <fstream>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -58,81 +57,6 @@ CollectPlacementMaterial(resource::AssetRegistry& assets, resource::Registry& re
         }
         if (seen.insert(map).second)
             textureIds.push_back(map);
-    }
-    return Result<void>::Ok();
-}
-
-auto ReadPlacementTexture(const std::filesystem::path& path) -> Result<resource::TextureResource> {
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    const auto size = file.tellg();
-    if (!file || size < 0 || static_cast<std::uint64_t>(size) > asset_database::kMaxFileBytes)
-        return Result<resource::TextureResource>::Err(
-            ErrorCode::InvalidData, "Cannot read bounded placement texture: " + path.string(),
-            ErrorSubsystem::Editor);
-    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
-    file.seekg(0);
-    if (!file.read(reinterpret_cast<char*>(bytes.data()), size) ||
-        file.peek() != std::char_traits<char>::eof() || file.bad())
-        return Result<resource::TextureResource>::Err(
-            ErrorCode::InvalidData, "Placement texture changed or was unreadable: " + path.string(),
-            ErrorSubsystem::Editor);
-    return resource::Traits<resource::TextureResource>::LoadFromBytes(bytes);
-}
-
-auto LoadPlacementTextures(jobs::JobSystem& jobs, const resource::AssetRegistry& assets,
-                           const io::VFS& vfs, resource::Registry& resources, ResourceLease& lease,
-                           std::span<const core::AssetId> textureIds) -> Result<void> {
-    using resource::TextureResource;
-    struct Input {
-        core::AssetId id;
-        std::string path;
-        std::optional<std::filesystem::path> file;
-        std::optional<Result<TextureResource>> decoded;
-    };
-    std::vector<Input> inputs;
-    std::vector<std::size_t> pending;
-    std::unordered_set<std::string> uniquePaths;
-    for (const auto id : textureIds) {
-        DUCT_TRY_ASSIGN(const auto uri, assets.GetPath(id));
-        if (!uniquePaths.emplace(uri).second)
-            continue;
-        Input input{id, std::string(uri), {}, {}};
-        auto loaded = resources.FindLoaded<TextureResource>(uri);
-        if (loaded.IsErr()) {
-            if (loaded.GetError().Code() != ErrorCode::ResourceNotFound)
-                return Result<void>::Err(std::move(loaded).TakeError());
-            DUCT_TRY_ASSIGN(input.file, vfs.Resolve(uri));
-            pending.push_back(inputs.size());
-        }
-        inputs.push_back(std::move(input));
-    }
-    if (!pending.empty()) {
-        // Only immutable file paths and independent payloads cross the jobs boundary.
-        // Registry and lease effects stay ordered on the owner thread.
-        DUCT_TRY_ASSIGN(auto work,
-                        jobs.ParallelFor({
-                            .count = static_cast<std::uint32_t>(pending.size()),
-                            .body =
-                                [&](jobs::JobContext&, std::uint32_t begin, std::uint32_t end) {
-                                    for (auto i = begin; i < end; ++i) {
-                                        auto& input = inputs[pending[i]];
-                                        input.decoded.emplace(ReadPlacementTexture(*input.file));
-                                    }
-                                },
-                            .grainSize = 1,
-                            .debugName = "Editor.MeshPlacementTextures",
-                        }));
-        DUCT_TRY(jobs.Wait(work));
-    }
-    for (auto& input : inputs) {
-        if (input.decoded) {
-            DUCT_TRY_ASSIGN(auto decoded, std::move(*input.decoded), input.path);
-            DUCT_TRY_ASSIGN(auto handle, resources.RegisterLoaded(input.path, std::move(decoded)));
-            lease.Hold(input.id, handle);
-        } else {
-            DUCT_TRY_ASSIGN(auto handle, resources.Load<TextureResource>(input.path));
-            lease.Hold(input.id, handle);
-        }
     }
     return Result<void>::Ok();
 }
@@ -247,7 +171,11 @@ auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
                                           textureIds, seenTextures));
         materialIds.push_back(material->assetId);
     }
-    DUCT_TRY(LoadPlacementTextures(*jobs_, *registry_, *vfs_, resources, lease, textureIds));
+    for (const auto texture : textureIds) {
+        DUCT_TRY_ASSIGN(const auto source,
+                        resource::AcquireMaterialTexture(resources, *registry_, texture));
+        std::visit([&](auto handle) { lease.Hold(texture, handle); }, source);
+    }
     DUCT_TRY(readSession->ValidatePublication());
     DUCT_TRY_ASSIGN(auto sourcePath, io::PathFromUtf8(record->sourcePath));
     DUCT_TRY_ASSIGN(auto name, io::PathToGenericUtf8(sourcePath.stem()));

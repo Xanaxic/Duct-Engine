@@ -8,6 +8,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
+#include "engine/platform/window.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -81,6 +82,7 @@ constexpr std::uint32_t kSceneFramesInFlight = 2;
         .computeWorldTransforms = context.computeWorldTransforms,
         .cameraSystem = context.cameraSystem,
         .jobSystem = context.jobSystem,
+        .materialTextureReader = context.materialTextureReader,
     };
 }
 
@@ -97,6 +99,7 @@ struct SceneRenderPathAdapter::Impl {
     std::optional<render::FrameSnapshot> activeSnapshot;
     render::FrameContext frameContext;
     render::FrameSerial activeSerial{};
+    bool sceneLoading = false;
 };
 
 auto BuildSceneRenderSetupDesc(EngineContext& context) -> Result<render::SetupDesc> {
@@ -319,6 +322,15 @@ auto SceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context) ->
     };
     DUCT_TRY(impl_->renderRuntime->BuildFrameGraph(*impl_->activeSnapshot, impl_->frameContext,
                                                    sceneContext));
+    DUCT_TRY_ASSIGN(const auto content, impl_->renderRuntime->GetOutputContent(output.outputId));
+    const bool loading = content && content->completeness == render::OutputCompleteness::Loading;
+    if (loading != impl_->sceneLoading && !context.engine.windowTitle.empty()) {
+        auto title = std::string(context.engine.windowTitle);
+        if (loading)
+            title += " - Loading scene...";
+        DUCT_TRY(context.engine.window->SetTitle(title), "Updating the scene loading status");
+    }
+    impl_->sceneLoading = loading;
     if (output.kind == render::OutputKind::Swapchain) {
         return Result<void>::Ok();
     }

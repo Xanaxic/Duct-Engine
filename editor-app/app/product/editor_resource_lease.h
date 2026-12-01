@@ -13,6 +13,7 @@ class Registry;
 class MeshResource;
 class MaterialResource;
 class TextureResource;
+class MaterialTextureSource;
 class EnvironmentResource;
 class ReflectionProbeResource;
 class IrradianceVolumeResource;
@@ -42,6 +43,8 @@ class ResourceLease final {
     void Hold(core::AssetId assetId, resource::Handle<resource::MaterialResource> handle) noexcept;
     void Hold(core::AssetId assetId, resource::Handle<resource::TextureResource> handle) noexcept;
     void Hold(core::AssetId assetId,
+              resource::Handle<resource::MaterialTextureSource> handle) noexcept;
+    void Hold(core::AssetId assetId,
               resource::Handle<resource::EnvironmentResource> handle) noexcept;
 
     void Hold(core::AssetId assetId,
@@ -68,6 +71,7 @@ class ResourceLease final {
         std::variant<resource::Handle<resource::MeshResource>,
                      resource::Handle<resource::MaterialResource>,
                      resource::Handle<resource::TextureResource>,
+                     resource::Handle<resource::MaterialTextureSource>,
                      resource::Handle<resource::EnvironmentResource>,
                      resource::Handle<resource::ReflectionProbeResource>,
                      resource::Handle<resource::IrradianceVolumeResource>,

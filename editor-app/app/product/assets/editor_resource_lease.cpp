@@ -1,7 +1,9 @@
 #include "editor-app/app/product/editor_resource_lease.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
+#include "engine/resource/material_texture_source.h"
 #include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
@@ -60,6 +62,11 @@ void ResourceLease::Hold(core::AssetId assetId,
 }
 
 void ResourceLease::Hold(core::AssetId assetId,
+                         resource::Handle<resource::MaterialTextureSource> handle) noexcept {
+    Hold(Entry{assetId, handle});
+}
+
+void ResourceLease::Hold(core::AssetId assetId,
                          resource::Handle<resource::EnvironmentResource> handle) noexcept {
     Hold(Entry{assetId, handle});
 }
@@ -87,8 +94,22 @@ void ResourceLease::ReloadAssets(std::span<const core::AssetId> assetIds,
     std::vector<std::size_t> dropped;
     const auto reloadOne = [&]<typename T>(std::size_t index, resource::Handle<T> oldHandle) {
         auto& entry = entries_[index];
-        auto loaded = resource::LoadResourceNow<T>(*resources_, assets,
-                                                   resource::LoadRequest::For<T>(entry.assetId));
+        auto loaded = [&]() -> Result<resource::Handle<T>> {
+            if constexpr (std::is_same_v<T, resource::MaterialTextureSource>) {
+                DUCT_TRY_ASSIGN(const auto lease, resource::AcquireMaterialTexture(
+                                                      *resources_, assets, entry.assetId));
+                if (const auto* file = std::get_if<resource::Handle<T>>(&lease))
+                    return Result<resource::Handle<T>>::Ok(*file);
+                DUCT_TRY(resources_->Unload(
+                    std::get<resource::Handle<resource::TextureResource>>(lease)));
+                return Result<resource::Handle<T>>::Err(
+                    ErrorCode::InvalidState, "Published material texture lost its file identity",
+                    ErrorSubsystem::Editor);
+            } else {
+                return resource::LoadResourceNow<T>(*resources_, assets,
+                                                    resource::LoadRequest::For<T>(entry.assetId));
+            }
+        }();
         if (loaded.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(
                 log::Category{"ResourceLease"},

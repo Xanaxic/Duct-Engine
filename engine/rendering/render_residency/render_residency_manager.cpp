@@ -163,8 +163,9 @@ auto UploadTransaction::FramePlan() const noexcept -> const gpu_runtime::FrameUp
 }
 
 Manager::Manager(rhi::Device& device, gpu_runtime::Runtime& gpuRuntime,
-                 rhi::BindGroupLayoutHandle environmentBindGroupLayout)
-    : device_(&device), gpuRuntime_(&gpuRuntime),
+                 rhi::BindGroupLayoutHandle environmentBindGroupLayout,
+                 resource::MaterialTextureReader* materialTextureReader)
+    : device_(&device), gpuRuntime_(&gpuRuntime), materialTextureReader_(materialTextureReader),
       environmentBindGroupLayout_(environmentBindGroupLayout) {}
 
 Manager::~Manager() {
@@ -425,6 +426,10 @@ void Manager::Shutdown() noexcept {
     }
     AbandonGenerationIfDeviceLost();
     pendingMeshes_.clear();
+    for (auto& [key, job] : pendingTextures_) {
+        (void)key;
+        ClosePendingTextureRead(job);
+    }
     pendingTextures_.clear();
     frameMeshes_.clear();
     for (auto& versions : frameTextures_)
@@ -610,19 +615,24 @@ auto Manager::ReleaseUnloadedResources(const resource::Registry& resources,
 
     std::vector<TextureHandle> unloadedTextures;
     for (const auto& [key, record] : textures_) {
-        if (!resources.IsValid(record.resourceHandle)) {
+        const bool valid = record.fileSource.IsNull() ? resources.IsValid(record.resourceHandle)
+                                                      : resources.IsValid(record.fileSource);
+        if (!valid) {
             auto& versions =
                 frameTextures_[key.policy.colorSpace == resource::MaterialColorSpace::SRGB];
             const auto published = versions.find(record.frameAsset);
             if (published != versions.end() && published->second == key) {
-                if (record.lastUseFrame == frameIndex_ &&
-                    hasReplacement(record.frameAsset, record.resourceHandle)) {
+                if (record.lastUseFrame == frameIndex_ && assets &&
+                    resource::FindMaterialTexture(resources, *assets, record.frameAsset).IsOk()) {
                     deferredUnloadedCleanup_ = true;
                     continue;
                 }
                 versions.erase(published);
             }
-            pendingTextures_.erase(key);
+            if (auto pending = pendingTextures_.find(key); pending != pendingTextures_.end()) {
+                ClosePendingTextureRead(pending->second);
+                pendingTextures_.erase(pending);
+            }
             unloadedTextures.push_back(record.handle);
         }
     }

@@ -213,7 +213,14 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
         }
     }
     std::vector<frame_graph::ResourceHandle> viewportColorResources;
+    impl_->preparedSceneLoading = false;
     for (const auto& view : impl_->renderViews) {
+        auto content = impl_->scene->GetOutputContent(view.outputId);
+        if (content.IsErr())
+            return discardFinalizedUiFrameError(std::move(content).TakeError());
+        const auto& output = content.Unwrap();
+        impl_->preparedSceneLoading |=
+            output && output->completeness == render::OutputCompleteness::Loading;
         const auto publishedDisplay = impl_->scene->GetPublishedDisplayColor(view.outputId);
         if (!publishedDisplay.has_value() ||
             publishedDisplay->texture.resource == frame_graph::kInvalidResourceHandle) {
@@ -600,6 +607,8 @@ auto EditorRenderPath::RetireFrame() -> Result<void> {
     const auto frameResource = *impl_->activeFrameResource;
     // Submission tracking has delivered the GPU token before EndFrame retires view resources.
     auto pipelineEnd = impl_->scene->EndFrame(impl_->activeSerial, true);
+    if (pipelineEnd.IsOk())
+        impl_->sceneLoading = impl_->preparedSceneLoading;
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
     impl_->ClearActiveFrame();
     impl_->uiFrameErrorBannerDrawnThisFrame = false;

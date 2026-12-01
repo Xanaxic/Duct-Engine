@@ -12,6 +12,8 @@ add_library(duct_resource STATIC
     asset_registry.cpp
     load_plan.h
     load_plan.cpp
+    material_texture_source.h
+    material_texture_source.cpp
     resource.cpp
     resource_base.h
     resource_base.cpp
@@ -85,6 +87,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     asset_registry.cpp
     load_plan.h
     load_plan.cpp
+    material_texture_source.h
+    material_texture_source.cpp
     resource.cpp
     resource_base.h
     resource_base.cpp

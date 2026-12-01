@@ -132,6 +132,7 @@ auto Instance::Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>> {
                 .assetRegistry = desc.context.assetRegistry,
                 .resourceRegistry = desc.context.resourceRegistry,
                 .primaryPresentationTarget = desc.context.primaryPresentationTarget,
+                .materialTextureReader = desc.context.materialTextureReader,
             },
         .shaderLibrary = desc.shaderLibrary,
         .options = desc.options,
