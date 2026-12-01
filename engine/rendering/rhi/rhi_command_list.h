@@ -498,6 +498,12 @@ class CommandList {
     virtual auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)
         -> Result<void> = 0;
 
+    // A producer recorded in another batch will establish these entry states before this list
+    // can execute. State-tracking backends validate them at native submission, not recording.
+    virtual auto ExpectBatchEntryStates(std::span<const ResourceBarrierDesc>) -> Result<void> {
+        return Result<void>::Ok();
+    }
+
     // Record a texture-to-texture copy. Source may be the current swapchain image or a texture;
     // destination is always a persistent/transient texture handle. FrameGraph callers must
     // declare CopySrc/CopyDst states before recording this command.

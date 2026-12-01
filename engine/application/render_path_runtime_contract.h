@@ -11,6 +11,14 @@
 #include <utility>
 #include <variant>
 
+namespace duct::rhi {
+struct QueuePoint;
+}
+
+namespace duct::frame_graph {
+struct CompilePlan;
+}
+
 namespace duct::app {
 
 // Deliberately restricted to isolated labs and tests. Product render paths must select one of the
@@ -107,6 +115,9 @@ class RenderPathRuntimeContract final {
     [[nodiscard]] auto SupplementalPresentation() noexcept -> ISupplementalPresentationPath*;
     [[nodiscard]] auto SupplementalPresentation() const noexcept
         -> const ISupplementalPresentationPath*;
+    // Optional fault injection for the boundary between tracked auxiliary work and presentation.
+    std::function<Result<void>(const rhi::QueuePoint&, const frame_graph::CompilePlan&)>
+        beforePresentationAfterAuxiliary;
 
   private:
     RenderPathRuntimeContract(std::unique_ptr<IRenderPath> path, FrameServices services,

@@ -15,6 +15,8 @@
 #include "engine/core/error/error.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/identity/project_id.h"
+#include "engine/core/io/atomic_file.h"
+#include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/recent_log.h"
 #include "engine/core/math/packing.h"
@@ -25,10 +27,12 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/material_texture_source.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
@@ -61,6 +65,7 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -837,7 +842,8 @@ struct ViewportReadback {
     std::vector<std::byte> pixels;
 };
 
-void ReadEditorViewport(duct::rhi::Device& device, ViewportReadback& output) {
+void ReadEditorViewport(duct::rhi::Device& device, ViewportReadback& output,
+                        duct::rhi::Format expectedFormat = duct::rhi::Format::R16G16B16A16_SFloat) {
     // Observe the renderer's real output through public RHI diagnostics, not an alternate renderer
     // or a test-owned preview. The largest viewport excludes the 128x128 capture-face outputs.
     duct::rhi::TextureHandle viewport;
@@ -855,8 +861,8 @@ void ReadEditorViewport(duct::rhi::Device& device, ViewportReadback& output) {
         }
     }
     ASSERT_TRUE(viewport.IsValid());
-    ASSERT_EQ(info.format, duct::rhi::Format::R16G16B16A16_SFloat);
-    constexpr std::uint64_t bytesPerTexel = 8;
+    ASSERT_EQ(info.format, expectedFormat);
+    const std::uint64_t bytesPerTexel = duct::rhi::FormatBlockLayout(info.format).bytesPerBlock;
     const auto alignment = device.GetFeatureProfile().limits.bufferCopyRowPitchAlignment;
     const std::uint64_t rowBytes = std::uint64_t{info.width} * bytesPerTexel;
     const auto pitch = (rowBytes + alignment - 1) / alignment * alignment;
@@ -1213,7 +1219,78 @@ struct ForwardBudgetObservation {
     duct::rhi::Backend backend;
     duct::rhi::Device* device = nullptr;
     duct::gpu_runtime::Runtime* runtime = nullptr;
+    bool exerciseCopyPrefix = false;
+    bool forceSingleQueue = false;
+    std::optional<duct::rhi::QueuePoint> interruptedCopy;
+    duct::rhi::GpuFrontier interruptedFrontier{};
+    std::uint64_t interruptedCopyBytes = 0;
+    std::filesystem::path textureDirectory;
+    std::uint64_t sampledUsage = 0;
+    std::function<duct::Result<void>(const duct::rhi::QueuePoint&,
+                                     const duct::frame_graph::CompilePlan&)>
+        observeCopy;
 };
+
+constexpr std::uint32_t kStreamMipCount = 6;
+struct StreamingTextureSpec {
+    const char* file;
+    duct::resource::TextureFormat format;
+    std::uint32_t side;
+};
+
+constexpr std::array kStreamingTextures{
+    StreamingTextureSpec{"base.dtex", duct::resource::TextureFormat::BC7_SRGB, 2048},
+    StreamingTextureSpec{"normal.dtex", duct::resource::TextureFormat::BC5_UNorm, 2048},
+    StreamingTextureSpec{"emissive.dtex", duct::resource::TextureFormat::R8G8B8A8_SRGB, 1024},
+};
+
+auto StreamingTexture(StreamingTextureSpec spec) -> duct::resource::TextureResource {
+    using namespace duct;
+    const auto block = resource::TextureFormatBlockLayout(spec.format);
+    std::vector<std::byte> bytes;
+    for (std::uint32_t mip = 0; mip < kStreamMipCount; ++mip) {
+        const auto extent = spec.side >> mip;
+        const auto size = block.RowBytes(extent) * block.Rows(extent);
+        const auto start = bytes.size();
+        bytes.resize(start + size);
+        for (std::size_t i = 0; i < size; ++i) {
+            const auto blockOffset = i % block.bytesPerBlock;
+            // BC7 mode 6 (low seven bits); BC5 and RGBA8 accept every payload bit pattern.
+            bytes[start + i] = spec.format == resource::TextureFormat::BC7_SRGB && blockOffset == 0
+                                   ? std::byte{0x40}
+                                   : std::byte((i * 13U + (i >> 12U) + mip * 29U) & 0xffU);
+        }
+    }
+    return {spec.side, spec.side, spec.format, std::move(bytes), kStreamMipCount};
+}
+
+auto RegisterStreamingMaterial(duct::app::EngineContext& ctx,
+                               const std::filesystem::path& directory, duct::core::AssetId material)
+    -> duct::Result<duct::resource::Handle<duct::resource::MaterialResource>> {
+    using namespace duct;
+    using namespace resource;
+    DUCT_TRY(ctx.vfs->Mount({.virtualRoot = "/streaming", .physicalRoot = directory}));
+    MaterialTextureSlots slots;
+    const std::array bindings{&slots.baseColorMap, &slots.normalMap, &slots.emissiveMap};
+    for (std::size_t i = 0; i < kStreamingTextures.size(); ++i) {
+        const auto& spec = kStreamingTextures[i];
+        DUCT_TRY_ASSIGN(const auto bytes, WriteTextureToBytes(StreamingTexture(spec)));
+        DUCT_TRY(io::WriteBinaryFileAtomic(directory / spec.file, bytes));
+        const auto texture = core::GenerateAssetIdV4();
+        DUCT_TRY(ctx.assetRegistry->RegisterAsset(texture, std::string("/streaming/") + spec.file,
+                                                  Traits<TextureResource>::GetTypeHash(),
+                                                  {i + 1, 1}));
+        DUCT_TRY_ASSIGN([[maybe_unused]] const auto lease,
+                        AcquireMaterialTexture(*ctx.resourceRegistry, *ctx.assetRegistry, texture));
+        bindings[i]->texture.assetId = texture;
+        bindings[i]->sampling.transform.scale = {.01F, .01F};
+    }
+    constexpr auto path = "/streaming/surface.mat";
+    DUCT_TRY(
+        ctx.assetRegistry->RegisterAsset(material, path, Traits<MaterialResource>::GetTypeHash()));
+    return ctx.resourceRegistry->RegisterLoaded(
+        path, MaterialResource({.5F, .5F, .5F, 1}, 0, .75F, 1, {.3F, .3F, .3F}, slots));
+}
 
 [[nodiscard]] auto CreateSceneProductRenderPathFactory(ForwardBudgetObservation* budget = nullptr)
     -> duct::app::RenderPathFactory {
@@ -1279,25 +1356,93 @@ struct ForwardBudgetObservation {
                     duct::rhi::ValidationFacility::D3D12GpuBasedValidation));
             }
             auto& environmentSettings = environmentComponent.Unwrap().get();
+            const bool stream = !budget->textureDirectory.empty();
+            const bool compact = budget->exerciseCopyPrefix || stream;
+            if (compact) {
+                environmentSettings.skyMode = duct::scene::SkyMode::Physical;
+                environmentSettings.environment = {};
+                DUCT_TRY(
+                    sceneWorld->SetTransform(cameraEntity.Unwrap(), {.position = {0.F, 0.F, 5.F}}));
+            }
             environmentSettings.aoEnabled = true;
             environmentSettings.bloomEnabled = true;
-            environmentSettings.fogEnabled = true;
-            environmentSettings.fogVolumetric = true;
+            environmentSettings.fogEnabled = !compact;
+            environmentSettings.fogVolumetric = !compact;
             environmentSettings.fogDensity = .02F;
             DUCT_TRY_ASSIGN(auto sun, sceneWorld->CreateEntity());
             DUCT_TRY_ASSIGN(auto sunlight, world->AddComponent<duct::scene::DirectionalLight>(sun));
             sunlight.get().castsShadow = true;
             DUCT_TRY_ASSIGN(auto box, sceneWorld->CreateEntity());
-            DUCT_TRY(sceneWorld->SetTransform(box, {.position = {0.F, 0.F, -5.F}}));
+            if (!compact)
+                DUCT_TRY(sceneWorld->SetTransform(box, {.position = {0.F, 0.F, -5.F}}));
             DUCT_TRY_ASSIGN(auto mesh, resources->Load<duct::resource::MeshResource>(
                                            duct::scene_renderer::kEditorBoxMeshVfsPath));
             DUCT_TRY_ASSIGN(auto material, resources->Load<duct::resource::MaterialResource>(
                                                duct::scene_renderer::kEditorBoxMaterialVfsPath));
             DUCT_TRY_ASSIGN(auto boxMesh, world->AddComponent<duct::scene::MeshRenderer>(box));
-            boxMesh.get().meshRef.assetId = duct::scene_renderer::kEditorBoxMeshAssetId;
+            auto meshId = duct::scene_renderer::kEditorBoxMeshAssetId;
+            auto materialId = duct::scene_renderer::kEditorBoxMaterialAssetId;
+            if (stream) {
+                using namespace duct;
+                materialId = core::GenerateAssetIdV4();
+                DUCT_TRY_ASSIGN(material,
+                                RegisterStreamingMaterial(context.engine, budget->textureDirectory,
+                                                          materialId));
+                DUCT_TRY_ASSIGN(auto runtime,
+                                gpu_runtime::Runtime::Create(
+                                    {.device = budget->device,
+                                     .debugName = "application_gpu_runtime",
+                                     .budgetProvider = [budget] {
+                                         return rhi::GpuMemoryBudgetSnapshot{
+                                             .heaps = {{.domain = rhi::GpuMemoryDomain::DeviceLocal,
+                                                        .usageBytes = budget->sampledUsage,
+                                                        .budgetBytes = 16ULL << 30,
+                                                        .budgetSupported = true}}};
+                                     }}));
+                *budget->runtime = std::move(runtime);
+            } else if (budget->exerciseCopyPrefix) {
+                using Mesh = duct::resource::MeshResource;
+                DUCT_TRY_ASSIGN(const auto source, resources->Get<Mesh>(mesh));
+                const auto vertices = source.get().GetVertices();
+                const auto indices = source.get().GetIndices();
+                const auto submeshes = source.get().GetSubMeshes();
+                std::vector<duct::resource::StaticMeshVertex> payload(vertices.begin(),
+                                                                      vertices.end());
+                payload.resize(2048, payload.front());
+                constexpr auto path = "/tests/copy-prefix-box.ductmesh";
+                meshId = duct::core::GenerateAssetIdV4();
+                DUCT_TRY(assets->RegisterAsset(meshId, path,
+                                               duct::resource::Traits<Mesh>::GetTypeHash()));
+                DUCT_TRY_ASSIGN(mesh,
+                                resources->RegisterLoaded(
+                                    path, Mesh(std::move(payload), {indices.begin(), indices.end()},
+                                               {submeshes.begin(), submeshes.end()})));
+                using namespace duct::resource;
+                constexpr auto texturePath = "/tests/copy-prefix-emissive.dtex";
+                const auto textureId = duct::core::GenerateAssetIdV4();
+                DUCT_TRY(assets->RegisterAsset(textureId, texturePath,
+                                               Traits<TextureResource>::GetTypeHash()));
+                constexpr std::size_t kTextureBytes = (256U * 256U + 128U * 128U) * 4U;
+                DUCT_TRY_ASSIGN(
+                    [[maybe_unused]] const auto texture,
+                    resources->RegisterLoaded(
+                        texturePath,
+                        TextureResource(256, 256, TextureFormat::R8G8B8A8_SRGB,
+                                        std::vector<std::byte>(kTextureBytes, std::byte{0xD0}),
+                                        2)));
+                MaterialTextureSlots slots;
+                slots.emissiveMap.texture.assetId = textureId;
+                constexpr auto materialPath = "/tests/copy-prefix-surface.mat";
+                materialId = duct::core::GenerateAssetIdV4();
+                DUCT_TRY(assets->RegisterAsset(materialId, materialPath,
+                                               Traits<MaterialResource>::GetTypeHash()));
+                DUCT_TRY_ASSIGN(material, resources->RegisterLoaded(
+                                              materialPath, MaterialResource({1, 1, 1, 1}, 0, 1, 0,
+                                                                             {1, 1, 1}, slots)));
+            }
+            boxMesh.get().meshRef.assetId = meshId;
             boxMesh.get().meshRef.CacheHandle(mesh);
-            boxMesh.get().materials.push_back(
-                {.assetId = duct::scene_renderer::kEditorBoxMaterialAssetId});
+            boxMesh.get().materials.push_back({.assetId = materialId});
             boxMesh.get().materials.back().CacheHandle(material);
 
             DUCT_TRY_ASSIGN(auto setup, duct::app::BuildSceneRenderSetupDesc(context.engine));
@@ -1306,15 +1451,37 @@ struct ForwardBudgetObservation {
             auto& output = setup.outputSet.outputs.front();
             output.kind = duct::render::OutputKind::ViewportTexture;
             output.format = duct::rhi::Format::R16G16B16A16_SFloat;
-            output.extent = {1920, 1080};
+            output.extent =
+                compact ? duct::render::Extent2D{320, 180} : duct::render::Extent2D{1920, 1080};
             output.extentPolicy = duct::render::ViewportExtentPolicy::Fixed;
             return duct::app::SceneRenderPathAdapter::Create(
                        context.engine, std::string(context.shaderDirectory), std::move(setup),
                        duct::render_runtime::EnvironmentPolicy::RequireActiveEnvironment,
-                       {.antiAliasing = duct::config::AntiAliasingMode::TAA})
-                .AndThen([](auto renderPath) {
-                    return duct::app::RenderPathRuntimeContract::CreateManagedPhysicalized(
-                        std::move(renderPath));
+                       {.antiAliasing = compact ? duct::config::AntiAliasingMode::Off
+                                                : duct::config::AntiAliasingMode::TAA})
+                .AndThen([budget](auto renderPath)
+                             -> duct::Result<duct::app::RenderPathRuntimeContract> {
+                    DUCT_TRY_ASSIGN(auto path,
+                                    duct::app::RenderPathRuntimeContract::CreateManagedPhysicalized(
+                                        std::move(renderPath)));
+                    if (budget->observeCopy) {
+                        path.beforePresentationAfterAuxiliary = budget->observeCopy;
+                    } else if (budget->exerciseCopyPrefix && !budget->forceSingleQueue) {
+                        path.beforePresentationAfterAuxiliary = [budget](const auto& point,
+                                                                         const auto&) {
+                            if (budget->interruptedCopy)
+                                return duct::Result<void>::Ok();
+                            budget->interruptedCopy = point;
+                            budget->interruptedFrontier =
+                                budget->device->GetLastSubmittedFrontier();
+                            budget->interruptedCopyBytes =
+                                budget->runtime->CaptureLedgerSnapshot().stagingRing.submittedBytes;
+                            return duct::Result<void>::Err(duct::ErrorCode::InvalidState,
+                                                           "Stop before Graphics submission",
+                                                           duct::ErrorSubsystem::Application);
+                        };
+                    }
+                    return duct::Result<duct::app::RenderPathRuntimeContract>::Ok(std::move(path));
                 });
         }
 
@@ -1374,6 +1541,7 @@ struct ForwardBudgetObservation {
     desc.renderPathRequiresEngineResources = true;
     desc.engineResourceRoot = std::filesystem::path(DUCT_ENGINE_RESOURCE_DIR);
     desc.initialFramePolicy = duct::app::ApplicationInitialFramePolicy::Immediate;
+    desc.forceSingleQueue = budget && budget->forceSingleQueue;
     return duct::app::Application::Create(desc);
 }
 
@@ -1434,6 +1602,403 @@ TEST(SceneProductPathGpu, BuiltInSceneAdapterRendersThroughProductDriverAndConti
 }
 
 class ForwardLocalBudgetGpu : public ::testing::TestWithParam<duct::rhi::Backend> {};
+
+TEST_P(ForwardLocalBudgetGpu, CopyPrefixSurvivesInterruptedGraphicsSubmission) {
+    using namespace duct;
+    ViewportReadback native;
+    for (const bool folded : {false, true}) {
+        SCOPED_TRACE(folded ? "Graphics-only" : "Native Copy");
+        tests::rendering::RequiredValidationDiagnosticsGuard diagnostics;
+        ForwardBudgetObservation observation{.validation = diagnostics,
+                                             .backend = GetParam(),
+                                             .exerciseCopyPrefix = true,
+                                             .forceSingleQueue = folded};
+        auto created = CreateSceneProductApplication(&observation);
+        ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+        auto app = std::move(created).Unwrap();
+        const auto before = observation.runtime->CaptureUploadSubmissionDiagnostics();
+        const auto initial = observation.device->IssueCompletedRetirementToken(
+            rhi::GpuQueueClass::Graphics, "copy_prefix_initial_rollback_proof");
+        ASSERT_TRUE(initial.IsOk()) << FormatError(initial.GetError());
+        const auto frontierBefore = observation.device->GetLastSubmittedFrontier();
+
+        const auto render = [&] {
+            return app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
+        };
+        auto first = render();
+        ASSERT_TRUE(first.IsOk()) << FormatError(first.GetError());
+        const auto observed = observation.runtime->CaptureUploadSubmissionDiagnostics();
+        const auto frontier = observation.device->GetLastSubmittedFrontier();
+        RecordProperty("first_upload_bytes", observed.frameCopyBytes - before.frameCopyBytes);
+        RecordProperty("first_copy_progress",
+                       frontier.values[rhi::QueueIndex(rhi::GpuQueueClass::Copy)]);
+        if (folded) {
+            EXPECT_FALSE(observation.interruptedCopy);
+            EXPECT_TRUE(std::holds_alternative<app::FramePresented>(first.Unwrap()));
+        } else {
+            ASSERT_TRUE(observation.interruptedCopy)
+                << "First frame dispatched " << observed.frameCopyBytes - before.frameCopyBytes
+                << " staging bytes, Copy progress "
+                << frontier.values[rhi::QueueIndex(rhi::GpuQueueClass::Copy)] << ", outcome index "
+                << first.Unwrap().index();
+            EXPECT_EQ(observation.interruptedCopy->queue, rhi::GpuQueueClass::Copy);
+            ASSERT_TRUE(std::holds_alternative<app::FrameNotPresented>(first.Unwrap()));
+            EXPECT_EQ(std::get<app::FrameNotPresented>(first.Unwrap()).reason,
+                      app::FrameNotPresentedReason::RecoverableRenderPathFailure);
+            EXPECT_EQ(observation.interruptedFrontier
+                          .values[rhi::QueueIndex(rhi::GpuQueueClass::Graphics)],
+                      frontierBefore.values[rhi::QueueIndex(rhi::GpuQueueClass::Graphics)]);
+            EXPECT_EQ(frontier.values[rhi::QueueIndex(rhi::GpuQueueClass::Copy)],
+                      observation.interruptedCopy->value);
+            constexpr auto copiedPayload =
+                2048U * sizeof(resource::StaticMeshVertex) + (256U * 256U + 128U * 128U) * 4U;
+            EXPECT_GE(observation.interruptedCopyBytes, copiedPayload);
+            const auto retained = observation.runtime->CaptureLedgerSnapshot().stagingRing;
+            if (retained.submittedBytes < observation.interruptedCopyBytes) {
+                auto complete = observation.device->PollCompletedFrontier();
+                ASSERT_TRUE(complete.IsOk()) << FormatError(complete.GetError());
+                EXPECT_TRUE(rhi::Completed(complete.Unwrap(),
+                                           rhi::FrontierAt(*observation.interruptedCopy)));
+            }
+            EXPECT_EQ(retained.reservedBytes, 0U);
+        }
+        const auto copied = observation.device->GetLastSubmittedFrontier()
+                                .values[rhi::QueueIndex(rhi::GpuQueueClass::Copy)];
+        for (int frame = 0; frame < (folded ? 3 : 4); ++frame) {
+            auto next = render();
+            ASSERT_TRUE(next.IsOk()) << FormatError(next.GetError());
+            EXPECT_TRUE(std::holds_alternative<app::FramePresented>(next.Unwrap()));
+        }
+        EXPECT_EQ(observation.device->GetLastSubmittedFrontier()
+                      .values[rhi::QueueIndex(rhi::GpuQueueClass::Copy)],
+                  copied);
+        const auto after = observation.runtime->CaptureUploadSubmissionDiagnostics();
+        EXPECT_EQ(after.blockingSubmissionCount, before.blockingSubmissionCount);
+        EXPECT_EQ(after.blockingWaitNanoseconds, before.blockingWaitNanoseconds);
+        ViewportReadback pixels;
+        ASSERT_NO_FATAL_FAILURE(
+            ReadEditorViewport(*observation.device, pixels, rhi::Format::R8G8B8A8_UNorm));
+        if (folded) {
+            ASSERT_NO_FATAL_FAILURE(ExpectSameViewport(native, pixels));
+            EXPECT_EQ(native.pixels, pixels.pixels);
+        } else {
+            native = std::move(pixels);
+        }
+    }
+}
+
+constexpr std::array kStreamingFormats{duct::rhi::Format::BC7_SRGB, duct::rhi::Format::BC5_UNorm,
+                                       duct::rhi::Format::R8G8B8A8_SRGB};
+
+auto FindStreamingImages(duct::rhi::Device& device, std::string_view name)
+    -> std::array<duct::rhi::TextureHandle, 3> {
+    using namespace duct;
+    std::array<rhi::TextureHandle, 3> images{};
+    for (const auto& record : device.CaptureResourceLeakReport().committedResources) {
+        if (record.handleKind != "Texture" || record.lateDestroy || record.debugName != name)
+            continue;
+        const rhi::TextureHandle handle{record.handleIndex, record.handleGeneration};
+        const auto info = device.GetTextureInfo(handle);
+        EXPECT_TRUE(info.IsOk()) << FormatError(info.GetError());
+        if (info.IsErr())
+            continue;
+        const auto format = std::ranges::find(kStreamingFormats, info.Unwrap().format);
+        if (format == kStreamingFormats.end())
+            continue;
+        auto& found = images[format - kStreamingFormats.begin()];
+        EXPECT_FALSE(found.IsValid());
+        found = handle;
+    }
+    return images;
+}
+
+void CheckStreamedBytes(duct::rhi::Device& device, duct::rhi::TextureHandle image,
+                        StreamingTextureSpec spec) {
+    using namespace duct;
+    const auto expected = StreamingTexture(spec);
+    auto query = device.GetTextureInfo(image);
+    ASSERT_TRUE(query.IsOk()) << FormatError(query.GetError());
+    ASSERT_EQ(query.Unwrap().width, spec.side);
+    ASSERT_EQ(query.Unwrap().height, spec.side);
+    ASSERT_EQ(query.Unwrap().mipLevels, kStreamMipCount);
+    const auto block = rhi::FormatBlockLayout(query.Unwrap().format);
+    const auto alignment = std::lcm(std::uint64_t{block.bytesPerBlock},
+                                    device.GetFeatureProfile().limits.bufferCopyRowPitchAlignment);
+    const bool tight = device.GetBackend() == rhi::Backend::Vulkan;
+    const auto pitchFor = [&](std::uint32_t side) {
+        const auto row = block.RowBytes(side);
+        return tight ? row : (row + alignment - 1) / alignment * alignment;
+    };
+    auto staging = device.CreateBuffer({.size = pitchFor(spec.side) * block.Rows(spec.side),
+                                        .usage = rhi::BufferUsage::TransferDst,
+                                        .memoryUsage = rhi::MemoryUsage::GpuToCpu});
+    ASSERT_TRUE(staging.IsOk()) << FormatError(staging.GetError());
+    struct Readback {
+        rhi::Device& device;
+        rhi::BufferHandle handle;
+        ~Readback() { device.DestroyBuffer(handle); }
+    } buffer{device, staging.Unwrap()};
+    for (std::uint32_t mip = 0; mip < kStreamMipCount; ++mip) {
+        SCOPED_TRACE(mip);
+        const auto side = spec.side >> mip;
+        const auto pitch = pitchFor(side);
+        const auto row = block.RowBytes(side);
+        const auto rows = block.Rows(side);
+        auto transfer = device.CopyTextureToBuffer(
+            image, buffer.handle,
+            {.bufferRowLength =
+                 tight ? 0U
+                       : static_cast<std::uint32_t>(pitch / block.bytesPerBlock * block.blockWidth),
+             .subresource = {.mipLevel = mip},
+             .width = side,
+             .height = side});
+        ASSERT_TRUE(transfer.IsOk()) << FormatError(transfer.GetError());
+        std::vector<std::byte> pixels(pitch * rows);
+        auto read = device.ReadBuffer(buffer.handle, 0, pixels);
+        ASSERT_TRUE(read.IsOk()) << FormatError(read.GetError());
+        auto bytes = expected.GetMipData(mip);
+        ASSERT_EQ(bytes.size(), row * rows);
+        for (std::uint64_t y = 0; y < rows; ++y)
+            ASSERT_EQ(std::memcmp(pixels.data() + y * pitch, bytes.data() + y * row, row), 0)
+                << "row " << y;
+    }
+}
+
+struct StreamQueueTrace {
+    std::array<unsigned, 3> uploadFrames{};
+    std::array<unsigned, 3> handoffs{};
+    std::array<unsigned, 3> handoffsWithOldDraw{};
+    unsigned copySubmissions = 0;
+
+    auto Observe(const duct::rhi::QueuePoint& point, const duct::frame_graph::CompilePlan& plan)
+        -> duct::Result<void> {
+        using namespace duct;
+        using namespace frame_graph;
+        ++copySubmissions;
+        EXPECT_EQ(point.queue, rhi::GpuQueueClass::Copy);
+        const auto pass = [&](std::string_view name) {
+            return std::ranges::find(plan.passes, name, &PassRecord::name);
+        };
+        const auto producer = pass("transfer_scene_uploads");
+        if (producer == plan.passes.end())
+            return Result<void>::Ok();
+        const auto overlap = pass("upload_scene_resources");
+        const auto color = std::ranges::find_if(plan.passes, [](const auto& p) {
+            return p.name.starts_with("scene_color/") && !p.culled;
+        });
+        for (const auto& use : producer->uses) {
+            const auto* image = FindResourceRecord(plan, use.resource);
+            if (!image || !image->texture.IsValid() || image->width <= 128)
+                continue;
+            const auto format = std::ranges::find(kStreamingFormats, image->format);
+            if (format == kStreamingFormats.end())
+                continue;
+            const auto i = format - kStreamingFormats.begin();
+            ++uploadFrames[i];
+            for (const auto& sync : plan.queuePlan.syncPoints) {
+                if (sync.resource != use.resource)
+                    continue;
+                EXPECT_NE(sync.dstQueue, FrameQueueIntent::Copy)
+                    << "A private streamed image must not bounce back to Copy";
+                if (sync.srcQueue != FrameQueueIntent::Copy ||
+                    sync.dstQueue != FrameQueueIntent::Graphics)
+                    continue;
+                ++handoffs[i];
+                EXPECT_EQ(sync.before, rhi::ResourceState::CopyDst);
+                EXPECT_EQ(sync.after, rhi::ResourceState::CopyDst);
+                if (overlap == plan.passes.end() || color == plan.passes.end() ||
+                    sync.beforePassIndex != overlap->passIndex)
+                    continue;
+                const bool oldImageDrawn = std::ranges::any_of(overlap->uses, [&](const auto& src) {
+                    const auto* old = FindResourceRecord(plan, src.resource);
+                    return old && old->format == image->format && old->width < image->width &&
+                           src.state == rhi::ResourceState::CopySrc &&
+                           std::ranges::any_of(
+                               color->uses,
+                               [&](const auto& sampled) {
+                                   return sampled.resource == src.resource &&
+                                          sampled.state == rhi::ResourceState::ShaderRead;
+                               });
+                });
+                handoffsWithOldDraw[i] += oldImageDrawn;
+            }
+        }
+        return Result<void>::Ok();
+    }
+};
+
+TEST_P(ForwardLocalBudgetGpu, StreamsFileMipsAcrossCopyAndMatchesFoldedGraphics) {
+    using namespace duct;
+    constexpr auto copyLane = rhi::QueueIndex(rhi::GpuQueueClass::Copy);
+    constexpr auto graphicsLane = rhi::QueueIndex(rhi::GpuQueueClass::Graphics);
+    constexpr auto ready = [](const auto& images) {
+        return std::ranges::all_of(images, [](auto handle) { return handle.IsValid(); });
+    };
+    ViewportReadback converged;
+    for (const bool folded : {false, true}) {
+        SCOPED_TRACE(folded ? "folded" : "native");
+        auto scratch = tests::TempDir::Create("gpu_mip_streaming");
+        ASSERT_TRUE(scratch.IsOk()) << FormatError(scratch.GetError());
+        tests::rendering::RequiredValidationDiagnosticsGuard diagnostics;
+        StreamQueueTrace trace;
+        ForwardBudgetObservation observation{
+            .validation = diagnostics,
+            .backend = GetParam(),
+            .forceSingleQueue = folded,
+            .textureDirectory = scratch.Unwrap().Path(),
+            .observeCopy = [&](const auto& p, const auto& plan) { return trace.Observe(p, plan); }};
+        auto created = CreateSceneProductApplication(&observation);
+        ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+        auto app = std::move(created).Unwrap();
+        auto& gpu = *observation.runtime;
+        auto& device = *observation.device;
+        const auto copyOrigin = device.GetLastSubmittedFrontier().values[copyLane];
+        std::uint64_t peakFrameBytes = 0;
+        const auto step = [&]() {
+            const auto before = gpu.CaptureUploadSubmissionDiagnostics();
+            auto outcome = app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
+            EXPECT_TRUE(outcome.IsOk()) << FormatError(outcome.GetError());
+            if (outcome.IsErr())
+                return false;
+            EXPECT_TRUE(std::holds_alternative<app::FramePresented>(outcome.Unwrap()))
+                << "Outcome alternative " << outcome.Unwrap().index();
+            const auto after = gpu.CaptureUploadSubmissionDiagnostics();
+            const auto bytes = after.frameCopyBytes - before.frameCopyBytes;
+            peakFrameBytes = std::max(peakFrameBytes, bytes);
+            EXPECT_LE(bytes, 8U << 20);
+            EXPECT_EQ(after.blockingSubmissionCount, before.blockingSubmissionCount);
+            EXPECT_EQ(after.blockingWaitNanoseconds, before.blockingWaitNanoseconds);
+            return std::holds_alternative<app::FramePresented>(outcome.Unwrap());
+        };
+        const auto settle = [&] {
+            unsigned idle = 0;
+            for (unsigned frame = 0; frame < 240; ++frame) {
+                const auto before = gpu.CaptureUploadSubmissionDiagnostics();
+                if (!step())
+                    return false;
+                const auto images = FindStreamingImages(device, "material_mip_candidate");
+                const auto after = gpu.CaptureUploadSubmissionDiagnostics();
+                const bool allFull =
+                    ready(images) && std::ranges::all_of(images, [&](auto image) {
+                        auto size = device.GetTextureInfo(image);
+                        return size.IsOk() && size.Unwrap().mipLevels == kStreamMipCount;
+                    });
+                idle = allFull && after.frameCopyBytes == before.frameCopyBytes ? idle + 1 : 0;
+                if (idle == 10)
+                    return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            return false;
+        };
+        ASSERT_TRUE(settle()) << "All three images must publish the complete mip chain";
+        const auto high = FindStreamingImages(device, "material_mip_candidate");
+        const auto tail = FindStreamingImages(device, "render_residency_material_texture");
+        ASSERT_TRUE(ready(high));
+        ASSERT_TRUE(ready(tail));
+        for (std::size_t i = 0; i < high.size(); ++i) {
+            SCOPED_TRACE(kStreamingTextures[i].file);
+            ASSERT_NO_FATAL_FAILURE(CheckStreamedBytes(device, high[i], kStreamingTextures[i]));
+            if (!folded) {
+                EXPECT_GE(trace.uploadFrames[i], 2U);
+                EXPECT_EQ(trace.handoffs[i], 1U);
+                EXPECT_EQ(trace.handoffsWithOldDraw[i], 1U);
+            }
+        }
+        const auto steady = device.GetLastSubmittedFrontier();
+        const auto steadyUpload = gpu.CaptureUploadSubmissionDiagnostics();
+        for (unsigned frame = 0; frame < 4; ++frame)
+            ASSERT_TRUE(step());
+        const auto afterSteady = device.GetLastSubmittedFrontier();
+        EXPECT_EQ(afterSteady.values[copyLane], steady.values[copyLane]);
+        EXPECT_EQ(afterSteady.values[graphicsLane] - steady.values[graphicsLane], 4U);
+        EXPECT_EQ(gpu.CaptureUploadSubmissionDiagnostics().frameUploadSubmissionCount,
+                  steadyUpload.frameUploadSubmissionCount);
+        const auto copyCount = afterSteady.values[copyLane] - copyOrigin;
+        EXPECT_EQ(copyCount, trace.copySubmissions);
+        if (folded)
+            EXPECT_EQ(copyCount, 0U);
+        else
+            EXPECT_GT(copyCount, 0U);
+        ViewportReadback pixels;
+        ASSERT_NO_FATAL_FAILURE(ReadEditorViewport(device, pixels, rhi::Format::R8G8B8A8_UNorm));
+        ASSERT_EQ(pixels.info.width, 320U);
+        ASSERT_EQ(pixels.info.height, 180U);
+        if (folded) {
+            ASSERT_NO_FATAL_FAILURE(ExpectSameViewport(converged, pixels));
+            EXPECT_EQ(converged.pixels, pixels.pixels);
+        } else {
+            converged = std::move(pixels);
+            // Inject usage through the real runtime budget provider, not through residency.
+            auto sample = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            const auto firstUploadFrames = trace.uploadFrames;
+            const auto firstHandoffs = trace.handoffsWithOldDraw;
+            observation.sampledUsage = 15ULL << 30;
+            gpu.RefreshMemoryBudgetIfDue(sample);
+            ASSERT_EQ(gpu.GetLocalVramBudget().pressure, rhi::GpuMemoryPressureLevel::Critical);
+            const auto pressureUpload = gpu.CaptureUploadSubmissionDiagnostics();
+            const auto pressureCopy = device.GetLastSubmittedFrontier().values[copyLane];
+            const auto pressureRecords = device.CaptureResourceLeakReport().committedResources;
+            ASSERT_TRUE(step());
+            EXPECT_EQ(FindStreamingImages(device, "render_residency_material_texture"), tail);
+            EXPECT_EQ(FindStreamingImages(device, "material_mip_candidate"),
+                      (std::array<rhi::TextureHandle, 3>{}));
+            EXPECT_EQ(gpu.CaptureUploadSubmissionDiagnostics().frameCopyBytes,
+                      pressureUpload.frameCopyBytes);
+            EXPECT_EQ(device.GetLastSubmittedFrontier().values[copyLane], pressureCopy);
+            for (const auto& record : device.CaptureResourceLeakReport().committedResources) {
+                if (record.handleKind != "Texture")
+                    continue;
+                EXPECT_TRUE(std::ranges::any_of(pressureRecords, [&](const auto& earlier) {
+                    return earlier.handleKind == record.handleKind &&
+                           earlier.handleIndex == record.handleIndex &&
+                           earlier.handleGeneration == record.handleGeneration;
+                })) << record.debugName;
+            }
+            ViewportReadback downgraded;
+            ASSERT_NO_FATAL_FAILURE(
+                ReadEditorViewport(device, downgraded, rhi::Format::R8G8B8A8_UNorm));
+            EXPECT_NE(converged.pixels, downgraded.pixels);
+            device.WaitIdle();
+            gpu.CollectRetired();
+            for (const auto image : high)
+                EXPECT_TRUE(device.GetTextureInfo(image).IsErr());
+            observation.sampledUsage = 0;
+            sample += std::chrono::seconds(2);
+            gpu.RefreshMemoryBudgetIfDue(sample);
+            ASSERT_TRUE(step());
+            EXPECT_EQ(FindStreamingImages(device, "material_mip_candidate"),
+                      (std::array<rhi::TextureHandle, 3>{}));
+            const auto restored = device.GetLastSubmittedFrontier().values[copyLane];
+            gpu.RefreshMemoryBudgetIfDue(sample + std::chrono::seconds(2));
+            ASSERT_TRUE(settle()) << "Pressure recovery must stream the full images again";
+            const auto recoveryCopy = device.GetLastSubmittedFrontier().values[copyLane] - restored;
+            EXPECT_GT(recoveryCopy, 0U);
+            const auto recoveredImages = FindStreamingImages(device, "material_mip_candidate");
+            ASSERT_TRUE(ready(recoveredImages));
+            for (std::size_t i = 0; i < high.size(); ++i) {
+                EXPECT_EQ(trace.handoffs[i], 2U);
+                EXPECT_EQ(trace.handoffsWithOldDraw[i], 2U);
+                ASSERT_NO_FATAL_FAILURE(
+                    CheckStreamedBytes(device, recoveredImages[i], kStreamingTextures[i]));
+                std::printf("Streaming %s: first Copy frames=%u, first overlap/old draw=%u, "
+                            "recovery Copy frames=%u\n",
+                            kStreamingTextures[i].file, firstUploadFrames[i], firstHandoffs[i],
+                            trace.uploadFrames[i] - firstUploadFrames[i]);
+            }
+            ViewportReadback recovered;
+            ASSERT_NO_FATAL_FAILURE(
+                ReadEditorViewport(device, recovered, rhi::Format::R8G8B8A8_UNorm));
+            EXPECT_EQ(converged.pixels, recovered.pixels);
+            std::printf("Pressure recovery: Copy=%llu, original Tail handles retained, "
+                        "three active images retired\n",
+                        static_cast<unsigned long long>(recoveryCopy));
+        }
+        std::printf("Streaming A/B: %s %s, first convergence Copy=%llu peak staging/frame=%llu B\n",
+                    rhi::BackendName(GetParam()), folded ? "folded" : "native",
+                    static_cast<unsigned long long>(copyCount),
+                    static_cast<unsigned long long>(peakFrameBytes));
+    }
+}
 
 TEST_P(ForwardLocalBudgetGpu, AdmitsBothFullHdTransientSlots) {
     using namespace duct;

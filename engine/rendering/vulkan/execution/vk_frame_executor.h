@@ -4,6 +4,7 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/rendering/vulkan/vk_command_list.h"
 #include "engine/rendering/vulkan/vk_frame.h"
 
 #include <vulkan/vulkan.h>
@@ -88,6 +89,7 @@ class FrameExecutor {
 
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext>;
     [[nodiscard]] auto BeginCommandList() -> Result<rhi::CommandList*>;
+    void RetainFrameBatch(std::uint32_t slot, QueuePoint point) noexcept;
     [[nodiscard]] auto GetQueueTopology() const noexcept -> QueueTopology { return topology_; }
     [[nodiscard]] auto WorkQueueFamily(GpuQueueClass channel) const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetLastSubmittedFrontier() const noexcept -> GpuFrontier;
@@ -95,16 +97,28 @@ class FrameExecutor {
     [[nodiscard]] auto PollCompletedFrontier() -> Result<GpuFrontier>;
     [[nodiscard]] auto AcquireQueueCommandList(GpuQueueClass channel) -> Result<rhi::CommandList*>;
     [[nodiscard]] auto DiscardQueueCommandList(rhi::CommandList& list) -> Result<void>;
+    void ForgetPendingRelease(BufferHandle handle) noexcept;
+    void ForgetPendingRelease(TextureHandle handle) noexcept;
     [[nodiscard]] auto SubmitQueueBatch(GpuQueueClass channel,
                                         std::span<rhi::CommandList* const> lists,
                                         std::span<const QueuePoint> waits)
         -> Result<SubmitQueueBatchOutcome>;
     [[nodiscard]] auto Submit(rhi::CommandList& cmdList,
                               std::span<const VkSemaphore> waitSemaphores,
-                              std::span<const VkSemaphore> signalSemaphores)
-        -> Result<GpuProgressValue>;
+                              std::span<const VkSemaphore> signalSemaphores,
+                              std::span<const QueuePoint> waits) -> Result<GpuProgressValue>;
 
   private:
+    struct PendingRelease {
+        QueueHandoff handoff;
+        QueuePoint point;
+    };
+    [[nodiscard]] auto ResolveWaits(GpuQueueClass channel, std::span<const QueuePoint> waits) const
+        -> Result<GpuFrontier>;
+    [[nodiscard]] static auto ApplyHandoffs(std::vector<PendingRelease>& releases,
+                                            std::span<const QueueHandoff> handoffs,
+                                            QueuePoint point, GpuFrontier dependencies)
+        -> Result<void>;
     [[nodiscard]] auto ValidateCallbacks() const -> Result<void>;
     void ResetFrameTracking(std::uint32_t framesInFlight);
     [[nodiscard]] auto GetDeviceFrame(std::uint32_t frameSlot) noexcept -> DeviceFrameData*;
@@ -114,7 +128,8 @@ class FrameExecutor {
     [[nodiscard]] auto GetCurrentDeviceFrame() const noexcept -> const DeviceFrameData&;
     [[nodiscard]] auto SubmitCommandBuffer(VkCommandBuffer commandBuffer,
                                            std::span<const VkSemaphore> waitSemaphores,
-                                           std::span<const VkSemaphore> signalSemaphores)
+                                           std::span<const VkSemaphore> signalSemaphores,
+                                           GpuFrontier dependencies = {})
         -> Result<GpuProgressValue>;
     [[nodiscard]] auto RecoverFrameAfterFailedSubmission(Error failure) -> Result<GpuProgressValue>;
     [[nodiscard]] auto WaitForGraphicsPoint(GpuProgressValue progress) -> Result<void>;
@@ -141,6 +156,7 @@ class FrameExecutor {
         std::vector<Recording> recordings;
     };
     std::array<WorkQueue, kGpuQueueCount> workQueues_{};
+    std::vector<PendingRelease> pendingReleases_;
     QueueTopology topology_{};
     std::uint64_t generation_ = 0;
     std::uint32_t graphicsQueueFamily_ = 0;
@@ -152,6 +168,7 @@ class FrameExecutor {
     std::uint32_t lastSubmittedFrameSlot_ = 0;
     bool frameInProgress_ = false;
     std::vector<DeviceFrameData> deviceFrames_;
+    std::vector<GpuFrontier> frameBatchWork_;
     std::vector<std::uint64_t> submittedFrameSerials_;
     std::vector<GpuProgressValue> submittedFrameProgress_;
     GpuProgressValue lastSubmittedGpuProgress_{};

@@ -308,7 +308,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     vkGetPhysicalDeviceQueueFamilyProperties(physicalInfo.device, &queueFamilyCount,
                                              queueFamilies.data());
     const auto timestampBits = queueFamilies[physicalInfo.graphicsQueueFamily].timestampValidBits;
-    QueueTopology topology;
+    QueueTopology topology{.exclusiveQueueOwnership = true};
     std::array<std::uint32_t, kGpuQueueCount> workFamilies{physicalInfo.graphicsQueueFamily,
                                                            physicalInfo.graphicsQueueFamily,
                                                            physicalInfo.graphicsQueueFamily};
@@ -888,6 +888,10 @@ auto Device::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue {
     return impl_ ? impl_->frameExecutor_.GetLastSubmittedGpuProgress() : GpuProgressValue{};
 }
 
+void Device::RetainFrameBatch(std::uint32_t slot, QueuePoint point) noexcept {
+    impl_->frameExecutor_.RetainFrameBatch(slot, point);
+}
+
 auto Device::GetQueueTopology() const noexcept -> QueueTopology {
     return impl_ ? impl_->frameExecutor_.GetQueueTopology() : QueueTopology{};
 }
@@ -1124,6 +1128,8 @@ auto Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<Textur
 
 void Device::DestroyBuffer(BufferHandle handle) noexcept {
     if (impl_) {
+        if (handle.IsValid())
+            impl_->frameExecutor_.ForgetPendingRelease(handle);
         impl_->resourceManager_.DestroyBuffer(handle);
     }
 }
@@ -1396,6 +1402,8 @@ auto Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
 
 void Device::DestroyTexture(TextureHandle handle) noexcept {
     if (impl_) {
+        if (handle.IsValid())
+            impl_->frameExecutor_.ForgetPendingRelease(handle);
         impl_->resourceManager_.DestroyTexture(handle);
     }
 }

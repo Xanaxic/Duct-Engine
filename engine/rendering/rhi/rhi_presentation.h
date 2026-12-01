@@ -118,6 +118,7 @@ struct QueueCapabilities {
 struct QueueTopology {
     std::array<GpuQueueClass, kGpuQueueCount> actual{};
     std::array<QueueCapabilities, kGpuQueueCount> channels{};
+    bool exclusiveQueueOwnership = false;
 
     [[nodiscard]] constexpr auto Resolve(GpuQueueClass requested) const noexcept -> GpuQueueClass {
         return actual[QueueIndex(requested)];

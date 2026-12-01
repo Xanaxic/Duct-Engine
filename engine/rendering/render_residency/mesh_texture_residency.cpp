@@ -3,6 +3,7 @@
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/render_assets/geometry/geometry_asset.h"
+#include "engine/rendering/rhi/rhi_copy.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/resource/resource_types/mesh_resource.h"
@@ -389,6 +390,76 @@ auto Manager::AppendPendingFrameUpload(UploadTransaction& transaction, PendingMa
     DUCT_TRY_ASSIGN(const auto next,
                     gpuRuntime_->QueueUploadPrefix(frame.batch, source, job.cursor,
                                                    *frame.frameBudget, frame.allowOversizeRow));
+    const auto topology = device_->GetQueueTopology();
+    const auto dedicated = topology.Resolve(rhi::GpuQueueClass::Copy) == rhi::GpuQueueClass::Copy;
+    const bool coldMesh =
+        job.vertexBuffer.IsValid() && job.cursor.copy == 0 && job.cursor.offset == 0 &&
+        !job.cursor.complete &&
+        (source.size() == 2 &&
+         (std::get<gpu_runtime::BufferUploadRequest>(source[0]).data.size() +
+                  std::get<gpu_runtime::BufferUploadRequest>(source[1]).data.size() >=
+              64U * 1024U ||
+          !next.complete));
+    const bool coldImage =
+        job.image.IsValid() && job.cursor.copy == 0 && job.cursor.offset == 0 &&
+        !job.cursor.complete &&
+        (!next.complete ||
+         (source.size() > 1 &&
+          std::get<gpu_runtime::TextureUploadRequest>(source.front()).data.size() >= 64U * 1024U));
+    bool canCopyImage = false;
+    if (frame.queueBatches && dedicated && coldImage) {
+        canCopyImage = frame.CanStreamImagesOnCopy(*device_);
+        // On coarser families only admit a complete, aligned upload. A partial upload must
+        // stay on Graphics; subsequent frames can split at different row boundaries.
+        if (!canCopyImage && next.complete) {
+            DUCT_TRY_ASSIGN(const auto image, device_->GetTextureInfo(job.image));
+            const auto grain = topology.channels[rhi::QueueIndex(rhi::GpuQueueClass::Copy)]
+                                   .imageTransferGranularity;
+            canCopyImage = std::ranges::all_of(source, [&](const auto& request) {
+                const auto& copy = std::get<gpu_runtime::TextureUploadRequest>(request);
+                return rhi::FitsImageTransferGranularity(
+                    image,
+                    {.destinationSubresource = {copy.mipLevel, copy.arrayLayer},
+                     .destinationOffsetX = copy.offsetX,
+                     .destinationOffsetY = copy.offsetY,
+                     .destinationOffsetZ = copy.destinationOffsetZ,
+                     .width = copy.width,
+                     .height = copy.height,
+                     .depth = copy.depth},
+                    grain);
+            });
+        }
+    }
+    const bool gotWork = next.copy != job.cursor.copy || next.offset != job.cursor.offset;
+    if (frame.queueBatches && dedicated && (coldMesh || canCopyImage || job.lastCopy.value != 0) &&
+        (gotWork || job.acquirePending)) {
+        const auto registerBuffer = [&](rhi::BufferHandle buffer, rhi::ResourceState state) {
+            frame.copyTargets.push_back(
+                {.buffer = buffer,
+                 .priorCopy = job.lastCopy,
+                 .acquireState = next.complete ? state : rhi::ResourceState::Undefined,
+                 .acquirePending = job.acquirePending});
+        };
+        if (job.image.IsValid()) {
+            frame.copyTargets.push_back({.image = job.image,
+                                         .priorCopy = job.lastCopy,
+                                         .acquireState = next.complete
+                                                             ? rhi::ResourceState::ShaderRead
+                                                             : rhi::ResourceState::Undefined,
+                                         .acquirePending = job.acquirePending});
+        } else {
+            registerBuffer(job.vertexBuffer, rhi::ResourceState::VertexBuffer);
+            registerBuffer(job.indexBuffer, rhi::ResourceState::IndexBuffer);
+        }
+        if (gotWork) {
+            frame.copyActions.emplace_back([&jobs, key, next](rhi::QueuePoint point) {
+                auto& pending = jobs.at(key);
+                pending.cursor = next;
+                pending.lastCopy = point;
+                pending.acquirePending = next.complete;
+            });
+        }
+    }
     job.transaction = &frame;
     job.completesInFrame = next.complete;
     frame.rollbackActions.emplace_back([&jobs, key] {
@@ -596,6 +667,44 @@ auto Manager::PrepareFrameTexture(resource::Handle<resource::MaterialTextureSour
     auto& job = pendingTextures_[key];
     if (job.transaction == &frame)
         return job.completesInFrame ? R::Ok(&record) : previous();
+    const auto publishTail = [this, key] {
+        auto& pending = pendingTextures_.at(key);
+        auto& texture = textures_.at(key);
+        auto& range = texture.streamingMipRange;
+        range.residentBaseMip = range.requestedBaseMip;
+        range.residentMipCount = range.requestedMipCount;
+        for (auto& mip : std::span(texture.mipReadiness).subspan(range.residentBaseMip))
+            mip.resident = true;
+        texture.layerReadiness[0].resident = true;
+        texture.state = State::Resident;
+        if (range.residentBaseMip != 0) {
+            const auto [stream, inserted] = materialMipStreams_.try_emplace(
+                &texture, MaterialMipStream{.tail = texture.texture,
+                                            .tailBytes = texture.residentByteSize,
+                                            .tailBase = range.residentBaseMip});
+            DUCT_ASSERT(inserted, "Only initial Tail publication creates a material mip stream");
+            texture.materialMipObservation = &stream->second.observation;
+        }
+        frameTextures_[key.policy.colorSpace == resource::MaterialColorSpace::SRGB]
+            .insert_or_assign(texture.frameAsset, key);
+        ClosePendingTextureRead(pending);
+        pendingTextures_.erase(key);
+    };
+    if (job.acquirePending) {
+        frame.copyTargets.push_back({.image = job.image,
+                                     .priorCopy = job.lastCopy,
+                                     .acquireState = rhi::ResourceState::ShaderRead,
+                                     .acquirePending = true});
+        job.transaction = &frame;
+        job.completesInFrame = true;
+        frame.rollbackActions.emplace_back([this, key] {
+            auto& pending = pendingTextures_.at(key);
+            pending.transaction = nullptr;
+            pending.completesInFrame = false;
+        });
+        frame.commitActions.emplace_back(publishTail);
+        return R::Ok(&record);
+    }
     if (job.file == 0) {
         DUCT_TRY_ASSIGN(const auto file, materialTextureReader_->TryOpen(handle, source.File()));
         if (file)
@@ -678,40 +787,15 @@ auto Manager::PrepareFrameTexture(resource::Handle<resource::MaterialTextureSour
         pending.completesInFrame = false;
     });
     DUCT_TRY_ASSIGN(const auto after, gpuRuntime_->MeasureUploadBatch(frame.batch));
-    frame.commitActions.emplace_back([this, key, next, footprint = after - before] {
+    const auto commitCursor = [this, key, next, footprint = after - before] {
         metrics_.materialStreaming.ringFootprintBytes += footprint;
         auto& pending = pendingTextures_.at(key);
-        auto& texture = textures_.at(key);
+        const auto& texture = textures_.at(key);
         pending.cursor = next;
-        pending.transaction = nullptr;
-        // The graph restores ShaderRead after every submission, even between bands.
         pending.hasSubmittedImageData = true;
         if (!next.complete)
             return;
         materialTextureReader_->ReleaseBand(pending.file);
-        if (pending.completesInFrame) {
-            auto& range = texture.streamingMipRange;
-            range.residentBaseMip = range.requestedBaseMip;
-            range.residentMipCount = range.requestedMipCount;
-            for (auto& mip : std::span(texture.mipReadiness).subspan(range.residentBaseMip))
-                mip.resident = true;
-            texture.layerReadiness[0].resident = true;
-            texture.state = State::Resident;
-            if (range.residentBaseMip != 0) {
-                const auto [stream, inserted] = materialMipStreams_.try_emplace(
-                    &texture, MaterialMipStream{.tail = texture.texture,
-                                                .tailBytes = texture.residentByteSize,
-                                                .tailBase = range.residentBaseMip});
-                DUCT_ASSERT(inserted,
-                            "Only initial Tail publication creates a material mip stream");
-                texture.materialMipObservation = &stream->second.observation;
-            }
-            frameTextures_[key.policy.colorSpace == resource::MaterialColorSpace::SRGB]
-                .insert_or_assign(texture.frameAsset, key);
-            ClosePendingTextureRead(pending);
-            pendingTextures_.erase(key);
-            return;
-        }
         pending.nextRow += pending.bandRows;
         if (pending.nextRow == texture.sourceLayout->levels[pending.nextMip].blockRows) {
             ++pending.nextMip;
@@ -719,6 +803,29 @@ auto Manager::PrepareFrameTexture(resource::Handle<resource::MaterialTextureSour
         }
         pending.bandRows = 0;
         pending.cursor = {};
+    };
+    const bool dedicated = frame.CanStreamImagesOnCopy(*device_) &&
+                           (!job.hasSubmittedImageData || job.lastCopy.value != 0);
+    if (dedicated) {
+        frame.copyTargets.push_back({.image = job.image,
+                                     .priorCopy = job.lastCopy,
+                                     .acquireState = job.completesInFrame
+                                                         ? rhi::ResourceState::ShaderRead
+                                                         : rhi::ResourceState::Undefined});
+        frame.copyActions.emplace_back([this, key, commitCursor](rhi::QueuePoint point) {
+            commitCursor();
+            auto& pending = pendingTextures_.at(key);
+            pending.lastCopy = point;
+            pending.acquirePending = pending.completesInFrame;
+        });
+    }
+    frame.commitActions.emplace_back([this, key, dedicated, commitCursor, publishTail] {
+        if (!dedicated)
+            commitCursor();
+        auto& pending = pendingTextures_.at(key);
+        pending.transaction = nullptr;
+        if (pending.completesInFrame)
+            publishTail();
     });
     return job.completesInFrame ? R::Ok(&record) : previous();
 }

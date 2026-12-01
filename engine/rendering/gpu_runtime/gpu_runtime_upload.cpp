@@ -329,6 +329,7 @@ struct FrameUploadPlan::Impl {
     std::uint64_t reservation = 0;
     std::uint64_t footprint = 0;
     std::vector<rhi::BlockingCopyCommand> copies;
+    rhi::GpuQueueClass queue = rhi::GpuQueueClass::Graphics;
     bool encoded = false;
 
     ~Impl() {
@@ -753,10 +754,73 @@ auto Runtime::PrepareFrameUploads(UploadBatch& batch, std::uint64_t budgetBytes)
     return Result<FrameUploadPreparation>::Ok(std::move(prepared));
 }
 
-auto Runtime::EncodeFrameUploads(const FrameUploadPlan& plan, rhi::CommandList& commands)
-    -> Result<void> {
+auto Runtime::SplitCopyQueueUploads(FrameUploadPlan& source,
+                                    std::span<const std::uint8_t> onCopyQueue)
+    -> Result<FrameUploadPlan> {
+    auto* original = source.impl_.get();
+    if (!original || original->owner.lock() != state_ || original->encoded ||
+        original->queue != rhi::GpuQueueClass::Graphics ||
+        onCopyQueue.size() != original->copies.size())
+        return Result<FrameUploadPlan>::Err(
+            ErrorCode::InvalidData, "Copy partition requires one unsealed frame upload plan",
+            ErrorSubsystem::Rendering);
+    FrameUploadPlan split;
+    if (std::ranges::none_of(onCopyQueue, [](auto selected) { return selected != 0; }))
+        return Result<FrameUploadPlan>::Ok(std::move(split));
+
+    auto next = std::make_unique<FrameUploadPlan::Impl>();
+    next->owner = state_;
+    next->source = original->source;
+    next->queue = rhi::GpuQueueClass::Copy;
+    std::vector<rhi::BlockingCopyCommand> graphics;
+    std::vector<std::uint64_t> offsets;
+    for (std::size_t i = 0; i < onCopyQueue.size(); ++i) {
+        const auto& command = original->copies[i];
+        if (!onCopyQueue[i]) {
+            graphics.push_back(command);
+            continue;
+        }
+        next->copies.push_back(command);
+        if (const auto* buffer = std::get_if<rhi::BlockingBufferCopy>(&command))
+            offsets.push_back(buffer->srcOffset);
+        else
+            offsets.push_back(
+                std::get<rhi::BlockingBufferToTextureCopy>(command).region.bufferOffset);
+    }
+    std::ranges::sort(offsets);
+    {
+        std::lock_guard lock(state_->mutex);
+        const auto matches = [&](const auto& span) {
+            return span.reservation == original->reservation && !span.submitted &&
+                   std::ranges::binary_search(offsets, span.offset);
+        };
+        if (static_cast<std::size_t>(std::ranges::count_if(state_->stagingRingRecords, matches)) !=
+            offsets.size())
+            return Result<FrameUploadPlan>::Err(ErrorCode::InvalidState,
+                                                "Copy queue partition lost a staging span",
+                                                ErrorSubsystem::Rendering);
+        next->reservation = state_->nextStagingReservation++;
+        for (auto& span : state_->stagingRingRecords) {
+            if (matches(span)) {
+                span.reservation = next->reservation;
+                next->footprint += span.size;
+            }
+        }
+    }
+    original->copies = std::move(graphics);
+    original->footprint -= next->footprint;
+    if (original->copies.empty()) {
+        original->reservation = 0;
+        source.impl_.reset();
+    }
+    split.impl_ = std::move(next);
+    return Result<FrameUploadPlan>::Ok(std::move(split));
+}
+
+auto Runtime::EncodeFrameUploads(const FrameUploadPlan& plan, rhi::CommandList& commands,
+                                 rhi::GpuQueueClass queue) -> Result<void> {
     auto* work = plan.impl_.get();
-    if (work == nullptr || work->owner.lock() != state_) {
+    if (work == nullptr || work->owner.lock() != state_ || work->queue != queue) {
         return MakeInvalidData("Frame upload plan does not belong to the runtime");
     }
     for (const auto& copy : work->copies) {
@@ -791,6 +855,7 @@ auto Runtime::SubmitFrameUploads(FrameUploadPlan&& plan, rhi::GpuRetirementToken
         return MakeInvalidData("Frame upload plan does not belong to the runtime");
     }
     if (!work->encoded || !token.IsValid() ||
+        token.frontier.values[rhi::QueueIndex(work->queue)] == 0 ||
         !rhi::Completed(state_->device->GetLastSubmittedFrontier(), token.frontier)) {
         return MakeInvalidData(
             "Frame upload settlement requires a tracked submission of encoded copies");

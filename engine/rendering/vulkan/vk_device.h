@@ -87,6 +87,7 @@ class Device final : public rhi::Device {
     [[nodiscard]] auto WaitForFrameCompletion(FrameResourceContext context)
         -> Result<void> override;
     [[nodiscard]] auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue override;
+    void RetainFrameBatch(std::uint32_t slot, QueuePoint point) noexcept override;
     [[nodiscard]] auto GetQueueTopology() const noexcept -> QueueTopology override;
     [[nodiscard]] auto GetLastSubmittedFrontier() const noexcept -> GpuFrontier override;
     [[nodiscard]] auto GetCompletedFrontier() const noexcept -> GpuFrontier override;
@@ -196,6 +197,9 @@ class Device final : public rhi::Device {
 
     // ── Submit / Present ─────────────────────────────────────────
     auto SubmitAndPresent(PresentationBatch&& batch, rhi::CommandList& cmdList)
+        -> Result<SubmitPresentationBatchOutcome> override;
+    [[nodiscard]] auto SubmitAndPresentAfter(PresentationBatch&& batch, rhi::CommandList& cmdList,
+                                             std::span<const QueuePoint> waits)
         -> Result<SubmitPresentationBatchOutcome> override;
     [[nodiscard]] auto ReleasePresentationTarget(PresentationTargetHandle target)
         -> Result<PresentationTargetRetirementTicket> override;

@@ -589,6 +589,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .preferredBackend = backendSelection.rhiBackend,
             .requireSwapchainTransferSrc = desc.requireSwapchainTransferSource,
             .indexedTable = rhi::IndexedTableReservation{},
+            .forceSingleQueue = desc.forceSingleQueue,
         };
 
         auto deviceResult = rhi::CreateDevice(rhiConfig, window);

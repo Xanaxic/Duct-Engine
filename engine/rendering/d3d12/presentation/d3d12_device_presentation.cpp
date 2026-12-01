@@ -138,6 +138,12 @@ auto Device::AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> {
 
 auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
     -> Result<SubmitPresentationBatchOutcome> {
+    return SubmitAndPresentAfter(std::move(batch), cmdList, {});
+}
+
+auto Device::SubmitAndPresentAfter(PresentationBatch&& batch, CommandList& cmdList,
+                                   std::span<const QueuePoint> waits)
+    -> Result<SubmitPresentationBatchOutcome> {
     if (!impl_ || !impl_->device_ || impl_->presentationOwner_ == nullptr) {
         return Result<SubmitPresentationBatchOutcome>::Err(
             ErrorCode::NotInitialized, "D3D12 SubmitAndPresent requires an initialized device",
@@ -199,9 +205,14 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
             UntrackableSubmission(std::move(failure)));
     };
 
-    auto closeResult = impl_->frameExecutor_.CloseCurrentCommandList();
-    if (closeResult.IsErr()) {
-        return failBeforeSubmission(std::move(closeResult).TakeError());
+    auto entry = d3d12CommandList->ValidateBatchEntryStates();
+    if (entry.IsErr())
+        return failBeforeSubmission(std::move(entry).TakeError());
+    if (!waits.empty()) {
+        auto queued = impl_->frameExecutor_.WaitForQueuePoints(GpuQueueClass::Graphics, waits,
+                                                               QueueDeviceGeneration());
+        if (queued.IsErr())
+            return failBeforeSubmission(std::move(queued).TakeError());
     }
     auto executeResult = impl_->frameExecutor_.ExecuteCurrentCommandList();
     if (executeResult.IsErr()) {

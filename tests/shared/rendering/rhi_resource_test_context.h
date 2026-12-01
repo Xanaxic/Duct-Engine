@@ -127,8 +127,8 @@ class RhiResourceContract : public testing::Test {
         return begun.IsOk() ? commands.Unwrap() : nullptr;
     }
 
-    auto SubmitFixtureCommands(CommandList& commands, GpuProgressValue* progress = nullptr)
-        -> bool {
+    auto SubmitFixtureCommands(CommandList& commands, GpuProgressValue* progress = nullptr,
+                               std::span<const QueuePoint> waits = {}) -> bool {
         auto info = device_->GetPresentationTargetInfo(target_);
         EXPECT_TRUE(info.IsOk());
         if (info.IsErr())
@@ -144,7 +144,9 @@ class RhiResourceContract : public testing::Test {
         EXPECT_TRUE(commands.BeginRendering(rendering).IsOk());
         EXPECT_TRUE(commands.EndRendering().IsOk());
         EXPECT_TRUE(commands.End().IsOk());
-        auto submit = device_->SubmitAndPresent(std::move(*batch_), commands);
+        auto submit = waits.empty()
+                          ? device_->SubmitAndPresent(std::move(*batch_), commands)
+                          : device_->SubmitAndPresentAfter(std::move(*batch_), commands, waits);
         batch_.reset();
         EXPECT_TRUE(submit.IsOk()) << FormatError(submit.GetError());
         if (progress && submit.IsOk()) {
@@ -156,10 +158,11 @@ class RhiResourceContract : public testing::Test {
         return submit.IsOk() && !HasFailure();
     }
 
-    auto SubmitAndWait(CommandList& commands, GpuProgressValue* progress = nullptr) -> bool {
+    auto SubmitAndWait(CommandList& commands, GpuProgressValue* progress = nullptr,
+                       std::span<const QueuePoint> waits = {}) -> bool {
         const auto frame = device_->GetFrameResourceContext();
         EXPECT_TRUE(frame.IsOk());
-        if (frame.IsErr() || !SubmitFixtureCommands(commands, progress))
+        if (frame.IsErr() || !SubmitFixtureCommands(commands, progress, waits))
             return false;
         EXPECT_TRUE(device_->WaitForFrameCompletion(frame.Unwrap()).IsOk());
         return !HasFailure();

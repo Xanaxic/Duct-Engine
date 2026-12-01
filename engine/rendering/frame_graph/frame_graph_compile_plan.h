@@ -4,6 +4,7 @@
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
 #include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_presentation.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
@@ -141,6 +142,7 @@ struct TextureDesc {
     const char* debugName = nullptr;
     ImportedResourceOwnership importedOwnership = ImportedResourceOwnership::Unknown;
     FrameResourceLifetime lifetime = FrameResourceLifetime::Transient;
+    // A private persistent external import can leave both fields None to keep its last use state.
     FrameOutputKind outputKind = FrameOutputKind::None;
     FrameOutputPolicy outputPolicy = FrameOutputPolicy::None;
     std::uint64_t frameSerial = 0;
@@ -182,6 +184,7 @@ struct BufferDesc {
     // Explicit owner state after this graph; Undefined leaves the last access unchanged.
     rhi::ResourceState finalState = rhi::ResourceState::Undefined;
     rhi::ShaderStageMask initialShaderReadStages = rhi::ShaderStageMask::Fragment;
+    bool concurrentQueueRead = false;
 };
 
 struct AccelerationStructureResourceDesc {
@@ -260,6 +263,8 @@ struct PassRecord {
     std::uint32_t declarationIndex = kInvalidPassIndex;
     std::string name;
     PassType type = PassType::Graphics;
+    rhi::GpuQueueClass preferredQueue = rhi::GpuQueueClass::Graphics;
+    rhi::GpuQueueClass executionQueue = rhi::GpuQueueClass::Graphics;
     bool hasSideEffects = false;
     bool culled = false;
     std::vector<ResourceUse> uses;
@@ -312,6 +317,7 @@ struct ResourceRecord {
     ResourceLifetimeInterval lifetimeInterval{};
     ResourceHandle scratchFor = kInvalidResourceHandle;
     bool historyInitialized = false;
+    bool concurrentQueueRead = false;
     std::uint64_t historyLastProducedFrameSerial = 0;
     std::uint64_t historyLastProducedExtentSerial = 0;
 };
@@ -332,12 +338,39 @@ struct Barrier {
 
 struct QueueSyncPoint {
     ResourceHandle resource = kInvalidResourceHandle;
+    std::uint32_t afterPassIndex = kInvalidPassIndex;
     std::uint32_t beforePassIndex = kInvalidPassIndex;
+    std::uint32_t producerBatch = kInvalidPassIndex;
+    std::uint32_t consumerBatch = kInvalidPassIndex;
     FrameQueueIntent srcQueue = FrameQueueIntent::Unknown;
     FrameQueueIntent dstQueue = FrameQueueIntent::Unknown;
+    rhi::ResourceState before = rhi::ResourceState::Undefined;
+    rhi::ResourceState after = rhi::ResourceState::Undefined;
+    bool exclusiveHandoff = false;
+};
+
+struct QueueBatch {
+    std::uint32_t batchId = kInvalidPassIndex;
+    rhi::GpuQueueClass queue = rhi::GpuQueueClass::Graphics;
+    std::vector<std::uint32_t> passes;
+    std::vector<std::uint32_t> predecessors;
+    // Greatest causally preceding batch on each lane (kInvalidPassIndex when absent).
+    std::array<std::uint32_t, rhi::kGpuQueueCount> precedesThrough{};
+};
+
+struct QueueResourceUse {
+    ResourceHandle resource = kInvalidResourceHandle;
+    std::array<ResourceLifetimeInterval, rhi::kGpuQueueCount> ranges{};
+    std::uint32_t lastPass = kInvalidPassIndex;
+    rhi::GpuQueueClass finalOwner = rhi::GpuQueueClass::Graphics;
+    rhi::ResourceState finalState = rhi::ResourceState::Undefined;
 };
 
 struct QueuePlan {
+    // Empty batches means the complete graph runs down the original Graphics path.
+    std::vector<QueueBatch> batches;
+    std::vector<std::uint32_t> passBatches;
+    std::vector<QueueResourceUse> resources;
     std::vector<QueueSyncPoint> syncPoints;
 };
 
@@ -444,7 +477,10 @@ struct PhysicalizationPlan;
                                   const PhysicalizationPlan* physicalization = nullptr)
     -> DebugDump;
 
-[[nodiscard]] auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan>;
+[[nodiscard]] auto BuildCompilePlan(const Builder& builder, const rhi::QueueTopology& topology = {})
+    -> Result<CompilePlan>;
+[[nodiscard]] auto HappensBefore(const QueuePlan& plan, std::uint32_t before, std::uint32_t after)
+    -> bool;
 [[nodiscard]] auto FindResourceRecord(CompilePlan& plan, ResourceHandle resource)
     -> ResourceRecord*;
 [[nodiscard]] auto FindResourceRecord(const CompilePlan& plan, ResourceHandle resource)

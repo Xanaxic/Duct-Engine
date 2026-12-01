@@ -2203,13 +2203,76 @@ TEST(FrameGraph, UnusedOutputPassIsCulledButSideEffectAndPresentPassesRemainExec
     EXPECT_EQ(executed[1], "present");
 }
 
+TEST(FrameGraph, BatchesKeepIndependentPassesAndJoinReadersOfOnePhysicalImport) {
+    namespace fg = duct::frame_graph;
+    using namespace duct::rhi;
+    using enum fg::FrameAccessStage;
+    using QueueIntent = fg::FrameQueueIntent;
+    GpuQueueClass gfx = GpuQueueClass::Graphics;
+    GpuQueueClass comp = GpuQueueClass::Compute;
+    GpuQueueClass transfer = GpuQueueClass::Copy;
+    QueueTopology topology;
+    topology.actual = {gfx, comp, transfer};
+    topology.channels[1].compute = true;
+    topology.channels[2].copy = true;
+
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const fg::BufferDesc desc{.sizeBytes = 256,
+                              .usage = BufferUsage::Storage | BufferUsage::TransferDst,
+                              .initialState = ResourceState::ShaderRead,
+                              .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                              .lifetime = fg::FrameResourceLifetime::ImportedPersistent};
+    const auto main = builder.ImportBuffer("main view", BufferHandle{7, 3}, desc);
+    const auto second = builder.ImportBuffer("second view", BufferHandle{7, 3}, desc);
+
+    ASSERT_TRUE(builder.BeginPass("early graphics", fg::PassType::Graphics, OkCallback()).IsOk());
+    ASSERT_TRUE(builder.Read(main, ResourceState::ShaderRead, FragmentShader, QueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("compute", fg::PassType::Compute, OkCallback(), {.preferredQueue = comp})
+            .IsOk());
+    ASSERT_TRUE(builder.Read(second, ResourceState::ShaderRead, ComputeShader, QueueIntent::Compute)
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("copy after reads", fg::PassType::Copy, OkCallback(),
+                               {.hasSideEffects = true, .preferredQueue = transfer})
+                    .IsOk());
+    ASSERT_TRUE(builder.Write(main, ResourceState::CopyDst, Transfer, QueueIntent::Copy).IsOk());
+    ASSERT_TRUE(builder.BeginPass("late graphics", fg::PassType::Graphics, OkCallback()).IsOk());
+    ASSERT_TRUE(
+        builder.Read(second, ResourceState::ShaderRead, FragmentShader, QueueIntent::Graphics)
+            .IsOk());
+    ASSERT_TRUE(builder.BeginPass("graphics tail", fg::PassType::Graphics, OkCallback()).IsOk());
+
+    ASSERT_TRUE(graph.Compile(topology).IsOk());
+    const auto& plan = graph.GetCompilePlan().Unwrap().get().queuePlan;
+    ASSERT_EQ(plan.batches.size(), 4U);
+    EXPECT_FALSE(fg::HappensBefore(plan, 0, 1));
+    EXPECT_FALSE(fg::HappensBefore(plan, 1, 0));
+    EXPECT_TRUE(fg::HappensBefore(plan, 0, 2));
+    EXPECT_TRUE(fg::HappensBefore(plan, 1, 2));
+    EXPECT_TRUE(fg::HappensBefore(plan, 2, 3));
+    EXPECT_EQ(plan.passBatches[3], plan.passBatches[4]);
+    EXPECT_FALSE(std::ranges::any_of(plan.syncPoints,
+                                     [](const auto& point) { return point.beforePassIndex == 1; }));
+
+    // Exclusive ownership adds the read/read edge; forced folding removes queue batches.
+    topology.exclusiveQueueOwnership = true;
+    ASSERT_TRUE(graph.Compile(topology).IsOk());
+    EXPECT_TRUE(fg::HappensBefore(graph.GetCompilePlan().Unwrap().get().queuePlan, 0, 1));
+    ASSERT_TRUE(graph.Compile().IsOk());
+    EXPECT_TRUE(graph.GetCompilePlan().Unwrap().get().queuePlan.batches.empty());
+}
+
 TEST(FrameGraph, QueueHazardProducesSyncPlan) {
     duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto buffer = builder.CreateBuffer(MakeBufferDesc()).Unwrap();
-    ASSERT_TRUE(
-        builder.BeginPass("compute_write", duct::frame_graph::PassType::Compute, OkCallback())
-            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("compute_write", duct::frame_graph::PassType::Compute, OkCallback(),
+                               {.preferredQueue = duct::rhi::GpuQueueClass::Compute})
+                    .IsOk());
     ASSERT_TRUE(builder
                     .Write(buffer, duct::rhi::ResourceState::ShaderWrite,
                            duct::frame_graph::FrameAccessStage::ComputeShader,
@@ -2225,13 +2288,24 @@ TEST(FrameGraph, QueueHazardProducesSyncPlan) {
                           duct::frame_graph::FrameQueueIntent::Graphics)
                     .IsOk());
 
-    ASSERT_TRUE(graph.Compile().IsOk());
+    using duct::rhi::GpuQueueClass;
+    duct::rhi::QueueTopology topology;
+    topology.actual[1] = GpuQueueClass::Compute;
+    topology.channels[1].compute = true;
+    ASSERT_TRUE(graph.Compile(topology).IsOk());
     const auto planResult = graph.GetCompilePlan();
     ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
+    ASSERT_EQ(plan.queuePlan.batches.size(), 2U);
+    EXPECT_EQ(plan.queuePlan.batches[0].queue, GpuQueueClass::Compute);
+    EXPECT_EQ(plan.queuePlan.batches[1].predecessors, std::vector<std::uint32_t>{0});
     ASSERT_EQ(plan.queuePlan.syncPoints.size(), 1U);
     EXPECT_EQ(plan.queuePlan.syncPoints[0].resource, buffer);
+    EXPECT_EQ(plan.queuePlan.syncPoints[0].producerBatch, 0U);
+    EXPECT_EQ(plan.queuePlan.syncPoints[0].consumerBatch, 1U);
+    EXPECT_EQ(plan.queuePlan.syncPoints[0].before, duct::rhi::ResourceState::ShaderWrite);
+    EXPECT_EQ(plan.queuePlan.syncPoints[0].after, duct::rhi::ResourceState::ShaderRead);
     EXPECT_EQ(plan.queuePlan.syncPoints[0].srcQueue, duct::frame_graph::FrameQueueIntent::Compute);
     EXPECT_EQ(plan.queuePlan.syncPoints[0].dstQueue, duct::frame_graph::FrameQueueIntent::Graphics);
 

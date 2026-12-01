@@ -424,6 +424,9 @@ auto Manager::AdvanceMipCandidate(TextureRecord& record, MaterialMipStream& stre
     auto& frame = *transaction.impl_;
     const auto& layout = *record.sourceLayout;
     const auto active = record.streamingMipRange.residentBaseMip;
+    const bool useCopy = !candidate.graphicsOwned &&
+                         (candidate.hostMip < active || candidate.acquirePending) &&
+                         frame.CanStreamImagesOnCopy(*device_);
     auto host = candidate.hostCursor;
     std::uint64_t hostFootprint = 0;
     const auto overlapBefore = frame.overlapBytes;
@@ -485,8 +488,48 @@ auto Manager::AdvanceMipCandidate(TextureRecord& record, MaterialMipStream& stre
         }
     }
 
+    const bool hostProgress = host.complete || host.offset != candidate.hostCursor.offset;
+    const bool finishedHost =
+        host.complete && candidate.hostMip + 1 == active &&
+        candidate.hostRow + candidate.bandRows == layout.levels[candidate.hostMip].blockRows;
+    const auto commitHost = [this, &candidate, &layout, host, active, hostFootprint] {
+        metrics_.materialStreaming.ringFootprintBytes += hostFootprint;
+        candidate.hostCursor = host;
+        if (host.complete) {
+            materialTextureReader_->ReleaseBand(candidate.file);
+            candidate.hostRow += std::exchange(candidate.bandRows, 0);
+            if (candidate.hostRow == layout.levels[candidate.hostMip].blockRows) {
+                ++candidate.hostMip;
+                candidate.hostRow = 0;
+            }
+            candidate.hostCursor = {};
+            if (candidate.hostMip == active)
+                materialTextureReader_->Close(std::exchange(candidate.file, 0));
+        }
+    };
+    if (useCopy && (hostProgress || candidate.acquirePending)) {
+        frame.copyTargets.push_back({
+            .image = candidate.image,
+            .priorCopy = candidate.lastCopy,
+            .acquireState = finishedHost || candidate.acquirePending
+                                ? rhi::ResourceState::CopyDst
+                                : rhi::ResourceState::Undefined,
+            .acquirePending = candidate.acquirePending,
+        });
+        if (hostProgress) {
+            frame.copyActions.emplace_back(
+                [&candidate, commitHost, finishedHost](rhi::QueuePoint point) {
+                    commitHost();
+                    candidate.submitted.Include({.frontier = rhi::FrontierAt(point)});
+                    candidate.lastCopy = point;
+                    candidate.acquirePending = finishedHost;
+                });
+        }
+    }
+
     auto copyMip = candidate.copyMip, copyRow = candidate.copyRow;
-    for (; copyMip < layout.mipCount;) {
+    const bool acquireThisFrame = useCopy && (finishedHost || candidate.acquirePending);
+    for (; (!useCopy || acquireThisFrame) && copyMip < layout.mipCount;) {
         const auto& mip = layout.levels[copyMip];
         const auto rows = static_cast<std::uint32_t>(
             (std::min)(std::uint64_t{mip.blockRows - copyRow},
@@ -512,32 +555,31 @@ auto Manager::AdvanceMipCandidate(TextureRecord& record, MaterialMipStream& stre
             copyRow = 0;
         }
     }
-    if (host.offset == candidate.hostCursor.offset && !host.complete &&
-        copyMip == candidate.copyMip && copyRow == candidate.copyRow)
+    const bool overlapProgress = copyMip != candidate.copyMip || copyRow != candidate.copyRow;
+    if (!hostProgress && !overlapProgress && !acquireThisFrame)
         return Result<void>::Ok();
     stream.lastWorkFrame = frameIndex_;
-    frame.submittedActions.emplace_back(
-        [this, &candidate, &layout, host, copyMip, copyRow, active, hostFootprint,
-         overlapBytes = frame.overlapBytes - overlapBefore](rhi::GpuRetirementToken token) {
-            metrics_.materialStreaming.ringFootprintBytes += hostFootprint;
-            metrics_.materialStreaming.gpuOverlapCopyBytes += overlapBytes;
-            candidate.submitted.Include(token);
-            candidate.copyMip = copyMip;
-            candidate.copyRow = copyRow;
-            candidate.hostCursor = host;
-            if (host.complete) {
-                materialTextureReader_->ReleaseBand(candidate.file);
-                candidate.hostRow += std::exchange(candidate.bandRows, 0);
-                if (candidate.hostRow == layout.levels[candidate.hostMip].blockRows) {
-                    ++candidate.hostMip;
-                    candidate.hostRow = 0;
+    if ((!useCopy && hostProgress) || overlapProgress || acquireThisFrame) {
+        frame.submittedActions.emplace_back(
+            [this, &candidate, hostProgress, commitHost, useCopy, acquireThisFrame, copyMip,
+             copyRow, active, levelCount = layout.mipCount,
+             overlapBytes = frame.overlapBytes - overlapBefore](rhi::GpuRetirementToken token) {
+                if (!useCopy && hostProgress)
+                    commitHost();
+                metrics_.materialStreaming.gpuOverlapCopyBytes += overlapBytes;
+                candidate.submitted.Include(token);
+                candidate.copyMip = copyMip;
+                candidate.copyRow = copyRow;
+                if (acquireThisFrame) {
+                    candidate.acquirePending = false;
+                    candidate.graphicsOwned = true;
                 }
-                candidate.hostCursor = {};
-                if (candidate.hostMip == active)
-                    materialTextureReader_->Close(std::exchange(candidate.file, 0));
-            }
-            candidate.ready = candidate.hostMip >= active && copyMip == layout.mipCount;
-        });
+                // The non-dedicated path can start Graphics overlap before the first host band.
+                if (!useCopy && (overlapBytes != 0 || hostProgress))
+                    candidate.graphicsOwned = true;
+                candidate.ready = candidate.hostMip >= active && copyMip == levelCount;
+            });
+    }
     return Result<void>::Ok();
 }
 

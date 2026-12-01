@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/rhi/rhi_barrier_batch.h"
+#include "engine/rendering/rhi/rhi_copy.h"
 
 #include "engine/rendering/vulkan/pipeline/vk_pipeline.h"
 #include "engine/rendering/vulkan/vk_buffer.h"
@@ -114,6 +115,7 @@ auto CommandList::Begin() -> Result<void> {
     }
 
     pendingTextureLayouts_.clear();
+    queueHandoffs_.clear();
     isExecutable_ = false;
     pendingPresentationLayouts_.clear();
     activeTargetKind_ = ActiveTargetKind::None;
@@ -491,6 +493,7 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
     prepared.reserve(barriers.size());
     decltype(pendingTextureLayouts_) textureLayouts;
     decltype(pendingPresentationLayouts_) presentationLayouts;
+    std::vector<QueueHandoff> handoffs;
     for (const auto& barrier : barriers) {
         const bool handoff = barrier.releaseQueue != barrier.acquireQueue;
         auto sourceFamily = VK_QUEUE_FAMILY_IGNORED;
@@ -502,7 +505,8 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
                 topology.Resolve(barrier.releaseQueue) != barrier.releaseQueue ||
                 topology.Resolve(barrier.acquireQueue) != barrier.acquireQueue ||
                 (channel_ != barrier.releaseQueue && channel_ != barrier.acquireQueue) ||
-                barrier.before != barrier.after || barrier.before == ResourceState::Undefined ||
+                barrier.before == ResourceState::Undefined ||
+                barrier.after == ResourceState::Undefined ||
                 (barrier.kind != ResourceBarrierKind::Buffer &&
                  (barrier.kind != ResourceBarrierKind::Texture ||
                   barrier.texture.kind != RenderingAttachmentTargetKind::Texture))) {
@@ -512,6 +516,19 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             }
             sourceFamily = device_.WorkQueueFamily(barrier.releaseQueue);
             destFamily = device_.WorkQueueFamily(barrier.acquireQueue);
+            if (sourceFamily == destFamily) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Exclusive handoff requires different queue families",
+                                         ErrorSubsystem::Rendering);
+            }
+            handoffs.push_back({
+                .texture = barrier.texture.texture,
+                .buffer = barrier.buffer,
+                .before = barrier.before,
+                .after = barrier.after,
+                .release = barrier.releaseQueue,
+                .acquire = barrier.acquireQueue,
+            });
         }
         const auto applyOwnership = [&](auto& native) {
             if (!handoff)
@@ -519,6 +536,8 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             native.srcQueueFamilyIndex = sourceFamily;
             native.dstQueueFamilyIndex = destFamily;
             if (channel_ == barrier.releaseQueue) {
+                if (channel_ == GpuQueueClass::Copy && barrier.before == ResourceState::CopyDst)
+                    native.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
                 native.dstStageMask = VK_PIPELINE_STAGE_2_NONE;
                 native.dstAccessMask = VK_ACCESS_2_NONE;
             } else {
@@ -670,11 +689,14 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
                        ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
                        : AccessMaskForLayout2(layout);
         };
-        if (handoff && oldLayout != newLayout) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Ownership handoff requires an unchanged image layout",
+        if (handoff && channel_ == barrier.releaseQueue && oldLayout != requestedOldLayout)
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Queue release source layout does not match this list",
                                      ErrorSubsystem::Rendering);
-        }
+        // The acquire repeat describes the producer's old/new pair, even when this list is
+        // recorded before the producer is submitted. Do not derive either side from live layout.
+        if (handoff)
+            oldLayout = requestedOldLayout;
         auto native = MakeImageBarrier2(
             texture.GetVkImage(), oldLayout, newLayout,
             srcStorage ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
@@ -691,9 +713,12 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
                                       : VK_REMAINING_ARRAY_LAYERS));
         applyOwnership(native);
         prepared.emplace_back(native);
-        textureLayouts.push_back({textureHandle, newLayout});
+        if (!handoff || channel_ == barrier.acquireQueue)
+            textureLayouts.push_back({textureHandle, newLayout});
     }
     // Allocate before recording: publication must not fail after native commands were appended.
+    if (!handoffs.empty())
+        queueHandoffs_.reserve(queueHandoffs_.size() + handoffs.size());
     // Grow geometrically so many small batches do not reallocate the entire frame each time.
     if (pendingTextureLayouts_.size() + textureLayouts.size() > pendingTextureLayouts_.capacity()) {
         pendingTextureLayouts_.reserve(
@@ -772,6 +797,7 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
     }
     pendingTextureLayouts_.insert(pendingTextureLayouts_.end(), textureLayouts.begin(),
                                   textureLayouts.end());
+    queueHandoffs_.insert(queueHandoffs_.end(), handoffs.begin(), handoffs.end());
     pendingPresentationLayouts_.insert(pendingPresentationLayouts_.end(),
                                        presentationLayouts.begin(), presentationLayouts.end());
     return Result<void>::Ok();
@@ -793,6 +819,14 @@ auto CommandList::CopyBufferToTexture(BufferHandle src, std::uint64_t srcOffset,
                                                 destinationInfo, dstRegion,
                                                 limits.textureUploadOffsetAlignment,
                                                 limits.textureUploadRowPitchAlignment));
+    if (channel_ == GpuQueueClass::Copy &&
+        !FitsImageTransferGranularity(
+            destinationInfo, dstRegion,
+            device_.GetQueueTopology().channels[QueueIndex(channel_)].imageTransferGranularity)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: region exceeds queue transfer granularity",
+                                 ErrorSubsystem::Rendering);
+    }
     auto layout = detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, dst);
     if (!layout) {
         DUCT_TRY_ASSIGN(const auto currentLayout, device_.GetTextureLayout(dst));

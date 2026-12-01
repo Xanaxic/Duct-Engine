@@ -69,6 +69,9 @@ struct Device::Impl {
             -> Result<void> override;
         auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)
             -> Result<void> override;
+        auto ExpectBatchEntryStates(std::span<const ResourceBarrierDesc> states)
+            -> Result<void> override;
+        [[nodiscard]] auto ValidateBatchEntryStates() const -> Result<void>;
         auto CopyTextureRegion(const RenderingAttachmentTarget& source, TextureHandle destination,
                                const TextureCopyRegion& region) -> Result<void> override;
         auto CopyBufferToTexture(BufferHandle src, std::uint64_t srcOffset,
@@ -103,9 +106,12 @@ struct Device::Impl {
         [[nodiscard]] auto IsExecutable() const noexcept -> bool {
             return state_ == State::Executable;
         }
+        [[nodiscard]] auto NativeCloseFailed() const noexcept -> bool {
+            return state_ == State::CloseFailed;
+        }
 
         [[nodiscard]] auto FrameSerial() const noexcept -> std::uint64_t { return frameSerial_; }
-        void MarkSubmitted() noexcept { state_ = State::Submitted; }
+        void MarkSubmitted() noexcept;
 
         [[nodiscard]] auto UsedBindGroups() const noexcept -> std::span<const BindGroupHandle> {
             return usedBindGroups_;
@@ -143,8 +149,13 @@ struct Device::Impl {
         };
 
         template <typename Handle, typename Record>
-        static void SetRecordedState(std::vector<RecordedResourceState<Handle>>& initial,
-                                     Handle handle, Record& record, ResourceState state,
+        [[nodiscard]] static auto
+        GetRecordedState(const std::vector<RecordedResourceState<Handle>>& states, Handle handle,
+                         const Record& record) noexcept -> RecordedResourceState<Handle>;
+
+        template <typename Handle>
+        static void SetRecordedState(std::vector<RecordedResourceState<Handle>>& states,
+                                     Handle handle, ResourceState state,
                                      D3D12_RESOURCE_STATES native);
 
         enum class State : std::uint8_t {
@@ -152,6 +163,7 @@ struct Device::Impl {
             Recording,
             InRendering,
             Executable,
+            CloseFailed,
             Submitted,
         };
 
@@ -197,9 +209,10 @@ struct Device::Impl {
         std::vector<PipelineHandle> usedGraphicsPipelines_;
         std::vector<PipelineHandle> usedComputePipelines_;
         std::vector<BufferHandle> copyScratch_;
-        std::vector<RecordedResourceState<TextureHandle>> initialTextureStates_;
-        std::vector<RecordedResourceState<BufferHandle>> initialBufferStates_;
-        std::vector<RecordedResourceState<AccelerationStructureHandle>> initialAsStates_;
+        std::vector<RecordedResourceState<TextureHandle>> recordedTextureStates_;
+        std::vector<RecordedResourceState<BufferHandle>> recordedBufferStates_;
+        std::vector<ResourceBarrierDesc> entryStates_;
+        std::vector<RecordedResourceState<AccelerationStructureHandle>> recordedAsStates_;
     };
 
     ~Impl();
@@ -262,7 +275,6 @@ struct Device::Impl {
         InternalCopyCommandList native;
         std::unique_ptr<CommandList> list;
         QueuePoint submission;
-        bool closed = false;
     };
     std::array<std::vector<QueueRecording>, kGpuQueueCount> queueRecordings_;
     std::uint64_t queueDeviceGeneration_ = 0;

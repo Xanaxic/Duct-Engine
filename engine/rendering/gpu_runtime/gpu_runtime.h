@@ -735,7 +735,13 @@ class Runtime {
                                          bool allowOversizeRow) -> Result<UploadBatchCursor>;
     [[nodiscard]] auto PrepareFrameUploads(UploadBatch& batch, std::uint64_t budgetBytes)
         -> Result<FrameUploadPreparation>;
-    [[nodiscard]] auto EncodeFrameUploads(const FrameUploadPlan& plan, rhi::CommandList& commands)
+    // Partition exact staged spans before sealing the frame transaction. No restaging and no
+    // second footprint allowance: each span belongs to just one resulting reservation.
+    [[nodiscard]] auto SplitCopyQueueUploads(FrameUploadPlan& plan,
+                                             std::span<const std::uint8_t> onCopyQueue)
+        -> Result<FrameUploadPlan>;
+    [[nodiscard]] auto EncodeFrameUploads(const FrameUploadPlan& plan, rhi::CommandList& commands,
+                                          rhi::GpuQueueClass queue = rhi::GpuQueueClass::Graphics)
         -> Result<void>;
     [[nodiscard]] auto SubmitFrameUploads(FrameUploadPlan&& plan, rhi::GpuRetirementToken token)
         -> Result<void>;

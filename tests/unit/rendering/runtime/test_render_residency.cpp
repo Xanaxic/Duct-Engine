@@ -985,6 +985,40 @@ TEST(RenderResidencyManager, CandidateCapacityAndGpuCopyBudgetAreSharedAcrossTex
     EXPECT_EQ(h.gpuRuntime->RemainingTransientGrowth(sharedRevision), remaining);
 }
 
+TEST(RenderResidencyManager, UnalignedTexturePrefixStaysOnGraphicsWithinTheSharedBudget) {
+    using namespace duct;
+    constexpr std::uint32_t side = 256;
+    constexpr std::uint64_t rowBytes = side * 4U;
+    constexpr std::uint32_t partialRows = 65;
+    const auto texture = MakeTexture(side, side);
+    for (const std::uint32_t grain : {0U, 1U, 2U}) {
+        SCOPED_TRACE(grain);
+        ResidencyHarness h;
+        auto topology = h.device.GetQueueTopology();
+        constexpr auto copy = rhi::QueueIndex(rhi::GpuQueueClass::Copy);
+        topology.actual[copy] = rhi::GpuQueueClass::Copy;
+        topology.channels[copy] = {.copy = true,
+                                   .imageTransferGranularity = {grain, grain, grain ? 1U : 0U}};
+        h.device.SetQueueTopologyForTest(topology);
+        constexpr auto budget = partialRows * rowBytes;
+        auto upload = h.manager->BeginUploadTransaction(budget, false, true).Unwrap();
+        auto load = h.manager->PrepareFrameTexture({17, 1}, {2, 1}, texture, {}, upload);
+        ASSERT_TRUE(load.IsOk()) << load.GetError().Message();
+        EXPECT_EQ(load.Unwrap(), nullptr); // Uploaded prefix cannot be sampled.
+        auto prepared = h.manager->PrepareFrameUploadTransaction(upload, false);
+        ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+        EXPECT_LE(prepared.Unwrap().footprintBytes, budget);
+        ASSERT_TRUE(h.manager->SealFrameUploadTransaction(upload, prepared.Unwrap()).IsOk());
+        const auto ops = (grain == 1 ? upload.CopyPlan() : upload.FramePlan()).Copies();
+        ASSERT_EQ(ops.size(), 1U);
+        EXPECT_EQ(std::get<rhi::BlockingBufferToTextureCopy>(ops.front()).region.height,
+                  partialRows);
+        EXPECT_TRUE((grain == 1 ? upload.FramePlan() : upload.CopyPlan()).Copies().empty());
+        ASSERT_TRUE(h.manager->AbortUploadTransaction(upload).IsOk());
+        EXPECT_EQ(h.gpuRuntime->CaptureLedgerSnapshot().stagingRing.occupiedBytes, 0U);
+    }
+}
+
 TEST(RenderResidencyManager, TextureReplacementSharesFrameBudgetAndKeepsPublishedGeneration) {
     using namespace duct;
     io::VFS vfs;

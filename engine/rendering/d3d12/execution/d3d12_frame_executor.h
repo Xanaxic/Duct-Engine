@@ -77,6 +77,7 @@ class FrameExecutor {
     [[nodiscard]] auto MarkCurrentFrameSubmitted(std::uint64_t fenceValue) -> Result<void>;
 
     [[nodiscard]] auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue;
+    void RetainFrameBatch(std::uint32_t slot, QueuePoint point) noexcept;
     [[nodiscard]] auto GetQueueTopology() const noexcept -> QueueTopology { return topology_; }
     [[nodiscard]] auto GetLastSubmittedFrontier(std::uint64_t generation) const noexcept
         -> GpuFrontier;
@@ -84,6 +85,8 @@ class FrameExecutor {
     [[nodiscard]] auto PollCompletedFrontier(std::uint64_t generation) -> Result<GpuFrontier>;
     [[nodiscard]] auto CreateQueueRecording(GpuQueueClass channel)
         -> Result<InternalCopyCommandList>;
+    [[nodiscard]] auto WaitForQueuePoints(GpuQueueClass channel, std::span<const QueuePoint> waits,
+                                          std::uint64_t generation) -> Result<void>;
     [[nodiscard]] auto SubmitQueueBatch(GpuQueueClass channel,
                                         std::span<ID3D12CommandList* const> lists,
                                         std::span<const QueuePoint> waits, std::uint64_t generation)
@@ -135,6 +138,7 @@ class FrameExecutor {
     std::uint32_t framesInFlight_ = 1;
     std::uint32_t currentFrameSlot_ = 0;
     std::uint64_t frameSerial_ = 0;
+    std::vector<GpuFrontier> frameBatchWork_;
     std::vector<std::uint64_t> submittedFrameSerials_;
     GpuProgressValue lastSubmittedGpuProgress_{};
     GpuProgressValue completedGpuProgress_{};

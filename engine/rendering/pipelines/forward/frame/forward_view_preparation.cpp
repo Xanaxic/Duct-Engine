@@ -367,10 +367,11 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     const auto frameBudget = render_residency::kLightmapUploadFrameBudgetBytes;
     const auto sceneBudget = std::min(frameBudget - std::min(frameBudget, previewUploadFootprint_),
                                       device_.gpuRuntime->AvailableFrameUploadBytes());
-    const bool allowOversizeRow = sceneBudget == frameBudget;
+    const bool queueBatches = frameSettings_->queueBatches;
+    const bool allowOversizeRow = !queueBatches && sceneBudget == frameBudget;
     if (!activation) {
-        DUCT_TRY_ASSIGN(auto opened,
-                        residency_->BeginUploadTransaction(sceneBudget, allowOversizeRow));
+        DUCT_TRY_ASSIGN(auto opened, residency_->BeginUploadTransaction(
+                                         sceneBudget, allowOversizeRow, queueBatches));
         activation.emplace(std::move(opened));
     }
     auto& upload = *activation;

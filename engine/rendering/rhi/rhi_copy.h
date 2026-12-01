@@ -4,11 +4,40 @@
 #include "rhi_resource_desc.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <variant>
 
 namespace duct::rhi {
+
+// Tests the queue's image-transfer granularity on an otherwise legal upload. Compressed
+// formats express the queue granularity in blocks, but copy regions still use texels.
+[[nodiscard]] inline auto
+FitsImageTransferGranularity(const TextureInfo& texture, const TextureCopyRegion& region,
+                             const std::array<std::uint32_t, 3>& granularity) noexcept -> bool {
+    const auto mip = region.destinationSubresource.mipLevel;
+    if (mip >= texture.mipLevels || mip >= std::numeric_limits<std::uint32_t>::digits)
+        return false;
+    const std::array extent{std::max(1U, texture.width >> mip), std::max(1U, texture.height >> mip),
+                            std::max(1U, texture.depth >> mip)};
+    const std::array offsets{region.destinationOffsetX, region.destinationOffsetY,
+                             region.destinationOffsetZ};
+    const std::array sizes{region.width, region.height, region.depth};
+    if (granularity == std::array<std::uint32_t, 3>{})
+        return offsets == std::array<std::uint32_t, 3>{} && sizes == extent;
+
+    const auto block = FormatBlockLayout(texture.format);
+    const std::array<std::uint64_t, 3> blockExtent{block.blockWidth, block.blockHeight, 1U};
+    for (std::size_t axis = 0; axis < extent.size(); ++axis) {
+        const auto step = granularity[axis] * blockExtent[axis];
+        const auto end = static_cast<std::uint64_t>(offsets[axis]) + sizes[axis];
+        if (step == 0 || sizes[axis] == 0 || end > extent[axis] || offsets[axis] % step != 0 ||
+            (sizes[axis] % step != 0 && end != extent[axis]))
+            return false;
+    }
+    return true;
+}
 
 [[nodiscard]] inline auto ValidateBufferRegionCopy(BufferHandle src, const BufferInfo& source,
                                                    std::uint64_t srcOffset, BufferHandle dst,

@@ -48,6 +48,7 @@ auto FrameExecutor::operator=(FrameExecutor&& other) noexcept -> FrameExecutor& 
     frameFences_ = std::move(other.frameFences_);
     fenceEvent_ = std::exchange(other.fenceEvent_, nullptr);
     fenceValue_ = std::exchange(other.fenceValue_, 0);
+    frameBatchWork_ = std::move(other.frameBatchWork_);
     framesInFlight_ = std::exchange(other.framesInFlight_, 1);
     currentFrameSlot_ = std::exchange(other.currentFrameSlot_, 0);
     frameSerial_ = std::exchange(other.frameSerial_, 0);
@@ -73,6 +74,7 @@ auto FrameExecutor::Init(const FrameExecutorInitInfo& info) -> Result<void> {
     }
     framesInFlight_ = frameSlotCount.Unwrap();
     frameFences_.Reset(framesInFlight_);
+    frameBatchWork_.assign(framesInFlight_, {});
     submittedFrameSerials_.assign(framesInFlight_, 0);
 
     commandAllocators_.resize(framesInFlight_);
@@ -422,12 +424,31 @@ auto FrameExecutor::WaitForFenceValue(ID3D12Fence& fence, std::uint64_t value,
     return Result<void>::Ok();
 }
 
+void FrameExecutor::RetainFrameBatch(std::uint32_t slot, QueuePoint point) noexcept {
+    frameBatchWork_[slot] = Join(frameBatchWork_[slot], FrontierAt(point));
+}
+
 auto FrameExecutor::WaitForFrameSlot(std::uint32_t frameSlot) -> Result<void> {
     const std::uint64_t pendingFence = frameFences_.PendingFenceValue(frameSlot);
     auto waitResult =
         WaitForFenceValue(pendingFence, "ID3D12Fence::SetEventOnCompletion(frame slot)");
     if (waitResult.IsErr()) {
         return waitResult;
+    }
+    if (frameSlot < frameBatchWork_.size()) {
+        auto& extra = frameBatchWork_[frameSlot];
+        for (std::size_t lane = 0; lane < kGpuQueueCount; ++lane) {
+            if (!extra.values[lane])
+                continue;
+            auto& fence = lane == 0 ? fence_ : workQueues_[lane].fence;
+            DUCT_TRY(WaitForFenceValue(*fence.Get(), extra.values[lane],
+                                       "D3D12 frame batch waited before slot reuse"));
+        }
+        if (!extra.IsEmpty()) {
+            DUCT_TRY_ASSIGN([[maybe_unused]] const auto completed,
+                            PollCompletedFrontier(extra.deviceGeneration));
+            extra = {};
+        }
     }
     auto markResult = frameFences_.MarkRetired(frameSlot);
     if (markResult.IsErr()) {
@@ -596,6 +617,34 @@ auto FrameExecutor::CreateQueueRecording(GpuQueueClass channel) -> Result<Intern
     return R::Ok(std::move(recording));
 }
 
+auto FrameExecutor::WaitForQueuePoints(GpuQueueClass channel, std::span<const QueuePoint> waits,
+                                       std::uint64_t generation) -> Result<void> {
+    const auto ch = QueueIndex(channel);
+    auto* queue = ch == 0 ? commandQueue_ : workQueues_[ch].queue.Get();
+    const auto submitted = GetLastSubmittedFrontier(generation);
+    GpuFrontier dependencies{.deviceGeneration = generation};
+    for (const auto point : waits) {
+        const auto index = QueueIndex(point.queue);
+        if (index >= kGpuQueueCount || point.deviceGeneration != generation || point.value == 0 ||
+            point.value > submitted.values[index])
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Wait is not a submitted point on this device",
+                                     ErrorSubsystem::Rendering);
+        if (index != ch)
+            dependencies.values[index] = (std::max)(dependencies.values[index], point.value);
+    }
+    for (std::size_t i = 0; i < kGpuQueueCount; ++i) {
+        if (dependencies.values[i] == 0)
+            continue;
+        auto* dependency = i == 0 ? fence_.Get() : workQueues_[i].fence.Get();
+        const auto hr = queue->Wait(dependency, dependencies.values[i]);
+        if (FAILED(hr))
+            return Result<void>::Err(
+                MakeError(*deviceLostTracker_, "ID3D12CommandQueue::Wait", hr, device_));
+    }
+    return Result<void>::Ok();
+}
+
 auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
                                      std::span<ID3D12CommandList* const> lists,
                                      std::span<const QueuePoint> waits, std::uint64_t generation)
@@ -609,25 +658,8 @@ auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
                       ErrorSubsystem::Rendering);
     auto* queue = ch == 0 ? commandQueue_ : workQueues_[ch].queue.Get();
     auto* fence = ch == 0 ? fence_.Get() : workQueues_[ch].fence.Get();
-    const auto submitted = GetLastSubmittedFrontier(generation);
-    GpuFrontier dependencies{.deviceGeneration = generation};
-    for (const auto point : waits) {
-        const auto index = QueueIndex(point.queue);
-        if (index >= kGpuQueueCount || point.deviceGeneration != generation || point.value == 0 ||
-            point.value > submitted.values[index])
-            return R::Err(ErrorCode::InvalidData, "Wait is not a submitted point on this device",
-                          ErrorSubsystem::Rendering);
-        if (index != ch)
-            dependencies.values[index] = (std::max)(dependencies.values[index], point.value);
-    }
-    for (std::size_t i = 0; i < kGpuQueueCount; ++i) {
-        if (dependencies.values[i] == 0)
-            continue;
-        auto* dependency = i == 0 ? fence_.Get() : workQueues_[i].fence.Get();
-        const auto hr = queue->Wait(dependency, dependencies.values[i]);
-        if (FAILED(hr))
-            return R::Err(MakeError(*deviceLostTracker_, "ID3D12CommandQueue::Wait", hr, device_));
-    }
+    if (!waits.empty())
+        DUCT_TRY(WaitForQueuePoints(channel, waits, generation));
     queue->ExecuteCommandLists(static_cast<UINT>(lists.size()), lists.data());
     const auto value = ch == 0 ? ++fenceValue_ : workQueues_[ch].submitted + 1;
     const auto hr = queue->Signal(fence, value);

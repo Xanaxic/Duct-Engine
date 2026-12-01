@@ -76,6 +76,7 @@ struct ApplicationDesc {
     // Optional presentation capability required by capture/diagnostic render paths. Product
     // paths leave this disabled; enabling it requires the primary swapchain to support CopySrc.
     bool requireSwapchainTransferSource = false;
+    bool forceSingleQueue = false;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
     platform::WindowSystemPreference windowSystemPreference =
         platform::WindowSystemPreference::Automatic;

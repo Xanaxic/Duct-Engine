@@ -1,6 +1,7 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/render_residency/render_residency_state.h"
+#include "engine/rendering/rhi/rhi_copy.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
@@ -57,6 +58,33 @@ using duct::rhi::GpuQueueClass;
 using duct::rhi::GpuRetirementToken;
 using duct::rhi::ResourceLeakReport;
 using duct::tests::rendering::MockDevice;
+
+TEST(GpuRuntimeTargets, TransferQueueGranularityIsPerAxisAndUsesCompressionBlocks) {
+    using namespace duct::rhi;
+    const TextureInfo image{
+        .width = 18, .height = 14, .mipLevels = 5U, .format = Format::BC7_UNorm};
+    const TextureCopyRegion whole{.width = 18, .height = 14};
+    const TextureCopyRegion middle{
+        .destinationOffsetX = 8, .destinationOffsetY = 4, .width = 8, .height = 4};
+    const TextureCopyRegion rightEdge{
+        .destinationOffsetX = 16, .destinationOffsetY = 4, .width = 2, .height = 4};
+    const TextureCopyRegion bottomEdge{.destinationOffsetY = 12, .width = 8, .height = 2};
+    const TextureCopyRegion tail{
+        .destinationSubresource = {.mipLevel = 4}, .width = 1, .height = 1};
+    EXPECT_TRUE(FitsImageTransferGranularity(image, whole, {0, 0, 0}));
+    EXPECT_TRUE(FitsImageTransferGranularity(image, tail, {0, 0, 0}));
+    EXPECT_FALSE(FitsImageTransferGranularity(image, middle, {0, 0, 0}));
+    EXPECT_FALSE(FitsImageTransferGranularity(image, rightEdge, {0, 0, 0}));
+    EXPECT_TRUE(FitsImageTransferGranularity(image, middle, {2, 1, 1}));
+    EXPECT_TRUE(FitsImageTransferGranularity(image, rightEdge, {2, 1, 1}));
+    EXPECT_TRUE(FitsImageTransferGranularity(image, bottomEdge, {2, 1, 1}));
+    EXPECT_TRUE(FitsImageTransferGranularity(image, tail, {2, 1, 1}));
+    EXPECT_FALSE(FitsImageTransferGranularity(image, middle, {2, 2, 1}));
+    EXPECT_FALSE(FitsImageTransferGranularity(image, bottomEdge, {2, 2, 1}));
+    auto shortInterior = middle;
+    shortInterior.width = 4;
+    EXPECT_FALSE(FitsImageTransferGranularity(image, shortInterior, {2, 1, 1}));
+}
 
 TEST(GpuRuntimeTargets, RuntimeSkeletonCompilesAgainstRhiOnlyCreateDesc) {
     MockDevice device;
@@ -2281,6 +2309,50 @@ TEST(GpuRuntimeUploadBatch, FrameCopyCancellationDoesNotReleasePreviouslySubmitt
     EXPECT_EQ(retried.Unwrap().status, gpu_runtime::FrameUploadStatus::Complete);
     EXPECT_EQ(retried.Unwrap().footprintBytes, 48U);
     runtime.CancelFrameUploads(std::move(retried.Unwrap().plan));
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRing.occupiedBytes, 0U);
+}
+
+TEST(GpuRuntimeUploadBatch, CopyReceiptRetainsOnlyItsSharesWhenGraphicsAborts) {
+    using namespace duct;
+    MockDevice device;
+    auto runtime =
+        Runtime::Create(
+            {.device = &device, .stagingRingCapacityBytes = 64, .stagingRingAlignment = 4})
+            .Unwrap();
+    const auto target =
+        device.CreateBuffer({.size = 64, .usage = rhi::BufferUsage::TransferDst}).Unwrap();
+    const std::array<std::byte, 16> bytes{};
+    auto batch = runtime.BeginUploadBatch("shared frame copy budget").Unwrap();
+    for (const auto offset : {0U, 16U, 32U}) {
+        ASSERT_TRUE(
+            runtime.QueueUpload(batch, {.dst = target, .dstOffset = offset, .data = bytes}).IsOk());
+    }
+    auto preparation = runtime.PrepareFrameUploads(batch, 48).Unwrap();
+    ASSERT_EQ(preparation.status, gpu_runtime::FrameUploadStatus::Complete);
+    const std::array<std::uint8_t, 3> mask{1, 0, 1};
+    auto copy = runtime.SplitCopyQueueUploads(preparation.plan, mask);
+    ASSERT_TRUE(copy.IsOk()) << FormatError(copy.GetError());
+    ASSERT_EQ(copy.Unwrap().Copies().size(), 2U);
+    ASSERT_EQ(preparation.plan.Copies().size(), 1U);
+    tests::rendering::MockCommandList recorded;
+    ASSERT_TRUE(
+        runtime.EncodeFrameUploads(copy.Unwrap(), recorded, rhi::GpuQueueClass::Copy).IsOk());
+    ASSERT_TRUE(runtime.EncodeFrameUploads(preparation.plan, recorded).IsOk());
+    device.MarkSubmittedCopyForTest(4);
+    const auto point =
+        rhi::FrontierAt({rhi::GpuQueueClass::Copy, 4, device.QueueDeviceGeneration()});
+    ASSERT_TRUE(runtime.SubmitFrameUploads(std::move(copy.Unwrap()), {.frontier = point}).IsOk());
+    runtime.CancelFrameUploads(std::move(preparation.plan));
+
+    const auto prefix = runtime.CaptureLedgerSnapshot().stagingRing;
+    EXPECT_EQ(prefix.submittedBytes, 32U);
+    EXPECT_EQ(prefix.reservedBytes, 0U);
+    EXPECT_EQ(prefix.rollbackReleasedBytes, 16U);
+    device.MarkCompletedGpuProgressForTest({100});
+    runtime.CollectRetired();
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRing.submittedBytes, 32U);
+    device.MarkCompletedCopyForTest(4);
+    runtime.CollectRetired();
     EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRing.occupiedBytes, 0U);
 }
 

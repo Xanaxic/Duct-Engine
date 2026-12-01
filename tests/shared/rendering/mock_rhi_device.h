@@ -748,6 +748,24 @@ class MockDevice final : public duct::rhi::Device {
 
     void MarkSubmittedGpuProgressForTest(duct::rhi::GpuProgressValue value) noexcept;
 
+    [[nodiscard]] auto GetQueueTopology() const noexcept -> duct::rhi::QueueTopology override {
+        return queueTopology_.value_or(duct::rhi::Device::GetQueueTopology());
+    }
+
+    void SetQueueTopologyForTest(duct::rhi::QueueTopology topology) noexcept {
+        queueTopology_ = topology;
+    }
+
+    [[nodiscard]] auto GetLastSubmittedFrontier() const noexcept
+        -> duct::rhi::GpuFrontier override {
+        auto frontier = duct::rhi::Device::GetLastSubmittedFrontier();
+        frontier.values[duct::rhi::QueueIndex(duct::rhi::GpuQueueClass::Copy)] =
+            submittedCopyForTest_;
+        return frontier;
+    }
+
+    void MarkSubmittedCopyForTest(std::uint64_t value) noexcept { submittedCopyForTest_ = value; }
+
     [[nodiscard]] auto GetCompletedFrontier() const noexcept -> duct::rhi::GpuFrontier override {
         auto frontier = duct::rhi::Device::GetCompletedFrontier();
         frontier.values[2] = completedCopyForTest_;
@@ -771,6 +789,8 @@ class MockDevice final : public duct::rhi::Device {
                                           0, 1}) noexcept;
 
   private:
+    std::optional<duct::rhi::QueueTopology> queueTopology_;
+    std::uint64_t submittedCopyForTest_ = 0;
     std::uint64_t completedCopyForTest_ = 0;
     std::vector<MockBuffer> buffers_{};
     std::vector<MockTexture> textures_{};

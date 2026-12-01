@@ -81,8 +81,8 @@ class Instance final {
                                   const render::FrameToken& frameToken) -> Result<void>;
     [[nodiscard]] auto Extract(const render::FrameSnapshot& snapshot,
                                render::FrameContext& frameContext,
-                               std::vector<ViewRequest> requests, float deltaSeconds = 0.0F)
-        -> Result<void>;
+                               std::vector<ViewRequest> requests, float deltaSeconds = 0.0F,
+                               bool queueBatches = false) -> Result<void>;
     [[nodiscard]] auto BuildFrameGraph(const render::FrameSnapshot& snapshot,
                                        render::FrameContext& frameContext,
                                        FrameGraphContext context) -> Result<void>;

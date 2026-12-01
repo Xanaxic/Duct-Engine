@@ -254,6 +254,9 @@ class Device {
         return FrontierAt({GpuQueueClass::Graphics, GetLastSubmittedGpuProgress().value,
                            QueueDeviceGeneration()});
     }
+    // Pin frame-slot allocations until an independently submitted batch retires, even if
+    // the presentation list for the same frame never executes.
+    virtual void RetainFrameBatch(std::uint32_t, QueuePoint) noexcept {}
     [[nodiscard]] virtual auto GetCompletedFrontier() const noexcept -> GpuFrontier {
         return FrontierAt(
             {GpuQueueClass::Graphics, GetCompletedGpuProgress().value, QueueDeviceGeneration()});
@@ -520,6 +523,20 @@ class Device {
     // untrackable disposition.
     [[nodiscard]] virtual auto SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
         -> Result<SubmitPresentationBatchOutcome> = 0;
+    // Queue-side timeline waits precede the final Graphics batch without waiting on the host.
+    [[nodiscard]] virtual auto SubmitAndPresentAfter(PresentationBatch&& batch,
+                                                     CommandList& cmdList,
+                                                     std::span<const QueuePoint> waits)
+        -> Result<SubmitPresentationBatchOutcome> {
+        if (waits.empty())
+            return SubmitAndPresent(std::move(batch), cmdList);
+        auto canceled = AbortPresentationBatch(std::move(batch));
+        if (canceled.IsErr())
+            return Result<SubmitPresentationBatchOutcome>::Err(std::move(canceled).TakeError());
+        return Result<SubmitPresentationBatchOutcome>::Err(
+            ErrorCode::InvalidState, "Presentation queue does not support timeline waits",
+            ErrorSubsystem::Rendering);
+    }
 
     [[nodiscard]] virtual auto ReleasePresentationTarget(PresentationTargetHandle target)
         -> Result<PresentationTargetRetirementTicket> = 0;

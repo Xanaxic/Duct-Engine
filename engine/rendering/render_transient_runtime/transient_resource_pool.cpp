@@ -518,6 +518,22 @@ auto TransientResourcePool::ReleaseQueuedResources(rhi::Device& device, ITransie
     return Result<void>::Ok();
 }
 
+auto TransientResourcePool::RetirePartialSubmission(render::FrameSlot slot, rhi::Device& device,
+                                                    ITransientLedgerSink& sink,
+                                                    rhi::GpuRetirementToken token) -> Result<void> {
+    auto& entries = slots_[slot.value].entries;
+    // A submitted prefix has no graph-final states or alias occupancy to cache. Release the
+    // active placements through RHI retirement and charge their ledger to the actual frontier.
+    for (auto& entry : entries) {
+        if (entry.state == TransientSlotState::ActiveFresh ||
+            entry.state == TransientSlotState::ActiveReused)
+            DUCT_TRY(ReleaseEntryResources(entry, device, sink, token));
+    }
+    std::erase_if(entries,
+                  [](const auto& entry) { return entry.state == TransientSlotState::Empty; });
+    return Result<void>::Ok();
+}
+
 auto TransientResourcePool::AbortSlotResources(render::FrameSlot slot, rhi::Device& device,
                                                ITransientLedgerSink& sink,
                                                rhi::GpuRetirementToken token) -> Result<void> {

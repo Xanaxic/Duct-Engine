@@ -360,28 +360,44 @@ TEST_P(RhiQueueContract, CopyBufferAndTextureBecomeVisibleToGraphicsWithoutHostW
                                .image = {.texture = source.Unwrap(), .sampler = sampler.Unwrap()}};
     ASSERT_TRUE(device_->UpdateBindGroup(std::span{&write, 1}).IsOk());
 
-    CommandList* writerPtr = nullptr;
-    auto record = [&](CommandList& writer, CommandList*& reader) -> duct::Result<QueuePoint> {
+    const auto readback = Buffer({.size = bytes.size(),
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    const auto image = RenderingAttachmentTarget{.kind = RenderingAttachmentTargetKind::Texture,
+                                                 .texture = source.Unwrap()};
+    const bool vulkan = device_->GetBackend() == Backend::Vulkan;
+    const bool dedicated = copy != graphics;
+    const bool copyCommon = !vulkan && dedicated;
+    const std::array initial{
+        ResourceBarrierDesc{.texture = image,
+                            .before = vulkan ? ResourceState::Undefined : ResourceState::Common,
+                            .after = ResourceState::CopyDst},
+        ResourceBarrierDesc{.kind = ResourceBarrierKind::Buffer,
+                            .buffer = vertexBuffer,
+                            .before = ResourceState::Common,
+                            .after = ResourceState::CopyDst},
+    };
+    auto handoff = initial;
+    for (auto& barrier : handoff) {
+        barrier.before = ResourceState::CopyDst;
+        barrier.after = vulkan ? ResourceState::CopyDst : ResourceState::Common;
+        if (vulkan && dedicated) {
+            barrier.releaseQueue = copy;
+            barrier.acquireQueue = graphics;
+        }
+    }
+    if (vulkan && dedicated) {
+        handoff[0].after = ResourceState::ShaderRead;
+        handoff[1].after = ResourceState::VertexBuffer;
+    }
+
+    const auto recordUpload = [&](CommandList& writer) -> duct::Result<void> {
         const auto ring = Buffer({.size = bytes.size() + sizeof(vertices),
                                   .usage = BufferUsage::TransferSrc,
                                   .memoryUsage = MemoryUsage::CpuToGpu,
                                   .persistentHostWrite = true});
         DUCT_TRY(device_->WriteBuffer(ring, 0, bytes));
         DUCT_TRY(device_->WriteBuffer(ring, bytes.size(), std::as_bytes(std::span{vertices})));
-        const auto image = RenderingAttachmentTarget{.kind = RenderingAttachmentTargetKind::Texture,
-                                                     .texture = source.Unwrap()};
-        const bool vulkan = device_->GetBackend() == Backend::Vulkan;
-        const bool dedicated = copy != graphics;
-        const bool copyCommon = !vulkan && dedicated;
-        const std::array initial{
-            ResourceBarrierDesc{.texture = image,
-                                .before = vulkan ? ResourceState::Undefined : ResourceState::Common,
-                                .after = ResourceState::CopyDst},
-            ResourceBarrierDesc{.kind = ResourceBarrierKind::Buffer,
-                                .buffer = vertexBuffer,
-                                .before = ResourceState::Common,
-                                .after = ResourceState::CopyDst},
-        };
         DUCT_TRY(writer.Begin());
         if (!copyCommon)
             DUCT_TRY(writer.TransitionResources(initial));
@@ -389,83 +405,110 @@ TEST_P(RhiQueueContract, CopyBufferAndTextureBecomeVisibleToGraphicsWithoutHostW
                                             {.width = size, .height = size}));
         DUCT_TRY(writer.CopyBufferRegion(ring, bytes.size(), vertexBuffer, 0, sizeof(vertices)));
 
-        auto handoff = initial;
-        for (auto& barrier : handoff) {
-            barrier.before = ResourceState::CopyDst;
-            barrier.after = vulkan ? ResourceState::CopyDst : ResourceState::Common;
-            if (vulkan && dedicated) {
-                barrier.releaseQueue = copy;
-                barrier.acquireQueue = graphics;
-            }
-        }
         if ((vulkan && dedicated) || (!vulkan && !dedicated))
             DUCT_TRY(writer.TransitionResources(handoff));
-        DUCT_TRY(writer.End());
-        DUCT_TRY_ASSIGN(auto uploaded,
-                        device_->SubmitQueueBatch(copy, std::span{&writerPtr, 1}, {}));
-        if (auto* lost = std::get_if<UntrackableSubmission>(&uploaded))
-            return duct::Result<QueuePoint>::Err(std::move(*lost).TakeError());
-        const auto point = std::get<QueuePoint>(uploaded);
-        writerPtr = nullptr;
+        return writer.End();
+    };
 
-        DUCT_TRY_ASSIGN(reader, device_->AcquireQueueCommandList(graphics));
-        DUCT_TRY(reader->Begin());
+    const auto encodeRead = [&](CommandList& reader) -> duct::Result<void> {
         if (vulkan && dedicated)
-            DUCT_TRY(reader->TransitionResources(handoff));
+            DUCT_TRY(reader.TransitionResources(handoff));
         auto ready = initial;
         ready[0].before = ready[1].before = vulkan ? ResourceState::CopyDst : ResourceState::Common;
         ready[0].after = ResourceState::ShaderRead;
         ready[1].after = ResourceState::VertexBuffer;
-        DUCT_TRY(reader->TransitionResources(ready));
+        if (!vulkan || !dedicated)
+            DUCT_TRY(reader.TransitionResources(ready));
         RenderingInfo render;
         render.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::Texture,
                                          .texture = output.Unwrap()};
         render.colorAttachment.format = Format::R8G8B8A8_UNorm;
         render.colorAttachment.finalState = ResourceState::CopySrc;
         render.renderWidth = render.renderHeight = size;
-        DUCT_TRY(reader->BeginRendering(render));
-        DUCT_TRY(reader->SetPipeline(pipeline.Unwrap()));
-        DUCT_TRY(reader->SetViewport({.width = size, .height = size}));
-        DUCT_TRY(reader->SetScissor({.width = size, .height = size}));
-        DUCT_TRY(reader->SetVertexBuffer(vertexBuffer));
-        DUCT_TRY(reader->SetBindGroup(0, layout.Unwrap(), group.Unwrap()));
+        DUCT_TRY(reader.BeginRendering(render));
+        DUCT_TRY(reader.SetPipeline(pipeline.Unwrap()));
+        DUCT_TRY(reader.SetViewport({.width = size, .height = size}));
+        DUCT_TRY(reader.SetScissor({.width = size, .height = size}));
+        DUCT_TRY(reader.SetVertexBuffer(vertexBuffer));
+        DUCT_TRY(reader.SetBindGroup(0, layout.Unwrap(), group.Unwrap()));
         const std::array<float, 4> transform{1, 1, 0, 0};
-        DUCT_TRY(reader->PushConstants(layout.Unwrap(), ShaderStageMask::Vertex, 0,
-                                       std::as_bytes(std::span{transform})));
-        DUCT_TRY(reader->Draw(3));
-        DUCT_TRY(reader->EndRendering());
-        return duct::Result<QueuePoint>::Ok(point);
+        DUCT_TRY(reader.PushConstants(layout.Unwrap(), ShaderStageMask::Vertex, 0,
+                                      std::as_bytes(std::span{transform})));
+        DUCT_TRY(reader.Draw(3));
+        DUCT_TRY(reader.EndRendering());
+        DUCT_TRY(reader.CopyTextureToBuffer(output.Unwrap(), readback, pitch));
+        return duct::Result<void>::Ok();
+    };
+    const auto recordRead = [&](CommandList*& reader) -> duct::Result<void> {
+        DUCT_TRY_ASSIGN(reader, device_->AcquireQueueCommandList(graphics));
+        DUCT_TRY(reader->Begin());
+        DUCT_TRY(encodeRead(*reader));
+        return reader->End();
     };
 
     auto writerAcquire = device_->AcquireQueueCommandList(copy);
     ASSERT_TRUE(writerAcquire.IsOk()) << duct::FormatError(writerAcquire.GetError());
-    writerPtr = writerAcquire.Unwrap();
+    auto* writer = writerAcquire.Unwrap();
     CommandList* reader = nullptr;
-    const auto readback = Buffer({.size = bytes.size(),
-                                  .usage = BufferUsage::TransferDst,
-                                  .memoryUsage = MemoryUsage::GpuToCpu});
-    auto point = record(*writerPtr, reader);
+    CommandList* alternateReader = nullptr;
+    auto point = [&]() -> duct::Result<QueuePoint> {
+        DUCT_TRY(recordUpload(*writer));
+        if (dedicated)
+            DUCT_TRY(
+                recordRead(reader)); // Record the ownership acquire before the release submits.
+        if (copyCommon)
+            DUCT_TRY(recordRead(alternateReader)); // An alternative must still see COMMON.
+        DUCT_TRY_ASSIGN(auto uploaded, device_->SubmitQueueBatch(copy, std::span{&writer, 1}, {}));
+        writer = nullptr;
+        if (auto* lost = std::get_if<UntrackableSubmission>(&uploaded))
+            return duct::Result<QueuePoint>::Err(std::move(*lost).TakeError());
+        if (dedicated) {
+            // Cancel the unsubmitted consumer; the submitted release still has to be acquired
+            // by the replacement consumer using the very same source and destination states.
+            DUCT_TRY(device_->DiscardQueueCommandList(*reader));
+            reader = nullptr;
+            if (alternateReader) {
+                DUCT_TRY(device_->DiscardQueueCommandList(*alternateReader));
+                alternateReader = nullptr;
+            }
+            EXPECT_EQ(device_->GetLastSubmittedFrontier().values[QueueIndex(graphics)],
+                      after.values[QueueIndex(graphics)]);
+        }
+        return duct::Result<QueuePoint>::Ok(std::get<QueuePoint>(uploaded));
+    }();
     if (point.IsErr()) {
-        if (writerPtr)
-            (void)device_->DiscardQueueCommandList(*writerPtr);
+        if (writer)
+            (void)device_->DiscardQueueCommandList(*writer);
         if (reader)
             (void)device_->DiscardQueueCommandList(*reader);
+        if (alternateReader)
+            (void)device_->DiscardQueueCommandList(*alternateReader);
         FAIL() << duct::FormatError(point.GetError());
     }
     EXPECT_EQ(point.Unwrap().queue, copy);
-    auto renderThenRead = [&]() -> duct::Result<SubmitQueueBatchOutcome> {
-        DUCT_TRY(reader->CopyTextureToBuffer(output.Unwrap(), readback, pitch));
-        DUCT_TRY(reader->End());
-        return device_->SubmitQueueBatch(graphics, std::span{&reader, 1},
-                                         std::span{&point.Unwrap(), 1});
-    }();
-    if (renderThenRead.IsErr()) {
-        (void)device_->DiscardQueueCommandList(*reader);
-        FAIL() << duct::FormatError(renderThenRead.GetError());
+    if (vulkan && dedicated) {
+        auto prepared = recordRead(reader);
+        ASSERT_TRUE(prepared.IsOk()) << duct::FormatError(prepared.GetError());
+        auto missingWait = device_->SubmitQueueBatch(graphics, std::span{&reader, 1}, {});
+        if (missingWait.IsErr())
+            ASSERT_TRUE(device_->DiscardQueueCommandList(*reader).IsOk());
+        ASSERT_TRUE(missingWait.IsErr());
+        EXPECT_EQ(missingWait.GetError().Code(), duct::ErrorCode::InvalidState);
+        EXPECT_EQ(device_->GetLastSubmittedFrontier().values[QueueIndex(graphics)],
+                  after.values[QueueIndex(graphics)]);
     }
-    const auto* graphicsPoint = std::get_if<QueuePoint>(&renderThenRead.Unwrap());
-    ASSERT_NE(graphicsPoint, nullptr);
-    const auto need = Join(FrontierAt(*graphicsPoint), FrontierAt(point.Unwrap()));
+
+    auto* finalCommands = BeginCommands();
+    ASSERT_NE(finalCommands, nullptr);
+    auto encoded = encodeRead(*finalCommands);
+    ASSERT_TRUE(encoded.IsOk()) << duct::FormatError(encoded.GetError());
+    GpuProgressValue graphicsProgress;
+    const auto dependencies =
+        dedicated ? std::span<const QueuePoint>{&point.Unwrap(), 1} : std::span<const QueuePoint>{};
+    ASSERT_TRUE(SubmitAndWait(*finalCommands, &graphicsProgress, dependencies));
+    const auto need =
+        Join(FrontierAt({graphics, graphicsProgress.value, device_->QueueDeviceGeneration()}),
+             FrontierAt(point.Unwrap()));
     device_->WaitIdle();
     auto completed = device_->PollCompletedFrontier();
     ASSERT_TRUE(completed.IsOk()) << duct::FormatError(completed.GetError());

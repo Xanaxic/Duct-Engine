@@ -122,6 +122,7 @@ struct EngineContext {
     // on the thread they already own; render paths must not cache this pointer or any sample.
     memory_sampling::Sampler* memorySampler = nullptr;
     float renderDeltaSeconds = 0.0F; // Raw wall-clock interval, independent of simulation scaling.
+    bool recordsFrameQueueBatches = false;
 };
 
 auto ValidateRenderDeviceContext(const EngineContext& context) -> Result<void>;

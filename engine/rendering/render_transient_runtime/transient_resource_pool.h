@@ -228,6 +228,9 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // Reused (pool-cached) resources are NOT destroyed — they stay cached for future frames. The
     // token should be the already-completed token for never-submitted work; product driver obtains
     // it from Device::IssueCompletedRetirementToken.
+    [[nodiscard]] auto RetirePartialSubmission(render::FrameSlot slot, rhi::Device& device,
+                                               ITransientLedgerSink& sink,
+                                               rhi::GpuRetirementToken token) -> Result<void>;
     [[nodiscard]] auto AbortSlotResources(render::FrameSlot slot, rhi::Device& device,
                                           ITransientLedgerSink& sink, rhi::GpuRetirementToken token)
         -> Result<void>;

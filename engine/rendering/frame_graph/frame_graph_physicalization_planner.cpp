@@ -136,6 +136,23 @@ struct PlannableResource {
     return !(a.lastUsePassIndex < b.firstUsePassIndex || b.lastUsePassIndex < a.firstUsePassIndex);
 }
 
+[[nodiscard]] auto LifetimePrecedes(const QueuePlan& plan, ResourceHandle a, ResourceHandle b)
+    -> bool {
+    const auto lookup = [&](auto handle) -> const QueueResourceUse& {
+        return *std::ranges::lower_bound(plan.resources, handle, {}, &QueueResourceUse::resource);
+    };
+    for (const auto& last : lookup(a).ranges) {
+        if (last.lastUsePassIndex == kInvalidPassIndex)
+            continue;
+        for (const auto& first : lookup(b).ranges) {
+            if (first.firstUsePassIndex != kInvalidPassIndex &&
+                !HappensBefore(plan, last.lastUsePassIndex, first.firstUsePassIndex))
+                return false;
+        }
+    }
+    return true;
+}
+
 [[nodiscard]] auto CanAliasBackingRange(const PlannableResource& resource) noexcept -> bool {
     return resource.initPolicy != TransientInitializationPolicy::Uninitialized;
 }
@@ -152,7 +169,8 @@ struct MergeAttempt {
 // device's reason so the sole-occupant group created for the candidate can explain why.
 [[nodiscard]] auto TryMergeIntoGroup(rhi::Device& device,
                                      const std::vector<PlannableResource>& groupMembers,
-                                     const PlannableResource& candidate) -> MergeAttempt {
+                                     const PlannableResource& candidate, const QueuePlan& schedule)
+    -> MergeAttempt {
     if (!CanAliasBackingRange(candidate)) {
         return {};
     }
@@ -160,7 +178,9 @@ struct MergeAttempt {
         if (!CanAliasBackingRange(member)) {
             return {};
         }
-        if (IntervalsOverlap(member.interval, candidate.interval)) {
+        if (schedule.batches.empty()
+                ? IntervalsOverlap(member.interval, candidate.interval)
+                : !LifetimePrecedes(schedule, member.handle, candidate.handle)) {
             return {};
         }
     }
@@ -278,7 +298,8 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
                 if (firstMember.requirements.resourceKind != candidate.requirements.resourceKind) {
                     continue;
                 }
-                auto attempt = TryMergeIntoGroup(device, groupMembers[gi], candidate);
+                auto attempt =
+                    TryMergeIntoGroup(device, groupMembers[gi], candidate, plan.queuePlan);
                 if (attempt.merged.has_value()) {
                     joinedGroupIndex = static_cast<std::uint32_t>(gi);
                     merged = std::move(attempt.merged).value();

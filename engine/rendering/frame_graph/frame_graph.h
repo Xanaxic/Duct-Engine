@@ -52,6 +52,13 @@ struct ExecuteContext {
 // Pass execute callback — receives the execution context.
 using ExecuteCallback = std::function<Result<void>(ExecuteContext& ctx)>;
 
+struct SubmittedQueueRelease {
+    ResourceHandle resource = kInvalidResourceHandle;
+    rhi::QueuePoint point;
+    rhi::ResourceState before = rhi::ResourceState::Undefined;
+    rhi::ResourceState after = rhi::ResourceState::Undefined;
+};
+
 // Aliasing hazard record for diagnostics. The actual barrier is emitted by Execute before the
 // after-resource's first use; this record is for debug dump and failure attribution. The current
 // physicalize producer resolves the group and resource references.
@@ -97,6 +104,7 @@ struct Physicalization {
     // Ready-to-emit aliasing barriers. The physicalize step fills these when physical aliasing
     // is enabled; Execute emits them before first use of the after-resource.
     std::vector<AliasBarrier> aliasBarriers;
+    std::function<Result<void>(rhi::GpuRetirementToken)> retirePartialSubmission;
 
     [[nodiscard]] auto IsEmpty() const noexcept -> bool {
         return textureHandles.empty() && bufferHandles.empty() && initialStates.empty() &&
@@ -197,6 +205,8 @@ class Builder {
         bool hasSideEffects = false;
         std::optional<profiler::Owner> owner{};
         std::string displayName{};
+        rhi::GpuQueueClass preferredQueue = rhi::GpuQueueClass::Graphics;
+        std::function<Result<void>(rhi::QueuePoint)> onSubmitted;
     };
 
     struct PassDeclaration {
@@ -248,6 +258,14 @@ class Builder {
     [[nodiscard]] auto BeginPass(const std::string& name, PassType type, ExecuteCallback execute,
                                  PassOptions options) -> Result<void>;
     auto GetDeclarations() const -> const std::vector<PassDeclaration>& { return declarations_; }
+    void AcquireSubmittedRelease(SubmittedQueueRelease release) {
+        releases_.push_back(release);
+        Touch();
+    }
+    [[nodiscard]] auto SubmittedReleases() const noexcept
+        -> std::span<const SubmittedQueueRelease> {
+        return releases_;
+    }
     auto GetResourceDeclarations() const -> const std::vector<ResourceDeclaration>& {
         return resources_;
     }
@@ -275,6 +293,7 @@ class Builder {
     Scope scope_{std::make_shared<const Scope::Epoch>()};
     std::vector<PassDeclaration> declarations_;
     std::vector<ResourceDeclaration> resources_;
+    std::vector<SubmittedQueueRelease> releases_;
     std::uint64_t mutationGeneration_ = 0;
     profiler::Owner defaultOwner_ = profiler::Owner::Scene;
     std::string_view displayNamePrefix_;
@@ -315,7 +334,7 @@ class Graph {
 
     // Validate all passes. Returns Err if any pass name is empty or duplicated,
     // or if resource handles are invalid.
-    auto Compile() -> Result<void>;
+    auto Compile(const rhi::QueueTopology& topology = {}) -> Result<void>;
 
     [[nodiscard]] auto GetCompilePlan() const -> Result<std::reference_wrapper<const CompilePlan>>;
     // Query the compiled graph's live transient-resource demand without exposing alias-plan
@@ -335,6 +354,12 @@ class Graph {
                  const Physicalization& physicalization, PassTimestamps* timestamps = nullptr)
         -> Result<void>;
 
+    // Record one compiled queue batch. Submission and retirement belong to the frame owner.
+    auto ExecuteBatch(rhi::Device& device, std::uint32_t batch, rhi::CommandList& commandList,
+                      const Physicalization& physicalization, PassTimestamps* timestamps = nullptr)
+        -> Result<void>;
+    auto NotifyBatchSubmitted(std::uint32_t batch, rhi::QueuePoint point) -> Result<void>;
+
     // Retain CPU objects borrowed by recorded callbacks until Reset/destruction.
     // GPU resource owners must additionally obey their submission retirement contract.
     [[nodiscard]] auto RetainExecutionOwner(std::shared_ptr<const void> owner) -> Result<void>;
@@ -343,6 +368,10 @@ class Graph {
     void Reset();
 
   private:
+    auto RecordPasses(rhi::Device& device, rhi::CommandList& commandList,
+                      const Physicalization& physicalization, std::span<const std::uint32_t> passes,
+                      const QueueBatch* batch, PassTimestamps* timestamps) -> Result<void>;
+
     std::vector<std::shared_ptr<const void>> executionOwners_;
     Builder builder_;
     CompilePlan compilePlan_;

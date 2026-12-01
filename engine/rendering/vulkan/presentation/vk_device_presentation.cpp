@@ -166,6 +166,12 @@ auto Device::AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> {
 
 auto Device::SubmitAndPresent(PresentationBatch&& batch, rhi::CommandList& cmdList)
     -> Result<SubmitPresentationBatchOutcome> {
+    return SubmitAndPresentAfter(std::move(batch), cmdList, {});
+}
+
+auto Device::SubmitAndPresentAfter(PresentationBatch&& batch, rhi::CommandList& cmdList,
+                                   std::span<const QueuePoint> waits)
+    -> Result<SubmitPresentationBatchOutcome> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE || impl_->presentationOwner_ == nullptr) {
         return Result<SubmitPresentationBatchOutcome>::Err(
             ErrorCode::NotInitialized, "Vulkan SubmitAndPresent requires an initialized device",
@@ -227,9 +233,11 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, rhi::CommandList& cmdLi
     const auto submittedFrame =
         impl_->frameExecutor_.GetFrameResourceContext().Unwrap().frameSerial;
     auto submitted =
-        impl_->frameExecutor_.Submit(cmdList, sync.waitSemaphores, sync.signalSemaphores);
+        impl_->frameExecutor_.Submit(cmdList, sync.waitSemaphores, sync.signalSemaphores, waits);
     if (submitted.IsErr()) {
         Error failure = std::move(submitted).TakeError();
+        if (impl_->frameExecutor_.IsFrameInProgress())
+            return failBeforeSubmission(std::move(failure));
         const bool executionUncertain = failure.Code() == ErrorCode::DeviceLost;
         impl_->RecordTrackingFailure(
             "Vulkan queue submission failed after presentation images were acquired");

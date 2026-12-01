@@ -15,6 +15,7 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -30,9 +31,16 @@ namespace {
 
 constexpr log::Category kLogCategory{"RenderFrameTransaction"};
 
-[[nodiscard]] auto IssueCompletedToken(rhi::Device& device, const char* debugName)
-    -> Result<rhi::GpuRetirementToken> {
-    return device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, debugName);
+[[nodiscard]] auto AcquireRollbackProof(rhi::Device& device) -> Result<rhi::GpuRetirementToken> {
+    // The graph may roll back never-submitted allocations or recycle already-retired slots.
+    // Neither operation has a dependency on unrelated, still-executing work on another lane.
+    DUCT_TRY_ASSIGN(const auto completed, device.PollCompletedFrontier());
+    if (!completed.IsEmpty())
+        return Result<rhi::GpuRetirementToken>::Ok({.frontier = completed});
+
+    // Establish the first nonzero proof on a fresh device.
+    return device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                "physicalized_frame_rollback");
 }
 
 [[nodiscard]] auto BuildSubmittedFrameToken(const rhi::Device& device,
@@ -408,6 +416,127 @@ struct RenderFrameTransaction::Impl {
         return Result<void>::Ok();
     }
 
+    struct BatchRecording {
+        rhi::CommandList* list = nullptr;
+        rhi::QueuePoint point;
+    };
+
+    struct BatchWaits {
+        std::array<rhi::QueuePoint, rhi::kGpuQueueCount> points;
+        std::size_t count = 0;
+
+        auto Span() const noexcept -> std::span<const rhi::QueuePoint> {
+            return {points.data(), count};
+        }
+
+        void Include(rhi::QueuePoint point, rhi::GpuQueueClass queue) noexcept {
+            if (point.value == 0 || point.queue == queue)
+                return;
+            for (std::size_t i = 0; i < count; ++i) {
+                if (points[i].queue == point.queue) {
+                    if (point.value > points[i].value)
+                        points[i] = point;
+                    return;
+                }
+            }
+            points[count++] = point;
+        }
+    };
+
+    [[nodiscard]] auto WaitsFor(frame_graph::Graph& graph, const frame_graph::QueuePlan& plan,
+                                const frame_graph::QueueBatch& batch) const -> BatchWaits {
+        BatchWaits waits;
+        for (const auto pred : batch.predecessors)
+            waits.Include(recordings[pred].point, batch.queue);
+        // A queue-family acquire waits directly on the release timeline. The DAG can
+        // otherwise omit a transitively covered producer edge.
+        for (const auto& handoff : plan.syncPoints)
+            if (handoff.consumerBatch == batch.batchId && handoff.exclusiveHandoff)
+                waits.Include(recordings[handoff.producerBatch].point, batch.queue);
+        const auto& compile = graph.GetCompilePlan().Unwrap().get();
+        for (const auto& release : graph.GetBuilder().SubmittedReleases()) {
+            const auto* resource = frame_graph::FindResourceRecord(compile, release.resource);
+            const auto first = resource->lifetimeInterval.firstUsePassIndex;
+            if (first != frame_graph::kInvalidPassIndex && plan.passBatches[first] == batch.batchId)
+                waits.Include(release.point, batch.queue);
+        }
+        return waits;
+    }
+
+    [[nodiscard]] auto RecordAuxiliaryBatches(frame_graph::Graph& graph,
+                                              const frame_graph::CompilePlan& plan)
+        -> Result<void> {
+        const auto& queue = plan.queuePlan;
+        if (queue.batches.back().queue != rhi::GpuQueueClass::Graphics)
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "The last product frame batch must own presentation",
+                                     ErrorSubsystem::Application);
+        recordings.resize(queue.batches.size());
+        for (const auto& batch : queue.batches) {
+            if (batch.batchId == queue.batches.back().batchId)
+                break;
+            auto& recording = recordings[batch.batchId];
+            DUCT_TRY_ASSIGN(recording.list, device.AcquireQueueCommandList(batch.queue));
+            DUCT_TRY(recording.list->Begin());
+            DUCT_TRY(graph.ExecuteBatch(device, batch.batchId, *recording.list, physicalization));
+            DUCT_TRY(recording.list->End());
+        }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto SubmitAuxiliaryBatches(frame_graph::Graph& graph,
+                                              const frame_graph::QueuePlan& plan)
+        -> Result<std::optional<Error>> {
+        for (const auto& batch : plan.batches) {
+            if (batch.batchId == plan.batches.back().batchId)
+                break;
+            auto& recording = recordings[batch.batchId];
+            const auto waits = WaitsFor(graph, plan, batch);
+            DUCT_TRY_ASSIGN(auto outcome, device.SubmitQueueBatch(batch.queue, {&recording.list, 1},
+                                                                  waits.Span()));
+            recording.list = nullptr;
+            if (auto* unknown = std::get_if<rhi::UntrackableSubmission>(&outcome)) {
+                return Result<std::optional<Error>>::Ok(std::move(*unknown).TakeError());
+            }
+            recording.point = std::get<rhi::QueuePoint>(outcome);
+            device.RetainFrameBatch(frameResource->frameSlot, recording.point);
+            submittedPrefix = rhi::Join(submittedPrefix, rhi::FrontierAt(recording.point));
+            auto settled = graph.NotifyBatchSubmitted(batch.batchId, recording.point);
+            if (settled.IsErr())
+                return Result<std::optional<Error>>::Err(std::move(settled).TakeError());
+        }
+        return Result<std::optional<Error>>::Ok(std::nullopt);
+    }
+
+    [[nodiscard]] auto FailUntrackableBatch(Error error) -> Result<FrameOutcome> {
+        phase = Phase::SubmittedUntrackable;
+        for (auto& recorded : recordings) {
+            if (recorded.list) {
+                auto discarded = device.DiscardQueueCommandList(*recorded.list);
+                recorded.list = nullptr;
+                if (discarded.IsErr())
+                    error = std::move(error).WithRelated(std::move(discarded).TakeError());
+            }
+        }
+        if (activeBatch) {
+            auto aborted = device.AbortPresentationBatch(std::move(*activeBatch));
+            activeBatch.reset();
+            if (aborted.IsErr())
+                error = std::move(error).WithRelated(std::move(aborted).TakeError());
+        }
+        if (lifecycle != nullptr) {
+            auto confirm = lifecycle->ConfirmFrameGpuSubmission();
+            if (confirm.IsErr())
+                error = std::move(error).WithRelated(std::move(confirm).TakeError());
+            auto notify = lifecycle->NotifySubmittedFrameDeviceLost(
+                "GPU submission cannot be tracked safely");
+            if (notify.IsErr())
+                error = std::move(error).WithRelated(std::move(notify).TakeError());
+        }
+        phase = Phase::DeviceLost;
+        return Result<FrameOutcome>::Err(std::move(error));
+    }
+
     [[nodiscard]] auto Run() -> Result<FrameOutcome> {
         if (phase != Phase::PathActive) {
             return Result<FrameOutcome>::Err(
@@ -415,6 +544,7 @@ struct RenderFrameTransaction::Impl {
                 ErrorSubsystem::Application);
         }
 
+        context.recordsFrameQueueBatches = true;
         auto tickResult = path.Tick(context);
         if (tickResult.IsErr()) {
             auto error =
@@ -450,7 +580,7 @@ struct RenderFrameTransaction::Impl {
         }
 
         if (physicalizationService != nullptr) {
-            auto rollbackToken = IssueCompletedToken(device, "physicalized_frame_rollback");
+            auto rollbackToken = AcquireRollbackProof(device);
             if (rollbackToken.IsErr()) {
                 auto error = std::move(rollbackToken)
                                  .TakeError()
@@ -530,32 +660,9 @@ struct RenderFrameTransaction::Impl {
         rhi::CommandList* cmdList = nullptr;
         std::optional<frame_graph::PassTimestamps> timestamps;
         frame_graph::Graph graph;
+        const frame_graph::QueuePlan* queues = nullptr;
         {
             DUCT_PROFILE_SCOPE("Record commands", duct::profiler::Owner::Scene);
-            auto cmdListResult = device.BeginCommandList();
-            if (cmdListResult.IsErr()) {
-                auto error =
-                    std::move(cmdListResult).TakeError().WithContext("RHI BeginCommandList failed");
-                return AbortUnsubmitted(std::move(error),
-                                        render::FrameAbortReason::ValidationFailed);
-            }
-            cmdList = cmdListResult.Unwrap();
-            auto recBegin = cmdList->Begin();
-            if (recBegin.IsErr()) {
-                auto error =
-                    std::move(recBegin).TakeError().WithContext("CommandList::Begin failed");
-                return AbortUnsubmitted(std::move(error),
-                                        render::FrameAbortReason::ValidationFailed);
-            }
-
-            if (timer != nullptr) {
-                auto beginTiming = timer->BeginFrame(active.frame, *cmdList);
-                if (beginTiming.IsErr()) {
-                    return AbortUnsubmitted(std::move(beginTiming).TakeError(),
-                                            render::FrameAbortReason::ValidationFailed);
-                }
-                timestamps = std::move(beginTiming).Unwrap();
-            }
             if (lifecycle != nullptr) {
                 auto graphBegin = lifecycle->BeginFrameGraphBuild(context);
                 if (graphBegin.IsErr()) {
@@ -602,7 +709,7 @@ struct RenderFrameTransaction::Impl {
 
             auto compileResult = [&] {
                 DUCT_PROFILE_SCOPE("Compile frame graph", duct::profiler::Owner::Scene);
-                return graph.Compile();
+                return graph.Compile(device.GetQueueTopology());
             }();
             if (compileResult.IsErr()) {
                 auto error =
@@ -656,9 +763,45 @@ struct RenderFrameTransaction::Impl {
                 physicalizationNeedsSettlement = true;
             }
             phase = Phase::ResourcesReady;
+            const auto& compile = graph.GetCompilePlan().Unwrap().get();
+            if (!compile.queuePlan.batches.empty()) {
+                queues = &compile.queuePlan;
+                auto recorded = RecordAuxiliaryBatches(graph, compile);
+                if (recorded.IsErr())
+                    return AbortUnsubmitted(std::move(recorded).TakeError(),
+                                            render::FrameAbortReason::ValidationFailed);
+            }
+
+            auto cmdListResult = device.BeginCommandList();
+            if (cmdListResult.IsErr()) {
+                auto error =
+                    std::move(cmdListResult).TakeError().WithContext("RHI BeginCommandList failed");
+                return AbortUnsubmitted(std::move(error),
+                                        render::FrameAbortReason::ValidationFailed);
+            }
+            cmdList = cmdListResult.Unwrap();
+            auto recBegin = cmdList->Begin();
+            if (recBegin.IsErr()) {
+                auto error =
+                    std::move(recBegin).TakeError().WithContext("CommandList::Begin failed");
+                return AbortUnsubmitted(std::move(error),
+                                        render::FrameAbortReason::ValidationFailed);
+            }
+
+            if (timer != nullptr) {
+                auto beginTiming = timer->BeginFrame(active.frame, *cmdList);
+                if (beginTiming.IsErr()) {
+                    return AbortUnsubmitted(std::move(beginTiming).TakeError(),
+                                            render::FrameAbortReason::ValidationFailed);
+                }
+                timestamps = std::move(beginTiming).Unwrap();
+            }
 
             auto executeResult = [&] {
                 DUCT_PROFILE_SCOPE("Execute frame graph", duct::profiler::Owner::Scene);
+                if (queues != nullptr)
+                    return graph.ExecuteBatch(device, queues->batches.back().batchId, *cmdList,
+                                              physicalization, timestamps ? &*timestamps : nullptr);
                 return graph.Execute(device, *cmdList, physicalization,
                                      timestamps ? &*timestamps : nullptr);
             }();
@@ -699,8 +842,37 @@ struct RenderFrameTransaction::Impl {
         }
         phase = Phase::SubmissionPrepared;
 
-        auto submitResult = MeasureWait(
-            1, [&] { return device.SubmitAndPresent(std::move(*activeBatch), *cmdList); });
+        BatchWaits presentationWaits;
+        if (queues != nullptr) {
+            auto aux = SubmitAuxiliaryBatches(graph, *queues);
+            if (aux.IsErr()) {
+                auto failure = std::move(aux).TakeError();
+                if (!submittedPrefix.IsEmpty())
+                    return CompleteRecoverableUnsubmitted(
+                        std::move(failure), render::FrameAbortReason::ValidationFailed);
+                return AbortUnsubmitted(std::move(failure),
+                                        render::FrameAbortReason::ValidationFailed);
+            }
+            if (aux.Unwrap())
+                return FailUntrackableBatch(std::move(*aux.Unwrap()));
+            if (runtime.beforePresentationAfterAuxiliary && recordings.size() > 1) {
+                auto ready = runtime.beforePresentationAfterAuxiliary(
+                    recordings[recordings.size() - 2].point, graph.GetCompilePlan().Unwrap().get());
+                if (ready.IsErr())
+                    return CompleteRecoverableUnsubmitted(
+                        std::move(ready).TakeError(), render::FrameAbortReason::ValidationFailed);
+            }
+            presentationWaits = WaitsFor(graph, *queues, queues->batches.back());
+        } else {
+            for (const auto& release : graph.GetBuilder().SubmittedReleases())
+                presentationWaits.Include(release.point, rhi::GpuQueueClass::Graphics);
+        }
+        auto submitResult = MeasureWait(1, [&] {
+            if (presentationWaits.count != 0)
+                return device.SubmitAndPresentAfter(std::move(*activeBatch), *cmdList,
+                                                    presentationWaits.Span());
+            return device.SubmitAndPresent(std::move(*activeBatch), *cmdList);
+        });
         activeBatch.reset();
         if (submitResult.IsErr()) {
             phase = Phase::SubmissionAttemptedNoGpuWork;
@@ -710,46 +882,29 @@ struct RenderFrameTransaction::Impl {
             const auto abortReason = error.Code() == ErrorCode::DeviceLost
                                          ? render::FrameAbortReason::DeviceLost
                                          : render::FrameAbortReason::ValidationFailed;
+            if (!submittedPrefix.IsEmpty())
+                return CompleteRecoverableUnsubmitted(std::move(error), abortReason);
             return AbortUnsubmitted(std::move(error), abortReason,
                                     "Physicalized frame abort failed");
         }
 
         auto submitOutcome = std::move(submitResult).Unwrap();
         if (auto* untrackable = std::get_if<rhi::UntrackableSubmission>(&submitOutcome)) {
-            // Untrackable path: GPU execution was submitted but its progress cannot be tracked, so
-            // the frame is neither submitted (SubmitPhysicalizedFrame) nor aborted
-            // (AbortPhysicalizedFrame) here — the pre-submit rollback token does not prove
-            // completion and must not be reused. The lifecycle frame slot is left in
-            // SubmittedPending and the DeviceLost transition dispatches no retirement subscriber,
-            // so the TransientResourcePool entry stays active and its Lookup rejects the slot as
-            // in-use instead of reusing it. Reclaiming that pool entry belongs to the owning
-            // pipeline's Shutdown: it waits for device idle and then destroys the whole pool
-            // generation with an already-completed token. Do not add a submit/abort here or the
-            // resources are released twice.
-            phase = Phase::SubmittedUntrackable;
-            auto error = std::move(*untrackable)
-                             .TakeError()
-                             .WithContext("RHI submission became untrackable after GPU execution");
-            if (lifecycle != nullptr) {
-                auto confirm = lifecycle->ConfirmFrameGpuSubmission();
-                if (confirm.IsErr()) {
-                    error = std::move(error).WithRelated(std::move(confirm).TakeError().WithContext(
-                        "Render lifecycle GPU submission confirmation failed"));
-                }
-                auto notify = lifecycle->NotifySubmittedFrameDeviceLost(
-                    "GPU submission cannot be tracked safely");
-                if (notify.IsErr()) {
-                    error = std::move(error).WithRelated(std::move(notify).TakeError().WithContext(
-                        "Lifecycle device-lost notification failed"));
-                }
-            }
-            phase = Phase::DeviceLost;
-            return Result<FrameOutcome>::Err(std::move(error));
+            return FailUntrackableBatch(std::move(*untrackable).TakeError());
         }
 
         phase = Phase::SubmittedTrackable;
         auto submitted = std::get<rhi::SubmittedPresentationBatch>(std::move(submitOutcome));
         const rhi::GpuProgressValue submittedProgress = submitted.Progress();
+        if (queues != nullptr) {
+            auto settled =
+                graph.NotifyBatchSubmitted(queues->batches.back().batchId,
+                                           {rhi::GpuQueueClass::Graphics, submittedProgress.value,
+                                            device.QueueDeviceGeneration()});
+            if (settled.IsErr())
+                return FailSubmittedTracking(std::move(settled).TakeError());
+        }
+
         auto targetOutcomes = std::move(submitted).TakeTargetOutcomes();
         auto outcomesValid = ValidateSubmittedOutcomes(targetOutcomes);
         if (outcomesValid.IsErr()) {
@@ -833,6 +988,8 @@ struct RenderFrameTransaction::Impl {
                         .WithContext(
                             "Physicalized frame submitted but retirement token creation failed"));
             }
+            retirementToken.Unwrap().frontier =
+                rhi::Join(retirementToken.Unwrap().frontier, submittedPrefix);
             physicalizationNeedsSettlement = false;
             auto physicalizedSubmit = physicalizationService->SubmitPhysicalizedFrame(
                 *frameResource, retirementToken.Unwrap());
@@ -1055,6 +1212,17 @@ struct RenderFrameTransaction::Impl {
         -> UnsubmittedCleanupOutcome {
         bool cleanupFailed = false;
         const auto abortPlan = ResolveAbortPlan(phase);
+        for (auto& recorded : recordings) {
+            if (recorded.list) {
+                auto discarded = device.DiscardQueueCommandList(*recorded.list);
+                recorded.list = nullptr;
+                if (discarded.IsErr()) {
+                    cleanupFailed = true;
+                    root = std::move(root).WithRelated(std::move(discarded).TakeError());
+                }
+            }
+        }
+
         if (abortPlan.abortRhiBatch) {
             if (!activeBatch.has_value()) {
                 cleanupFailed = true;
@@ -1075,6 +1243,14 @@ struct RenderFrameTransaction::Impl {
 
         if (abortPlan.abortPhysicalizedResources && physicalizationNeedsSettlement) {
             physicalizationNeedsSettlement = false;
+            if (!submittedPrefix.IsEmpty() && physicalization.retirePartialSubmission) {
+                auto retired = physicalization.retirePartialSubmission(
+                    {.frontier = submittedPrefix, .frameSerial = frameResource->frameSerial});
+                if (retired.IsErr()) {
+                    cleanupFailed = true;
+                    root = std::move(root).WithRelated(std::move(retired).TakeError());
+                }
+            }
             auto physicalizedAbort = AbortPhysicalized();
             if (physicalizedAbort.IsErr()) {
                 cleanupFailed = true;
@@ -1204,6 +1380,8 @@ struct RenderFrameTransaction::Impl {
     std::optional<FrameResourceContext> frameResource;
     std::optional<rhi::GpuRetirementToken> physicalizeRollbackToken;
     frame_graph::Physicalization physicalization;
+    std::vector<BatchRecording> recordings;
+    rhi::GpuFrontier submittedPrefix;
     bool physicalizationNeedsSettlement = false;
 };
 

@@ -235,35 +235,82 @@ namespace {
 
 using namespace device_detail;
 
+auto Device::Impl::CommandList::ExpectBatchEntryStates(std::span<const ResourceBarrierDesc> states)
+    -> Result<void> {
+    DUCT_TRY(RequireRecording("D3D12 batch entry state"));
+    for (const auto& state : states) {
+        DUCT_ASSERT(state.before == ResourceState::Common, "Batch handoffs enter COMMON");
+        if (state.kind == ResourceBarrierKind::Texture)
+            SetRecordedState(recordedTextureStates_, state.texture.texture, state.before,
+                             D3D12_RESOURCE_STATE_COMMON);
+        else
+            SetRecordedState(recordedBufferStates_, state.buffer, state.before,
+                             D3D12_RESOURCE_STATE_COMMON);
+        entryStates_.push_back(state);
+    }
+    return Result<void>::Ok();
+}
+
+auto Device::Impl::CommandList::ValidateBatchEntryStates() const -> Result<void> {
+    const auto validate = [](const auto& registry, auto handle,
+                             ResourceState state) -> Result<void> {
+        DUCT_TRY_ASSIGN(const auto entry, registry.Lookup(handle, "D3D12 batch entry state"));
+        if (entry.get().currentState != state ||
+            entry.get().nativeState != D3D12_RESOURCE_STATE_COMMON)
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "D3D12 producer did not establish the expected COMMON state",
+                                     ErrorSubsystem::Rendering);
+        return Result<void>::Ok();
+    };
+    for (const auto& state : entryStates_) {
+        if (state.kind == ResourceBarrierKind::Texture)
+            DUCT_TRY(validate(owner_.registries_.textures, state.texture.texture, state.before));
+        else
+            DUCT_TRY(validate(owner_.registries_.buffers, state.buffer, state.before));
+    }
+    return Result<void>::Ok();
+}
+
 template <typename Handle, typename Record>
-void Device::Impl::CommandList::SetRecordedState(
-    std::vector<RecordedResourceState<Handle>>& initial, Handle handle, Record& record,
-    ResourceState state, D3D12_RESOURCE_STATES native) {
-    if (record.currentState == state && record.nativeState == native)
-        return;
-    if (std::ranges::find(initial, handle, &RecordedResourceState<Handle>::handle) == initial.end())
-        initial.push_back({handle, record.currentState, record.nativeState});
-    record.currentState = state;
-    record.nativeState = native;
+auto Device::Impl::CommandList::GetRecordedState(
+    const std::vector<RecordedResourceState<Handle>>& states, Handle handle,
+    const Record& record) noexcept -> RecordedResourceState<Handle> {
+    const auto it = std::ranges::find(states, handle, &RecordedResourceState<Handle>::handle);
+    return it == states.end()
+               ? RecordedResourceState<Handle>{handle, record.currentState, record.nativeState}
+               : *it;
+}
+
+template <typename Handle>
+void Device::Impl::CommandList::SetRecordedState(std::vector<RecordedResourceState<Handle>>& states,
+                                                 Handle handle, ResourceState state,
+                                                 D3D12_RESOURCE_STATES native) {
+    const auto it = std::ranges::find(states, handle, &RecordedResourceState<Handle>::handle);
+    if (it == states.end())
+        states.push_back({handle, state, native});
+    else
+        *it = {handle, state, native};
+}
+
+void Device::Impl::CommandList::MarkSubmitted() noexcept {
+    // Multiple lists can record against the committed state. A discarded list never restores
+    // registry values, because only native submission publishes its state changes.
+    const auto publish = [](auto& registry, const auto& states) {
+        for (const auto& state : states) {
+            auto record = registry.Lookup(state.handle, "Commit submitted D3D12 state");
+            if (record.IsOk()) {
+                record.Unwrap().get().currentState = state.state;
+                record.Unwrap().get().nativeState = state.native;
+            }
+        }
+    };
+    publish(owner_.registries_.textures, recordedTextureStates_);
+    publish(owner_.registries_.buffers, recordedBufferStates_);
+    publish(owner_.registries_.accelerationStructures, recordedAsStates_);
+    state_ = State::Submitted;
 }
 
 Device::Impl::CommandList::~CommandList() {
-    if (state_ != State::Submitted) {
-        // Recording uses the registry for subsequent barriers. Only submitted commands may
-        // change its state across frames; destroyed handles have nothing left to restore.
-        const auto restore = [](auto& registry, const auto& initial) {
-            for (const auto& state : initial) {
-                auto record = registry.Lookup(state.handle, "Discard recorded D3D12 state");
-                if (record.IsOk()) {
-                    record.Unwrap().get().currentState = state.state;
-                    record.Unwrap().get().nativeState = state.native;
-                }
-            }
-        };
-        restore(owner_.registries_.textures, initialTextureStates_);
-        restore(owner_.registries_.buffers, initialBufferStates_);
-        restore(owner_.registries_.accelerationStructures, initialAsStates_);
-    }
     // Submit has already assigned each used buffer its real progress. Aborted command lists
     // have no last use and release immediately; submitted scratch uses the normal registry retire.
     for (auto buffer : copyScratch_)
@@ -392,6 +439,20 @@ auto Device::Impl::CommandList::End() -> Result<void> {
     if (state_ != State::Recording) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
+    }
+    if (presentation_) {
+        auto closed = owner_.frameExecutor_.CloseCurrentCommandList();
+        if (closed.IsErr()) {
+            state_ = State::CloseFailed;
+            return closed;
+        }
+    } else {
+        const auto hr = commandList_.Close();
+        if (FAILED(hr)) {
+            state_ = State::CloseFailed;
+            return Result<void>::Err(MakeError(owner_.deviceLostTracker_, "Close D3D12 queue list",
+                                               hr, owner_.device_.Get()));
+        }
     }
     state_ = State::Executable;
     return Result<void>::Ok();
@@ -543,13 +604,21 @@ auto Device::Impl::CommandList::BeginRendering(const RenderingInfo& info) -> Res
                 AddTransitionBarrier(barriers, colorResource, D3D12_RESOURCE_STATE_PRESENT,
                                      D3D12_RESOURCE_STATE_RENDER_TARGET);
             } else {
-                AddTransitionBarrier(barriers, colorResource, colorTextureRecord->nativeState,
+                AddTransitionBarrier(barriers, colorResource,
+                                     GetRecordedState(recordedTextureStates_,
+                                                      info.colorAttachment.target.texture,
+                                                      *colorTextureRecord)
+                                         .native,
                                      D3D12_RESOURCE_STATE_RENDER_TARGET);
             }
         }
         if (depthTextureRecord != nullptr) {
             AddTransitionBarrier(barriers, depthTextureRecord->resource.Get(),
-                                 depthTextureRecord->nativeState, depthRenderingNative);
+                                 GetRecordedState(recordedTextureStates_,
+                                                  info.depthAttachment.target.texture,
+                                                  *depthTextureRecord)
+                                     .native,
+                                 depthRenderingNative);
         }
     }
     if (!barriers.empty()) {
@@ -569,14 +638,12 @@ auto Device::Impl::CommandList::BeginRendering(const RenderingInfo& info) -> Res
 
     if (info.transitionPolicy == RenderingTransitionPolicy::Automatic) {
         if (colorTextureRecord != nullptr) {
-            SetRecordedState(initialTextureStates_, info.colorAttachment.target.texture,
-                             *colorTextureRecord, ResourceState::ColorAttachment,
-                             D3D12_RESOURCE_STATE_RENDER_TARGET);
+            SetRecordedState(recordedTextureStates_, info.colorAttachment.target.texture,
+                             ResourceState::ColorAttachment, D3D12_RESOURCE_STATE_RENDER_TARGET);
         }
         if (depthTextureRecord != nullptr) {
-            SetRecordedState(initialTextureStates_, info.depthAttachment.target.texture,
-                             *depthTextureRecord, info.depthAttachment.finalState,
-                             depthRenderingNative);
+            SetRecordedState(recordedTextureStates_, info.depthAttachment.target.texture,
+                             info.depthAttachment.finalState, depthRenderingNative);
         }
     }
 
@@ -642,9 +709,12 @@ auto Device::Impl::CommandList::EndRendering() -> Result<void> {
                 if (finalNative.IsErr()) {
                     return duct::PropagateError(std::move(finalNative).TakeError(), "EndRendering");
                 }
-                AddTransitionBarrier(barriers, colorRecord.resource.Get(), colorRecord.nativeState,
+                AddTransitionBarrier(barriers, colorRecord.resource.Get(),
+                                     GetRecordedState(recordedTextureStates_,
+                                                      activeColorTarget_.texture, colorRecord)
+                                         .native,
                                      finalNative.Unwrap());
-                SetRecordedState(initialTextureStates_, activeColorTarget_.texture, colorRecord,
+                SetRecordedState(recordedTextureStates_, activeColorTarget_.texture,
                                  activeColorFinalState_, finalNative.Unwrap());
             }
         }
@@ -660,9 +730,12 @@ auto Device::Impl::CommandList::EndRendering() -> Result<void> {
             if (finalNative.IsErr()) {
                 return duct::PropagateError(std::move(finalNative).TakeError(), "EndRendering");
             }
-            AddTransitionBarrier(barriers, depthRecord.resource.Get(), depthRecord.nativeState,
-                                 finalNative.Unwrap());
-            SetRecordedState(initialTextureStates_, activeDepthTarget_.texture, depthRecord,
+            AddTransitionBarrier(
+                barriers, depthRecord.resource.Get(),
+                GetRecordedState(recordedTextureStates_, activeDepthTarget_.texture, depthRecord)
+                    .native,
+                finalNative.Unwrap());
+            SetRecordedState(recordedTextureStates_, activeDepthTarget_.texture,
                              activeDepthFinalState_, finalNative.Unwrap());
         }
     }
@@ -700,8 +773,10 @@ auto Device::Impl::CommandList::BuildAccelerationStructure(
     const auto scratchAddress = work.resource->GetGPUVirtualAddress() + desc.scratchOffset;
     if (result.info.kind != desc.inputs.kind || result.info.buildFlags != desc.inputs.flags ||
         result.info.sizeBytes < sizes.resultBytes ||
-        result.currentState != ResourceState::AccelerationStructureBuild ||
-        work.currentState != ResourceState::AccelerationStructureScratch ||
+        GetRecordedState(recordedAsStates_, desc.result, result).state !=
+            ResourceState::AccelerationStructureBuild ||
+        GetRecordedState(recordedBufferStates_, desc.scratch, work).state !=
+            ResourceState::AccelerationStructureScratch ||
         !HasAnyFlag(work.info.usage, BufferUsage::AccelerationStructureScratch) ||
         desc.scratchOffset > work.info.size ||
         sizes.scratchBytes > work.info.size - desc.scratchOffset ||
@@ -715,11 +790,12 @@ auto Device::Impl::CommandList::BuildAccelerationStructure(
     const auto useInput = [&](BufferHandle handle) -> Result<void> {
         DUCT_TRY_ASSIGN(const auto buffer, owner_.registries_.buffers.Lookup(handle, "DXR input"));
         const auto& input = buffer.get();
+        const auto state = GetRecordedState(recordedBufferStates_, handle, input);
         const bool promotedMeshRead =
-            IsSharedRayBuildMesh(input.info) && input.nativeState == D3D12_RESOURCE_STATE_COMMON &&
-            input.currentState == ResourceState::AccelerationStructureBuildInputRead;
+            IsSharedRayBuildMesh(input.info) && state.native == D3D12_RESOURCE_STATE_COMMON &&
+            state.state == ResourceState::AccelerationStructureBuildInputRead;
         if (!promotedMeshRead &&
-            (input.nativeState & D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE) == 0) {
+            (state.native & D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE) == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "D3D12 AS input is not shader readable",
                                      ErrorSubsystem::Rendering);
@@ -782,20 +858,17 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
     }
 
     struct TextureUpdate {
-        TextureRecord* record = nullptr;
         TextureHandle handle{};
         ResourceState state = ResourceState::Undefined;
         D3D12_RESOURCE_STATES nativeState = D3D12_RESOURCE_STATE_COMMON;
     };
     struct BufferUpdate {
-        BufferRecord* record = nullptr;
         BufferHandle handle{};
         ResourceState state = ResourceState::Undefined;
         D3D12_RESOURCE_STATES nativeState = D3D12_RESOURCE_STATE_COMMON;
     };
 
     struct AsUpdate {
-        AccelerationStructureRecord* record;
         AccelerationStructureHandle handle;
         ResourceState state;
     };
@@ -828,8 +901,8 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
                 return std::pair<ResourceState, D3D12_RESOURCE_STATES>{it->state, it->nativeState};
             }
         }
-        return std::pair<ResourceState, D3D12_RESOURCE_STATES>{record.currentState,
-                                                               record.nativeState};
+        const auto state = GetRecordedState(recordedTextureStates_, handle, record);
+        return std::pair{state.state, state.native};
     };
     auto latestBufferState = [&](BufferHandle handle, const BufferRecord& record) {
         for (auto it = bufferUpdates.rbegin(); it != bufferUpdates.rend(); ++it) {
@@ -837,8 +910,8 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
                 return std::pair<ResourceState, D3D12_RESOURCE_STATES>{it->state, it->nativeState};
             }
         }
-        return std::pair<ResourceState, D3D12_RESOURCE_STATES>{record.currentState,
-                                                               record.nativeState};
+        const auto state = GetRecordedState(recordedBufferStates_, handle, record);
+        return std::pair{state.state, state.native};
     };
 
     for (const ResourceBarrierDesc& barrier : barriers) {
@@ -917,7 +990,6 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
                 }
                 TrackTextureUse(barrier.texture.texture);
                 textureUpdates.push_back(TextureUpdate{
-                    .record = &texture,
                     .handle = barrier.texture.texture,
                     .state = barrier.after,
                     .nativeState = afterNative.Unwrap(),
@@ -990,7 +1062,6 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
                                  beforeNative.Unwrap(), afterNative.Unwrap());
             }
             bufferUpdates.push_back(BufferUpdate{
-                .record = &buffer,
                 .handle = barrier.buffer,
                 .state = barrier.after,
                 .nativeState = afterNative.Unwrap(),
@@ -1001,7 +1072,8 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
             DUCT_TRY_ASSIGN(auto lookup, owner_.registries_.accelerationStructures.Lookup(
                                              barrier.accelerationStructure, "Transition AS"));
             auto& record = lookup.get();
-            auto tracked = record.currentState;
+            auto tracked =
+                GetRecordedState(recordedAsStates_, barrier.accelerationStructure, record).state;
             for (auto it = asUpdates.rbegin(); it != asUpdates.rend(); ++it) {
                 if (it->handle == barrier.accelerationStructure) {
                     tracked = it->state;
@@ -1022,7 +1094,7 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
                 nativeBarriers.push_back(uav);
                 noteBarrier(BarrierBatchKind::Buffer, resource);
             }
-            asUpdates.push_back({&record, barrier.accelerationStructure, barrier.after});
+            asUpdates.push_back({barrier.accelerationStructure, barrier.after});
             break;
         }
         case ResourceBarrierKind::Aliasing: {
@@ -1103,15 +1175,13 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
     }
     emit(first, nativeBarriers.size());
     for (const TextureUpdate& update : textureUpdates) {
-        SetRecordedState(initialTextureStates_, update.handle, *update.record, update.state,
-                         update.nativeState);
+        SetRecordedState(recordedTextureStates_, update.handle, update.state, update.nativeState);
     }
     for (const BufferUpdate& update : bufferUpdates) {
-        SetRecordedState(initialBufferStates_, update.handle, *update.record, update.state,
-                         update.nativeState);
+        SetRecordedState(recordedBufferStates_, update.handle, update.state, update.nativeState);
     }
     for (const auto& update : asUpdates) {
-        SetRecordedState(initialAsStates_, update.handle, *update.record, update.state,
+        SetRecordedState(recordedAsStates_, update.handle, update.state,
                          D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
         TrackAccelerationStructureUse(update.handle);
     }
@@ -1139,9 +1209,9 @@ auto Device::Impl::CommandList::CopyBufferToTexture(BufferHandle src, std::uint6
     const bool copyQueue = commandList_.GetType() == D3D12_COMMAND_LIST_TYPE_COPY;
     const auto target = copyQueue ? ResourceState::Common : ResourceState::CopyDst;
     const auto srcState = copyQueue ? ResourceState::Common : ResourceState::CopySrc;
-    if (destination.get().currentState != target ||
+    if (GetRecordedState(recordedTextureStates_, dst, destination.get()).state != target ||
         (source.get().info.memoryUsage != MemoryUsage::CpuToGpu &&
-         source.get().currentState != srcState)) {
+         GetRecordedState(recordedBufferStates_, src, source.get()).state != srcState)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: source/destination require CopySrc/CopyDst",
                                  ErrorSubsystem::Rendering);
@@ -1190,8 +1260,10 @@ auto Device::Impl::CommandList::CopyTextureToBuffer(TextureHandle src, BufferHan
     DUCT_TRY(ValidateTextureReadback(source.get().info, destination.get().info, rowPitch,
                                      owner_.featureProfile_.limits.bufferCopyRowPitchAlignment)
                  .Map([](auto) {}));
-    if (source.get().currentState != ResourceState::CopySrc ||
-        destination.get().currentState != ResourceState::CopyDst)
+    if (GetRecordedState(recordedTextureStates_, src, source.get()).state !=
+            ResourceState::CopySrc ||
+        GetRecordedState(recordedBufferStates_, dst, destination.get()).state !=
+            ResourceState::CopyDst)
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "CopyTextureToBuffer: resources require CopySrc/CopyDst",
                                  ErrorSubsystem::Rendering);
@@ -1239,7 +1311,7 @@ auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarge
     }
     TextureRecord& destinationRecord = destinationResult.Unwrap().get();
     if (!HasAnyFlag(destinationRecord.info.usage, TextureUsage::TransferDst) ||
-        destinationRecord.currentState !=
+        GetRecordedState(recordedTextureStates_, destination, destinationRecord).state !=
             (copyQueue ? ResourceState::Common : ResourceState::CopyDst)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -1296,7 +1368,7 @@ auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarge
         sourceResource = sourceRecord->resource.Get();
         sourceInfo = sourceRecord->info;
         if (!HasAnyFlag(sourceInfo.usage, TextureUsage::TransferSrc) ||
-            sourceRecord->currentState !=
+            GetRecordedState(recordedTextureStates_, source.texture, *sourceRecord).state !=
                 (copyQueue ? ResourceState::Common : ResourceState::CopySrc)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
@@ -1455,9 +1527,11 @@ auto Device::Impl::CommandList::CopyBufferRegion(BufferHandle src, std::uint64_t
         const auto& write = destination.get();
         if (src == dst ||
             (read.info.memoryUsage != MemoryUsage::CpuToGpu &&
-             read.nativeState != D3D12_RESOURCE_STATE_COMMON) ||
+             GetRecordedState(recordedBufferStates_, src, read).native !=
+                 D3D12_RESOURCE_STATE_COMMON) ||
             (write.info.memoryUsage != MemoryUsage::GpuToCpu &&
-             write.nativeState != D3D12_RESOURCE_STATE_COMMON))
+             GetRecordedState(recordedBufferStates_, dst, write).native !=
+                 D3D12_RESOURCE_STATE_COMMON))
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "COPY buffers require COMMON or fixed host heaps",
                                      ErrorSubsystem::Rendering);
@@ -1467,8 +1541,9 @@ auto Device::Impl::CommandList::CopyBufferRegion(BufferHandle src, std::uint64_t
         TrackBufferUse(dst);
         return Result<void>::Ok();
     }
+    const auto sourceNative = GetRecordedState(recordedBufferStates_, src, source.get()).native;
     if (src == dst) {
-        const auto originalState = source.get().nativeState;
+        const auto originalState = sourceNative;
         if ((originalState & D3D12_RESOURCE_STATE_COPY_SOURCE) == 0 &&
             originalState != D3D12_RESOURCE_STATE_COPY_DEST) {
             return Result<void>::Err(
@@ -1506,14 +1581,15 @@ auto Device::Impl::CommandList::CopyBufferRegion(BufferHandle src, std::uint64_t
         AddTransitionBarrier(barriers, buffer, D3D12_RESOURCE_STATE_COPY_DEST, originalState);
         if (!barriers.empty())
             commandList_.ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
-        scratchRecord.currentState = ResourceState::CopySrc;
-        scratchRecord.nativeState = D3D12_RESOURCE_STATE_COPY_SOURCE;
+        SetRecordedState(recordedBufferStates_, scratch, ResourceState::CopySrc,
+                         D3D12_RESOURCE_STATE_COPY_SOURCE);
         TrackBufferUse(src);
         TrackBufferUse(scratch);
         return Result<void>::Ok();
     }
-    if ((source.get().nativeState & D3D12_RESOURCE_STATE_COPY_SOURCE) == 0 ||
-        destination.get().nativeState != D3D12_RESOURCE_STATE_COPY_DEST) {
+    if ((sourceNative & D3D12_RESOURCE_STATE_COPY_SOURCE) == 0 ||
+        GetRecordedState(recordedBufferStates_, dst, destination.get()).native !=
+            D3D12_RESOURCE_STATE_COPY_DEST) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "CopyBufferRegion: resources must be in CopySrc/CopyDst states",
                                  ErrorSubsystem::Rendering);
@@ -1837,7 +1913,8 @@ auto Device::Impl::CommandList::BindGroup(std::uint32_t groupIndex, PipelineHand
                     DUCT_TRY_ASSIGN(const auto as,
                                     owner_.registries_.accelerationStructures.Lookup(
                                         slot->accelerationStructure, "SetBindGroup TLAS"));
-                    if (as.get().currentState != ResourceState::AccelerationStructureRead) {
+                    if (GetRecordedState(recordedAsStates_, slot->accelerationStructure, as.get())
+                            .state != ResourceState::AccelerationStructureRead) {
                         return Result<void>::Err(ErrorCode::InvalidData,
                                                  "SetBindGroup: TLAS is not readable",
                                                  ErrorSubsystem::Rendering);

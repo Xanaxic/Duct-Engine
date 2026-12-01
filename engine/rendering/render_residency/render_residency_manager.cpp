@@ -162,6 +162,14 @@ auto UploadTransaction::FramePlan() const noexcept -> const gpu_runtime::FrameUp
     return impl_->framePlan;
 }
 
+auto UploadTransaction::CopyPlan() const noexcept -> const gpu_runtime::FrameUploadPlan& {
+    return impl_->copyPlan;
+}
+
+auto UploadTransaction::CopyTargets() const noexcept -> std::span<const FrameQueueUpload> {
+    return impl_->copyTargets;
+}
+
 auto UploadTransaction::MipCopies() const noexcept -> std::span<const MaterialMipCopy> {
     return impl_ ? std::span<const MaterialMipCopy>{impl_->overlapCopies}
                  : std::span<const MaterialMipCopy>{};
@@ -178,7 +186,8 @@ Manager::~Manager() {
 }
 
 auto Manager::BeginUploadTransaction(std::optional<std::uint64_t> frameBudget,
-                                     bool allowOversizeRow) -> Result<UploadTransaction> {
+                                     bool allowOversizeRow, bool queueBatches)
+    -> Result<UploadTransaction> {
     if (!DeviceAvailable()) {
         return Result<UploadTransaction>::Err(
             ErrorCode::DeviceLost,
@@ -198,6 +207,7 @@ auto Manager::BeginUploadTransaction(std::optional<std::uint64_t> frameBudget,
     auto impl = std::make_unique<UploadTransaction::Impl>(*this, std::move(batch).Unwrap());
     impl->frameBudget = frameBudget;
     impl->allowOversizeRow = allowOversizeRow;
+    impl->queueBatches = queueBatches;
     activeUploadTransactionIdentity_ = impl.get();
     return Result<UploadTransaction>::Ok(UploadTransaction(std::move(impl)));
 }
@@ -260,10 +270,12 @@ auto Manager::AbortUploadTransaction(UploadTransaction& transaction) -> Result<v
             duct::ErrorSubsystem::Rendering);
     }
     auto abort = Result<void>::Ok();
-    if (sealed)
+    if (sealed) {
         gpuRuntime_->CancelFrameUploads(std::move(transaction.impl_->framePlan));
-    else
+        gpuRuntime_->CancelFrameUploads(std::move(transaction.impl_->copyPlan));
+    } else {
         abort = gpuRuntime_->AbortUploadBatch(transaction.impl_->batch);
+    }
     AbandonGenerationIfDeviceLost();
     for (auto it = transaction.impl_->rollbackActions.rbegin();
          it != transaction.impl_->rollbackActions.rend(); ++it) {
@@ -314,8 +326,39 @@ auto Manager::SealFrameUploadTransaction(UploadTransaction& transaction,
                                  ErrorSubsystem::Rendering);
     }
     transaction.impl_->framePlan = std::move(preparation.plan);
+    auto& job = *transaction.impl_;
+    if (!job.copyTargets.empty() && !job.framePlan.Copies().empty()) {
+        std::vector<std::uint8_t> copyMask;
+        copyMask.reserve(job.framePlan.Copies().size());
+        for (const auto& command : job.framePlan.Copies()) {
+            const auto* buffer = std::get_if<rhi::BlockingBufferCopy>(&command);
+            copyMask.push_back(std::ranges::any_of(job.copyTargets, [&](const auto& target) {
+                if (target.acquirePending)
+                    return false;
+                return buffer ? buffer->dst == target.buffer
+                              : std::get<rhi::BlockingBufferToTextureCopy>(command).dst ==
+                                    target.image;
+            }));
+        }
+        DUCT_TRY_ASSIGN(job.copyPlan, gpuRuntime_->SplitCopyQueueUploads(job.framePlan, copyMask));
+    }
     transaction.impl_->state = UploadTransactionState::Sealed;
     activeUploadTransactionIdentity_ = nullptr;
+    return Result<void>::Ok();
+}
+
+auto Manager::SubmitCopyUploads(UploadTransaction& transaction, rhi::QueuePoint point)
+    -> Result<void> {
+    auto& job = *transaction.impl_;
+    DUCT_ASSERT(job.state == UploadTransactionState::Sealed &&
+                    point.queue == rhi::GpuQueueClass::Copy,
+                "Copy receipt belongs to the sealed transfer reservation");
+    if (!job.copyPlan.Copies().empty())
+        DUCT_TRY(gpuRuntime_->SubmitFrameUploads(std::move(job.copyPlan),
+                                                 {.frontier = rhi::FrontierAt(point)}));
+    for (auto& action : job.copyActions)
+        action(point);
+    job.copyActions.clear();
     return Result<void>::Ok();
 }
 

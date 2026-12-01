@@ -113,8 +113,8 @@ struct ResourceBarrierDesc {
     // Valid only when kind == Aliasing. Texture/Buffer/AccelerationStructure/before/after fields
     // must be left at their defaults for aliasing barriers.
     ResourceAliasingBarrierDesc aliasing{};
-    // Standalone exclusive-resource handoff without a state change. Both lists record the
-    // same barrier, and the destination submission waits for the source queue point.
+    // Both halves of an exclusive-resource handoff carry the same before/after states and
+    // whole-resource range. The acquire submission waits for the release queue point.
     GpuQueueClass releaseQueue = GpuQueueClass::Graphics;
     GpuQueueClass acquireQueue = GpuQueueClass::Graphics;
     const char* debugName = nullptr;

@@ -282,7 +282,8 @@ auto SceneRenderPathAdapter::Tick(EngineContext& engine) -> Result<void> {
         });
     }
     return impl_->renderRuntime->Extract(*impl_->activeSnapshot, impl_->frameContext,
-                                         std::move(views), engine.renderDeltaSeconds);
+                                         std::move(views), engine.renderDeltaSeconds,
+                                         engine.recordsFrameQueueBatches);
 }
 
 auto SceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {

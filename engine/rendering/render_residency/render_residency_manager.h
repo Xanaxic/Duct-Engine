@@ -68,6 +68,14 @@ enum class UploadTransactionState : std::uint8_t {
     Failed,
 };
 
+struct FrameQueueUpload {
+    rhi::BufferHandle buffer;
+    rhi::TextureHandle image;
+    rhi::QueuePoint priorCopy;
+    rhi::ResourceState acquireState = rhi::ResourceState::Undefined;
+    bool acquirePending = false;
+};
+
 class UploadTransaction {
   public:
     ~UploadTransaction();
@@ -79,6 +87,8 @@ class UploadTransaction {
 
     [[nodiscard]] auto GetState() const noexcept -> UploadTransactionState;
     [[nodiscard]] auto FramePlan() const noexcept -> const gpu_runtime::FrameUploadPlan&;
+    [[nodiscard]] auto CopyPlan() const noexcept -> const gpu_runtime::FrameUploadPlan&;
+    [[nodiscard]] auto CopyTargets() const noexcept -> std::span<const FrameQueueUpload>;
     [[nodiscard]] auto MipCopies() const noexcept -> std::span<const MaterialMipCopy>;
 
   private:
@@ -361,7 +371,8 @@ class Manager {
         -> Result<rhi::BindGroupLayoutHandle>;
     [[nodiscard]] auto
     BeginUploadTransaction(std::optional<std::uint64_t> frameBudget = std::nullopt,
-                           bool allowOversizeRow = true) -> Result<UploadTransaction>;
+                           bool allowOversizeRow = true, bool queueBatches = false)
+        -> Result<UploadTransaction>;
     [[nodiscard]] auto SubmitUploadTransaction(UploadTransaction& transaction)
         -> Result<gpu_runtime::UploadBatchCompletion>;
     [[nodiscard]] auto AbortUploadTransaction(UploadTransaction& transaction) -> Result<void>;
@@ -372,6 +383,8 @@ class Manager {
         -> Result<gpu_runtime::FrameUploadPreparation>;
     [[nodiscard]] auto SealFrameUploadTransaction(UploadTransaction& transaction,
                                                   gpu_runtime::FrameUploadPreparation& preparation)
+        -> Result<void>;
+    [[nodiscard]] auto SubmitCopyUploads(UploadTransaction& transaction, rhi::QueuePoint point)
         -> Result<void>;
     [[nodiscard]] auto SubmitFrameUploadTransaction(UploadTransaction& transaction,
                                                     rhi::GpuRetirementToken token) -> Result<void>;
@@ -585,6 +598,8 @@ class Manager {
         std::uint32_t nextMip = 0;
         std::uint32_t nextRow = 0;
         std::uint32_t bandRows = 0;
+        rhi::QueuePoint lastCopy;
+        bool acquirePending = false;
     };
     void ClosePendingTextureRead(PendingFrameUpload& upload) noexcept;
     struct MaterialMipCandidate {
@@ -598,6 +613,9 @@ class Manager {
         std::uint32_t hostMip = 0, hostRow = 0, bandRows = 0;
         std::uint32_t copyMip = 0, copyRow = 0;
         bool ready = false;
+        rhi::QueuePoint lastCopy;
+        bool acquirePending = false;
+        bool graphicsOwned = false;
     };
     struct MaterialMipStream {
         rhi::TextureHandle tail;

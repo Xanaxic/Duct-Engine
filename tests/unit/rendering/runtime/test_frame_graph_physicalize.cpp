@@ -17,6 +17,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -286,6 +287,91 @@ void RetirePoolSlot(TransientResourcePool& pool, FrameSlot slot, FakeLedgerSink&
 } // namespace
 
 // ── Pool basics ────────────────────────────────────────────────────────────
+
+TEST(Physicalize, AliasNeedsCausalOrderNotJustDisjointPassIndices) {
+    namespace fg = duct::frame_graph;
+    using namespace duct::rhi;
+    const auto build = [](bool dependent) {
+        fg::Graph graph;
+        auto& builder = graph.GetBuilder();
+        const fg::TextureDesc desc{.width = 8,
+                                   .height = 8,
+                                   .usage =
+                                       TextureUsage::ColorAttachment | TextureUsage::TransferSrc,
+                                   .format = Format::R8G8B8A8_UNorm};
+        const auto a = builder.CreateTexture(desc);
+        const auto b = builder.CreateTexture(desc);
+        EXPECT_TRUE(a.IsOk());
+        EXPECT_TRUE(b.IsOk());
+        const auto shared =
+            builder.ImportBuffer("copy dependency", BufferHandle{17, 1},
+                                 {.sizeBytes = 16,
+                                  .usage = BufferUsage::TransferDst | BufferUsage::Storage,
+                                  .initialState = ResourceState::Common,
+                                  .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                                  .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+        const auto ok = [](fg::ExecuteContext&) { return duct::Result<void>::Ok(); };
+        EXPECT_TRUE(builder.BeginPass("clear a", fg::PassType::Graphics, ok).IsOk());
+        EXPECT_TRUE(builder.SetColorAttachment(a.Unwrap(), LoadOp::Clear, StoreOp::Store).IsOk());
+        EXPECT_TRUE(builder
+                        .BeginPass("copy", fg::PassType::Copy, ok,
+                                   {.hasSideEffects = true, .preferredQueue = GpuQueueClass::Copy})
+                        .IsOk());
+        EXPECT_TRUE(builder
+                        .Read(a.Unwrap(), ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                              fg::FrameQueueIntent::Copy)
+                        .IsOk());
+        if (dependent)
+            EXPECT_TRUE(builder
+                            .Write(shared, ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
+                                   fg::FrameQueueIntent::Copy)
+                            .IsOk());
+        EXPECT_TRUE(
+            builder.BeginPass("clear b", fg::PassType::Graphics, ok, {.hasSideEffects = true})
+                .IsOk());
+        if (dependent)
+            EXPECT_TRUE(builder
+                            .Read(shared, ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                                  fg::FrameQueueIntent::Graphics)
+                            .IsOk());
+        EXPECT_TRUE(builder.SetColorAttachment(b.Unwrap(), LoadOp::Clear, StoreOp::Store).IsOk());
+        QueueTopology topology;
+        topology.actual[QueueIndex(GpuQueueClass::Copy)] = GpuQueueClass::Copy;
+        topology.channels[QueueIndex(GpuQueueClass::Copy)].copy = true;
+        EXPECT_TRUE(graph.Compile(topology).IsOk());
+        return graph;
+    };
+
+    MockDevice device;
+    auto independentGraph = build(false);
+    auto concurrent = fg::BuildPhysicalizationPlan(independentGraph.GetCompilePlan().Unwrap().get(),
+                                                   device, {.enableAliasing = true});
+    ASSERT_TRUE(concurrent.IsOk()) << duct::FormatError(concurrent.GetError());
+    EXPECT_EQ(concurrent.Unwrap().aliasGroups.size(), 2U);
+    auto graph = build(true);
+    const auto& compiled = graph.GetCompilePlan().Unwrap().get();
+    auto ordered = fg::BuildPhysicalizationPlan(compiled, device, {.enableAliasing = true});
+    ASSERT_TRUE(ordered.IsOk()) << duct::FormatError(ordered.GetError());
+    ASSERT_EQ(ordered.Unwrap().aliasGroups.size(), 1U);
+    EXPECT_EQ(ordered.Unwrap().aliasGroups[0].members.size(), 2U);
+    auto pool = MakePool(2);
+    FakeLedgerSink sink;
+    auto placement = Physicalize(compiled, ordered.Unwrap(), *pool, device, sink, FrameSlot{0},
+                                 CompletedToken(), {.enablePhysicalAliasing = true});
+    ASSERT_TRUE(placement.IsOk()) << duct::FormatError(placement.GetError());
+    const auto& physical = placement.Unwrap().physicalization;
+    ASSERT_EQ(physical.aliasBarriers.size(), 1U);
+    const auto handoff = compiled.queuePlan.passBatches[physical.aliasBarriers[0].afterPassIndex];
+    for (const auto& batch : compiled.queuePlan.batches) {
+        MockCommandList commands;
+        auto result = graph.ExecuteBatch(device, batch.batchId, commands, physical);
+        ASSERT_TRUE(result.IsOk()) << duct::FormatError(result.GetError());
+        EXPECT_EQ(std::ranges::count(commands.recordedBarriers, ResourceBarrierKind::Aliasing,
+                                     &ResourceBarrierDesc::kind),
+                  batch.batchId == handoff ? 1 : 0);
+    }
+    EXPECT_TRUE(pool->Destroy(device, sink, CompletedToken()).IsOk());
+}
 
 TEST(TransientResourcePool, InitializeRejectsZeroFrames) {
     TransientResourcePool pool;

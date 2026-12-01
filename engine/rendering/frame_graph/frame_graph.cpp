@@ -343,6 +343,77 @@ namespace {
     return ExecuteBarrierBatch(plan, physicalization, commandList, barriers);
 }
 
+[[nodiscard]] auto RhiQueue(FrameQueueIntent intent) noexcept -> rhi::GpuQueueClass {
+    if (intent == FrameQueueIntent::Copy)
+        return rhi::GpuQueueClass::Copy;
+    if (intent == FrameQueueIntent::Compute)
+        return rhi::GpuQueueClass::Compute;
+    return rhi::GpuQueueClass::Graphics;
+}
+
+[[nodiscard]] auto ExecuteQueueBarriers(const CompilePlan& plan,
+                                        const Physicalization& physicalization,
+                                        rhi::CommandList& commands, const QueueBatch& batch,
+                                        std::uint32_t pass, rhi::Backend backend, bool afterPass)
+    -> Result<void> {
+    const bool d3d = backend == rhi::Backend::D3D12;
+    const bool nativeCopy = d3d && batch.queue == rhi::GpuQueueClass::Copy;
+    std::vector<rhi::ResourceBarrierDesc> barriers;
+    std::vector<rhi::ResourceBarrierDesc> entry;
+    for (const auto& barrier : plan.barriers) {
+        const bool final = barrier.beforePassIndex == kInvalidPassIndex;
+        const auto handoff =
+            !final && barrier.srcQueue != barrier.dstQueue
+                ? std::ranges::find_if(plan.queuePlan.syncPoints,
+                                       [&](auto& sync) {
+                                           return sync.resource == barrier.resource &&
+                                                  sync.beforePassIndex == barrier.beforePassIndex;
+                                       })
+                : plan.queuePlan.syncPoints.end();
+        const bool transfer = handoff != plan.queuePlan.syncPoints.end();
+        if (!afterPass) {
+            if (barrier.beforePassIndex != pass)
+                continue;
+        } else if (final) {
+            const auto resource = std::ranges::lower_bound(
+                plan.queuePlan.resources, barrier.resource, {}, &QueueResourceUse::resource);
+            if (resource == plan.queuePlan.resources.end() ||
+                resource->resource != barrier.resource || resource->lastPass != pass)
+                continue;
+        } else if (!transfer || handoff->afterPassIndex != pass) {
+            continue;
+        }
+
+        DUCT_TRY_ASSIGN(auto desc, ResolveBarrierDesc(plan, physicalization, barrier));
+        if (transfer) {
+            if (handoff->exclusiveHandoff) {
+                desc.releaseQueue = RhiQueue(handoff->srcQueue);
+                desc.acquireQueue = RhiQueue(handoff->dstQueue);
+            } else if (d3d && desc.kind != rhi::ResourceBarrierKind::AccelerationStructure) {
+                if (afterPass) {
+                    if (nativeCopy) // Promotion decays at ExecuteCommandLists.
+                        continue;
+                    desc.after = rhi::ResourceState::Common;
+                } else {
+                    desc.before = rhi::ResourceState::Common;
+                    auto prediction = desc;
+                    prediction.after = prediction.before;
+                    entry.push_back(prediction);
+                }
+            } else if (afterPass) {
+                continue;
+            }
+        }
+        if (!nativeCopy)
+            barriers.push_back(desc);
+    }
+    if (!entry.empty())
+        DUCT_TRY(commands.ExpectBatchEntryStates(entry));
+    if (!barriers.empty())
+        DUCT_TRY(commands.TransitionResources(barriers));
+    return Result<void>::Ok();
+}
+
 } // namespace
 
 auto ExecuteContext::ResolveTexture(ResourceHandle resource, FrameAccessIntent intent) const
@@ -809,7 +880,10 @@ auto Builder::Write(ResourceHandle resource, rhi::ResourceState state, FrameAcce
 auto Builder::ReadWriteStorage(ResourceHandle resource) -> Result<void> {
     constexpr auto state = rhi::ResourceState::ShaderWrite;
     constexpr auto stage = FrameAccessStage::ComputeShader;
-    constexpr auto queue = FrameQueueIntent::Graphics;
+    const auto queue = !declarations_.empty() && declarations_.back().options.preferredQueue ==
+                                                     rhi::GpuQueueClass::Compute
+                           ? FrameQueueIntent::Compute
+                           : FrameQueueIntent::Graphics;
     DUCT_TRY(ValidateAccess(resource, state, "ReadWriteStorage", stage, queue));
     auto& pass = declarations_.back();
     const auto& declared = *FindResourceDeclaration(resource);
@@ -1082,6 +1156,7 @@ auto Builder::BeginPass(const std::string& name, PassType type, ExecuteCallback 
 }
 
 void Builder::Reset() {
+    releases_.clear();
     scope_ = Scope{std::make_shared<const Scope::Epoch>()};
     declarations_.clear();
     resources_.clear();
@@ -1174,10 +1249,13 @@ auto Builder::ValidateAccess(ResourceHandle resource, rhi::ResourceState state,
     if (state == rhi::ResourceState::ShaderWrite && IsTextureBarrierResource(declaration.kind) &&
         (!rhi::HasAnyFlag(declaration.desc.usage, rhi::TextureUsage::Storage) ||
          declarations_.back().type != PassType::Compute ||
-         stage != FrameAccessStage::ComputeShader || queue != FrameQueueIntent::Graphics)) {
+         stage != FrameAccessStage::ComputeShader ||
+         (queue != FrameQueueIntent::Graphics &&
+          !(queue == FrameQueueIntent::Compute &&
+            declarations_.back().options.preferredQueue == rhi::GpuQueueClass::Compute)))) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ShaderWrite texture access requires Storage usage and a compute pass on Graphics",
+            "ShaderWrite texture access requires Storage usage and a compatible compute pass",
             ErrorSubsystem::Rendering);
     }
     return ValidateNoPassConflict(declarations_.back(), resource, accessKind);
@@ -1230,8 +1308,8 @@ auto Builder::ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle
 
 // ── FrameGraph ───────────────────────────────────────────────────
 
-auto Graph::Compile() -> Result<void> {
-    auto plan = BuildCompilePlan(builder_);
+auto Graph::Compile(const rhi::QueueTopology& topology) -> Result<void> {
+    auto plan = BuildCompilePlan(builder_, topology);
     if (plan.IsErr()) {
         compiled_ = false;
         CompilePlan failedPlan;
@@ -1243,6 +1321,16 @@ auto Graph::Compile() -> Result<void> {
     }
 
     compilePlan_ = std::move(plan).Unwrap();
+    for (const auto& release : builder_.SubmittedReleases()) {
+        const auto* resource = FindResourceRecord(compilePlan_, release.resource);
+        if (resource == nullptr || release.point.value == 0 ||
+            resource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
+            compiled_ = false;
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Submitted queue release requires a live resource and point",
+                                     ErrorSubsystem::Rendering);
+        }
+    }
     lastDebugDump_ = compilePlan_.debugDump;
     compiled_ = true;
     compiledBuilderGeneration_ = builder_.GetMutationGeneration();
@@ -1283,31 +1371,69 @@ auto Graph::RequiresTransientPhysicalization() const -> Result<bool> {
 auto Graph::Execute(rhi::Device& device, rhi::CommandList& commandList,
                     const Physicalization& physicalization, PassTimestamps* timestamps)
     -> Result<void> {
-    auto planResult = GetCompilePlan();
-    if (planResult.IsErr()) {
-        return Result<void>::Err(std::move(planResult).TakeError());
-    }
+    DUCT_TRY_ASSIGN(const auto ref, GetCompilePlan());
+    const auto& plan = ref.get();
+    if (!plan.queuePlan.batches.empty())
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Execute: use ExecuteBatch for a queue sync plan",
+                                 ErrorSubsystem::Rendering);
+    return RecordPasses(device, commandList, physicalization, plan.execution.passes, nullptr,
+                        timestamps);
+}
 
-    const auto& plan = planResult.Unwrap().get();
-    if (plan.passes.empty()) {
-        return Result<void>::Ok();
+auto Graph::ExecuteBatch(rhi::Device& device, std::uint32_t id, rhi::CommandList& commandList,
+                         const Physicalization& physicalization, PassTimestamps* timestamps)
+    -> Result<void> {
+    DUCT_TRY_ASSIGN(const auto ref, GetCompilePlan());
+    if (id >= ref.get().queuePlan.batches.size())
+        return Result<void>::Err(ErrorCode::InvalidData, "Unknown FrameGraph batch",
+                                 ErrorSubsystem::Rendering);
+    const auto& batch = ref.get().queuePlan.batches[id];
+    return RecordPasses(device, commandList, physicalization, batch.passes, &batch, timestamps);
+}
+
+auto Graph::NotifyBatchSubmitted(std::uint32_t id, rhi::QueuePoint point) -> Result<void> {
+    const auto& batch = compilePlan_.queuePlan.batches[id];
+    const auto& declarations = builder_.GetDeclarations();
+    for (const auto pass : batch.passes) {
+        const auto& onSubmitted =
+            declarations[compilePlan_.passes[pass].declarationIndex].options.onSubmitted;
+        if (onSubmitted)
+            DUCT_TRY(onSubmitted(point));
     }
+    return Result<void>::Ok();
+}
+
+auto Graph::RecordPasses(rhi::Device& device, rhi::CommandList& commandList,
+                         const Physicalization& physicalization,
+                         std::span<const std::uint32_t> passes, const QueueBatch* batch,
+                         PassTimestamps* timestamps) -> Result<void> {
+    const auto& plan = compilePlan_;
     auto failWithDebugDump = [this, &plan](Error error) -> Result<void> {
         lastDebugDump_ = BuildDebugDump(plan, FormatError(error));
         return Result<void>::Err(std::move(error));
     };
-    if (!plan.queuePlan.syncPoints.empty()) {
-        return failWithDebugDump(
-            Error(ErrorCode::InvalidData,
-                  "FrameGraph::Execute: queue sync plan requires an async queue consumer before "
-                  "execution",
-                  ErrorSubsystem::Rendering));
-    }
-
     const auto& declarations = builder_.GetDeclarations();
 
-    for (const auto passIndex : plan.execution.passes) {
+    for (const auto passIndex : passes) {
         const auto& pass = plan.passes[passIndex];
+        for (const auto& release : builder_.SubmittedReleases()) {
+            const auto* resource = FindResourceRecord(plan, release.resource);
+            if (resource->lifetimeInterval.firstUsePassIndex != passIndex)
+                continue;
+            if (device.GetBackend() == rhi::Backend::Vulkan) {
+                DUCT_TRY_ASSIGN(
+                    auto acquire,
+                    ResolveBarrierDesc(plan, physicalization,
+                                       {.resource = release.resource,
+                                        .srcState = release.before,
+                                        .dstState = release.after,
+                                        .dstShaderReadStages = resource->initialShaderReadStages}));
+                acquire.releaseQueue = release.point.queue;
+                acquire.acquireQueue = pass.executionQueue;
+                DUCT_TRY(commandList.TransitionResources({&acquire, 1}));
+            }
+        }
         const auto& declaration = declarations[pass.declarationIndex];
         DUCT_PROFILE_SCOPE("Record frame graph pass", declaration.owner);
         ExecuteContext ctx{device, commandList, plan, pass, physicalization};
@@ -1367,7 +1493,10 @@ auto Graph::Execute(rhi::Device& device, rhi::CommandList& commandList,
         }
 
         auto barriers =
-            ExecuteBarriersBeforePass(plan, physicalization, commandList, pass.passIndex);
+            batch != nullptr
+                ? ExecuteQueueBarriers(plan, physicalization, commandList, *batch, pass.passIndex,
+                                       device.GetBackend(), false)
+                : ExecuteBarriersBeforePass(plan, physicalization, commandList, pass.passIndex);
         if (barriers.IsErr()) {
             return failWithDebugDump(barriers.GetError());
         }
@@ -1380,15 +1509,19 @@ auto Graph::Execute(rhi::Device& device, rhi::CommandList& commandList,
             return failWithDebugDump(std::move(result).TakeError().WithContext(
                 "FrameGraph pass '" + pass.name + "' failed"));
         }
+        if (batch != nullptr) {
+            DUCT_TRY(ExecuteQueueBarriers(plan, physicalization, commandList, *batch,
+                                          pass.passIndex, device.GetBackend(), true));
+        }
         if (timed) {
             DUCT_TRY(commandList.WriteTimestamp(timestamps->pool, timestampIndex + 1));
         }
     }
 
-    // Final graph barriers deliberately remain outside pass ranges.
-    auto finalBarriers = ExecuteFinalBarriers(plan, physicalization, commandList);
-    if (finalBarriers.IsErr()) {
-        return failWithDebugDump(finalBarriers.GetError());
+    if (batch == nullptr) {
+        auto finalBarriers = ExecuteFinalBarriers(plan, physicalization, commandList);
+        if (finalBarriers.IsErr())
+            return failWithDebugDump(std::move(finalBarriers).TakeError());
     }
 
     return Result<void>::Ok();

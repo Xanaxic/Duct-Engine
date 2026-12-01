@@ -7,9 +7,11 @@
 #include "vk_sync.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 namespace duct::rhi::vulkan {
@@ -79,6 +81,7 @@ auto FrameExecutor::Init(FrameExecutorInitInfo info) -> Result<void> {
 
 void FrameExecutor::Shutdown() noexcept {
     currentCommandList_.reset();
+    pendingReleases_.clear();
     frameInProgress_ = false;
     frameSlotPrepared_ = false;
     DestroyDeviceFrameData(device_, deviceFrames_);
@@ -103,6 +106,7 @@ void FrameExecutor::Shutdown() noexcept {
     maxFramesInFlight_ = 1;
     currentFrameSlot_ = 0;
     lastSubmittedFrameSlot_ = 0;
+    frameBatchWork_.clear();
     submittedFrameSerials_.clear();
     submittedFrameProgress_.clear();
     lastSubmittedGpuProgress_ = {};
@@ -148,6 +152,10 @@ auto FrameExecutor::IsCurrentCommandList(const rhi::CommandList& commandList) co
     return currentCommandList_ != nullptr && currentCommandList_.get() == &commandList;
 }
 
+void FrameExecutor::RetainFrameBatch(std::uint32_t slot, QueuePoint point) noexcept {
+    frameBatchWork_[slot] = Join(frameBatchWork_[slot], FrontierAt(point));
+}
+
 auto FrameExecutor::PrepareFrameSlot() -> Result<void> {
     if (!IsInitialized()) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
@@ -166,6 +174,23 @@ auto FrameExecutor::PrepareFrameSlot() -> Result<void> {
     auto waited = WaitForGraphicsPoint(submittedFrameProgress_[currentFrameSlot_]);
     if (waited.IsErr())
         return waited;
+    auto& extra = frameBatchWork_[currentFrameSlot_];
+    if (!extra.IsEmpty()) {
+        for (std::size_t lane = 0; lane < kGpuQueueCount; ++lane) {
+            if (!extra.values[lane])
+                continue;
+            VkSemaphoreWaitInfo wait{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+                                     .semaphoreCount = 1,
+                                     .pSemaphores = &workQueues_[lane].timeline,
+                                     .pValues = &extra.values[lane]};
+            const auto result = vkWaitSemaphores(device_, &wait, UINT64_MAX);
+            if (result != VK_SUCCESS) {
+                RecordVkFailure("vkWaitSemaphores(frame batch)", result);
+                return Result<void>::Err(MakeVkError("vkWaitSemaphores(frame batch)", result));
+            }
+        }
+        extra = {};
+    }
     auto polled = PollCompletedFrontier();
     if (polled.IsErr())
         return Result<void>::Err(std::move(polled).TakeError());
@@ -574,6 +599,64 @@ auto FrameExecutor::DiscardQueueCommandList(rhi::CommandList& list) -> Result<vo
                              ErrorSubsystem::Rendering);
 }
 
+void FrameExecutor::ForgetPendingRelease(BufferHandle handle) noexcept {
+    std::erase_if(pendingReleases_,
+                  [&](const auto& entry) { return entry.handoff.buffer == handle; });
+}
+
+void FrameExecutor::ForgetPendingRelease(TextureHandle handle) noexcept {
+    std::erase_if(pendingReleases_,
+                  [&](const auto& entry) { return entry.handoff.texture == handle; });
+}
+
+auto FrameExecutor::ResolveWaits(GpuQueueClass channel, std::span<const QueuePoint> waits) const
+    -> Result<GpuFrontier> {
+    const auto ch = QueueIndex(channel);
+    const auto submitted = GetLastSubmittedFrontier();
+    GpuFrontier dependencies{.deviceGeneration = generation_};
+    for (const auto point : waits) {
+        const auto index = QueueIndex(point.queue);
+        if (index >= workQueues_.size() || point.deviceGeneration != generation_ ||
+            point.value == 0 || point.value > submitted.values[index])
+            return Result<GpuFrontier>::Err(ErrorCode::InvalidData,
+                                            "Wait is not a submitted point on this device",
+                                            ErrorSubsystem::Rendering);
+        if (index != ch)
+            dependencies.values[index] = (std::max)(dependencies.values[index], point.value);
+    }
+    return Result<GpuFrontier>::Ok(dependencies);
+}
+
+auto FrameExecutor::ApplyHandoffs(std::vector<PendingRelease>& releases,
+                                  std::span<const QueueHandoff> handoffs, QueuePoint point,
+                                  GpuFrontier dependencies) -> Result<void> {
+    // Validate and stage the change before native submit. Cancel never modifies a receipt,
+    // and a submitted acquire consumes exactly one matching release.
+    for (const auto& handoff : handoffs) {
+        auto found = std::ranges::find_if(releases, [&](const auto& release) {
+            return handoff.texture == release.handoff.texture &&
+                   handoff.buffer == release.handoff.buffer;
+        });
+        if (handoff.release == point.queue) {
+            if (found != releases.end())
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Vulkan release would replace an unacquired ownership receipt",
+                    ErrorSubsystem::Rendering);
+            releases.push_back({handoff, point});
+        } else {
+            if (found == releases.end() || found->handoff != handoff ||
+                !Completed(dependencies, FrontierAt(found->point)))
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Vulkan acquire must match and wait for its submitted release",
+                    ErrorSubsystem::Rendering);
+            releases.erase(found);
+        }
+    }
+    return Result<void>::Ok();
+}
+
 auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
                                      std::span<rhi::CommandList* const> lists,
                                      std::span<const QueuePoint> waits)
@@ -608,17 +691,7 @@ auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
                             .commandBuffer = record->commands.commandBuffer});
     }
 
-    const auto submitted = GetLastSubmittedFrontier();
-    GpuFrontier dependencies{.deviceGeneration = generation_};
-    for (const auto point : waits) {
-        const auto index = QueueIndex(point.queue);
-        if (index >= workQueues_.size() || point.deviceGeneration != generation_ ||
-            point.value == 0 || point.value > submitted.values[index])
-            return R::Err(ErrorCode::InvalidData, "Wait is not a submitted point on this device",
-                          ErrorSubsystem::Rendering);
-        if (index != ch)
-            dependencies.values[index] = (std::max)(dependencies.values[index], point.value);
-    }
+    DUCT_TRY_ASSIGN(const auto dependencies, ResolveWaits(channel, waits));
     std::array<VkSemaphoreSubmitInfo, kGpuQueueCount> nativeWaits{};
     std::uint32_t waitCount = 0;
     for (std::size_t i = 0; i < workQueues_.size(); ++i) {
@@ -628,7 +701,17 @@ auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
                                         .value = dependencies.values[i],
                                         .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
     }
-    const auto value = submitted.values[ch] + 1;
+    const auto value = GetLastSubmittedFrontier().values[ch] + 1;
+    const QueuePoint point{channel, value, generation_};
+    std::optional<std::vector<PendingRelease>> releases;
+    for (const auto* recording : recordings) {
+        const auto handoffs = recording->list->GetQueueHandoffs();
+        if (handoffs.empty())
+            continue;
+        if (!releases)
+            releases.emplace(pendingReleases_);
+        DUCT_TRY(ApplyHandoffs(*releases, handoffs, point, dependencies));
+    }
     const VkSemaphoreSubmitInfo signal{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
                                        .semaphore = queue.timeline,
                                        .value = value,
@@ -653,18 +736,20 @@ auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
         lastSubmittedGpuProgress_.value = value;
     else
         queue.submitted = value;
+    if (releases)
+        pendingReleases_.swap(*releases);
     for (auto* recording : recordings) {
         recording->submitted = value;
         for (const auto& [texture, layout] : recording->list->GetPendingTextureLayouts())
             callbacks_.commitTextureLayout(texture, layout);
     }
     callbacks_.collectRetired();
-    return R::Ok(QueuePoint{channel, value, generation_});
+    return R::Ok(point);
 }
 
 auto FrameExecutor::Submit(rhi::CommandList& cmdList, std::span<const VkSemaphore> waitSemaphores,
-                           std::span<const VkSemaphore> signalSemaphores)
-    -> Result<GpuProgressValue> {
+                           std::span<const VkSemaphore> signalSemaphores,
+                           std::span<const QueuePoint> waits) -> Result<GpuProgressValue> {
     if (!IsInitialized()) {
         return Result<GpuProgressValue>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                              duct::ErrorSubsystem::Rendering);
@@ -689,11 +774,26 @@ auto FrameExecutor::Submit(rhi::CommandList& cmdList, std::span<const VkSemaphor
 
     auto* vkCmdList = currentCommandList_.get();
     const auto pendingTextureLayouts = vkCmdList->GetPendingTextureLayouts();
-    auto submitted =
-        SubmitCommandBuffer(vkCmdList->GetVkCommandBuffer(), waitSemaphores, signalSemaphores);
+    GpuFrontier dependencies;
+    if (!waits.empty()) {
+        DUCT_TRY_ASSIGN(dependencies, ResolveWaits(GpuQueueClass::Graphics, waits));
+    }
+    const auto handoffs = vkCmdList->GetQueueHandoffs();
+    std::optional<std::vector<PendingRelease>> releases;
+    if (!handoffs.empty()) {
+        releases.emplace(pendingReleases_);
+        DUCT_TRY(ApplyHandoffs(
+            *releases, handoffs,
+            {GpuQueueClass::Graphics, lastSubmittedGpuProgress_.value + 1, generation_},
+            dependencies));
+    }
+    auto submitted = SubmitCommandBuffer(vkCmdList->GetVkCommandBuffer(), waitSemaphores,
+                                         signalSemaphores, dependencies);
     if (submitted.IsErr()) {
         return submitted;
     }
+    if (releases)
+        pendingReleases_.swap(*releases);
     for (const auto& pending : pendingTextureLayouts) {
         callbacks_.commitTextureLayout(pending.first, pending.second);
     }
@@ -712,8 +812,8 @@ auto FrameExecutor::ValidateCallbacks() const -> Result<void> {
 
 auto FrameExecutor::SubmitCommandBuffer(VkCommandBuffer commandBuffer,
                                         std::span<const VkSemaphore> waitSemaphores,
-                                        std::span<const VkSemaphore> signalSemaphores)
-    -> Result<GpuProgressValue> {
+                                        std::span<const VkSemaphore> signalSemaphores,
+                                        GpuFrontier dependencies) -> Result<GpuProgressValue> {
     if (!frameInProgress_ || commandBuffer == VK_NULL_HANDLE || waitSemaphores.empty() ||
         waitSemaphores.size() != signalSemaphores.size()) {
         return Result<GpuProgressValue>::Err(
@@ -740,6 +840,14 @@ auto FrameExecutor::SubmitCommandBuffer(VkCommandBuffer commandBuffer,
             .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
             .deviceIndex = 0,
         });
+    }
+    for (std::size_t queue = 0; queue < kGpuQueueCount; ++queue) {
+        if (dependencies.values[queue] == 0)
+            continue;
+        waitInfos.push_back({.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                             .semaphore = workQueues_[queue].timeline,
+                             .value = dependencies.values[queue],
+                             .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT});
     }
     for (VkSemaphore semaphore : signalSemaphores) {
         if (semaphore == VK_NULL_HANDLE) {
@@ -804,6 +912,7 @@ auto FrameExecutor::RecoverFrameAfterFailedSubmission(Error failure) -> Result<G
 void FrameExecutor::ResetFrameTracking(std::uint32_t framesInFlight) {
     DUCT_ASSERT(framesInFlight != 0, "Vulkan device frame ring must contain at least one slot");
     maxFramesInFlight_ = framesInFlight == 0 ? 1 : framesInFlight;
+    frameBatchWork_.assign(maxFramesInFlight_, {});
     submittedFrameSerials_.assign(maxFramesInFlight_, 0);
     submittedFrameProgress_.assign(maxFramesInFlight_, {});
     currentFrameSlot_ = 0;

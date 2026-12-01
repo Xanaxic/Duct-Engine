@@ -180,6 +180,13 @@ namespace {
                                      " must not declare presentation-target ownership",
                                  duct::ErrorSubsystem::Rendering);
     }
+    // Private persistent imports (e.g. an unfinished mip upload) are not frame outputs.
+    if (desc.outputKind == FrameOutputKind::None && desc.outputPolicy == FrameOutputPolicy::None &&
+        kind == ResourceKind::ImportedTexture &&
+        desc.importedOwnership == ImportedResourceOwnership::ExternalOwner &&
+        desc.lifetime == FrameResourceLifetime::ImportedPersistent) {
+        return Result<void>::Ok();
+    }
     if (desc.outputKind == FrameOutputKind::None) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported resource " +
@@ -450,6 +457,18 @@ void NoteScratchReader(CompilePlan& plan, const ResourceUse& use, std::uint32_t 
     }
 }
 
+[[nodiscard]] auto IntentFor(rhi::GpuQueueClass queue) noexcept -> FrameQueueIntent {
+    switch (queue) {
+    case rhi::GpuQueueClass::Graphics:
+        return FrameQueueIntent::Graphics;
+    case rhi::GpuQueueClass::Compute:
+        return FrameQueueIntent::Compute;
+    case rhi::GpuQueueClass::Copy:
+        return FrameQueueIntent::Copy;
+    }
+    return FrameQueueIntent::Unknown;
+}
+
 [[nodiscard]] auto UsageName(UseKind kind) noexcept -> const char* {
     switch (kind) {
     case UseKind::Read:
@@ -583,13 +602,59 @@ void NoteUse(CompilePlan& plan, const ResourceUse& use, std::uint32_t passIndex)
     return PassCullReason::UsedOutput;
 }
 
-void AnalyzePassCulling(CompilePlan& plan) {
+template <typename Handle> struct RhiHandleHash {
+    auto operator()(const Handle& handle) const noexcept -> std::size_t {
+        return rhi::Hash(handle);
+    }
+};
+
+using PhysicalIdentities = std::unordered_map<ResourceHandle, ResourceHandle>;
+
+[[nodiscard]] auto FindPhysicalIdentities(const CompilePlan& plan) -> PhysicalIdentities {
+    // Find the first import of each typed native handle, including its generation.
+    std::unordered_map<rhi::BufferHandle, ResourceHandle, RhiHandleHash<rhi::BufferHandle>> buffers;
+    std::unordered_map<rhi::TextureHandle, ResourceHandle, RhiHandleHash<rhi::TextureHandle>>
+        images;
+    std::unordered_map<rhi::AccelerationStructureHandle, ResourceHandle,
+                       RhiHandleHash<rhi::AccelerationStructureHandle>>
+        acceleration;
+    std::unordered_map<rhi::PresentationTargetHandle, ResourceHandle,
+                       RhiHandleHash<rhi::PresentationTargetHandle>>
+        presentation;
+    PhysicalIdentities aliases;
+    const auto identify = [&](auto& imports, auto native, ResourceHandle handle) {
+        const auto representative = imports.try_emplace(native, handle).first->second;
+        if (representative != handle)
+            aliases.emplace(handle, representative);
+    };
+    for (const auto& resource : plan.resources) {
+        if (resource.buffer.IsValid())
+            identify(buffers, resource.buffer, resource.handle);
+        if (resource.texture.IsValid())
+            identify(images, resource.texture, resource.handle);
+        if (resource.accelerationStructure.IsValid())
+            identify(acceleration, resource.accelerationStructure, resource.handle);
+        if (resource.presentationTarget.IsValid())
+            identify(presentation, resource.presentationTarget, resource.handle);
+    }
+    return aliases;
+}
+
+[[nodiscard]] auto IdentityOf(const PhysicalIdentities& aliases, ResourceHandle resource)
+    -> ResourceHandle {
+    if (aliases.empty())
+        return resource;
+    const auto alias = aliases.find(resource);
+    return alias == aliases.end() ? resource : alias->second;
+}
+
+void AnalyzePassCulling(CompilePlan& plan, const PhysicalIdentities& aliases) {
     std::vector<bool> live(plan.passes.size(), false);
     std::unordered_map<ResourceHandle, std::vector<std::uint32_t>> writersByResource;
     for (const auto& pass : plan.passes) {
         for (const auto& use : pass.uses) {
             if (IsWriteUse(use.kind)) {
-                writersByResource[use.resource].push_back(pass.passIndex);
+                writersByResource[IdentityOf(aliases, use.resource)].push_back(pass.passIndex);
             }
         }
     }
@@ -612,7 +677,7 @@ void AnalyzePassCulling(CompilePlan& plan) {
                 if (!IsReadUse(use.kind)) {
                     continue;
                 }
-                const auto writers = writersByResource.find(use.resource);
+                const auto writers = writersByResource.find(IdentityOf(aliases, use.resource));
                 if (writers == writersByResource.end()) {
                     continue;
                 }
@@ -744,7 +809,154 @@ void AssignOutputFinalStates(CompilePlan& plan) {
     }
 }
 
-void AnalyzeBarriers(CompilePlan& plan) {
+[[nodiscard]] auto AnalyzeQueueBatches(CompilePlan& plan, const PhysicalIdentities& aliases,
+                                       const rhi::QueueTopology& topology) -> Result<void> {
+    if (std::ranges::none_of(plan.execution.passes, [&](auto index) {
+            return plan.passes[index].executionQueue != rhi::GpuQueueClass::Graphics;
+        }))
+        return Result<void>::Ok();
+
+    using QueuePasses = std::array<std::uint32_t, rhi::kGpuQueueCount>;
+    constexpr QueuePasses unused{kInvalidPassIndex, kInvalidPassIndex, kInvalidPassIndex};
+    struct UsageHistory {
+        std::uint32_t writer = kInvalidPassIndex;
+        std::uint32_t lastUse = kInvalidPassIndex;
+        rhi::ResourceState state = rhi::ResourceState::Undefined;
+        QueuePasses readers{kInvalidPassIndex, kInvalidPassIndex, kInvalidPassIndex};
+        std::array<ResourceLifetimeInterval, rhi::kGpuQueueCount> ranges{};
+    };
+    std::unordered_map<ResourceHandle, UsageHistory> resources;
+    std::vector<QueuePasses> waits(plan.passes.size(), unused);
+    const auto queueIndex = [&](std::uint32_t pass) {
+        return rhi::QueueIndex(plan.passes[pass].executionQueue);
+    };
+    for (const auto pass : plan.execution.passes) {
+        const auto queue = queueIndex(pass);
+        const auto waitFor = [&](std::uint32_t producer) {
+            if (producer == kInvalidPassIndex || producer == pass)
+                return;
+            const auto source = queueIndex(producer);
+            if (source == queue)
+                return;
+            auto& dependency = waits[pass][source];
+            if (dependency == kInvalidPassIndex || producer > dependency)
+                dependency = producer;
+        };
+        const auto visit = [&](ResourceHandle handle, rhi::ResourceState state, bool writes) {
+            auto& history = resources[IdentityOf(aliases, handle)];
+            waitFor(history.writer); // RAW or WAW.
+            if (writes || (history.lastUse != kInvalidPassIndex && history.state != state)) {
+                for (const auto reader : history.readers)
+                    waitFor(reader); // WAR or readers of the previous layout.
+                history.readers = unused;
+            }
+            if (topology.exclusiveQueueOwnership &&
+                !FindResourceRecord(plan, IdentityOf(aliases, handle))->concurrentQueueRead)
+                waitFor(history.lastUse); // EXCLUSIVE ownership also orders RAR.
+            if (writes)
+                history.writer = pass;
+            else
+                history.readers[queue] = pass;
+            history.lastUse = pass;
+            history.state = state;
+            auto& range = history.ranges[queue];
+            if (range.firstUsePassIndex == kInvalidPassIndex)
+                range.firstUsePassIndex = pass;
+            range.lastUsePassIndex = pass;
+        };
+        for (const auto& use : plan.passes[pass].uses) {
+            visit(use.resource, use.state, IsWriteUse(use.kind));
+            if (use.scratch != kInvalidResourceHandle)
+                visit(use.scratch, rhi::ResourceState::AccelerationStructureScratch, true);
+        }
+    }
+
+    // Keep only the latest sufficient dependency on a producer timeline. Mark those producer
+    // passes before batching so unrelated tail work does not postpone the required signal.
+    std::vector<bool> endsBatch(plan.passes.size());
+    for (const auto& incoming : waits) {
+        for (const auto pass : incoming) {
+            if (pass != kInvalidPassIndex)
+                endsBatch[pass] = true;
+        }
+    }
+    auto& schedule = plan.queuePlan;
+    schedule.passBatches.assign(plan.passes.size(), kInvalidPassIndex);
+    QueuePasses active = unused;
+    QueuePasses previous = unused;
+    for (const auto pass : plan.execution.passes) {
+        const auto queue = queueIndex(pass);
+        const auto coversWaits = [&](const QueueBatch& batch) {
+            for (const auto producer : waits[pass]) {
+                if (producer == kInvalidPassIndex)
+                    continue;
+                const auto producerQueue = queueIndex(producer);
+                const auto covered = batch.precedesThrough[producerQueue];
+                if (covered == kInvalidPassIndex || covered < schedule.passBatches[producer])
+                    return false;
+            }
+            return true;
+        };
+        if (active[queue] == kInvalidPassIndex || !coversWaits(schedule.batches[active[queue]])) {
+            const auto id = static_cast<std::uint32_t>(schedule.batches.size());
+            auto& batch =
+                schedule.batches.emplace_back(QueueBatch{.batchId = id,
+                                                         .queue = plan.passes[pass].executionQueue,
+                                                         .precedesThrough = unused});
+            const auto addPredecessor = [&](std::uint32_t source) -> Result<void> {
+                if (source == kInvalidPassIndex)
+                    return Result<void>::Ok();
+                if (source >= id)
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "FrameGraph queue batch dependency is cyclic",
+                                             ErrorSubsystem::Rendering);
+                const auto& producer = schedule.batches[source];
+                const auto producerQueue = rhi::QueueIndex(producer.queue);
+                const auto addAncestor = [&](std::size_t lane, std::uint32_t ancestor) {
+                    auto& value = batch.precedesThrough[lane];
+                    if (ancestor != kInvalidPassIndex &&
+                        (value == kInvalidPassIndex || value < ancestor))
+                        value = ancestor;
+                };
+                if (batch.precedesThrough[producerQueue] != kInvalidPassIndex &&
+                    batch.precedesThrough[producerQueue] >= source)
+                    return Result<void>::Ok();
+                batch.predecessors.push_back(source);
+                addAncestor(producerQueue, source);
+                for (std::size_t lane = 0; lane < rhi::kGpuQueueCount; ++lane)
+                    addAncestor(lane, producer.precedesThrough[lane]);
+                return Result<void>::Ok();
+            };
+            DUCT_TRY(addPredecessor(previous[queue]));
+            for (const auto producer : waits[pass]) {
+                if (producer != kInvalidPassIndex)
+                    DUCT_TRY(addPredecessor(schedule.passBatches[producer]));
+            }
+            active[queue] = previous[queue] = id;
+        }
+        schedule.passBatches[pass] = active[queue];
+        schedule.batches[active[queue]].passes.push_back(pass);
+        if (endsBatch[pass])
+            active[queue] = kInvalidPassIndex;
+    }
+    schedule.resources.reserve(resources.size());
+    for (const auto& [resource, history] : resources) {
+        const auto* record = FindResourceRecord(plan, resource);
+        schedule.resources.push_back({
+            .resource = resource,
+            .ranges = history.ranges,
+            .lastPass = history.lastUse,
+            .finalOwner = plan.passes[history.lastUse].executionQueue,
+            .finalState = record->finalState == rhi::ResourceState::Undefined ? history.state
+                                                                              : record->finalState,
+        });
+    }
+    std::ranges::sort(schedule.resources, {}, &QueueResourceUse::resource);
+    return Result<void>::Ok();
+}
+
+void AnalyzeBarriers(CompilePlan& plan, const PhysicalIdentities& aliases,
+                     const rhi::QueueTopology& topology) {
     const auto readState = [](rhi::ResourceState state) {
         return state == rhi::ResourceState::ShaderRead ||
                state == rhi::ResourceState::AccelerationStructureRead;
@@ -755,6 +967,12 @@ void AnalyzeBarriers(CompilePlan& plan) {
     };
     std::unordered_map<ResourceHandle, rhi::ResourceState> currentState;
     std::unordered_map<ResourceHandle, FrameQueueIntent> currentQueue;
+    struct PreviousUse {
+        std::uint32_t pass = kInvalidPassIndex;
+        bool writes = false;
+    };
+    const bool multiQueue = !plan.queuePlan.batches.empty();
+    std::unordered_map<ResourceHandle, PreviousUse> previousUses;
     std::unordered_map<ResourceHandle, rhi::ShaderStageMask> shaderReads;
     std::unordered_map<ResourceHandle, std::size_t> textureWriteToReadBarriers;
     for (const auto& resource : plan.resources) {
@@ -767,10 +985,14 @@ void AnalyzeBarriers(CompilePlan& plan) {
 
     auto transitionResource = [&](ResourceHandle resource, rhi::ResourceState state,
                                   FrameQueueIntent queue, std::uint32_t passIndex,
-                                  const char* reason, FrameAccessStage stage) {
+                                  const char* reason, FrameAccessStage stage, bool writes) {
         const auto srcState = currentState[resource];
         const auto srcQueue = currentQueue[resource];
-        const bool queueTransfer = srcQueue != FrameQueueIntent::Unknown && srcQueue != queue;
+        const auto previous = multiQueue ? previousUses[resource] : PreviousUse{};
+        const bool exclusive = multiQueue && topology.exclusiveQueueOwnership &&
+                               !FindResourceRecord(plan, resource)->concurrentQueueRead;
+        const bool queueTransfer = previous.pass != kInvalidPassIndex && srcQueue != queue &&
+                                   (exclusive || previous.writes || writes || srcState != state);
         // A new reader needs visibility even when the image layout stays ShaderRead.
         const bool newReadScope =
             readState(state) && !rhi::HasAllFlags(shaderReads[resource], readStages(stage));
@@ -812,11 +1034,19 @@ void AnalyzeBarriers(CompilePlan& plan) {
         if (queueTransfer) {
             plan.queuePlan.syncPoints.push_back(QueueSyncPoint{
                 .resource = resource,
+                .afterPassIndex = previous.pass,
                 .beforePassIndex = passIndex,
+                .producerBatch = plan.queuePlan.passBatches[previous.pass],
+                .consumerBatch = plan.queuePlan.passBatches[passIndex],
                 .srcQueue = srcQueue,
                 .dstQueue = queue,
+                .before = srcState,
+                .after = state,
+                .exclusiveHandoff = exclusive,
             });
         }
+        if (multiQueue)
+            previousUses[resource] = {passIndex, writes};
         currentState[resource] = state;
         currentQueue[resource] = queue;
         if (readState(state)) {
@@ -829,21 +1059,23 @@ void AnalyzeBarriers(CompilePlan& plan) {
     for (const auto passIndex : plan.execution.passes) {
         const auto& pass = plan.passes[passIndex];
         for (const auto& use : pass.uses) {
-            transitionResource(use.resource, use.state, use.queue, pass.passIndex,
-                               "pass access transition", use.stage);
+            transitionResource(IdentityOf(aliases, use.resource), use.state, use.queue,
+                               pass.passIndex, "pass access transition", use.stage,
+                               IsWriteUse(use.kind));
             if ((use.kind == UseKind::AccelerationStructureBuild ||
                  use.kind == UseKind::AccelerationStructureUpdate) &&
                 use.scratch != kInvalidResourceHandle) {
                 transitionResource(use.scratch, rhi::ResourceState::AccelerationStructureScratch,
                                    use.queue, pass.passIndex,
                                    "acceleration structure scratch transition",
-                                   FrameAccessStage::Unknown);
+                                   FrameAccessStage::Unknown, true);
             }
         }
     }
 
     for (const auto& resource : plan.resources) {
-        if (resource.finalState == rhi::ResourceState::Undefined) {
+        if (resource.finalState == rhi::ResourceState::Undefined ||
+            IdentityOf(aliases, resource.handle) != resource.handle) {
             continue;
         }
         const auto current = currentState[resource.handle];
@@ -1007,6 +1239,19 @@ auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason,
         out << "  [" << pass.passIndex << "] " << pass.name << (pass.culled ? " culled" : " live")
             << "\n";
     }
+    if (!plan.queuePlan.batches.empty()) {
+        out << "queue batches:\n";
+        for (const auto& batch : plan.queuePlan.batches) {
+            out << "  [" << batch.batchId << "] queue=" << rhi::QueueIndex(batch.queue)
+                << " passes=";
+            for (const auto pass : batch.passes)
+                out << pass << " ";
+            out << "predecessors=";
+            for (const auto predecessor : batch.predecessors)
+                out << predecessor << " ";
+            out << "\n";
+        }
+    }
     out << "resources:\n";
     for (const auto& resource : plan.resources) {
         out << "  [" << resource.handle << "] " << resource.name
@@ -1063,7 +1308,8 @@ auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason,
     return DebugDump{.text = out.str()};
 }
 
-auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
+auto BuildCompilePlan(const Builder& builder, const rhi::QueueTopology& topology)
+    -> Result<CompilePlan> {
     CompilePlan plan;
 
     const auto& resources = builder.GetResourceDeclarations();
@@ -1232,6 +1478,7 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
                                            : resource.desc.initialShaderReadStages,
             .finalShaderReadStages = resource.desc.finalShaderReadStages,
             .historyInitialized = resource.historyDesc.initialized,
+            .concurrentQueueRead = resource.bufferDesc.concurrentQueueRead,
             .historyLastProducedFrameSerial = resource.historyDesc.lastProducedFrameSerial,
             .historyLastProducedExtentSerial = resource.historyDesc.lastProducedExtentSerial,
         });
@@ -1272,6 +1519,23 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
         pass.declarationIndex = static_cast<std::uint32_t>(declarationIndex);
         pass.name = declaration.name;
         pass.type = declaration.type;
+        pass.preferredQueue = declaration.options.preferredQueue;
+        const auto preferred = pass.preferredQueue;
+        if ((preferred == rhi::GpuQueueClass::Compute && pass.type != PassType::Compute) ||
+            (preferred == rhi::GpuQueueClass::Copy && pass.type != PassType::Copy)) {
+            return Result<CompilePlan>::Err(ErrorCode::InvalidData,
+                                            "Incompatible preferred queue for FrameGraph pass '" +
+                                                pass.name + "'",
+                                            ErrorSubsystem::Rendering);
+        }
+        const auto actual = topology.Resolve(preferred);
+        if (actual != rhi::GpuQueueClass::Graphics) {
+            const auto& caps = topology.channels[rhi::QueueIndex(actual)];
+            if ((pass.type == PassType::Compute && caps.compute) ||
+                (pass.type == PassType::Copy && caps.copy)) {
+                pass.executionQueue = actual;
+            }
+        }
         pass.hasSideEffects = declaration.options.hasSideEffects;
 
         pass.uses.reserve(declaration.uses.size());
@@ -1282,8 +1546,10 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
                 return Result<CompilePlan>::Err(std::move(validation).TakeError());
             }
             DUCT_TRY(ValidateUseIntent(use, declaration.name));
-            pass.uses.push_back(use);
-            NoteUse(plan, use, passIndex);
+            auto scheduled = use;
+            scheduled.queue = IntentFor(pass.executionQueue);
+            pass.uses.push_back(scheduled);
+            NoteUse(plan, scheduled, passIndex);
         }
 
         plan.passes.push_back(std::move(pass));
@@ -1329,13 +1595,29 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
         return Result<CompilePlan>::Err(std::move(readBeforeWriteValidation).TakeError());
     }
     AssignOutputFinalStates(plan);
-    AnalyzePassCulling(plan);
+    const bool requestsAsync = std::ranges::any_of(plan.passes, [](const auto& pass) {
+        return pass.executionQueue != rhi::GpuQueueClass::Graphics;
+    });
+    const auto aliases = requestsAsync ? FindPhysicalIdentities(plan) : PhysicalIdentities{};
+    AnalyzePassCulling(plan, aliases);
     RecomputeLifetimesAfterCull(plan);
-    AnalyzeBarriers(plan);
+    DUCT_TRY(AnalyzeQueueBatches(plan, aliases, topology));
+    AnalyzeBarriers(plan, aliases, topology);
     AnalyzeAliasPlan(plan);
     plan.debugDump = BuildDebugDump(plan);
 
     return Result<CompilePlan>::Ok(std::move(plan));
+}
+
+auto HappensBefore(const QueuePlan& plan, std::uint32_t before, std::uint32_t after) -> bool {
+    if (plan.batches.empty())
+        return before < after;
+    const auto a = plan.passBatches[before];
+    const auto b = plan.passBatches[after];
+    if (a == b)
+        return before < after;
+    const auto ancestor = plan.batches[b].precedesThrough[rhi::QueueIndex(plan.batches[a].queue)];
+    return ancestor != kInvalidPassIndex && ancestor >= a;
 }
 
 auto GetReads(const PassRecord& pass) -> std::vector<ResourceUse> {

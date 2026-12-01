@@ -59,6 +59,7 @@ struct PipelineFrameSettings {
     std::vector<PipelineViewSettings> views{};
     float deltaSeconds = 0.0F;
     config::TemporalAntiAliasingConfig temporalAntiAliasing{};
+    bool queueBatches = false;
 };
 
 } // namespace duct::render_runtime

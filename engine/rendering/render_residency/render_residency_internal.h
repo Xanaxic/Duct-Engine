@@ -17,17 +17,31 @@ struct UploadTransaction::Impl {
     Manager* owner = nullptr;
     gpu_runtime::UploadBatch batch;
     gpu_runtime::FrameUploadPlan framePlan;
+    gpu_runtime::FrameUploadPlan copyPlan;
     UploadTransactionState state = UploadTransactionState::Open;
     std::optional<std::uint64_t> frameBudget;
     bool allowOversizeRow = true;
+    bool queueBatches = false;
     std::uint64_t overlapBytes = 0;
     std::vector<MaterialMipCopy> overlapCopies;
+    std::vector<FrameQueueUpload> copyTargets;
+    std::vector<std::function<void(rhi::QueuePoint)>> copyActions;
     std::vector<std::function<void(rhi::GpuRetirementToken)>> submittedActions;
     std::vector<std::function<void()>> commitActions{};
     std::vector<std::function<void()>> rollbackActions{};
 
     Impl(Manager& manager, gpu_runtime::UploadBatch&& uploadBatch)
         : owner(&manager), batch(std::move(uploadBatch)) {}
+
+    [[nodiscard]] auto CanStreamImagesOnCopy(const rhi::Device& device) const noexcept -> bool {
+        if (!queueBatches)
+            return false;
+        const auto topology = device.GetQueueTopology();
+        return topology.Resolve(rhi::GpuQueueClass::Copy) == rhi::GpuQueueClass::Copy &&
+               (device.GetBackend() != rhi::Backend::Vulkan ||
+                topology.channels[rhi::QueueIndex(rhi::GpuQueueClass::Copy)]
+                        .imageTransferGranularity == std::array<std::uint32_t, 3>{1, 1, 1});
+    }
 };
 
 template <typename Map, typename Key>

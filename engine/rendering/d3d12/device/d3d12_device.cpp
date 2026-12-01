@@ -666,6 +666,10 @@ auto Device::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue {
     return impl_ ? impl_->frameExecutor_.GetLastSubmittedGpuProgress() : GpuProgressValue{};
 }
 
+void Device::RetainFrameBatch(std::uint32_t slot, QueuePoint point) noexcept {
+    impl_->frameExecutor_.RetainFrameBatch(slot, point);
+}
+
 auto Device::GetQueueTopology() const noexcept -> QueueTopology {
     return impl_ ? impl_->frameExecutor_.GetQueueTopology() : QueueTopology{};
 }
@@ -734,7 +738,6 @@ auto Device::AcquireQueueCommandList(GpuQueueClass channel) -> Result<rhi::Comma
         if (!found->native.allocator) {
             DUCT_TRY_ASSIGN(found->native, impl_->frameExecutor_.CreateQueueRecording(channel));
             found->submission = {};
-            found->closed = false;
             found->list = std::make_unique<Impl::CommandList>(
                 *impl_, *found->native.commandList.Get(), 0, false);
             return R::Ok(found->list.get());
@@ -747,7 +750,6 @@ auto Device::AcquireQueueCommandList(GpuQueueClass channel) -> Result<rhi::Comma
                                     hr, impl_->device_.Get()));
     }
     found->submission = {};
-    found->closed = false;
     found->list =
         std::make_unique<Impl::CommandList>(*impl_, *found->native.commandList.Get(), 0, false);
     return R::Ok(found->list.get());
@@ -759,7 +761,11 @@ auto Device::DiscardQueueCommandList(rhi::CommandList& list) -> Result<void> {
             for (auto& recording : pool) {
                 if (recording.list.get() != &list || recording.submission.value != 0)
                     continue;
-                if (!recording.closed) {
+                if (recording.list->NativeCloseFailed()) {
+                    recording = {};
+                    return Result<void>::Ok();
+                }
+                if (!recording.list->IsExecutable()) {
                     const auto hr = recording.native.commandList->Close();
                     if (FAILED(hr)) {
                         auto error =
@@ -770,7 +776,6 @@ auto Device::DiscardQueueCommandList(rhi::CommandList& list) -> Result<void> {
                     }
                 }
                 recording.list.reset();
-                recording.closed = true;
                 impl_->ReleaseRetired();
                 return Result<void>::Ok();
             }
@@ -803,15 +808,8 @@ auto Device::SubmitQueueBatch(GpuQueueClass channel, std::span<rhi::CommandList*
         recordings.push_back(&*it);
         native.push_back(it->native.commandList.Get());
     }
-    for (auto* record : recordings) {
-        if (!record->closed) {
-            const auto hr = record->native.commandList->Close();
-            if (FAILED(hr))
-                return R::Err(MakeError(impl_->deviceLostTracker_, "Close D3D12 queue list", hr,
-                                        impl_->device_.Get()));
-            record->closed = true;
-        }
-    }
+    for (const auto* record : recordings)
+        DUCT_TRY(record->list->ValidateBatchEntryStates());
     DUCT_TRY_ASSIGN(auto outcome, impl_->frameExecutor_.SubmitQueueBatch(channel, native, waits,
                                                                          QueueDeviceGeneration()));
     if (const auto* point = std::get_if<QueuePoint>(&outcome)) {

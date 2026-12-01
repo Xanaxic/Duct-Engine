@@ -188,6 +188,17 @@ ValidatePipelineAttachmentFormats(VkFormat renderingColorFormat, bool renderingH
 // Vulkan implementation of CommandList.
 // Borrows the current frame's VkCommandBuffer from the device/frame.
 // Does NOT own the command buffer — the frame data owns it.
+struct QueueHandoff {
+    TextureHandle texture{};
+    BufferHandle buffer{};
+    ResourceState before = ResourceState::Undefined;
+    ResourceState after = ResourceState::Undefined;
+    GpuQueueClass release = GpuQueueClass::Graphics;
+    GpuQueueClass acquire = GpuQueueClass::Graphics;
+
+    [[nodiscard]] auto operator==(const QueueHandoff&) const noexcept -> bool = default;
+};
+
 class CommandList final : public rhi::CommandList {
   public:
     CommandList(Device& device, VkCommandBuffer commandBuffer,
@@ -249,6 +260,9 @@ class CommandList final : public rhi::CommandList {
     GetPendingTextureLayouts() const noexcept {
         return pendingTextureLayouts_;
     }
+    [[nodiscard]] auto GetQueueHandoffs() const noexcept -> std::span<const QueueHandoff> {
+        return queueHandoffs_;
+    }
     [[nodiscard]] auto GetPendingPresentationLayouts() const noexcept
         -> const std::vector<std::pair<PresentationTargetHandle, VkImageLayout>>& {
         return pendingPresentationLayouts_;
@@ -281,6 +295,7 @@ class CommandList final : public rhi::CommandList {
     TextureHandle activeDepthTexture_{};
     VkImageLayout activeDepthFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
     std::vector<std::pair<TextureHandle, VkImageLayout>> pendingTextureLayouts_;
+    std::vector<QueueHandoff> queueHandoffs_;
     std::vector<std::pair<PresentationTargetHandle, VkImageLayout>> pendingPresentationLayouts_;
     VkFormat activeColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     VkFormat activeDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;

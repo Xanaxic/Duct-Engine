@@ -261,7 +261,8 @@ auto Instance::BeginFrame(const render::FrameSnapshot& snapshot,
 }
 
 auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameContext& frameContext,
-                       std::vector<ViewRequest> requests, float deltaSeconds) -> Result<void> {
+                       std::vector<ViewRequest> requests, float deltaSeconds, bool queueBatches)
+    -> Result<void> {
     DUCT_PROFILE_SCOPE("Render prepare", duct::profiler::Owner::Scene);
     if (inputState_ != FrameInputState::AwaitingInputs) {
         if (inputState_ == FrameInputState::NoActiveInputs) {
@@ -297,7 +298,8 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
     std::vector<scene_renderer::RenderSceneCaptureRequest> captures;
     PipelineFrameSettings frameSettings{.serial = snapshot.serial,
                                         .deltaSeconds = deltaSeconds,
-                                        .temporalAntiAliasing = frameTemporalAntiAliasing_};
+                                        .temporalAntiAliasing = frameTemporalAntiAliasing_,
+                                        .queueBatches = queueBatches};
     for (auto& request : requests) {
         if (request.frameKind != activeFrameKind_ ||
             !outputIds.insert(request.outputId.value).second) {
