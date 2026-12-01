@@ -40,8 +40,7 @@ using duct::tests::rendering::MockDevice;
 [[nodiscard]] auto CompletedToken(std::uint64_t progress = 1, std::uint64_t frameSerial = 1)
     -> duct::rhi::GpuRetirementToken {
     return duct::rhi::GpuRetirementToken{
-        .queue = duct::rhi::GpuQueueClass::Graphics,
-        .progress = duct::rhi::GpuProgressValue{progress},
+        .frontier = duct::rhi::FrontierAt({duct::rhi::GpuQueueClass::Graphics, progress, 1}),
         .frameSerial = frameSerial,
     };
 }
@@ -305,6 +304,40 @@ TEST(TransientResourcePool, LookupOnEmptySlotReturnsNull) {
     EXPECT_EQ(lookup.Unwrap(), nullptr);
 }
 
+TEST(TransientResourcePool, AuxiliaryQueueAndFrameSlotMustBothRetireBeforeReuse) {
+    for (bool graphicsFirst : {false, true}) {
+        SCOPED_TRACE(graphicsFirst);
+        auto device = std::make_unique<MockDevice>();
+        FakeLedgerSink sink;
+        auto pool = MakePool(2);
+        auto built = BuildSingleTransientTexturePhysPlan(*device, 64, 64);
+        const auto rollback = device->GraphicsRetirementToken({1}, 1);
+        ASSERT_TRUE(Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
+                                FrameSlot{0}, rollback, {})
+                        .IsOk());
+        auto both = device->GraphicsRetirementToken({2}, 1);
+        both.frontier =
+            Join(both.frontier, duct::rhi::FrontierAt({duct::rhi::GpuQueueClass::Copy, 7,
+                                                       device->QueueDeviceGeneration()}));
+        ASSERT_TRUE(pool->Submit(FrameSlot{0}, sink, both).IsOk());
+        if (graphicsFirst)
+            MarkLifecycleSlotRetiredForTest(*pool, FrameSlot{0});
+        else
+            device->MarkCompletedCopyForTest(7);
+
+        pool->CollectRetiredSlot(FrameSlot{0}, *device);
+        EXPECT_TRUE(pool->SlotState(FrameSlot{0}).Unwrap().first);
+
+        if (graphicsFirst)
+            device->MarkCompletedCopyForTest(7);
+        else
+            MarkLifecycleSlotRetiredForTest(*pool, FrameSlot{0});
+        pool->CollectRetiredSlot(FrameSlot{0}, *device);
+        EXPECT_FALSE(pool->SlotState(FrameSlot{0}).Unwrap().first);
+        EXPECT_TRUE(pool->ReleaseSlotResources(FrameSlot{0}, *device, sink, both).IsOk());
+    }
+}
+
 TEST(TransientResourcePool, LookupRejectsOutOfRangeSlot) {
     auto pool = MakePool(2);
     TransientPlanKey key;
@@ -477,7 +510,8 @@ TEST(Physicalize, DeferredBackingReleaseRestoresSameSampleGrowthAcrossSlots) {
         built.physPlan.sampleRevision = sample.revision;
         built.physPlan.localGrowthBudgetBytes = runtime.RemainingTransientGrowth(sample.revision);
         return Physicalize(
-            built.compilePlan, built.physPlan, *pool, device, sink, slot, CompletedToken(),
+            built.compilePlan, built.physPlan, *pool, device, sink, slot,
+            device.GraphicsRetirementToken({1}, 1),
             {.replaceIncompatibleCachedSlot = true, .deferRhiResourceRelease = true});
     };
     for (const auto slot : {FrameSlot{0}, FrameSlot{1}}) {
@@ -488,7 +522,9 @@ TEST(Physicalize, DeferredBackingReleaseRestoresSameSampleGrowthAcrossSlots) {
         ASSERT_TRUE(lifecycle.BeginGraphBuild(frame).IsOk());
         ASSERT_TRUE(allocate(original, slot).IsOk());
         ASSERT_TRUE(lifecycle.PrepareSubmission(frame).IsOk());
-        ASSERT_TRUE(pool->Submit(slot, sink, CompletedToken(serial.value, serial.value)).IsOk());
+        ASSERT_TRUE(
+            pool->Submit(slot, sink, device.GraphicsRetirementToken({serial.value}, serial.value))
+                .IsOk());
         ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(serial).IsOk());
         ASSERT_TRUE(lifecycle.RetireFrame(serial).IsOk());
         ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(serial).IsOk());
@@ -502,7 +538,8 @@ TEST(Physicalize, DeferredBackingReleaseRestoresSameSampleGrowthAcrossSlots) {
     EXPECT_EQ(denied.GetError().Code(), duct::ErrorCode::OutOfGPUMemory);
     EXPECT_EQ(device.GetAllocateBackingBlockCount(), 3U);
 
-    ASSERT_TRUE(pool->ReleaseQueuedResources(device, sink, CompletedToken()).IsOk());
+    ASSERT_TRUE(
+        pool->ReleaseQueuedResources(device, sink, device.GraphicsRetirementToken({1}, 1)).IsOk());
     EXPECT_EQ(runtime.RemainingTransientGrowth(sample.revision), bytes);
     ASSERT_TRUE(allocate(replacement, FrameSlot{1}).IsOk());
     EXPECT_EQ(runtime.RemainingTransientGrowth(sample.revision), 0U);
@@ -737,7 +774,6 @@ TEST(TransientResourcePool, CancelingNewerPreparedSlotDoesNotRetireOlderGpuSlot)
     auto secondPhysical = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
                                       FrameSlot{1}, CompletedToken(), policy);
     ASSERT_TRUE(secondPhysical.IsOk()) << secondPhysical.GetError().Message();
-    ASSERT_TRUE(pool->Submit(FrameSlot{1}, sink, CompletedToken()).IsOk());
     auto second = lifecycle.BeginFrame(MakeLifecycleBeginDesc());
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     ASSERT_TRUE(lifecycle.AcquireOutputs(second.Unwrap()).IsOk());
@@ -745,6 +781,8 @@ TEST(TransientResourcePool, CancelingNewerPreparedSlotDoesNotRetireOlderGpuSlot)
     ASSERT_TRUE(lifecycle.PrepareSubmission(second.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.RetireFrame(duct::render::FrameSerial{2}).IsOk());
 
+    // Product cancellation drops recorded resources before notifying a canceled frame.
+    ASSERT_TRUE(pool->AbortSlotResources(FrameSlot{1}, *device, sink, CompletedToken()).IsOk());
     ASSERT_TRUE(lifecycle.CancelUnsubmittedFrame(duct::render::FrameSerial{2}).IsOk());
     EXPECT_EQ(lifecycle.LastRetiredSerial().value, 0U);
     EXPECT_TRUE(pool->SlotState(FrameSlot{0}).Unwrap().first);

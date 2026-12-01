@@ -94,8 +94,8 @@ struct RequiredCapabilitySet {
 struct BufferRecord {
     std::uint32_t generation = 1;
     RegistryRecordState state = RegistryRecordState::Free;
-    GpuProgressValue retireProgress{};
-    GpuProgressValue lastUseProgress{};
+    GpuFrontier retireFrontier{};
+    GpuFrontier lastUseFrontier{};
     std::string debugName;
     BufferDesc desc{};
     BufferInfo info{};
@@ -110,8 +110,8 @@ struct BufferRecord {
 struct TextureRecord {
     std::uint32_t generation = 1;
     RegistryRecordState state = RegistryRecordState::Free;
-    GpuProgressValue retireProgress{};
-    GpuProgressValue lastUseProgress{};
+    GpuFrontier retireFrontier{};
+    GpuFrontier lastUseFrontier{};
     std::string debugName;
     TextureDesc desc{};
     TextureInfo info{};
@@ -132,7 +132,7 @@ struct TextureRecord {
 struct SamplerRecord {
     std::uint32_t generation = 1;
     RegistryRecordState state = RegistryRecordState::Free;
-    GpuProgressValue retireProgress{};
+    GpuFrontier retireFrontier{};
     std::string debugName;
     SamplerDesc desc{};
 };
@@ -140,7 +140,7 @@ struct SamplerRecord {
 struct ShaderModuleRecord {
     std::uint32_t generation = 1;
     RegistryRecordState state = RegistryRecordState::Free;
-    GpuProgressValue retireProgress{};
+    GpuFrontier retireFrontier{};
     std::string debugName;
     ShaderStage stage = ShaderStage::Vertex;
     ShaderBytecodeFormat format = ShaderBytecodeFormat::Undefined;
@@ -150,7 +150,7 @@ struct ShaderModuleRecord {
 struct BackingBlockRecord {
     std::uint32_t generation = 1;
     RegistryRecordState state = RegistryRecordState::Free;
-    GpuProgressValue retireProgress{};
+    GpuFrontier retireFrontier{};
     std::string debugName;
     BackingBlockDesc desc{};
     GpuAllocation allocation{};
@@ -164,7 +164,7 @@ struct BackingBlockRecord {
 struct BindGroupLayoutRecord {
     std::uint32_t generation = 1;
     RegistryRecordState state = RegistryRecordState::Free;
-    GpuProgressValue retireProgress{};
+    GpuFrontier retireFrontier{};
     std::string debugName;
     std::vector<BindGroupLayoutEntry> bindings;
     std::shared_ptr<const BindGroupTablePlan> tables;
@@ -174,10 +174,10 @@ struct BindGroupLayoutRecord {
 struct BindGroupRecord {
     std::uint32_t generation = 1;
     RegistryRecordState state = RegistryRecordState::Free;
-    GpuProgressValue retireProgress{};
+    GpuFrontier retireFrontier{};
     std::string debugName;
     BindGroupLayoutHandle layout{};
-    GpuProgressValue lastUseProgress{};
+    GpuFrontier lastUseFrontier{};
     std::optional<std::uint32_t> indexedVersion;
     bool indexedPublished = false;
     struct DescriptorSlot {
@@ -202,8 +202,8 @@ struct BindGroupRecord {
 struct PipelineLayoutRecord {
     std::uint32_t generation = 1;
     RegistryRecordState state = RegistryRecordState::Free;
-    GpuProgressValue retireProgress{};
-    GpuProgressValue lastUseProgress{};
+    GpuFrontier retireFrontier{};
+    GpuFrontier lastUseFrontier{};
     std::string debugName;
     std::vector<BindGroupLayoutHandle> bindGroupLayouts;
     std::vector<PushConstantRange> pushConstantRanges;
@@ -215,8 +215,8 @@ struct PipelineLayoutRecord {
 struct GraphicsPipelineRecord {
     std::uint32_t generation = 2;
     RegistryRecordState state = RegistryRecordState::Free;
-    GpuProgressValue retireProgress{};
-    GpuProgressValue lastUseProgress{};
+    GpuFrontier retireFrontier{};
+    GpuFrontier lastUseFrontier{};
     std::string debugName;
     ShaderHandle vertexShader{};
     ShaderHandle fragmentShader{};
@@ -234,8 +234,8 @@ struct GraphicsPipelineRecord {
 struct ComputePipelineRecord {
     std::uint32_t generation = 3;
     RegistryRecordState state = RegistryRecordState::Free;
-    GpuProgressValue retireProgress{};
-    GpuProgressValue lastUseProgress{};
+    GpuFrontier retireFrontier{};
+    GpuFrontier lastUseFrontier{};
     std::string debugName;
     PipelineHandle pipelineLayout{};
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
@@ -245,8 +245,8 @@ struct ComputePipelineRecord {
 struct AccelerationStructureRecord {
     std::uint32_t generation = 1;
     RegistryRecordState state = RegistryRecordState::Free;
-    GpuProgressValue retireProgress{};
-    GpuProgressValue lastUseProgress{};
+    GpuFrontier retireFrontier{};
+    GpuFrontier lastUseFrontier{};
     std::string debugName;
     AccelerationStructureInfo info{};
     GpuResourceAllocation storage;
@@ -280,7 +280,7 @@ template <typename Handle, typename Record> class HandleRegistry {
         record = Record{};
         record.generation = generationOverride != 0 ? generationOverride : generation;
         record.state = RegistryRecordState::Live;
-        record.retireProgress = {};
+        record.retireFrontier = {};
         record.debugName = debugName != nullptr ? debugName : "";
         return Handle(index, record.generation);
     }
@@ -292,39 +292,40 @@ template <typename Handle, typename Record> class HandleRegistry {
         }
 
         record->state = RegistryRecordState::Destroyed;
-        record->retireProgress = {};
+        record->retireFrontier = {};
         AdvanceGeneration(*record);
         freeIndices_.push_back(handle.index);
     }
 
-    [[nodiscard]] auto Retire(Handle handle, GpuProgressValue retireProgress,
+    [[nodiscard]] auto Retire(Handle handle, GpuFrontier retireFrontier,
                               const char* operation = nullptr) -> Result<void> {
         const char* context = operation != nullptr ? operation : "D3D12 registry retire";
         auto validation = ValidateLookup(handle, context);
         if (validation.IsErr()) {
             return validation;
         }
-        if (retireProgress.value == 0) {
+        if (retireFrontier.IsEmpty() || retireFrontier.deviceGeneration == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     std::string(context) + ": retire progress must be non-zero",
+                                     std::string(context) +
+                                         ": retirement requires a non-zero submitted frontier",
                                      duct::ErrorSubsystem::Rendering);
         }
 
         Record& record = records_[handle.index];
         record.state = RegistryRecordState::Retired;
-        record.retireProgress = retireProgress;
+        record.retireFrontier = retireFrontier;
         return Result<void>::Ok();
     }
 
-    void ReleaseRetired(GpuProgressValue completedProgress) noexcept {
+    void ReleaseRetired(GpuFrontier completed) noexcept {
         for (std::uint32_t index = 0; index < records_.size(); ++index) {
             Record& record = records_[index];
             if (record.state != RegistryRecordState::Retired ||
-                record.retireProgress > completedProgress) {
+                !Completed(completed, record.retireFrontier)) {
                 continue;
             }
             record.state = RegistryRecordState::Destroyed;
-            record.retireProgress = {};
+            record.retireFrontier = {};
             AdvanceGeneration(record);
             freeIndices_.push_back(index);
         }
@@ -408,11 +409,13 @@ template <typename Handle, typename Record> class HandleRegistry {
                                      duct::ErrorSubsystem::Rendering);
         }
         if (record.state == RegistryRecordState::Retired) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     context + ": retired " + handleKind_ +
-                                         " handle is waiting for GPU progress=" +
-                                         std::to_string(record.retireProgress.value),
-                                     duct::ErrorSubsystem::Rendering);
+            const auto& values = record.retireFrontier.values;
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                context + ": retired " + handleKind_ + " handle is waiting for frontier=(" +
+                    std::to_string(values[0]) + "," + std::to_string(values[1]) + "," +
+                    std::to_string(values[2]) + ")",
+                duct::ErrorSubsystem::Rendering);
         }
 
         return Result<void>::Ok();

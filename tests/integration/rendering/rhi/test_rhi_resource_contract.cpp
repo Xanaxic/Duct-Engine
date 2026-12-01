@@ -245,6 +245,246 @@ TEST_F(RhiResourceContract, SetupSampledTextureImportsAsShaderReadAndSamplesInFr
             << "channel=" << channel;
 }
 
+class RhiQueueContract : public RhiResourceContract, public testing::WithParamInterface<bool> {
+    void SetUp() override {
+        forceSingleQueue_ = GetParam();
+        RhiResourceContract::SetUp();
+    }
+};
+
+TEST_P(RhiQueueContract, CopyBufferAndTextureBecomeVisibleToGraphicsWithoutHostWait) {
+    constexpr std::uint32_t size = 16;
+    const auto& limits = device_->GetFeatureProfile().limits;
+    const auto pitch = static_cast<std::uint32_t>(
+        std::max<std::uint64_t>(size * 4, limits.textureUploadRowPitchAlignment));
+    std::vector<std::byte> bytes(pitch * size);
+    const std::array pattern{std::byte{32}, std::byte{96}, std::byte{160}, std::byte{255}};
+    for (std::size_t y = 0; y < size; ++y)
+        for (std::size_t x = 0; x < size; ++x)
+            std::copy(pattern.begin(), pattern.end(), bytes.begin() + y * pitch + x * 4);
+    const auto topology = device_->GetQueueTopology();
+    const auto copy = topology.Resolve(GpuQueueClass::Copy);
+    const auto graphics = topology.Resolve(GpuQueueClass::Graphics);
+    EXPECT_EQ(graphics, GpuQueueClass::Graphics);
+    if (GetParam())
+        EXPECT_EQ(copy, graphics);
+    const auto& copyCaps = topology.channels[QueueIndex(copy)];
+    ASSERT_TRUE(copyCaps.copy);
+    const auto& granularity = copyCaps.imageTransferGranularity;
+    std::cout << "Actual copy channel " << QueueIndex(copy) << ", granularity " << granularity[0]
+              << 'x' << granularity[1] << 'x' << granularity[2] << ", timestamp bits "
+              << copyCaps.timestampValidBits << '\n';
+
+    const auto before = device_->GetLastSubmittedFrontier();
+    auto* wsi = BeginCommands();
+    ASSERT_NE(wsi, nullptr);
+    ASSERT_TRUE(SubmitAndWait(*wsi));
+    const auto after = device_->GetLastSubmittedFrontier();
+    EXPECT_GT(after.values[0], before.values[0]);
+    EXPECT_EQ(after.values[1], before.values[1]);
+    EXPECT_EQ(after.values[2], before.values[2]);
+
+    auto source =
+        device_->CreateTexture({.width = size,
+                                .height = size,
+                                .format = Format::R8G8B8A8_UNorm,
+                                .usage = TextureUsage::Sampled | TextureUsage::TransferDst});
+    ASSERT_TRUE(source.IsOk()) << duct::FormatError(source.GetError());
+    textures_.push_back(source.Unwrap());
+    auto output =
+        device_->CreateTexture({.width = size,
+                                .height = size,
+                                .format = Format::R8G8B8A8_UNorm,
+                                .usage = TextureUsage::ColorAttachment | TextureUsage::TransferSrc,
+                                .optimizedClearValue = TextureOptimizedClearValue{}});
+    ASSERT_TRUE(output.IsOk()) << duct::FormatError(output.GetError());
+    textures_.push_back(output.Unwrap());
+    auto library = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
+    const duct::shader::VariantKey key{.shader = duct::shader::Id{"ui.imgui"},
+                                       .variant = "default",
+                                       .entryPoint = duct::shader::EntryPointId{"main"}};
+    for (auto stage : {duct::shader::Stage::Vertex, duct::shader::Stage::Fragment}) {
+        auto shader = library.Unwrap().FindVariantStage(key, stage, kBackend);
+        ASSERT_TRUE(shader.IsOk()) << shader.GetError().Message();
+        const auto& data = shader.Unwrap();
+        auto module = device_->CreateShaderModule({.format = data.bytecode.format,
+                                                   .stage = stage == duct::shader::Stage::Vertex
+                                                                ? ShaderStage::Vertex
+                                                                : ShaderStage::Fragment,
+                                                   .bytecode = data.bytecode.bytes,
+                                                   .entryPoint = data.entryPoint.value.c_str()});
+        ASSERT_TRUE(module.IsOk()) << module.GetError().Message();
+        shaders_.push_back(module.Unwrap());
+    }
+    const BindGroupLayoutEntry binding{.binding = 0,
+                                       .type = BindingType::CombinedImageSampler,
+                                       .stages = ShaderStageMask::Fragment};
+    auto groupLayout = device_->CreateBindGroupLayout({.bindings = std::span{&binding, 1}});
+    ASSERT_TRUE(groupLayout.IsOk()) << groupLayout.GetError().Message();
+    bindGroupLayouts_.push_back(groupLayout.Unwrap());
+    const PushConstantRange push{.stages = ShaderStageMask::Vertex, .size = 16};
+    auto layout =
+        device_->CreatePipelineLayout({.bindGroupLayouts = std::span{&bindGroupLayouts_.back(), 1},
+                                       .pushConstantRanges = std::span{&push, 1}});
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    layouts_.push_back(layout.Unwrap());
+    const std::array attributes{
+        VertexAttributeDesc{.location = 0, .format = VertexFormat::Float32x2, .offset = 0},
+        VertexAttributeDesc{.location = 1, .format = VertexFormat::Float32x2, .offset = 8},
+        VertexAttributeDesc{.location = 2, .format = VertexFormat::Float32x4, .offset = 16}};
+    const VertexBufferLayoutDesc vertexLayout{.stride = 32, .attributes = attributes};
+    auto pipeline =
+        device_->CreateGraphicsPipeline({.vertexShader = shaders_[0],
+                                         .fragmentShader = shaders_[1],
+                                         .pipelineLayout = layout.Unwrap(),
+                                         .colorAttachmentFormat = Format::R8G8B8A8_UNorm,
+                                         .vertexBuffers = std::span{&vertexLayout, 1}});
+    ASSERT_TRUE(pipeline.IsOk()) << pipeline.GetError().Message();
+    pipelines_.push_back(pipeline.Unwrap());
+    const std::array<float, 24> vertices{-1, -1, .5F, .5F, 1,  1, 1,   1,   3, -1, .5F, .5F,
+                                         1,  1,  1,   1,   -1, 3, .5F, .5F, 1, 1,  1,   1};
+    const auto vertexBuffer = Buffer({.size = sizeof(vertices),
+                                      .usage = BufferUsage::Vertex | BufferUsage::TransferDst,
+                                      .memoryUsage = MemoryUsage::GpuOnly});
+
+    auto sampler = device_->CreateSampler({});
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
+    samplers_.push_back(sampler.Unwrap());
+    auto group = device_->AllocateBindGroup(groupLayout.Unwrap());
+    ASSERT_TRUE(group.IsOk()) << group.GetError().Message();
+    bindGroups_.push_back(group.Unwrap());
+    const BindGroupWrite write{.bindGroup = group.Unwrap(),
+                               .binding = 0,
+                               .type = BindingType::CombinedImageSampler,
+                               .image = {.texture = source.Unwrap(), .sampler = sampler.Unwrap()}};
+    ASSERT_TRUE(device_->UpdateBindGroup(std::span{&write, 1}).IsOk());
+
+    CommandList* writerPtr = nullptr;
+    auto record = [&](CommandList& writer, CommandList*& reader) -> duct::Result<QueuePoint> {
+        const auto ring = Buffer({.size = bytes.size() + sizeof(vertices),
+                                  .usage = BufferUsage::TransferSrc,
+                                  .memoryUsage = MemoryUsage::CpuToGpu,
+                                  .persistentHostWrite = true});
+        DUCT_TRY(device_->WriteBuffer(ring, 0, bytes));
+        DUCT_TRY(device_->WriteBuffer(ring, bytes.size(), std::as_bytes(std::span{vertices})));
+        const auto image = RenderingAttachmentTarget{.kind = RenderingAttachmentTargetKind::Texture,
+                                                     .texture = source.Unwrap()};
+        const bool vulkan = device_->GetBackend() == Backend::Vulkan;
+        const bool dedicated = copy != graphics;
+        const bool copyCommon = !vulkan && dedicated;
+        const std::array initial{
+            ResourceBarrierDesc{.texture = image,
+                                .before = vulkan ? ResourceState::Undefined : ResourceState::Common,
+                                .after = ResourceState::CopyDst},
+            ResourceBarrierDesc{.kind = ResourceBarrierKind::Buffer,
+                                .buffer = vertexBuffer,
+                                .before = ResourceState::Common,
+                                .after = ResourceState::CopyDst},
+        };
+        DUCT_TRY(writer.Begin());
+        if (!copyCommon)
+            DUCT_TRY(writer.TransitionResources(initial));
+        DUCT_TRY(writer.CopyBufferToTexture(ring, 0, pitch, source.Unwrap(),
+                                            {.width = size, .height = size}));
+        DUCT_TRY(writer.CopyBufferRegion(ring, bytes.size(), vertexBuffer, 0, sizeof(vertices)));
+
+        auto handoff = initial;
+        for (auto& barrier : handoff) {
+            barrier.before = ResourceState::CopyDst;
+            barrier.after = vulkan ? ResourceState::CopyDst : ResourceState::Common;
+            if (vulkan && dedicated) {
+                barrier.releaseQueue = copy;
+                barrier.acquireQueue = graphics;
+            }
+        }
+        if ((vulkan && dedicated) || (!vulkan && !dedicated))
+            DUCT_TRY(writer.TransitionResources(handoff));
+        DUCT_TRY(writer.End());
+        DUCT_TRY_ASSIGN(auto uploaded,
+                        device_->SubmitQueueBatch(copy, std::span{&writerPtr, 1}, {}));
+        if (auto* lost = std::get_if<UntrackableSubmission>(&uploaded))
+            return duct::Result<QueuePoint>::Err(std::move(*lost).TakeError());
+        const auto point = std::get<QueuePoint>(uploaded);
+        writerPtr = nullptr;
+
+        DUCT_TRY_ASSIGN(reader, device_->AcquireQueueCommandList(graphics));
+        DUCT_TRY(reader->Begin());
+        if (vulkan && dedicated)
+            DUCT_TRY(reader->TransitionResources(handoff));
+        auto ready = initial;
+        ready[0].before = ready[1].before = vulkan ? ResourceState::CopyDst : ResourceState::Common;
+        ready[0].after = ResourceState::ShaderRead;
+        ready[1].after = ResourceState::VertexBuffer;
+        DUCT_TRY(reader->TransitionResources(ready));
+        RenderingInfo render;
+        render.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::Texture,
+                                         .texture = output.Unwrap()};
+        render.colorAttachment.format = Format::R8G8B8A8_UNorm;
+        render.colorAttachment.finalState = ResourceState::CopySrc;
+        render.renderWidth = render.renderHeight = size;
+        DUCT_TRY(reader->BeginRendering(render));
+        DUCT_TRY(reader->SetPipeline(pipeline.Unwrap()));
+        DUCT_TRY(reader->SetViewport({.width = size, .height = size}));
+        DUCT_TRY(reader->SetScissor({.width = size, .height = size}));
+        DUCT_TRY(reader->SetVertexBuffer(vertexBuffer));
+        DUCT_TRY(reader->SetBindGroup(0, layout.Unwrap(), group.Unwrap()));
+        const std::array<float, 4> transform{1, 1, 0, 0};
+        DUCT_TRY(reader->PushConstants(layout.Unwrap(), ShaderStageMask::Vertex, 0,
+                                       std::as_bytes(std::span{transform})));
+        DUCT_TRY(reader->Draw(3));
+        DUCT_TRY(reader->EndRendering());
+        return duct::Result<QueuePoint>::Ok(point);
+    };
+
+    auto writerAcquire = device_->AcquireQueueCommandList(copy);
+    ASSERT_TRUE(writerAcquire.IsOk()) << duct::FormatError(writerAcquire.GetError());
+    writerPtr = writerAcquire.Unwrap();
+    CommandList* reader = nullptr;
+    const auto readback = Buffer({.size = bytes.size(),
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    auto point = record(*writerPtr, reader);
+    if (point.IsErr()) {
+        if (writerPtr)
+            (void)device_->DiscardQueueCommandList(*writerPtr);
+        if (reader)
+            (void)device_->DiscardQueueCommandList(*reader);
+        FAIL() << duct::FormatError(point.GetError());
+    }
+    EXPECT_EQ(point.Unwrap().queue, copy);
+    auto renderThenRead = [&]() -> duct::Result<SubmitQueueBatchOutcome> {
+        DUCT_TRY(reader->CopyTextureToBuffer(output.Unwrap(), readback, pitch));
+        DUCT_TRY(reader->End());
+        return device_->SubmitQueueBatch(graphics, std::span{&reader, 1},
+                                         std::span{&point.Unwrap(), 1});
+    }();
+    if (renderThenRead.IsErr()) {
+        (void)device_->DiscardQueueCommandList(*reader);
+        FAIL() << duct::FormatError(renderThenRead.GetError());
+    }
+    const auto* graphicsPoint = std::get_if<QueuePoint>(&renderThenRead.Unwrap());
+    ASSERT_NE(graphicsPoint, nullptr);
+    const auto need = Join(FrontierAt(*graphicsPoint), FrontierAt(point.Unwrap()));
+    device_->WaitIdle();
+    auto completed = device_->PollCompletedFrontier();
+    ASSERT_TRUE(completed.IsOk()) << duct::FormatError(completed.GetError());
+    EXPECT_TRUE(Completed(completed.Unwrap(), need));
+    std::vector<std::byte> pixels(bytes.size());
+    ASSERT_TRUE(device_->ReadBuffer(readback, 0, pixels).IsOk());
+    for (std::size_t y = 0; y < size; ++y) {
+        const auto begin = y * pitch;
+        EXPECT_TRUE(std::equal(pixels.begin() + begin, pixels.begin() + begin + size * 4,
+                               bytes.begin() + begin))
+            << "row " << y;
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(NativeAndFolded, RhiQueueContract, testing::Bool(),
+                         [](const testing::TestParamInfo<bool>& info) {
+                             return info.param ? "Folded" : "Native";
+                         });
+
 TEST_F(RhiResourceContract, FrameTextureUploadPreservesPixelsOutsideDestinationRegion) {
     const auto& limits = device_->GetFeatureProfile().limits;
     const auto offset = std::max<std::uint64_t>(8, limits.textureUploadOffsetAlignment);
@@ -1706,7 +1946,7 @@ TEST_F(RhiResourceContract, FrameGraphCopiesStagingAndComputeStorageFeedsFragmen
     const auto* tracked = std::get_if<SubmittedPresentationBatch>(&submitted.Unwrap());
     ASSERT_NE(tracked, nullptr);
     auto retired = gpu.Unwrap().RetireBuffer(
-        storage, {.progress = tracked->Progress(), .frameSerial = frameResource.frameSerial});
+        storage, device_->GraphicsRetirementToken(tracked->Progress(), frameResource.frameSerial));
     ASSERT_TRUE(retired.IsOk()) << retired.GetError().Message();
     auto completed = device_->WaitForFrameCompletion(frameResource);
     ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
@@ -1821,7 +2061,7 @@ class StorageTextureContract : public RhiResourceContract {
             return duct::Result<void>::Err(ErrorCode::InvalidState, "No tracked GPU submission",
                                            duct::ErrorSubsystem::Rendering);
         if (token)
-            *token = {.progress = tracked->Progress(), .frameSerial = frame.frameSerial};
+            *token = device_->GraphicsRetirementToken(tracked->Progress(), frame.frameSerial);
         return device_->WaitForFrameCompletion(frame);
     }
 

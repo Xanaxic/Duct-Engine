@@ -85,6 +85,7 @@ void Device::Impl::Destroy() noexcept {
     }
 
     currentCommandList_.reset();
+    queueRecordings_ = {};
     frameExecutor_.Shutdown();
     timestampPools_.clear();
     presentationOwner_.reset();
@@ -246,6 +247,26 @@ void Device::Impl::CompleteSubmittedFrame() noexcept {
     return frameExecutor_.RefreshCompletedGpuProgress();
 }
 
+auto Device::Impl::TrackCommandListUses(const CommandList& list, GpuFrontier submitted)
+    -> Result<void> {
+    const auto mark = [&](auto& registry, auto uses) -> Result<void> {
+        for (const auto handle : uses) {
+            DUCT_TRY_ASSIGN(const auto record,
+                            registry.Lookup(handle, "Tracking D3D12 submission"));
+            auto& lastUse = record.get().lastUseFrontier;
+            lastUse = Join(lastUse, submitted);
+        }
+        return Result<void>::Ok();
+    };
+    DUCT_TRY(mark(registries_.accelerationStructures, list.UsedAccelerationStructures()));
+    DUCT_TRY(mark(registries_.buffers, list.UsedBuffers()));
+    DUCT_TRY(mark(registries_.textures, list.UsedTextures()));
+    DUCT_TRY(mark(registries_.pipelineLayouts, list.UsedPipelineLayouts()));
+    DUCT_TRY(mark(registries_.graphicsPipelines, list.UsedGraphicsPipelines()));
+    DUCT_TRY(mark(registries_.computePipelines, list.UsedComputePipelines()));
+    return mark(registries_.bindGroups, list.UsedBindGroups());
+}
+
 void Device::Impl::ReleaseRetired() noexcept {
     ReleaseRetiredResources();
     ReleaseRetiredDescriptors();
@@ -381,10 +402,13 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
         .deviceLostTracker = impl->deviceLostTracker_,
         .framesInFlight = framesInFlight,
         .enableDebugLabels = config.enableDebugLabels,
+        .forceSingleQueue = config.forceSingleQueue || adapter.type == AdapterType::Software,
     });
     if (frameExecutorInit.IsErr()) {
         return Result<DeviceCreateResult>::Err(std::move(frameExecutorInit).TakeError());
     }
+    impl->featureProfile_.supportsDedicatedCopyQueue =
+        impl->frameExecutor_.GetQueueTopology().Resolve(GpuQueueClass::Copy) == GpuQueueClass::Copy;
     // Device10 and the FrameExecutor's CommandList7 include the Device5/List4 contracts.
     if (impl->capabilities_.inlineRayQuery) {
         impl->featureProfile_.supportsInlineRayQuery = true;
@@ -425,6 +449,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
 
     DUCT_LOG_INFO(log::Category{"D3D12"}, "Device initialized successfully");
     auto device = std::make_unique<Device>();
+    impl->queueDeviceGeneration_ = device->QueueDeviceGeneration();
     device->impl_ = std::move(impl);
     return Result<DeviceCreateResult>::Ok(
         DeviceCreateResult(std::move(device), primaryTarget.Unwrap()));
@@ -641,6 +666,169 @@ auto Device::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue {
     return impl_ ? impl_->frameExecutor_.GetLastSubmittedGpuProgress() : GpuProgressValue{};
 }
 
+auto Device::GetQueueTopology() const noexcept -> QueueTopology {
+    return impl_ ? impl_->frameExecutor_.GetQueueTopology() : QueueTopology{};
+}
+
+auto Device::GetLastSubmittedFrontier() const noexcept -> GpuFrontier {
+    return impl_ ? impl_->frameExecutor_.GetLastSubmittedFrontier(QueueDeviceGeneration())
+                 : GpuFrontier{};
+}
+
+auto Device::GetCompletedFrontier() const noexcept -> GpuFrontier {
+    return impl_ ? impl_->frameExecutor_.GetCompletedFrontier(QueueDeviceGeneration())
+                 : GpuFrontier{};
+}
+
+auto Device::PollCompletedFrontier() -> Result<GpuFrontier> {
+    if (!impl_)
+        return Result<GpuFrontier>::Err(ErrorCode::NotInitialized, "D3D12 device not initialized",
+                                        ErrorSubsystem::Rendering);
+    return impl_->frameExecutor_.PollCompletedFrontier(QueueDeviceGeneration());
+}
+
+auto Device::Impl::HasUnsubmittedQueueCommands() const noexcept -> bool {
+    for (const auto& channel : queueRecordings_) {
+        if (std::ranges::any_of(channel, [](const auto& recording) {
+                return recording.list && recording.submission.value == 0;
+            }))
+            return true;
+    }
+    return false;
+}
+
+auto Device::Impl::HasRecordedBindGroupReference(BindGroupHandle group) const noexcept -> bool {
+    const auto uses = [group](const CommandList& list) {
+        const auto used = list.UsedBindGroups();
+        return std::ranges::find(used, group) != used.end();
+    };
+    if (currentCommandList_ && uses(*currentCommandList_))
+        return true;
+    for (const auto& channel : queueRecordings_) {
+        if (std::ranges::any_of(channel, [&](const auto& entry) {
+                return entry.list && entry.submission.value == 0 && uses(*entry.list);
+            }))
+            return true;
+    }
+    return false;
+}
+
+auto Device::AcquireQueueCommandList(GpuQueueClass channel) -> Result<rhi::CommandList*> {
+    using R = Result<rhi::CommandList*>;
+    const auto ch = QueueIndex(channel);
+    if (!impl_ || ch >= kGpuQueueCount || GetQueueTopology().Resolve(channel) != channel)
+        return R::Err(ErrorCode::InvalidState, "Acquire requires an actual D3D12 work queue",
+                      ErrorSubsystem::Rendering);
+    DUCT_TRY_ASSIGN(const auto done, PollCompletedFrontier());
+    auto& pool = impl_->queueRecordings_[ch];
+    auto found = std::ranges::find_if(pool, [&](const auto& recording) {
+        return !recording.list || (recording.submission.value != 0 &&
+                                   Completed(done, FrontierAt(recording.submission)));
+    });
+    if (found == pool.end()) {
+        DUCT_TRY_ASSIGN(auto native, impl_->frameExecutor_.CreateQueueRecording(channel));
+        pool.push_back({.native = std::move(native)});
+        found = std::prev(pool.end());
+    } else {
+        found->list.reset();
+        if (!found->native.allocator) {
+            DUCT_TRY_ASSIGN(found->native, impl_->frameExecutor_.CreateQueueRecording(channel));
+            found->submission = {};
+            found->closed = false;
+            found->list = std::make_unique<Impl::CommandList>(
+                *impl_, *found->native.commandList.Get(), 0, false);
+            return R::Ok(found->list.get());
+        }
+        HRESULT hr = found->native.allocator->Reset();
+        if (SUCCEEDED(hr))
+            hr = found->native.commandList->Reset(found->native.allocator.Get(), nullptr);
+        if (FAILED(hr))
+            return R::Err(MakeError(impl_->deviceLostTracker_, "Resetting a D3D12 work queue list",
+                                    hr, impl_->device_.Get()));
+    }
+    found->submission = {};
+    found->closed = false;
+    found->list =
+        std::make_unique<Impl::CommandList>(*impl_, *found->native.commandList.Get(), 0, false);
+    return R::Ok(found->list.get());
+}
+
+auto Device::DiscardQueueCommandList(rhi::CommandList& list) -> Result<void> {
+    if (impl_) {
+        for (auto& pool : impl_->queueRecordings_) {
+            for (auto& recording : pool) {
+                if (recording.list.get() != &list || recording.submission.value != 0)
+                    continue;
+                if (!recording.closed) {
+                    const auto hr = recording.native.commandList->Close();
+                    if (FAILED(hr)) {
+                        auto error =
+                            MakeError(impl_->deviceLostTracker_, "Close discarded D3D12 list", hr,
+                                      impl_->device_.Get());
+                        recording = {};
+                        return Result<void>::Err(std::move(error));
+                    }
+                }
+                recording.list.reset();
+                recording.closed = true;
+                impl_->ReleaseRetired();
+                return Result<void>::Ok();
+            }
+        }
+    }
+    return Result<void>::Err(ErrorCode::InvalidState, "List is not an unsubmitted D3D12 recording",
+                             ErrorSubsystem::Rendering);
+}
+
+auto Device::SubmitQueueBatch(GpuQueueClass channel, std::span<rhi::CommandList* const> lists,
+                              std::span<const QueuePoint> waits)
+    -> Result<SubmitQueueBatchOutcome> {
+    using R = Result<SubmitQueueBatchOutcome>;
+    const auto ch = QueueIndex(channel);
+    if (!impl_ || ch >= kGpuQueueCount || GetQueueTopology().Resolve(channel) != channel ||
+        lists.empty())
+        return R::Err(ErrorCode::InvalidState,
+                      "Submit requires a non-empty actual D3D12 queue batch",
+                      ErrorSubsystem::Rendering);
+    auto& pool = impl_->queueRecordings_[ch];
+    std::vector<Impl::QueueRecording*> recordings;
+    std::vector<ID3D12CommandList*> native;
+    for (const auto* list : lists) {
+        const auto it = std::ranges::find_if(
+            pool, [list](const auto& record) { return record.list && record.list.get() == list; });
+        if (it == pool.end() || it->submission.value != 0 || !it->list->IsExecutable() ||
+            std::ranges::find(recordings, &*it) != recordings.end())
+            return R::Err(ErrorCode::InvalidState, "Batch contains an invalid D3D12 command list",
+                          ErrorSubsystem::Rendering);
+        recordings.push_back(&*it);
+        native.push_back(it->native.commandList.Get());
+    }
+    for (auto* record : recordings) {
+        if (!record->closed) {
+            const auto hr = record->native.commandList->Close();
+            if (FAILED(hr))
+                return R::Err(MakeError(impl_->deviceLostTracker_, "Close D3D12 queue list", hr,
+                                        impl_->device_.Get()));
+            record->closed = true;
+        }
+    }
+    DUCT_TRY_ASSIGN(auto outcome, impl_->frameExecutor_.SubmitQueueBatch(channel, native, waits,
+                                                                         QueueDeviceGeneration()));
+    if (const auto* point = std::get_if<QueuePoint>(&outcome)) {
+        for (auto* record : recordings) {
+            record->submission = *point;
+            record->list->MarkSubmitted();
+            auto tracked = impl_->TrackCommandListUses(*record->list, FrontierAt(*point));
+            if (tracked.IsErr())
+                return R::Ok(UntrackableSubmission(MakeUntrackableSubmissionError(
+                    impl_->deviceLostTracker_, "D3D12 work queue resource tracking failed",
+                    std::move(tracked).TakeError(),
+                    [this]() { return impl_->frameExecutor_.WaitForGpu(); })));
+        }
+    }
+    return R::Ok(std::move(outcome));
+}
+
 auto Device::GetCompletedGpuProgress() const noexcept -> GpuProgressValue {
     return impl_ ? impl_->frameExecutor_.GetCompletedGpuProgress() : GpuProgressValue{};
 }
@@ -649,7 +837,7 @@ auto Device::IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool
     return impl_ ? impl_->frameExecutor_.IsGpuProgressRetired(value) : value.value == 0;
 }
 
-auto Device::IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)
+auto Device::IssueCompletedRetirementToken(GpuQueueClass, const char* debugName)
     -> Result<GpuRetirementToken> {
     if (!impl_) {
         return Result<GpuRetirementToken>::Err(ErrorCode::NotInitialized,
@@ -657,7 +845,17 @@ auto Device::IssueCompletedRetirementToken(GpuQueueClass queue, const char* debu
                                                "initialized device",
                                                duct::ErrorSubsystem::Rendering);
     }
-    auto token = impl_->frameExecutor_.IssueCompletedRetirementToken(queue, debugName);
+    if (impl_->HasUnsubmittedQueueCommands())
+        return Result<GpuRetirementToken>::Err(
+            ErrorCode::InvalidState, "Cannot issue a completed token with open queue lists",
+            ErrorSubsystem::Rendering);
+    DUCT_TRY_ASSIGN(const auto done, PollCompletedFrontier());
+    if (!Completed(done, GetLastSubmittedFrontier()))
+        return Result<GpuRetirementToken>::Err(
+            ErrorCode::InvalidState, "Cannot issue a completed token with submitted work in flight",
+            ErrorSubsystem::Rendering);
+    auto token =
+        impl_->frameExecutor_.IssueCompletedRetirementToken(QueueDeviceGeneration(), debugName);
     if (token.IsOk()) {
         impl_->ReleaseRetired();
     }

@@ -116,8 +116,8 @@ TEST(RayBakeGpuOwnership, KeepsOneImportAndRetiresOnlyAfterTheLastConsumerToken)
     const auto first = device.GetLastSubmittedGpuProgress().value + 1;
     const rhi::GpuProgressValue last{first + 1};
     device.MarkSubmittedGpuProgressForTest(last);
-    scene.RecordSubmission({.progress = last});
-    scene.RecordSubmission({.progress = {first}});
+    scene.RecordSubmission(device.GraphicsRetirementToken(last));
+    scene.RecordSubmission(device.GraphicsRetirementToken({first}));
     const auto retired = scene.Shutdown();
     ASSERT_TRUE(retired.IsOk()) << FormatError(retired.GetError());
     device.MarkCompletedGpuProgressForTest({first});

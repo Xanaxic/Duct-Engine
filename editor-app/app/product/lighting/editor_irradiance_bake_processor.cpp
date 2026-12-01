@@ -662,7 +662,7 @@ auto IrradianceBakeProcessor::Poll() -> Result<void> {
     auto& p = *impl_;
     if (p.device.IsDeviceLost())
         return Failure(ErrorCode::DeviceLost, "Irradiance bake device lost");
-    if (!p.pending || !p.device.IsGpuProgressRetired(p.token->progress))
+    if (!p.pending || !p.device.IsFrontierRetired(p.token->frontier))
         return Result<void>::Ok();
     p.pending = false;
     std::vector<BakeUint4> data;
@@ -754,7 +754,7 @@ auto IrradianceBakeProcessor::Shutdown() -> Result<void> {
             p.device.WaitIdle();
             p.untrackable = false;
         }
-        if (p.pending && !p.device.IsGpuProgressRetired(p.token->progress))
+        if (p.pending && !p.device.IsFrontierRetired(p.token->frontier))
             DUCT_TRY(p.device.WaitForFrameCompletion(p.frame));
         DUCT_TRY(FinishFrame(std::nullopt));
         DUCT_TRY(Poll());

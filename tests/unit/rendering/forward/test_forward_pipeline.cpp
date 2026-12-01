@@ -239,7 +239,7 @@ SubmitPreparedMockFrame(duct::render_pipeline_forward::PipelineInstance& instanc
     }
     const auto progress = submitted->Progress();
     DUCT_TRY(instance.SubmitPhysicalizedFrame(
-        active.frame, {.progress = progress, .frameSerial = active.frame.frameSerial}));
+        active.frame, device.GraphicsRetirementToken(progress, active.frame.frameSerial)));
     device.MarkCompletedGpuProgressForTest(progress);
     return Result<void>::Ok();
 }
@@ -1203,8 +1203,8 @@ TEST_F(ForwardProductTest, CompletedViewBindingsRetireBeforePreparingReplacement
     const auto* tracked = std::get_if<rhi::SubmittedPresentationBatch>(&submitted.Unwrap());
     ASSERT_NE(tracked, nullptr);
     ASSERT_TRUE(pipeline
-                    ->SubmitPhysicalizedFrame(
-                        frame, {.progress = tracked->Progress(), .frameSerial = frame.frameSerial})
+                    ->SubmitPhysicalizedFrame(frame, device.GraphicsRetirementToken(
+                                                         tracked->Progress(), frame.frameSerial))
                     .IsOk());
     device.MarkCompletedGpuProgressForTest(tracked->Progress());
     ASSERT_NO_FATAL_FAILURE(End());

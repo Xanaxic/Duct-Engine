@@ -43,45 +43,9 @@ auto CreateDeviceFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std:
             return Result<std::vector<DeviceFrameData>>::Err(
                 MakeVkError("vkAllocateCommandBuffers", result));
         }
-
-        // ── Device submission fence ─────────────────────────────
-        VkFenceCreateInfo fenceInfo{};
-        fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-
-        result = vkCreateFence(device, &fenceInfo, nullptr, &frames[i].inFlightFence);
-        if (result != VK_SUCCESS) {
-            DestroyDeviceFrameData(device, frames);
-            return Result<std::vector<DeviceFrameData>>::Err(MakeVkError("vkCreateFence", result));
-        }
     }
 
     return Result<std::vector<DeviceFrameData>>::Ok(std::move(frames));
-}
-
-auto RecreateSignaledFrameFence(VkDevice device, DeviceFrameData& frame) -> Result<void> {
-    if (device == VK_NULL_HANDLE) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RecreateDeviceFrameFenceSignaled: device is null",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-
-    VkFenceCreateInfo fenceInfo{};
-    fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-
-    VkFence replacementFence = VK_NULL_HANDLE;
-    const VkResult result = vkCreateFence(device, &fenceInfo, nullptr, &replacementFence);
-    if (result != VK_SUCCESS) {
-        return Result<void>::Err(MakeVkError("vkCreateFence(signaled frame recovery)", result));
-    }
-
-    if (frame.inFlightFence != VK_NULL_HANDLE) {
-        vkDestroyFence(device, frame.inFlightFence, nullptr);
-    }
-    frame.inFlightFence = replacementFence;
-
-    return Result<void>::Ok();
 }
 
 void DestroyDeviceFrameData(VkDevice device, std::span<DeviceFrameData> frames) {
@@ -89,10 +53,6 @@ void DestroyDeviceFrameData(VkDevice device, std::span<DeviceFrameData> frames) 
         return;
 
     for (auto& frame : frames) {
-        if (frame.inFlightFence != VK_NULL_HANDLE) {
-            vkDestroyFence(device, frame.inFlightFence, nullptr);
-            frame.inFlightFence = VK_NULL_HANDLE;
-        }
         if (frame.commandPool != VK_NULL_HANDLE) {
             vkDestroyCommandPool(device, frame.commandPool, nullptr);
             frame.commandPool = VK_NULL_HANDLE;

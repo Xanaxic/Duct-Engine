@@ -514,7 +514,7 @@ auto LightmapBakeGpuProcessor::Poll() -> Result<void> {
                                  ErrorSubsystem::Rendering);
     if (p.readbackError && !p.cancelled)
         return Result<void>::Err(Error{*p.readbackError});
-    if (!p.pending || !p.device.IsGpuProgressRetired(p.lastUse->progress))
+    if (!p.pending || !p.device.IsFrontierRetired(p.lastUse->frontier))
         return Result<void>::Ok();
     if (p.filtering)
         p.denoiseExportNs += std::chrono::duration<double, std::nano>(
@@ -639,7 +639,7 @@ auto LightmapBakeGpuProcessor::Shutdown() -> Result<void> {
     } else {
         if (p.untrackable)
             p.device.WaitIdle();
-        if (p.pending && !p.device.IsGpuProgressRetired(p.lastUse->progress))
+        if (p.pending && !p.device.IsFrontierRetired(p.lastUse->frontier))
             DUCT_TRY(p.device.WaitForFrameCompletion(p.frame));
         DUCT_TRY(FinishFrame(std::nullopt));
         DUCT_TRY(Poll());

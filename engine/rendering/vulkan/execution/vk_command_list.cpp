@@ -19,8 +19,10 @@
 
 namespace duct::rhi::vulkan {
 
-CommandList::CommandList(Device& device, VkCommandBuffer commandBuffer)
-    : device_(device), commandBuffer_(commandBuffer) {}
+CommandList::CommandList(Device& device, VkCommandBuffer commandBuffer, GpuQueueClass channel,
+                         bool presentation)
+    : device_(device), commandBuffer_(commandBuffer), channel_(channel),
+      presentation_(presentation) {}
 
 namespace {
 
@@ -112,6 +114,7 @@ auto CommandList::Begin() -> Result<void> {
     }
 
     pendingTextureLayouts_.clear();
+    isExecutable_ = false;
     pendingPresentationLayouts_.clear();
     activeTargetKind_ = ActiveTargetKind::None;
     activePresentationTarget_.Reset();
@@ -161,12 +164,19 @@ auto CommandList::End() -> Result<void> {
     }
 
     isRecording_ = false;
+    isExecutable_ = true;
     return Result<void>::Ok();
 }
 
 // ── Rendering ────────────────────────────────────────────────────
 
 auto CommandList::BeginRendering(const RenderingInfo& info) -> Result<void> {
+    if (channel_ != GpuQueueClass::Graphics ||
+        (!presentation_ && info.hasColor &&
+         info.colorAttachment.target.kind == RenderingAttachmentTargetKind::PresentationTarget))
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Rendering requires a compatible Vulkan command list",
+                                 ErrorSubsystem::Rendering);
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
@@ -482,6 +492,40 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
     decltype(pendingTextureLayouts_) textureLayouts;
     decltype(pendingPresentationLayouts_) presentationLayouts;
     for (const auto& barrier : barriers) {
+        const bool handoff = barrier.releaseQueue != barrier.acquireQueue;
+        auto sourceFamily = VK_QUEUE_FAMILY_IGNORED;
+        auto destFamily = VK_QUEUE_FAMILY_IGNORED;
+        if (handoff) {
+            const auto topology = device_.GetQueueTopology();
+            if (QueueIndex(barrier.releaseQueue) >= kGpuQueueCount ||
+                QueueIndex(barrier.acquireQueue) >= kGpuQueueCount ||
+                topology.Resolve(barrier.releaseQueue) != barrier.releaseQueue ||
+                topology.Resolve(barrier.acquireQueue) != barrier.acquireQueue ||
+                (channel_ != barrier.releaseQueue && channel_ != barrier.acquireQueue) ||
+                barrier.before != barrier.after || barrier.before == ResourceState::Undefined ||
+                (barrier.kind != ResourceBarrierKind::Buffer &&
+                 (barrier.kind != ResourceBarrierKind::Texture ||
+                  barrier.texture.kind != RenderingAttachmentTargetKind::Texture))) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Invalid exclusive queue-family ownership barrier",
+                                         ErrorSubsystem::Rendering);
+            }
+            sourceFamily = device_.WorkQueueFamily(barrier.releaseQueue);
+            destFamily = device_.WorkQueueFamily(barrier.acquireQueue);
+        }
+        const auto applyOwnership = [&](auto& native) {
+            if (!handoff)
+                return;
+            native.srcQueueFamilyIndex = sourceFamily;
+            native.dstQueueFamilyIndex = destFamily;
+            if (channel_ == barrier.releaseQueue) {
+                native.dstStageMask = VK_PIPELINE_STAGE_2_NONE;
+                native.dstAccessMask = VK_ACCESS_2_NONE;
+            } else {
+                native.srcStageMask = VK_PIPELINE_STAGE_2_NONE;
+                native.srcAccessMask = VK_ACCESS_2_NONE;
+            }
+        };
         if (barrier.kind == ResourceBarrierKind::Aliasing) {
             DUCT_TRY_ASSIGN(auto native, PrepareAliasingBarrier(barrier.aliasing));
             prepared.push_back(std::move(native));
@@ -504,6 +548,7 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             native.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             native.buffer = buffer.get().GetVkBuffer();
             native.size = VK_WHOLE_SIZE;
+            applyOwnership(native);
             prepared.emplace_back(native);
             continue;
         }
@@ -549,6 +594,10 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
         }
 
         if (barrier.texture.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+            if (!presentation_)
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Standalone lists do not transition presentation images",
+                                         ErrorSubsystem::Rendering);
             if (barrier.textureRange.baseMipLevel != 0 || barrier.textureRange.mipLevelCount != 0 ||
                 barrier.textureRange.baseArrayLayer != 0 ||
                 barrier.textureRange.arrayLayerCount != 0) {
@@ -621,7 +670,12 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
                        ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
                        : AccessMaskForLayout2(layout);
         };
-        prepared.emplace_back(MakeImageBarrier2(
+        if (handoff && oldLayout != newLayout) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Ownership handoff requires an unchanged image layout",
+                                     ErrorSubsystem::Rendering);
+        }
+        auto native = MakeImageBarrier2(
             texture.GetVkImage(), oldLayout, newLayout,
             srcStorage ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
                        : PipelineStageForLayout2(oldLayout, barrier.shaderReadSrcStages),
@@ -634,7 +688,9 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             ImageSubresourceRange(aspect, 0, VK_REMAINING_MIP_LEVELS, 0,
                                   textureInfo.Unwrap().dimension == TextureDimension::Texture3D
                                       ? 1U
-                                      : VK_REMAINING_ARRAY_LAYERS)));
+                                      : VK_REMAINING_ARRAY_LAYERS));
+        applyOwnership(native);
+        prepared.emplace_back(native);
         textureLayouts.push_back({textureHandle, newLayout});
     }
     // Allocate before recording: publication must not fail after native commands were appended.
@@ -839,6 +895,10 @@ auto CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
     VkImageLayout sourceLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     TextureInfo sourceInfo{};
     if (source.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+        if (!presentation_)
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Standalone lists do not read presentation images",
+                                     ErrorSubsystem::Rendering);
         auto bindingResult = device_.ResolveActivePresentationImage(source.presentationTarget);
         if (bindingResult.IsErr()) {
             return duct::PropagateError(std::move(bindingResult).TakeError(),

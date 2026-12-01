@@ -504,9 +504,9 @@ class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
         auto submitted = device_->SubmitAndPresent(std::move(*batch_), *cmd);
         batch_.reset();
         DUCT_TRY(tests::rendering::ConsumeSubmitAndPresentOutcome(std::move(submitted)));
-        DUCT_TRY(gpu_->SubmitIndexedVersion(std::move(lease_),
-                                            {.progress = device_->GetLastSubmittedGpuProgress(),
-                                             .frameSerial = active.frameSerial}));
+        DUCT_TRY(gpu_->SubmitIndexedVersion(
+            std::move(lease_), device_->GraphicsRetirementToken(
+                                   device_->GetLastSubmittedGpuProgress(), active.frameSerial)));
         device_->WaitIdle();
         Readback result{.scalar = std::vector<float>(width)};
         DUCT_TRY(device_->ReadBuffer(scalarReadback, 0,

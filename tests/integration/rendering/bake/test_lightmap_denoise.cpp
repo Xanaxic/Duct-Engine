@@ -134,10 +134,8 @@ class LightmapDenoise : public tests::rendering::RhiResourceContract {
             const auto execute = graph.Execute(*device_, *cmd, {});
             ASSERT_TRUE(execute.IsOk()) << FormatError(execute.GetError());
             ASSERT_TRUE(SubmitAndWait(*cmd));
-            const auto finished = processor->FinishFrame(
-                GpuRetirementToken{.queue = GpuQueueClass::Graphics,
-                                   .progress = device_->GetLastSubmittedGpuProgress(),
-                                   .frameSerial = frame.Unwrap().frameSerial});
+            const auto finished = processor->FinishFrame(device_->GraphicsRetirementToken(
+                device_->GetLastSubmittedGpuProgress(), frame.Unwrap().frameSerial));
             ASSERT_TRUE(finished.IsOk()) << FormatError(finished.GetError());
             const auto poll = processor->Poll();
             ASSERT_TRUE(poll.IsOk()) << FormatError(poll.GetError());

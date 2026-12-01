@@ -301,12 +301,11 @@ TEST_F(LightmapMultipage, OddCoreSplitsPreserveTraceAndFilterBytes) {
             const auto executed = graph.Execute(*device_, *commands, {});
             ASSERT_TRUE(executed.IsOk()) << FormatError(executed.GetError());
             ASSERT_TRUE(SubmitAndWait(*commands));
-            ASSERT_TRUE(processor
-                            ->FinishFrame({GpuRetirementToken{
-                                .queue = GpuQueueClass::Graphics,
-                                .progress = device_->GetLastSubmittedGpuProgress(),
-                                .frameSerial = frame.Unwrap().frameSerial}})
-                            .IsOk());
+            ASSERT_TRUE(
+                processor
+                    ->FinishFrame({device_->GraphicsRetirementToken(
+                        device_->GetLastSubmittedGpuProgress(), frame.Unwrap().frameSerial)})
+                    .IsOk());
             const auto ready = processor->Poll();
             ASSERT_TRUE(ready.IsOk()) << FormatError(ready.GetError());
         }

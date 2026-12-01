@@ -56,6 +56,7 @@ struct Config {
     DescriptorHeapBudget descriptorHeapBudget{};
     // One reservation per frame slot; not part of the ordinary descriptor budget.
     std::optional<IndexedTableReservation> indexedTable;
+    bool forceSingleQueue = false;
 };
 
 } // namespace duct::rhi

@@ -1262,7 +1262,8 @@ TEST_F(ForwardAutoExposure, RecreatingTonemapFormatPreservesCommittedExposure) {
                     return chain.BindPhysicalized(key, source, {});
                 },
                 key.value);
-            chain.EndFrame(frame.IsOk(), {.progress = device.GetLastSubmittedGpuProgress()});
+            chain.EndFrame(frame.IsOk(),
+                           device.GraphicsRetirementToken(device.GetLastSubmittedGpuProgress()));
             DUCT_TRY_ASSIGN(auto measured, std::move(frame));
             EXPECT_NEAR(measured.Exposure(), 1.44F, 2e-6F)
                 << "dt=0 must keep the previous exposure after the display PSO changes format";

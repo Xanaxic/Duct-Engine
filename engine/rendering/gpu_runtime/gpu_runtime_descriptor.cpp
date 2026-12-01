@@ -112,7 +112,8 @@ auto Runtime::RetireDescriptor(DescriptorAllocation allocation, rhi::GpuRetireme
     if (stateValidation.IsErr()) {
         return stateValidation;
     }
-    if (!token.IsValid()) {
+    if (!token.IsValid() ||
+        token.frontier.deviceGeneration != state_->device->QueueDeviceGeneration()) {
         return MakeInvalidData("DescriptorAllocation: retirement token must be valid");
     }
 
@@ -301,7 +302,8 @@ auto Runtime::RetireBindGroup(rhi::BindGroupHandle handle, rhi::GpuRetirementTok
     if (!handle.IsValid()) {
         return MakeInvalidDataHandle("BindGroupHandle");
     }
-    if (!token.IsValid()) {
+    if (!token.IsValid() ||
+        token.frontier.deviceGeneration != state_->device->QueueDeviceGeneration()) {
         return MakeInvalidData("BindGroupHandle: retirement token must be valid");
     }
 

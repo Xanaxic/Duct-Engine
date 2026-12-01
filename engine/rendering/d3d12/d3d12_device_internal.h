@@ -49,9 +49,10 @@ struct DxrBuildInputs {
 struct Device::Impl {
     class CommandList final : public rhi::CommandList {
       public:
-        CommandList(Impl& owner, ID3D12GraphicsCommandList7& commandList,
-                    std::uint64_t frameSerial) noexcept
-            : owner_(owner), commandList_(commandList), frameSerial_(frameSerial) {}
+        CommandList(Impl& owner, ID3D12GraphicsCommandList7& commandList, std::uint64_t frameSerial,
+                    bool presentation = true) noexcept
+            : owner_(owner), commandList_(commandList), frameSerial_(frameSerial),
+              presentation_(presentation) {}
         ~CommandList() override;
 
         auto Begin() -> Result<void> override;
@@ -168,6 +169,7 @@ struct Device::Impl {
         Impl& owner_;
         ID3D12GraphicsCommandList7& commandList_;
         std::uint64_t frameSerial_ = 0;
+        bool presentation_ = true;
         State state_ = State::Initial;
         Format activeColorAttachmentFormat_ = Format::Undefined;
         Format activeDepthAttachmentFormat_ = Format::Undefined;
@@ -240,9 +242,6 @@ struct Device::Impl {
     void ReleaseRetiredResources() noexcept;
     void ReleaseRetiredDescriptors() noexcept;
     void ReleaseRetired() noexcept;
-    [[nodiscard]] auto ReleaseDescriptor(DescriptorAllocation allocation,
-                                         GpuProgressValue lastUseProgress, const char* operation)
-        -> Result<void>;
     [[nodiscard]] auto ReleaseBindGroupDescriptors(BindGroupRecord& record, const char* operation)
         -> Result<void>;
     [[nodiscard]] auto CreateTextureAttachmentViews(TextureRecord& record) -> Result<void>;
@@ -259,6 +258,18 @@ struct Device::Impl {
     std::unique_ptr<PresentationOwner> presentationOwner_;
     FrameExecutor frameExecutor_;
     std::unique_ptr<CommandList> currentCommandList_;
+    struct QueueRecording {
+        InternalCopyCommandList native;
+        std::unique_ptr<CommandList> list;
+        QueuePoint submission;
+        bool closed = false;
+    };
+    std::array<std::vector<QueueRecording>, kGpuQueueCount> queueRecordings_;
+    std::uint64_t queueDeviceGeneration_ = 0;
+    [[nodiscard]] auto HasUnsubmittedQueueCommands() const noexcept -> bool;
+    [[nodiscard]] auto HasRecordedBindGroupReference(BindGroupHandle group) const noexcept -> bool;
+    [[nodiscard]] auto TrackCommandListUses(const CommandList& list, GpuFrontier submitted)
+        -> Result<void>;
 
     GpuAllocator gpuAllocator_{};
     ResourceRegistries registries_{};

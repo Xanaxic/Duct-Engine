@@ -51,8 +51,28 @@ auto FrameExecutor::Init(FrameExecutorInitInfo info) -> Result<void> {
         return Result<void>::Err(std::move(error));
     }
     deviceFrames_ = std::move(deviceFramesResult).Unwrap();
+    VkSemaphoreTypeCreateInfo timelineType{};
+    timelineType.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+    timelineType.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+    VkSemaphoreCreateInfo timelineInfo{};
+    timelineInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    timelineInfo.pNext = &timelineType;
+    generation_ = info.ownerDevice.QueueDeviceGeneration();
+    topology_ = info.topology;
+    for (std::size_t ch = 0; ch < workQueues_.size(); ++ch) {
+        auto& queue = workQueues_[ch];
+        queue.queue = info.queues[ch];
+        queue.family = info.queueFamilies[ch];
+        if (queue.queue == VK_NULL_HANDLE)
+            continue;
+        const auto result = vkCreateSemaphore(device_, &timelineInfo, nullptr, &queue.timeline);
+        if (result != VK_SUCCESS) {
+            RecordVkFailure("vkCreateSemaphore(work queue timeline)", result);
+            Shutdown();
+            return Result<void>::Err(MakeVkError("vkCreateSemaphore(work queue timeline)", result));
+        }
+    }
     ResetFrameTracking(static_cast<std::uint32_t>(deviceFrames_.size()));
-    callbacks_.resizeRetirementBuckets(maxFramesInFlight_);
 
     return Result<void>::Ok();
 }
@@ -63,6 +83,17 @@ void FrameExecutor::Shutdown() noexcept {
     frameSlotPrepared_ = false;
     DestroyDeviceFrameData(device_, deviceFrames_);
     deviceFrames_.clear();
+    for (auto& queue : workQueues_) {
+        for (auto& recording : queue.recordings) {
+            recording.list.reset();
+            DestroyDeviceFrameData(device_, std::span(&recording.commands, 1));
+        }
+        if (queue.timeline != VK_NULL_HANDLE)
+            vkDestroySemaphore(device_, queue.timeline, nullptr);
+        queue = {};
+    }
+    topology_ = {};
+    generation_ = 0;
 
     device_ = VK_NULL_HANDLE;
     graphicsQueue_ = VK_NULL_HANDLE;
@@ -76,9 +107,7 @@ void FrameExecutor::Shutdown() noexcept {
     submittedFrameProgress_.clear();
     lastSubmittedGpuProgress_ = {};
     completedGpuProgress_ = {};
-    gpuProgressCounter_ = 0;
     frameSerial_ = 0;
-    gpuIdle_ = true;
 }
 
 auto FrameExecutor::IsInitialized() const noexcept -> bool {
@@ -90,17 +119,16 @@ auto FrameExecutor::IsFrameInProgress() const noexcept -> bool {
     return frameInProgress_;
 }
 
-auto FrameExecutor::CanDestroyImmediately() const noexcept -> bool {
-    return gpuIdle_ && !frameInProgress_;
-}
-
-auto FrameExecutor::GetRetirementSlot(std::uint32_t retirementBucketCount) const noexcept
-    -> std::uint32_t {
-    if (retirementBucketCount == 0) {
-        return 0;
+auto FrameExecutor::HasUnsubmittedCommands() const noexcept -> bool {
+    if (frameInProgress_)
+        return true;
+    for (const auto& queue : workQueues_) {
+        if (std::ranges::any_of(queue.recordings, [](const auto& recording) {
+                return recording.list && recording.submitted == 0;
+            }))
+            return true;
     }
-    const std::uint32_t slot = frameInProgress_ ? currentFrameSlot_ : lastSubmittedFrameSlot_;
-    return slot % retirementBucketCount;
+    return false;
 }
 
 auto FrameExecutor::GetFramesInFlight() const noexcept -> std::uint32_t {
@@ -135,25 +163,12 @@ auto FrameExecutor::PrepareFrameSlot() -> Result<void> {
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    auto& frameData = GetCurrentDeviceFrame();
-    const VkResult waitResult =
-        vkWaitForFences(device_, 1, &frameData.inFlightFence, VK_TRUE, UINT64_MAX);
-    if (waitResult != VK_SUCCESS) {
-        RecordVkFailure("vkWaitForFences", waitResult);
-        return Result<void>::Err(MakeVkError("vkWaitForFences", waitResult));
-    }
-    callbacks_.flushRetirementBucket(currentFrameSlot_);
-    if (currentFrameSlot_ < submittedFrameProgress_.size()) {
-        const auto submittedProgress = submittedFrameProgress_[currentFrameSlot_];
-        if (submittedProgress.value > completedGpuProgress_.value) {
-            completedGpuProgress_ = submittedProgress;
-        }
-        submittedFrameProgress_[currentFrameSlot_] = {};
-    }
-    if (currentFrameSlot_ < submittedFrameSerials_.size()) {
-        submittedFrameSerials_[currentFrameSlot_] = 0;
-    }
-    UpdateGpuIdleFromSubmittedFrames();
+    auto waited = WaitForGraphicsPoint(submittedFrameProgress_[currentFrameSlot_]);
+    if (waited.IsErr())
+        return waited;
+    auto polled = PollCompletedFrontier();
+    if (polled.IsErr())
+        return Result<void>::Err(std::move(polled).TakeError());
 
     frameSlotPrepared_ = true;
     return Result<void>::Ok();
@@ -168,13 +183,6 @@ auto FrameExecutor::ActivatePreparedFrame() -> Result<FrameResourceContext> {
         return Result<FrameResourceContext>::Err(
             ErrorCode::InvalidState, "ActivatePreparedFrame requires one prepared frame slot",
             duct::ErrorSubsystem::Rendering);
-    }
-    auto& frameData = GetCurrentDeviceFrame();
-    const VkResult resetResult = vkResetFences(device_, 1, &frameData.inFlightFence);
-    if (resetResult != VK_SUCCESS) {
-        RecordVkFailure("vkResetFences", resetResult);
-        frameSlotPrepared_ = false;
-        return Result<FrameResourceContext>::Err(MakeVkError("vkResetFences", resetResult));
     }
     frameSlotPrepared_ = false;
     frameInProgress_ = true;
@@ -259,11 +267,12 @@ void FrameExecutor::WaitIdle() noexcept {
 }
 
 void FrameExecutor::MarkDeviceIdleAfterExternalWait() noexcept {
-    gpuIdle_ = true;
     completedGpuProgress_ = lastSubmittedGpuProgress_;
+    for (auto& queue : workQueues_)
+        queue.completed = queue.submitted;
     std::fill(submittedFrameSerials_.begin(), submittedFrameSerials_.end(), 0);
     std::fill(submittedFrameProgress_.begin(), submittedFrameProgress_.end(), GpuProgressValue{});
-    callbacks_.flushAllRetiredObjects();
+    callbacks_.collectRetired();
 }
 
 auto FrameExecutor::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
@@ -308,32 +317,39 @@ auto FrameExecutor::WaitForFrameCompletion(FrameResourceContext context) -> Resu
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto* frameData = GetDeviceFrame(context.frameSlot);
-    if (frameData == nullptr) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "WaitForFrameCompletion: frame slot is not owned by the device ring",
-            duct::ErrorSubsystem::Rendering);
-    }
-
-    const VkResult waitResult =
-        vkWaitForFences(device_, 1, &frameData->inFlightFence, VK_TRUE, UINT64_MAX);
-    if (waitResult != VK_SUCCESS) {
-        RecordVkFailure("vkWaitForFences", waitResult);
-        return Result<void>::Err(MakeVkError("vkWaitForFences", waitResult));
-    }
-
-    callbacks_.flushRetirementBucket(context.frameSlot);
-    if (context.frameSlot < submittedFrameProgress_.size()) {
-        const auto progress = submittedFrameProgress_[context.frameSlot];
-        if (progress.value > completedGpuProgress_.value) {
-            completedGpuProgress_ = progress;
-        }
-        submittedFrameProgress_[context.frameSlot] = {};
-    }
-    submittedFrameSerials_[context.frameSlot] = 0;
-    UpdateGpuIdleFromSubmittedFrames();
+    auto waited = WaitForGraphicsPoint(submittedFrameProgress_[context.frameSlot]);
+    if (waited.IsErr())
+        return waited;
+    CollectCompletedFrameSlots();
     return Result<void>::Ok();
+}
+
+auto FrameExecutor::WaitForGraphicsPoint(GpuProgressValue progress) -> Result<void> {
+    if (progress <= completedGpuProgress_)
+        return Result<void>::Ok();
+    VkSemaphoreWaitInfo wait{};
+    wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+    wait.semaphoreCount = 1;
+    wait.pSemaphores = &workQueues_[0].timeline;
+    wait.pValues = &progress.value;
+    const auto result = vkWaitSemaphores(device_, &wait, UINT64_MAX);
+    if (result != VK_SUCCESS) {
+        RecordVkFailure("vkWaitSemaphores(graphics timeline)", result);
+        return Result<void>::Err(MakeVkError("vkWaitSemaphores(graphics timeline)", result));
+    }
+    completedGpuProgress_ = progress;
+    return Result<void>::Ok();
+}
+
+void FrameExecutor::CollectCompletedFrameSlots() noexcept {
+    for (std::uint32_t slot = 0; slot < maxFramesInFlight_; ++slot) {
+        if (submittedFrameSerials_[slot] == 0 ||
+            submittedFrameProgress_[slot] > completedGpuProgress_)
+            continue;
+        submittedFrameSerials_[slot] = 0;
+        submittedFrameProgress_[slot] = {};
+    }
+    callbacks_.collectRetired();
 }
 
 auto FrameExecutor::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue {
@@ -355,47 +371,58 @@ auto FrameExecutor::PollCompletedGpuProgress() -> Result<GpuProgressValue> {
                                              duct::ErrorSubsystem::Rendering);
     }
 
-    for (std::uint32_t frameSlot = 0;
-         frameSlot < submittedFrameSerials_.size() && frameSlot < submittedFrameProgress_.size();
-         ++frameSlot) {
-        if (submittedFrameSerials_[frameSlot] == 0) {
-            continue;
-        }
-        auto* frameData = GetDeviceFrame(frameSlot);
-        if (frameData == nullptr) {
-            return Result<GpuProgressValue>::Err(
-                ErrorCode::InvalidData,
-                "PollCompletedGpuProgress encountered an invalid submitted frame slot",
-                duct::ErrorSubsystem::Rendering);
-        }
-
-        const VkResult fenceStatus = vkGetFenceStatus(device_, frameData->inFlightFence);
-        if (fenceStatus == VK_NOT_READY) {
-            continue;
-        }
-        if (fenceStatus != VK_SUCCESS) {
-            RecordVkFailure("vkGetFenceStatus(PollCompletedGpuProgress)", fenceStatus);
-            return Result<GpuProgressValue>::Err(
-                MakeVkError("vkGetFenceStatus(PollCompletedGpuProgress)", fenceStatus));
-        }
-
-        const auto progress = submittedFrameProgress_[frameSlot];
-        if (progress.value > completedGpuProgress_.value) {
-            completedGpuProgress_ = progress;
-        }
-        submittedFrameSerials_[frameSlot] = 0;
-        submittedFrameProgress_[frameSlot] = {};
-        callbacks_.flushRetirementBucket(frameSlot);
-    }
-    UpdateGpuIdleFromSubmittedFrames();
+    auto result = PollCompletedFrontier();
+    if (result.IsErr())
+        return Result<GpuProgressValue>::Err(std::move(result).TakeError());
     return Result<GpuProgressValue>::Ok(completedGpuProgress_);
+}
+
+auto FrameExecutor::WorkQueueFamily(GpuQueueClass channel) const noexcept -> std::uint32_t {
+    return workQueues_[QueueIndex(channel)].family;
+}
+
+auto FrameExecutor::GetLastSubmittedFrontier() const noexcept -> GpuFrontier {
+    return {{lastSubmittedGpuProgress_.value, workQueues_[1].submitted, workQueues_[2].submitted},
+            generation_};
+}
+
+auto FrameExecutor::GetCompletedFrontier() const noexcept -> GpuFrontier {
+    return {{completedGpuProgress_.value, workQueues_[1].completed, workQueues_[2].completed},
+            generation_};
+}
+
+auto FrameExecutor::PollCompletedFrontier() -> Result<GpuFrontier> {
+    if (!IsInitialized())
+        return Result<GpuFrontier>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                        ErrorSubsystem::Rendering);
+    if (IsDeviceLost())
+        return Result<GpuFrontier>::Err(ErrorCode::DeviceLost,
+                                        DeviceLostMessage("PollCompletedFrontier"),
+                                        ErrorSubsystem::Rendering);
+    auto done = GetCompletedFrontier();
+    for (std::size_t ch = 0; ch < workQueues_.size(); ++ch) {
+        const auto& queue = workQueues_[ch];
+        if (queue.timeline == VK_NULL_HANDLE ||
+            done.values[ch] == GetLastSubmittedFrontier().values[ch])
+            continue;
+        const auto result = vkGetSemaphoreCounterValue(device_, queue.timeline, &done.values[ch]);
+        if (result != VK_SUCCESS) {
+            RecordVkFailure("vkGetSemaphoreCounterValue", result);
+            return Result<GpuFrontier>::Err(MakeVkError("vkGetSemaphoreCounterValue", result));
+        }
+    }
+    completedGpuProgress_.value = done.values[0];
+    for (std::size_t ch = 1; ch < workQueues_.size(); ++ch)
+        workQueues_[ch].completed = done.values[ch];
+    CollectCompletedFrameSlots();
+    return Result<GpuFrontier>::Ok(done);
 }
 
 auto FrameExecutor::IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool {
     return value.value <= completedGpuProgress_.value;
 }
 
-auto FrameExecutor::IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)
+auto FrameExecutor::IssueCompletedRetirementToken(GpuQueueClass, const char* debugName)
     -> Result<GpuRetirementToken> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<GpuRetirementToken>::Err(ErrorCode::NotInitialized, "Device not initialized",
@@ -406,7 +433,7 @@ auto FrameExecutor::IssueCompletedRetirementToken(GpuQueueClass queue, const cha
                                                DeviceLostMessage("GpuRetirementToken"),
                                                duct::ErrorSubsystem::Rendering);
     }
-    if (frameInProgress_) {
+    if (HasUnsubmittedCommands()) {
         return Result<GpuRetirementToken>::Err(
             ErrorCode::InvalidData,
             std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
@@ -414,43 +441,10 @@ auto FrameExecutor::IssueCompletedRetirementToken(GpuQueueClass queue, const cha
                 "progress",
             duct::ErrorSubsystem::Rendering);
     }
-    for (std::uint32_t frameSlot = 0;
-         frameSlot < submittedFrameSerials_.size() && frameSlot < submittedFrameProgress_.size();
-         ++frameSlot) {
-        if (submittedFrameSerials_[frameSlot] == 0) {
-            continue;
-        }
-        auto* frameData = GetDeviceFrame(frameSlot);
-        if (frameData == nullptr) {
-            return Result<GpuRetirementToken>::Err(
-                ErrorCode::InvalidData,
-                std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
-                    ": cannot validate submitted frame progress for an invalid frame slot",
-                duct::ErrorSubsystem::Rendering);
-        }
-        const VkResult fenceStatus = vkGetFenceStatus(device_, frameData->inFlightFence);
-        if (fenceStatus == VK_NOT_READY) {
-            return Result<GpuRetirementToken>::Err(
-                ErrorCode::InvalidData,
-                std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
-                    ": cannot issue an already-completed retirement token while submitted GPU "
-                    "work is still in flight",
-                duct::ErrorSubsystem::Rendering);
-        }
-        if (fenceStatus != VK_SUCCESS) {
-            RecordVkFailure("vkGetFenceStatus", fenceStatus);
-            return Result<GpuRetirementToken>::Err(MakeVkError("vkGetFenceStatus", fenceStatus));
-        }
-        const auto progress = submittedFrameProgress_[frameSlot];
-        if (progress.value > completedGpuProgress_.value) {
-            completedGpuProgress_ = progress;
-        }
-        submittedFrameSerials_[frameSlot] = 0;
-        submittedFrameProgress_[frameSlot] = {};
-        callbacks_.flushRetirementBucket(frameSlot);
-    }
-    UpdateGpuIdleFromSubmittedFrames();
-    if (lastSubmittedGpuProgress_.value > completedGpuProgress_.value) {
+    auto polled = PollCompletedGpuProgress();
+    if (polled.IsErr())
+        return Result<GpuRetirementToken>::Err(std::move(polled).TakeError());
+    if (!Completed(GetCompletedFrontier(), GetLastSubmittedFrontier())) {
         return Result<GpuRetirementToken>::Err(
             ErrorCode::InvalidData,
             std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
@@ -459,12 +453,25 @@ auto FrameExecutor::IssueCompletedRetirementToken(GpuQueueClass queue, const cha
             duct::ErrorSubsystem::Rendering);
     }
 
-    const auto progress = GpuProgressValue{++gpuProgressCounter_};
-    lastSubmittedGpuProgress_ = progress;
-    completedGpuProgress_ = progress;
+    // A device with no submitted work still needs a nonzero completed proof. Signal on the
+    // owner thread only after polling the queue idle, using the same monotonic sequence.
+    auto progress = lastSubmittedGpuProgress_;
+    if (!progress.IsValid()) {
+        VkSemaphoreSignalInfo signal{};
+        signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO;
+        signal.semaphore = workQueues_[0].timeline;
+        signal.value = 1;
+        const auto result = vkSignalSemaphore(device_, &signal);
+        if (result != VK_SUCCESS) {
+            RecordVkFailure("vkSignalSemaphore(completed retirement)", result);
+            return Result<GpuRetirementToken>::Err(
+                MakeVkError("vkSignalSemaphore(completed retirement)", result));
+        }
+        progress.value = signal.value;
+        lastSubmittedGpuProgress_ = completedGpuProgress_ = progress;
+    }
     return Result<GpuRetirementToken>::Ok(GpuRetirementToken{
-        .queue = queue,
-        .progress = progress,
+        .frontier = GetLastSubmittedFrontier(),
         .frameSerial = frameSerial_,
     });
 }
@@ -512,9 +519,147 @@ auto FrameExecutor::BeginCommandList() -> Result<rhi::CommandList*> {
         return Result<rhi::CommandList*>::Err(MakeVkError("vkResetCommandPool", result));
     }
 
-    currentCommandList_ = std::make_unique<CommandList>(*ownerDevice_, frameData.commandBuffer);
+    currentCommandList_ = std::make_unique<CommandList>(*ownerDevice_, frameData.commandBuffer,
+                                                        GpuQueueClass::Graphics, true);
 
     return Result<rhi::CommandList*>::Ok(currentCommandList_.get());
+}
+
+auto FrameExecutor::AcquireQueueCommandList(GpuQueueClass channel) -> Result<rhi::CommandList*> {
+    using R = Result<rhi::CommandList*>;
+    const auto ch = QueueIndex(channel);
+    if (ch >= workQueues_.size() || !IsInitialized() || workQueues_[ch].queue == VK_NULL_HANDLE)
+        return R::Err(ErrorCode::InvalidState, "Acquire requires an actual work queue",
+                      ErrorSubsystem::Rendering);
+    auto done = PollCompletedFrontier();
+    if (done.IsErr())
+        return R::Err(std::move(done).TakeError());
+    auto& queue = workQueues_[ch];
+    for (auto& recording : queue.recordings) {
+        if (recording.list &&
+            (recording.submitted == 0 || recording.submitted > done.Unwrap().values[ch]))
+            continue;
+        recording.list.reset();
+        const auto reset = vkResetCommandPool(device_, recording.commands.commandPool, 0);
+        if (reset != VK_SUCCESS) {
+            RecordVkFailure("vkResetCommandPool(queue recording)", reset);
+            return R::Err(MakeVkError("vkResetCommandPool(queue recording)", reset));
+        }
+        recording.list =
+            std::make_unique<CommandList>(*ownerDevice_, recording.commands.commandBuffer, channel);
+        recording.submitted = 0;
+        return R::Ok(recording.list.get());
+    }
+
+    auto commands = CreateDeviceFrameData(device_, queue.family, 1);
+    if (commands.IsErr())
+        return R::Err(std::move(commands).TakeError());
+    auto native = commands.Unwrap()[0];
+    queue.recordings.push_back(
+        {native, std::make_unique<CommandList>(*ownerDevice_, native.commandBuffer, channel), 0});
+    return R::Ok(queue.recordings.back().list.get());
+}
+
+auto FrameExecutor::DiscardQueueCommandList(rhi::CommandList& list) -> Result<void> {
+    for (auto& queue : workQueues_) {
+        for (auto& recording : queue.recordings) {
+            if (recording.list.get() == &list && recording.submitted == 0) {
+                recording.list.reset();
+                callbacks_.collectRetired();
+                return Result<void>::Ok();
+            }
+        }
+    }
+    return Result<void>::Err(ErrorCode::InvalidState, "List is not an unsubmitted Vulkan recording",
+                             ErrorSubsystem::Rendering);
+}
+
+auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
+                                     std::span<rhi::CommandList* const> lists,
+                                     std::span<const QueuePoint> waits)
+    -> Result<SubmitQueueBatchOutcome> {
+    using R = Result<SubmitQueueBatchOutcome>;
+    const auto ch = QueueIndex(channel);
+    if (ch >= workQueues_.size() || !IsInitialized() || workQueues_[ch].queue == VK_NULL_HANDLE ||
+        lists.empty())
+        return R::Err(ErrorCode::InvalidState,
+                      "Submit requires a non-empty batch on an actual queue",
+                      ErrorSubsystem::Rendering);
+    if (IsDeviceLost())
+        return R::Err(ErrorCode::DeviceLost, DeviceLostMessage("SubmitQueueBatch"),
+                      ErrorSubsystem::Rendering);
+    auto& queue = workQueues_[ch];
+    std::vector<WorkQueue::Recording*> recordings;
+    std::vector<VkCommandBufferSubmitInfo> commands;
+    recordings.reserve(lists.size());
+    commands.reserve(lists.size());
+    for (const auto* list : lists) {
+        auto record = std::ranges::find_if(queue.recordings, [list](const auto& recording) {
+            return recording.list && recording.list.get() == list;
+        });
+        if (record == queue.recordings.end() || record->submitted != 0 ||
+            !record->list->IsExecutable() ||
+            !record->list->GetPendingPresentationLayouts().empty() ||
+            std::ranges::find(recordings, &*record) != recordings.end())
+            return R::Err(ErrorCode::InvalidState, "Batch contains an invalid Vulkan command list",
+                          ErrorSubsystem::Rendering);
+        recordings.push_back(&*record);
+        commands.push_back({.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+                            .commandBuffer = record->commands.commandBuffer});
+    }
+
+    const auto submitted = GetLastSubmittedFrontier();
+    GpuFrontier dependencies{.deviceGeneration = generation_};
+    for (const auto point : waits) {
+        const auto index = QueueIndex(point.queue);
+        if (index >= workQueues_.size() || point.deviceGeneration != generation_ ||
+            point.value == 0 || point.value > submitted.values[index])
+            return R::Err(ErrorCode::InvalidData, "Wait is not a submitted point on this device",
+                          ErrorSubsystem::Rendering);
+        if (index != ch)
+            dependencies.values[index] = (std::max)(dependencies.values[index], point.value);
+    }
+    std::array<VkSemaphoreSubmitInfo, kGpuQueueCount> nativeWaits{};
+    std::uint32_t waitCount = 0;
+    for (std::size_t i = 0; i < workQueues_.size(); ++i) {
+        if (dependencies.values[i] != 0)
+            nativeWaits[waitCount++] = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                                        .semaphore = workQueues_[i].timeline,
+                                        .value = dependencies.values[i],
+                                        .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
+    }
+    const auto value = submitted.values[ch] + 1;
+    const VkSemaphoreSubmitInfo signal{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                                       .semaphore = queue.timeline,
+                                       .value = value,
+                                       .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
+    const VkSubmitInfo2 info{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+                             .waitSemaphoreInfoCount = waitCount,
+                             .pWaitSemaphoreInfos = nativeWaits.data(),
+                             .commandBufferInfoCount = static_cast<std::uint32_t>(commands.size()),
+                             .pCommandBufferInfos = commands.data(),
+                             .signalSemaphoreInfoCount = 1,
+                             .pSignalSemaphoreInfos = &signal};
+    const auto result = vkQueueSubmit2(queue.queue, 1, &info, VK_NULL_HANDLE);
+    if (result != VK_SUCCESS) {
+        RecordVkFailure("vkQueueSubmit2(work queue)", result);
+        auto error = MakeVkError("vkQueueSubmit2(work queue)", result);
+        if (result == VK_ERROR_DEVICE_LOST)
+            return R::Ok(UntrackableSubmission(std::move(error)));
+        return R::Err(std::move(error));
+    }
+
+    if (channel == GpuQueueClass::Graphics)
+        lastSubmittedGpuProgress_.value = value;
+    else
+        queue.submitted = value;
+    for (auto* recording : recordings) {
+        recording->submitted = value;
+        for (const auto& [texture, layout] : recording->list->GetPendingTextureLayouts())
+            callbacks_.commitTextureLayout(texture, layout);
+    }
+    callbacks_.collectRetired();
+    return R::Ok(QueuePoint{channel, value, generation_});
 }
 
 auto FrameExecutor::Submit(rhi::CommandList& cmdList, std::span<const VkSemaphore> waitSemaphores,
@@ -557,8 +702,7 @@ auto FrameExecutor::Submit(rhi::CommandList& cmdList, std::span<const VkSemaphor
 
 auto FrameExecutor::ValidateCallbacks() const -> Result<void> {
     if (!callbacks_.isDeviceLost || !callbacks_.deviceLostMessage || !callbacks_.recordVkFailure ||
-        !callbacks_.flushRetirementBucket || !callbacks_.flushAllRetiredObjects ||
-        !callbacks_.resizeRetirementBuckets || !callbacks_.commitTextureLayout) {
+        !callbacks_.collectRetired || !callbacks_.commitTextureLayout) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "VulkanFrameExecutor::Init: missing required callback",
                                  duct::ErrorSubsystem::Rendering);
@@ -581,7 +725,7 @@ auto FrameExecutor::SubmitCommandBuffer(VkCommandBuffer commandBuffer,
     std::vector<VkSemaphoreSubmitInfo> waitInfos;
     std::vector<VkSemaphoreSubmitInfo> signalInfos;
     waitInfos.reserve(waitSemaphores.size());
-    signalInfos.reserve(signalSemaphores.size());
+    signalInfos.reserve(signalSemaphores.size() + 1);
     for (VkSemaphore semaphore : waitSemaphores) {
         if (semaphore == VK_NULL_HANDLE) {
             return RecoverFrameAfterFailedSubmission(
@@ -613,6 +757,14 @@ auto FrameExecutor::SubmitCommandBuffer(VkCommandBuffer commandBuffer,
         });
     }
 
+    const GpuProgressValue submittedProgress{lastSubmittedGpuProgress_.value + 1};
+    VkSemaphoreSubmitInfo timelineSignal{};
+    timelineSignal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    timelineSignal.semaphore = workQueues_[0].timeline;
+    timelineSignal.value = submittedProgress.value;
+    timelineSignal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    signalInfos.push_back(timelineSignal);
+
     VkCommandBufferSubmitInfo commandInfo{};
     commandInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
     commandInfo.commandBuffer = commandBuffer;
@@ -625,36 +777,27 @@ auto FrameExecutor::SubmitCommandBuffer(VkCommandBuffer commandBuffer,
     submitInfo.signalSemaphoreInfoCount = static_cast<std::uint32_t>(signalInfos.size());
     submitInfo.pSignalSemaphoreInfos = signalInfos.data();
 
-    auto& frameData = GetCurrentDeviceFrame();
-    const VkResult submitResult =
-        vkQueueSubmit2(graphicsQueue_, 1, &submitInfo, frameData.inFlightFence);
+    const VkResult submitResult = vkQueueSubmit2(graphicsQueue_, 1, &submitInfo, VK_NULL_HANDLE);
     if (submitResult != VK_SUCCESS) {
         RecordVkFailure("vkQueueSubmit2", submitResult);
         return RecoverFrameAfterFailedSubmission(MakeVkError("vkQueueSubmit2", submitResult));
     }
 
-    gpuIdle_ = false;
-    const GpuProgressValue submittedProgress{++gpuProgressCounter_};
     lastSubmittedGpuProgress_ = submittedProgress;
     submittedFrameProgress_[currentFrameSlot_] = submittedProgress;
     submittedFrameSerials_[currentFrameSlot_] = frameSerial_;
     frameInProgress_ = false;
     lastSubmittedFrameSlot_ = currentFrameSlot_;
     FinishSubmittedFrame();
+    callbacks_.collectRetired();
     return Result<GpuProgressValue>::Ok(submittedProgress);
 }
 
 auto FrameExecutor::RecoverFrameAfterFailedSubmission(Error failure) -> Result<GpuProgressValue> {
-    auto& frameData = GetCurrentDeviceFrame();
     frameInProgress_ = false;
     frameSlotPrepared_ = false;
-    currentCommandList_.reset();
-    auto fenceRecovery = RecreateSignaledFrameFence(device_, frameData);
-    if (fenceRecovery.IsErr()) {
-        failure = std::move(failure).WithRelated(
-            std::move(fenceRecovery).TakeError().WithContext("recovering the device frame fence"));
-    }
-    UpdateGpuIdleFromSubmittedFrames();
+    if (!IsDeviceLost())
+        currentCommandList_.reset();
     return Result<GpuProgressValue>::Err(std::move(failure));
 }
 
@@ -691,12 +834,6 @@ auto FrameExecutor::GetCurrentDeviceFrame() const noexcept -> const DeviceFrameD
 void FrameExecutor::FinishSubmittedFrame() noexcept {
     currentCommandList_.reset();
     AdvanceFrameSlot();
-}
-
-void FrameExecutor::UpdateGpuIdleFromSubmittedFrames() noexcept {
-    gpuIdle_ = !frameInProgress_ &&
-               std::all_of(submittedFrameSerials_.begin(), submittedFrameSerials_.end(),
-                           [](std::uint64_t serial) { return serial == 0; });
 }
 
 void FrameExecutor::AdvanceFrameSlot() noexcept {

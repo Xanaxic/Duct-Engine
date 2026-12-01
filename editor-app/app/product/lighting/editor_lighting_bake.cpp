@@ -458,8 +458,7 @@ auto LightingBake::Impl::Start(LightingBakeRequest next) -> Result<void> {
 
 auto LightingBake::Impl::Poll() -> Result<void> {
     std::erase_if(retired, [&](const auto& snapshot) {
-        return !snapshot->lastUse ||
-               gpu.GetDevice().IsGpuProgressRetired(snapshot->lastUse->progress);
+        return !snapshot->lastUse || gpu.GetDevice().IsFrontierRetired(snapshot->lastUse->frontier);
     });
     if (request && Active() && !cancelled && !Current()) {
         if (!Current(true))

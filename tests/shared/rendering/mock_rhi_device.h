@@ -748,6 +748,14 @@ class MockDevice final : public duct::rhi::Device {
 
     void MarkSubmittedGpuProgressForTest(duct::rhi::GpuProgressValue value) noexcept;
 
+    [[nodiscard]] auto GetCompletedFrontier() const noexcept -> duct::rhi::GpuFrontier override {
+        auto frontier = duct::rhi::Device::GetCompletedFrontier();
+        frontier.values[2] = completedCopyForTest_;
+        return frontier;
+    }
+
+    void MarkCompletedCopyForTest(std::uint64_t value) noexcept { completedCopyForTest_ = value; }
+
     void MarkCompletedGpuProgressForTest(duct::rhi::GpuProgressValue value) noexcept {
         completedGpuProgress_ = value;
     }
@@ -763,6 +771,7 @@ class MockDevice final : public duct::rhi::Device {
                                           0, 1}) noexcept;
 
   private:
+    std::uint64_t completedCopyForTest_ = 0;
     std::vector<MockBuffer> buffers_{};
     std::vector<MockTexture> textures_{};
     std::vector<MockAccelerationStructure> accelerationStructures_{};

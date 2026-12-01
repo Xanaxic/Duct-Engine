@@ -841,9 +841,7 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
                     std::get_if<duct::rhi::SubmittedPresentationBatch>(&submitOutcome)) {
                 DUCT_TRY(bake->FinishFrame(
                     active.frame,
-                    duct::rhi::GpuRetirementToken{.queue = duct::rhi::GpuQueueClass::Graphics,
-                                                  .progress = tracked->Progress(),
-                                                  .frameSerial = active.frame.frameSerial},
+                    device.GraphicsRetirementToken(tracked->Progress(), active.frame.frameSerial),
                     preview));
             } else
                 bake->NotifyUntrackableSubmission();
@@ -873,11 +871,8 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
         auto submitted = std::get<duct::rhi::SubmittedPresentationBatch>(std::move(submitOutcome));
         if (physicalization.has_value()) {
             auto physicalizedSubmit = runtime->SubmitPhysicalizedFrame(
-                active.frame, duct::rhi::GpuRetirementToken{
-                                  .queue = duct::rhi::GpuQueueClass::Graphics,
-                                  .progress = submitted.Progress(),
-                                  .frameSerial = active.frame.frameSerial,
-                              });
+                active.frame,
+                device.GraphicsRetirementToken(submitted.Progress(), active.frame.frameSerial));
             if (physicalizedSubmit.IsErr()) {
                 auto error = std::move(physicalizedSubmit)
                                  .TakeError()

@@ -16,20 +16,15 @@ namespace duct::rhi::vulkan {
 struct DeviceFrameData {
     VkCommandPool commandPool = VK_NULL_HANDLE;
     VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
-    VkFence inFlightFence = VK_NULL_HANDLE;
 
     [[nodiscard]] bool IsValid() const noexcept {
-        return commandPool != VK_NULL_HANDLE && commandBuffer != VK_NULL_HANDLE &&
-               inFlightFence != VK_NULL_HANDLE;
+        return commandPool != VK_NULL_HANDLE && commandBuffer != VK_NULL_HANDLE;
     }
 };
 
 // Allocate the device-global frame ring.
 auto CreateDeviceFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std::uint32_t count)
     -> Result<std::vector<DeviceFrameData>>;
-
-// Restore an unsubmitted frame slot to the same fence state as a fresh frame.
-auto RecreateSignaledFrameFence(VkDevice device, DeviceFrameData& frame) -> Result<void>;
 
 // Destroy the device-global frame ring.
 void DestroyDeviceFrameData(VkDevice device, std::span<DeviceFrameData> frames);

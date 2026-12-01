@@ -259,8 +259,9 @@ auto Runtime::HasRecordingIndexedReaders() const -> bool {
 auto Runtime::RetireResidency(const ResidencyRetirement& records, rhi::GpuRetirementToken token)
     -> Result<void> {
     DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::RetireResidency"));
-    if (!token.IsValid() || token.queue != rhi::GpuQueueClass::Graphics)
-        return MakeInvalidData("Residency retirement requires a submitted graphics token");
+    if (!token.IsValid() ||
+        token.frontier.deviceGeneration != state_->device->QueueDeviceGeneration())
+        return MakeInvalidData("Residency retirement requires a token from this GPU device");
 
     std::lock_guard lock(state_->mutex);
     auto* row = records.row.IsValid() ? FindRow(*state_, records.row) : nullptr;
@@ -408,7 +409,7 @@ auto Runtime::PrepareIndexedVersion(rhi::FrameResourceContext context)
         return Result<IndexedVersionLease>::Ok(std::move(lease));
     }
     if (v.readers != 0 ||
-        (v.lastUse.IsValid() && !state_->device->IsGpuProgressRetired(v.lastUse.progress)))
+        (v.lastUse.IsValid() && !state_->device->IsFrontierRetired(v.lastUse.frontier)))
         return InvalidIndexed<IndexedVersionLease>(
             "Indexed material version is still referenced by recorded or submitted work");
     DUCT_TRY(state_->device->SetIndexedBindGroupPublished(v.group, false));
@@ -517,6 +518,7 @@ auto Runtime::SubmitIndexedVersion(IndexedVersionLease&& lease, rhi::GpuRetireme
     std::lock_guard lock(state_->mutex);
     if (lease.epoch_ != state_->deviceEpoch || !state_->indexedTable ||
         !ValidContext(*state_->indexedTable, lease.context_) || !token.IsValid() ||
+        token.frontier.deviceGeneration != state_->device->QueueDeviceGeneration() ||
         token.frameSerial != lease.context_.frameSerial)
         return MakeInvalidData(
             "Indexed material submission has an invalid retirement token or lease");
@@ -524,8 +526,7 @@ auto Runtime::SubmitIndexedVersion(IndexedVersionLease&& lease, rhi::GpuRetireme
     auto& v = table.versions[lease.context_.frameSlot];
     if (v.serial != lease.context_.frameSerial || !v.readers)
         return MakeInvalidData("Indexed material lease is no longer recording");
-    if (!v.lastUse.IsValid() || token.progress > v.lastUse.progress)
-        v.lastUse = token;
+    v.lastUse.Include(token);
     --v.readers;
     v.buffers.recordsInitialized = true;
     // The CPU can edit a logical row after Prepare. Only publish the revision copied by this lease.

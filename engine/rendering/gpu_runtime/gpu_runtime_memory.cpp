@@ -32,7 +32,8 @@ auto Runtime::RetireBuffer(rhi::BufferHandle handle, rhi::GpuRetirementToken tok
     if (!handle.IsValid()) {
         return MakeInvalidDataHandle("BufferHandle");
     }
-    if (!token.IsValid()) {
+    if (!token.IsValid() ||
+        token.frontier.deviceGeneration != state_->device->QueueDeviceGeneration()) {
         return MakeInvalidData("BufferHandle: retirement token must be valid");
     }
 
@@ -77,7 +78,8 @@ auto Runtime::RetireTexture(rhi::TextureHandle handle, rhi::GpuRetirementToken t
     if (!handle.IsValid()) {
         return MakeInvalidDataHandle("TextureHandle");
     }
-    if (!token.IsValid()) {
+    if (!token.IsValid() ||
+        token.frontier.deviceGeneration != state_->device->QueueDeviceGeneration()) {
         return MakeInvalidData("TextureHandle: retirement token must be valid");
     }
 
@@ -214,7 +216,8 @@ auto Runtime::ReleaseAllocation(AllocationHandle handle, rhi::GpuRetirementToken
     if (stateValidation.IsErr()) {
         return stateValidation;
     }
-    if (!token.IsValid()) {
+    if (!token.IsValid() ||
+        token.frontier.deviceGeneration != state_->device->QueueDeviceGeneration()) {
         return MakeInvalidData("GpuAllocationHandle: retirement token must be valid");
     }
 

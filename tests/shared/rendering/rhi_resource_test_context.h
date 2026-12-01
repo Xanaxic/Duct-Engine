@@ -44,6 +44,7 @@ class RhiResourceContract : public testing::Test {
         config.preferredBackend = kResourceBackend;
         config.validationPolicy = ValidationPolicy::Required;
         config.indexedTable = indexedTable_;
+        config.forceSingleQueue = forceSingleQueue_;
         auto created = CreateDevice(config, *window_);
         ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
         auto result = std::move(created).Unwrap();
@@ -171,6 +172,7 @@ class RhiResourceContract : public testing::Test {
 
     std::optional<duct::platform::Platform> platform_;
     std::optional<IndexedTableReservation> indexedTable_;
+    bool forceSingleQueue_ = false;
     std::optional<duct::platform::Window> window_;
     duct::tests::rendering::RequiredValidationDiagnosticsGuard diagnostics_;
     std::unique_ptr<Device> device_;

@@ -174,7 +174,7 @@ auto HdrCubeCapture::AppendViewCommands(frame_graph::Graph& graph, rhi::FrameRes
                                         const CubeCaptureView& view, std::size_t index)
     -> Result<void> {
     if (!unsubmittedRetirementToken.IsValid() ||
-        !gpu_.GetDevice().IsGpuProgressRetired(unsubmittedRetirementToken.progress))
+        !gpu_.GetDevice().IsFrontierRetired(unsubmittedRetirementToken.frontier))
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "HDR capture requires a completed pre-batch rollback token",
                                  ErrorSubsystem::Rendering);
@@ -249,8 +249,7 @@ auto HdrCubeCapture::Poll() -> Result<void> {
                                  ErrorSubsystem::Rendering);
     for (auto it = pending_.begin(); it != pending_.end();) {
         auto& record = **it;
-        if (!record.submitted ||
-            !gpu_.GetDevice().IsGpuProgressRetired(record.submitted->progress)) {
+        if (!record.submitted || !gpu_.GetDevice().IsFrontierRetired(record.submitted->frontier)) {
             ++it;
             continue;
         }
@@ -323,7 +322,7 @@ auto HdrCubeCapture::Shutdown() -> Result<void> {
         }
         for (const auto& record : pending_)
             if (record->submitted &&
-                !gpu_.GetDevice().IsGpuProgressRetired(record->submitted->progress))
+                !gpu_.GetDevice().IsFrontierRetired(record->submitted->frontier))
                 DUCT_TRY(gpu_.GetDevice().WaitForFrameCompletion(record->frame));
         DUCT_TRY(Poll());
     }

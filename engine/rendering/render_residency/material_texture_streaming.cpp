@@ -210,8 +210,8 @@ void Manager::DestroyMaterialMipStream(TextureRecord& record) noexcept {
     if (cancelled.IsErr() && !device_->IsDeviceLost())
         Fatal("MaterialMipStreaming", std::move(cancelled).TakeError());
     if (stream.tail != record.texture && !device_->IsDeviceLost()) {
-        auto retire = gpuRuntime_->RetireTexture(
-            stream.tail, {.progress = device_->GetLastSubmittedGpuProgress()});
+        auto retire =
+            gpuRuntime_->RetireTexture(stream.tail, device_->LastSubmittedRetirementToken());
         if (retire.IsErr())
             Fatal("MaterialMipStreaming", std::move(retire).TakeError());
     }
@@ -266,8 +266,7 @@ auto Manager::PublishMaterialMip(TextureRecord& record, MaterialMipStream& strea
         record.mipReadiness[level] = {.requested = level >= base, .resident = level >= base};
     if (old != stream.tail) {
         // The graphics frontier includes the texture's last overlap-copy source use.
-        DUCT_TRY(
-            gpuRuntime_->RetireTexture(old, {.progress = device_->GetLastSubmittedGpuProgress()}));
+        DUCT_TRY(gpuRuntime_->RetireTexture(old, device_->LastSubmittedRetirementToken()));
         retiringMipImages_.push_back(
             {old, stream.activeAllocationBytes, false, stream.pressureReturn});
     }
@@ -522,7 +521,7 @@ auto Manager::AdvanceMipCandidate(TextureRecord& record, MaterialMipStream& stre
          overlapBytes = frame.overlapBytes - overlapBefore](rhi::GpuRetirementToken token) {
             metrics_.materialStreaming.ringFootprintBytes += hostFootprint;
             metrics_.materialStreaming.gpuOverlapCopyBytes += overlapBytes;
-            candidate.submitted = token;
+            candidate.submitted.Include(token);
             candidate.copyMip = copyMip;
             candidate.copyRow = copyRow;
             candidate.hostCursor = host;

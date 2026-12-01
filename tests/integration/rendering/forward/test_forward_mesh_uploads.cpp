@@ -310,8 +310,9 @@ auto RunImportedUpload(rhi::Device& device, gpu_runtime::Runtime& gpu,
     if (submitted == nullptr)
         return Result<void>::Err(ErrorCode::DeviceLost, "Upload submission was not tracked",
                                  ErrorSubsystem::Rendering);
-    return gpu.SubmitFrameUploads(std::move(plan), {.progress = submitted->Progress(),
-                                                    .frameSerial = frame.frame.frameSerial});
+    return gpu.SubmitFrameUploads(
+        std::move(plan),
+        device.GraphicsRetirementToken(submitted->Progress(), frame.frame.frameSerial));
 }
 
 auto UploadPattern(std::size_t bytes, unsigned seed) -> std::vector<std::byte> {
@@ -701,7 +702,7 @@ TEST_F(ForwardChunkedUploads, FrameRingWrapsAndRollsBackOnlyUnsubmittedSlices) {
         auto planned = stage(frame, frame);
         ASSERT_TRUE(planned.IsOk()) << FormatError(planned.GetError());
         if (planned.Unwrap().status == gpu_runtime::FrameUploadStatus::RingBusy) {
-            EXPECT_TRUE(planned.Unwrap().retryAfterProgress.IsValid());
+            EXPECT_FALSE(planned.Unwrap().retryAfterFrontier.IsEmpty());
             gpu.CancelFrameUploads(std::move(planned.Unwrap().plan));
             // Drain between frame attempts; the upload path must report busy and never wait.
             ASSERT_TRUE(

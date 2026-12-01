@@ -90,21 +90,40 @@ TEST(D3D12ResourceRegistry, PipelineLayoutAndGraphicsPipelineHandlesDoNotAlias) 
     EXPECT_EQ(realPipeline.Unwrap().get().generation, pipeline.generation);
 }
 
+TEST(D3D12ResourceRegistry, NativeSlotIsNotRecycledUntilBothQueuePointsRetire) {
+    using duct::rhi::GpuFrontier;
+    for (bool graphicsFirst : {false, true}) {
+        SCOPED_TRACE(graphicsFirst);
+        ResourceRegistries registries;
+        const auto shared = registries.buffers.Allocate("shared buffer");
+        ASSERT_TRUE(registries.buffers.Retire(shared, {{11, 0, 3}, 42}).IsOk());
+        registries.buffers.ReleaseRetired(graphicsFirst ? GpuFrontier{{11, 0, 0}, 42}
+                                                        : GpuFrontier{{0, 0, 3}, 42});
+        EXPECT_FALSE(registries.buffers.WasReleased(shared));
+        EXPECT_NE(registries.buffers.Allocate("new buffer").index, shared.index);
+        registries.buffers.ReleaseRetired({{11, 0, 3}, 42});
+        EXPECT_TRUE(registries.buffers.WasReleased(shared));
+        const auto recycled = registries.buffers.Allocate("recycled buffer");
+        EXPECT_EQ(recycled.index, shared.index);
+        EXPECT_NE(recycled.generation, shared.generation);
+    }
+}
+
 TEST(D3D12ResourceRegistry, RetiredBindGroupLookupReturnsExplicitError) {
     ResourceRegistries registries;
 
     const BindGroupHandle handle = registries.bindGroups.Allocate("frame-bind-group");
-    const auto zeroRetire = registries.bindGroups.Retire(handle, duct::rhi::GpuProgressValue{0});
+    const auto zeroRetire = registries.bindGroups.Retire(handle, {});
     ASSERT_TRUE(zeroRetire.IsErr());
     EXPECT_EQ(zeroRetire.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_NE(zeroRetire.GetError().Message().find("non-zero"), std::string_view::npos);
 
     const auto invalidRetire =
-        registries.bindGroups.Retire(BindGroupHandle{}, duct::rhi::GpuProgressValue{17});
+        registries.bindGroups.Retire(BindGroupHandle{}, duct::rhi::GpuFrontier{{17, 0, 0}, 1});
     ASSERT_TRUE(invalidRetire.IsErr());
     EXPECT_EQ(invalidRetire.GetError().Code(), ErrorCode::InvalidData);
 
-    const auto retire = registries.bindGroups.Retire(handle, duct::rhi::GpuProgressValue{17});
+    const auto retire = registries.bindGroups.Retire(handle, duct::rhi::GpuFrontier{{17, 0, 0}, 1});
     ASSERT_TRUE(retire.IsOk()) << retire.GetError().Message();
 
     auto retired = registries.bindGroups.Lookup(handle, "UpdateBindGroup");
@@ -112,7 +131,7 @@ TEST(D3D12ResourceRegistry, RetiredBindGroupLookupReturnsExplicitError) {
     EXPECT_EQ(retired.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_NE(retired.GetError().Message().find("retired BindGroup handle"),
               std::string_view::npos);
-    EXPECT_NE(retired.GetError().Message().find("progress=17"), std::string_view::npos);
+    EXPECT_NE(retired.GetError().Message().find("frontier=(17,0,0)"), std::string_view::npos);
 }
 
 TEST(D3D12ResourceRegistry, AccelerationStructureRecordsAreTrackedSeparately) {

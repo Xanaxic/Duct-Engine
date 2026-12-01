@@ -18,6 +18,7 @@
 #include "engine/core/error/result.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -236,15 +237,45 @@ class Device {
     [[nodiscard]] virtual auto WaitForFrameCompletion(FrameResourceContext context)
         -> Result<void> = 0;
 
-    // Backend-neutral monotonic GPU progress bridge.
-    //
-    // Allows existing single-queue frame fences to feed this value. Backends that do not
-    // yet expose timeline-semaphore precision must still return a monotonic value and keep
-    // async/multi-queue retirement unsupported until timeline precision is implemented.
+    // These scalar accessors refer to the Graphics channel only.
     [[nodiscard]] virtual auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue = 0;
     [[nodiscard]] virtual auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue = 0;
     [[nodiscard]] virtual auto IsGpuProgressRetired(GpuProgressValue value) const noexcept
         -> bool = 0;
+    [[nodiscard]] auto QueueDeviceGeneration() const noexcept -> std::uint64_t {
+        return queueDeviceGeneration_;
+    }
+    [[nodiscard]] virtual auto GetQueueTopology() const noexcept -> QueueTopology {
+        QueueTopology topology;
+        topology.channels[0] = {.graphics = true, .compute = true, .copy = true};
+        return topology;
+    }
+    [[nodiscard]] virtual auto GetLastSubmittedFrontier() const noexcept -> GpuFrontier {
+        return FrontierAt({GpuQueueClass::Graphics, GetLastSubmittedGpuProgress().value,
+                           QueueDeviceGeneration()});
+    }
+    [[nodiscard]] virtual auto GetCompletedFrontier() const noexcept -> GpuFrontier {
+        return FrontierAt(
+            {GpuQueueClass::Graphics, GetCompletedGpuProgress().value, QueueDeviceGeneration()});
+    }
+    [[nodiscard]] virtual auto PollCompletedFrontier() -> Result<GpuFrontier> {
+        if (IsDeviceLost())
+            return Result<GpuFrontier>::Err(ErrorCode::DeviceLost, "Cannot poll a lost GPU device",
+                                            ErrorSubsystem::Rendering);
+        return Result<GpuFrontier>::Ok(GetCompletedFrontier());
+    }
+    [[nodiscard]] auto IsFrontierRetired(GpuFrontier frontier) const noexcept -> bool {
+        return !IsDeviceLost() && Completed(GetCompletedFrontier(), frontier);
+    }
+    [[nodiscard]] auto GraphicsRetirementToken(GpuProgressValue receipt,
+                                               std::uint64_t frameSerial = 0) const noexcept
+        -> GpuRetirementToken {
+        return {FrontierAt({GpuQueueClass::Graphics, receipt.value, QueueDeviceGeneration()}),
+                frameSerial};
+    }
+    [[nodiscard]] auto LastSubmittedRetirementToken() const noexcept -> GpuRetirementToken {
+        return {GetLastSubmittedFrontier()};
+    }
     // Issue a completed retirement token only when the caller has explicit proof that all relevant
     // GPU work is already complete: device idle, a synchronous path that already waited, or a test
     // fake. Backends must reject this while a frame is in progress, because the current command
@@ -276,6 +307,25 @@ class Device {
     // The command list borrows the current frame's command buffer.
     // Only valid for the current frame — must not be stored across frames.
     [[nodiscard]] virtual auto BeginCommandList() -> Result<CommandList*> = 0;
+
+    // The caller records and closes these lists. They belong to the resolved channel, never
+    // carry presentation attachments, and must be submitted once or explicitly discarded.
+    [[nodiscard]] virtual auto AcquireQueueCommandList(GpuQueueClass) -> Result<CommandList*> {
+        return Result<CommandList*>::Err(ErrorCode::InvalidState,
+                                         "Device does not provide independent queue recordings",
+                                         ErrorSubsystem::Rendering);
+    }
+    [[nodiscard]] virtual auto DiscardQueueCommandList(CommandList&) -> Result<void> {
+        return Result<void>::Err(ErrorCode::InvalidState, "List is not a queue recording",
+                                 ErrorSubsystem::Rendering);
+    }
+    [[nodiscard]] virtual auto SubmitQueueBatch(GpuQueueClass, std::span<CommandList* const>,
+                                                std::span<const QueuePoint>)
+        -> Result<SubmitQueueBatchOutcome> {
+        return Result<SubmitQueueBatchOutcome>::Err(
+            ErrorCode::InvalidState, "Device does not provide independent queue submissions",
+            ErrorSubsystem::Rendering);
+    }
 
     // ── Resource creation / destruction (RHI public API) ─────────────
 
@@ -481,9 +531,22 @@ class Device {
         -> Result<bool> = 0;
 
   protected:
+    Device() noexcept = default;
+    Device(Device&& other) noexcept
+        : queueDeviceGeneration_(std::exchange(other.queueDeviceGeneration_, 0)) {}
+    auto operator=(Device&& other) noexcept -> Device& {
+        if (this != &other)
+            queueDeviceGeneration_ = std::exchange(other.queueDeviceGeneration_, 0);
+        return *this;
+    }
     [[nodiscard]] auto CreatePresentationBatchToken(std::uint64_t serial) -> PresentationBatch;
     [[nodiscard]] auto ConsumePresentationBatchToken(PresentationBatch&& batch,
                                                      std::uint64_t expectedSerial) -> Result<void>;
+
+  private:
+    inline static std::atomic<std::uint64_t> nextQueueDeviceGeneration_{1};
+    std::uint64_t queueDeviceGeneration_ =
+        nextQueueDeviceGeneration_.fetch_add(1, std::memory_order_relaxed);
 };
 
 // Used by native size queries and by command recording. The backend's registry supplies the

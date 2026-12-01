@@ -1904,18 +1904,15 @@ TEST(ApplicationRenderPathLifecycle, ProductFrameKeepsPendingGpuRuntimeAllocatio
         .debugName = "pending frame allocation",
     });
     ASSERT_TRUE(allocation.IsOk()) << allocation.GetError().Message();
-    const duct::rhi::GpuRetirementToken pending{
-        .queue = duct::rhi::GpuQueueClass::Graphics,
-        .progress = duct::rhi::GpuProgressValue{1000000},
-        .frameSerial = 1,
-    };
+    const duct::rhi::GpuRetirementToken pending =
+        device.GraphicsRetirementToken(duct::rhi::GpuProgressValue{1000000}, 1);
     ASSERT_TRUE(gpu.Unwrap().ReleaseAllocation(allocation.Unwrap(), pending).IsOk());
     device.MarkCompletedGpuProgressForTest(duct::rhi::GpuProgressValue{100});
     auto rendered =
         duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract, context);
     ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
     EXPECT_EQ(gpu.Unwrap().CaptureLedgerSnapshot().runtimeAllocationCount, 1U);
-    device.MarkCompletedGpuProgressForTest(pending.progress);
+    device.MarkCompletedGpuProgressForTest({pending.frontier.values[0]});
     runtime.path->CompleteGpuFrame(FrameSerial{1});
     device.SetFrameConfig(2, 1);
     rendered =
@@ -2663,7 +2660,7 @@ TEST(ApplicationRenderPathLifecycle,
     // MockDevice slots are explicitly driven; an acquired then aborted RHI attempt used slot 0.
     ASSERT_TRUE(runtime.path->GraphRollbackToken());
     EXPECT_TRUE(runtime.path->GraphRollbackToken()->IsValid());
-    EXPECT_TRUE(device.IsGpuProgressRetired(runtime.path->GraphRollbackToken()->progress));
+    EXPECT_TRUE(device.IsFrontierRetired(runtime.path->GraphRollbackToken()->frontier));
     device.SetFrameConfig(2, 1);
     auto second =
         duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract, context);

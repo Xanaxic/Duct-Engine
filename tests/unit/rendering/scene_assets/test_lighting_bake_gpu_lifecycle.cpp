@@ -85,12 +85,10 @@ class LightingGpuCompletion : public ::testing::Test {
                                          duct::shader::Stage::Compute, duct::rhi::Backend::Vulkan);
     }
     auto Token(std::uint64_t progress) -> duct::rhi::GpuRetirementToken {
-        const auto value = duct::rhi::GpuProgressValue{rollback.progress.value + progress};
+        const auto value = duct::rhi::GpuProgressValue{rollback.frontier.values[0] + progress};
         if (value.value > device.GetLastSubmittedGpuProgress().value)
             device.MarkSubmittedGpuProgressForTest(value);
-        return {.queue = duct::rhi::GpuQueueClass::Graphics,
-                .progress = value,
-                .frameSerial = frame.frameSerial};
+        return device.GraphicsRetirementToken(value, frame.frameSerial);
     }
     auto Record(duct::frame_graph::Graph& graph) -> duct::Result<void> {
         auto compiled = graph.Compile();
@@ -188,7 +186,7 @@ TEST_F(LightingGpuCompletion,
     auto fourth = processor->AppendProcess(blocked, frame, rollback, {.cube = 3, .probe = 13});
     ASSERT_TRUE(fourth.IsErr());
     EXPECT_EQ(fourth.GetError().Code(), ErrorCode::InvalidState);
-    device.MarkCompletedGpuProgressForTest(Token(1).progress);
+    device.MarkCompletedGpuProgressForTest({Token(1).frontier.values[0]});
     auto first = processor->Poll();
     ASSERT_TRUE(first.IsOk());
     ASSERT_EQ(first.Unwrap().size(), 1U);
@@ -196,7 +194,7 @@ TEST_F(LightingGpuCompletion,
     ASSERT_TRUE(recordBatch(3).IsOk());
     EXPECT_EQ(buffers[3], buffers[0]);
     EXPECT_EQ(device.GetReadBufferCount(), 1U);
-    device.MarkCompletedGpuProgressForTest(Token(4).progress);
+    device.MarkCompletedGpuProgressForTest({Token(4).frontier.values[0]});
     auto rest = processor->Poll();
     ASSERT_TRUE(rest.IsOk());
     ASSERT_EQ(rest.Unwrap().size(), 3U);
@@ -212,7 +210,7 @@ TEST_F(LightingGpuCompletion,
     ASSERT_TRUE(processor->Poll().IsOk());
     EXPECT_FALSE(processor->IsComplete());
     EXPECT_EQ(device.GetReadBufferCount(), 4U);
-    device.MarkCompletedGpuProgressForTest(Token(7).progress);
+    device.MarkCompletedGpuProgressForTest({Token(7).frontier.values[0]});
     ASSERT_TRUE(processor->Poll().IsOk());
     EXPECT_TRUE(processor->IsComplete());
     EXPECT_EQ(device.GetReadBufferCount(), 4U); // Cancellation consumes without a native read.
@@ -245,7 +243,7 @@ TEST_F(LightingGpuCompletion,
     auto waiting = processor->Poll();
     ASSERT_TRUE(waiting.IsOk());
     EXPECT_TRUE(waiting.Unwrap().empty());
-    device.MarkCompletedGpuProgressForTest(Token(9).progress);
+    device.MarkCompletedGpuProgressForTest({Token(9).frontier.values[0]});
     auto retried = processor->Poll();
     ASSERT_TRUE(retried.IsOk());
     ASSERT_EQ(retried.Unwrap().size(), 1U);
@@ -275,7 +273,7 @@ TEST_F(LightingGpuCompletion, ProcessorNativeReadFailureAllowsCancelPollRestartA
     ASSERT_TRUE(processor->AppendReadback(graph).IsOk());
     ASSERT_TRUE(Record(graph).IsOk());
     ASSERT_TRUE(processor->FinishFrame(Token(1)).IsOk());
-    device.MarkCompletedGpuProgressForTest(Token(1).progress);
+    device.MarkCompletedGpuProgressForTest({Token(1).frontier.values[0]});
     device.SetFailNextReadBuffer(true);
     auto failed = processor->Poll();
     ASSERT_TRUE(failed.IsErr());
@@ -301,7 +299,7 @@ TEST_F(LightingGpuCompletion, ReflectionImagesAndEncoderCloseNativeReadFailures)
     ASSERT_TRUE(images->AppendExport(graph, frame, rollback).IsOk());
     ASSERT_TRUE(Record(graph).IsOk());
     ASSERT_TRUE(images->FinishFrame(frame, Token(1)).IsOk());
-    device.MarkCompletedGpuProgressForTest(Token(1).progress);
+    device.MarkCompletedGpuProgressForTest({Token(1).frontier.values[0]});
     device.SetFailNextReadBuffer(true);
     auto failed = images->Poll();
     ASSERT_TRUE(failed.IsErr());
@@ -325,7 +323,7 @@ TEST_F(LightingGpuCompletion, ReflectionImagesAndEncoderCloseNativeReadFailures)
     ASSERT_TRUE(encoder->AppendCommands(encodingGraph, frame, rollback).IsOk());
     ASSERT_TRUE(Record(encodingGraph).IsOk());
     ASSERT_TRUE(encoder->FinishFrame(Token(2)).IsOk());
-    device.MarkCompletedGpuProgressForTest(Token(2).progress);
+    device.MarkCompletedGpuProgressForTest({Token(2).frontier.values[0]});
     device.SetFailNextReadBuffer(true);
     failed = encoder->Poll();
     ASSERT_TRUE(failed.IsErr());
@@ -368,7 +366,7 @@ TEST_F(LightingGpuCompletion, PartialCubeAbortRetainsSubmittedFrameForShutdownWa
               submittedFrame.frameSerial);
     EXPECT_EQ(device.GetLastWaitForFrameCompletionContext().frameSlot, submittedFrame.frameSlot);
     // A failed wait keeps resources owned. Recovery uses the original submitted progress.
-    device.MarkCompletedGpuProgressForTest(Token(1).progress);
+    device.MarkCompletedGpuProgressForTest({Token(1).frontier.values[0]});
     ASSERT_TRUE(processor->Shutdown().IsOk());
 }
 

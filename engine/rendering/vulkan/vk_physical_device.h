@@ -24,8 +24,8 @@ struct PhysicalDeviceInfo {
     // Queue family indices.
     std::uint32_t graphicsQueueFamily = 0;
     std::uint32_t presentQueueFamily = 0;
-    bool hasDedicatedTransferQueue = false;
-    bool hasDedicatedComputeQueue = false;
+    std::optional<std::uint32_t> copyQueueFamily;
+    std::optional<std::uint32_t> computeQueueFamily;
 
     // Extension support.
     bool supportsSwapchain = false;

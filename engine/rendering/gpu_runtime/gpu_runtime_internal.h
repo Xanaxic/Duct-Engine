@@ -317,10 +317,11 @@ inline void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessRes
 
 [[nodiscard]] inline auto StagingRingFullMessage(std::uint64_t capacity, std::uint64_t inFlight,
                                                  std::uint64_t requested,
-                                                 rhi::GpuProgressValue retryAfter) -> std::string {
+                                                 rhi::GpuFrontier retryAfter) -> std::string {
     return "GpuRuntime staging ring full: capacity=" + std::to_string(capacity) +
            ", inFlight=" + std::to_string(inFlight) + ", requested=" + std::to_string(requested) +
-           ", retryAfterProgress=" + std::to_string(retryAfter.value);
+           ", retryAfterFrontier=(" + std::to_string(retryAfter.values[0]) + "," +
+           std::to_string(retryAfter.values[1]) + "," + std::to_string(retryAfter.values[2]) + ")";
 }
 
 [[nodiscard]] inline auto SamplerDescEqual(const rhi::SamplerDesc& lhs,
@@ -516,7 +517,7 @@ struct Runtime::State {
     rhi::BufferHandle stagingBuffer{};
     std::thread::id ownerThread{};
     StagingRingDiagnostics stagingDiagnostics{};
-    rhi::GpuProgressValue lastFrameUploadProgress{};
+    rhi::GpuFrontier lastFrameUploadFrontier{};
     std::uint64_t readbackQueueCapacityBytes = 0;
     MemoryPressureLevel pressureLevel = MemoryPressureLevel::Normal;
     std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
@@ -727,18 +728,13 @@ inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocat
     record.debugName = nullptr;
 }
 
-[[nodiscard]] inline auto EarliestActiveStagingProgress(const auto& state) noexcept
-    -> rhi::GpuProgressValue {
-    rhi::GpuProgressValue earliest{};
+[[nodiscard]] inline auto ActiveStagingFrontier(const auto& state) noexcept -> rhi::GpuFrontier {
+    rhi::GpuFrontier active{};
     for (const auto& record : state.stagingRingRecords) {
-        if (!record.submitted || !record.retireToken.IsValid()) {
-            continue;
-        }
-        if (!earliest.IsValid() || record.retireToken.progress < earliest) {
-            earliest = record.retireToken.progress;
-        }
+        if (record.submitted)
+            active = rhi::Join(active, record.retireToken.frontier);
     }
-    return earliest;
+    return active;
 }
 
 struct StagingSpan {
@@ -796,7 +792,7 @@ inline void RecordStagingBackpressureLocked(auto& state, std::uint64_t requested
         .capacityBytes = state.stagingRingCapacityBytes,
         .requestedBytes = requested,
         .largestContiguousBytes = largest,
-        .retryAfterProgress = EarliestActiveStagingProgress(state),
+        .retryAfterFrontier = ActiveStagingFrontier(state),
         .target = target != nullptr ? target : "",
     };
     for (const auto& range : state.stagingRingRecords) {

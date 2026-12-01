@@ -85,7 +85,7 @@ struct Runtime::StagingChunk {
     UploadSubmissionDiagnostics diagnostics{};
     std::optional<std::uint64_t> frameBudget;
     FrameUploadStatus status = FrameUploadStatus::Complete;
-    rhi::GpuProgressValue retryAfterProgress{};
+    rhi::GpuFrontier retryAfterFrontier{};
 
     ~StagingChunk() { ReleaseRanges(true); }
 
@@ -170,13 +170,13 @@ struct Runtime::StagingChunk {
         RecordStagingBackpressureLocked(state, minimum, largest, target);
         if (frameBudget) {
             status = FrameUploadStatus::RingBusy;
-            retryAfterProgress = EarliestActiveStagingProgress(state);
+            retryAfterFrontier = ActiveStagingFrontier(state);
             return Result<StagingSpan>::Ok({});
         }
         return Result<StagingSpan>::Err(
             ErrorCode::OutOfMemory,
             StagingRingFullMessage(state.stagingRingCapacityBytes, StagingRingInFlightBytes(state),
-                                   minimum, EarliestActiveStagingProgress(state)),
+                                   minimum, ActiveStagingFrontier(state)),
             ErrorSubsystem::Rendering);
     }
 
@@ -735,7 +735,7 @@ auto Runtime::PrepareFrameUploads(UploadBatch& batch, std::uint64_t budgetBytes)
     FrameUploadPreparation prepared{
         .status = chunk.status,
         .footprintBytes = chunk.FootprintBytes(),
-        .retryAfterProgress = chunk.retryAfterProgress,
+        .retryAfterFrontier = chunk.retryAfterFrontier,
     };
     if (!chunk.commands.empty()) {
         auto plan = std::make_unique<FrameUploadPlan::Impl>();
@@ -790,10 +790,10 @@ auto Runtime::SubmitFrameUploads(FrameUploadPlan&& plan, rhi::GpuRetirementToken
     if (work == nullptr || work->owner.lock() != state_) {
         return MakeInvalidData("Frame upload plan does not belong to the runtime");
     }
-    if (!work->encoded || !token.IsValid() || token.queue != rhi::GpuQueueClass::Graphics ||
-        token.progress > state_->device->GetLastSubmittedGpuProgress()) {
-        return MakeInvalidData("Frame upload settlement requires encoded copies and a tracked "
-                               "graphics submission");
+    if (!work->encoded || !token.IsValid() ||
+        !rhi::Completed(state_->device->GetLastSubmittedFrontier(), token.frontier)) {
+        return MakeInvalidData(
+            "Frame upload settlement requires a tracked submission of encoded copies");
     }
     std::lock_guard lock(state_->mutex);
     std::uint64_t footprint = 0;
@@ -811,9 +811,9 @@ auto Runtime::SubmitFrameUploads(FrameUploadPlan&& plan, rhi::GpuRetirementToken
         }
     }
     auto& diagnostics = state_->uploadSubmissionDiagnostics;
-    if (state_->lastFrameUploadProgress != token.progress) {
+    if (state_->lastFrameUploadFrontier != token.frontier) {
         ++diagnostics.frameUploadSubmissionCount;
-        state_->lastFrameUploadProgress = token.progress;
+        state_->lastFrameUploadFrontier = token.frontier;
     }
     diagnostics.frameCopyOperationCount += work->copies.size();
     diagnostics.frameCopyBytes += footprint;
@@ -981,14 +981,15 @@ auto Runtime::StageUpload(const UploadDesc& desc) -> Result<UploadTicket> {
 
     std::lock_guard lock(state_->mutex);
     if (desc.path == UploadPath::DirectWriteDeviceLocalHostVisible && desc.target.resident) {
-        if (!desc.target.lastUseProgress.IsValid()) {
+        if (desc.target.lastUse.IsEmpty() ||
+            desc.target.lastUse.deviceGeneration != state_->device->QueueDeviceGeneration()) {
             return Result<UploadTicket>::Err(
                 ErrorCode::InvalidData,
                 "GpuUploadTicket: direct-write update requires explicit last-use progress; use "
                 "StagingCopy or a per-frame/ring-buffered update path",
                 duct::ErrorSubsystem::Rendering);
         }
-        if (!state_->device->IsGpuProgressRetired(desc.target.lastUseProgress)) {
+        if (!state_->device->IsFrontierRetired(desc.target.lastUse)) {
             return Result<UploadTicket>::Err(
                 ErrorCode::InvalidData,
                 "GpuUploadTicket: direct-write update requires retired last-use progress; use "
@@ -1018,8 +1019,7 @@ auto Runtime::StageUpload(const UploadDesc& desc) -> Result<UploadTicket> {
             return Result<UploadTicket>::Err(
                 ErrorCode::OutOfMemory,
                 StagingRingFullMessage(cap, StagingRingInFlightBytes(*state_),
-                                       stagingAllocatedBytes,
-                                       EarliestActiveStagingProgress(*state_)),
+                                       stagingAllocatedBytes, ActiveStagingFrontier(*state_)),
                 ErrorSubsystem::Rendering);
         }
     }
@@ -1188,7 +1188,8 @@ auto Runtime::AdvanceUploadSubmittedByRenderOwner(UploadTicket ticket,
     if (stateValidation.IsErr()) {
         return stateValidation;
     }
-    if (!token.IsValid()) {
+    if (!token.IsValid() ||
+        token.frontier.deviceGeneration != state_->device->QueueDeviceGeneration()) {
         return MakeInvalidData("GpuUploadTicket: retirement token must be valid");
     }
 
@@ -1258,7 +1259,7 @@ auto Runtime::MarkUploadResident(UploadTicket ticket, const UploadVisibilityProo
     if (record.state != TicketState::Submitted && record.state != TicketState::WaitingForGpu) {
         return MakeInvalidData("GpuUploadTicket: upload is not waiting for GPU progress");
     }
-    if (!state_->device->IsGpuProgressRetired(record.retireToken.progress)) {
+    if (!state_->device->IsFrontierRetired(record.retireToken.frontier)) {
         if (record.state == TicketState::Submitted) {
             record.state = TicketState::WaitingForGpu;
         }

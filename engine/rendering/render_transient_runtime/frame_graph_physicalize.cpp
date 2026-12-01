@@ -373,6 +373,7 @@ auto Physicalize(const frame_graph::CompilePlan& compilePlan, const Physicalizat
             duct::ErrorSubsystem::Rendering);
     }
 
+    pool.CollectRetiredSlot(slot, device);
     std::vector<TransientPlanKey> planKeys;
     planKeys.reserve(plan.aliasGroups.size());
     bool incompatibleCachedSlot = false;

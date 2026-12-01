@@ -110,11 +110,8 @@ TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerSeparatesMi
     EXPECT_EQ(snapshot.liveRuntimeAllocationBytes, 4096u);
     EXPECT_EQ(snapshot.committedRhiMirrorBytes, 0u);
 
-    auto release = runtime.ReleaseAllocation(first.Unwrap(), GpuRetirementToken{
-                                                                 .queue = GpuQueueClass::Graphics,
-                                                                 .progress = GpuProgressValue{21},
-                                                                 .frameSerial = 1,
-                                                             });
+    auto release = runtime.ReleaseAllocation(
+        first.Unwrap(), device.GraphicsRetirementToken(GpuProgressValue{21}, 1));
     EXPECT_TRUE(release.IsOk()) << release.GetError().Message();
 
     auto second = runtime.TrackAllocation(AllocationDesc{
@@ -128,12 +125,8 @@ TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerSeparatesMi
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     EXPECT_NE(second.Unwrap().index, first.Unwrap().index);
 
-    auto staleRelease =
-        runtime.ReleaseAllocation(first.Unwrap(), GpuRetirementToken{
-                                                      .queue = GpuQueueClass::Graphics,
-                                                      .progress = GpuProgressValue{22},
-                                                      .frameSerial = 2,
-                                                  });
+    auto staleRelease = runtime.ReleaseAllocation(
+        first.Unwrap(), device.GraphicsRetirementToken(GpuProgressValue{22}, 2));
     EXPECT_TRUE(staleRelease.IsErr());
 
     device.MarkCompletedGpuProgressForTest(GpuProgressValue{21});
@@ -201,11 +194,7 @@ TEST(GpuRuntimeContracts, LedgerSeparatesLiveAllocationBytesFromCommittedRhiMirr
 
     ASSERT_TRUE(runtime
                     .ReleaseAllocation(allocation.Unwrap(),
-                                       GpuRetirementToken{
-                                           .queue = GpuQueueClass::Graphics,
-                                           .progress = GpuProgressValue{5},
-                                           .frameSerial = 1,
-                                       })
+                                       device.GraphicsRetirementToken(GpuProgressValue{5}, 1))
                     .IsOk());
     snapshot = runtime.CaptureLedgerSnapshot();
     EXPECT_EQ(snapshot.runtimeAllocationLiveCount, 0u);
@@ -799,12 +788,8 @@ TEST(GpuRuntimeContracts, DescriptorAndBindlessStateRejectStaleAndExhaustedHandl
     EXPECT_TRUE(runtime.BeginDescriptorWrite(descriptor.Unwrap()).IsErr());
     EXPECT_TRUE(runtime.CommitDescriptorWrite(write.Unwrap()).IsOk());
 
-    auto retired =
-        runtime.RetireDescriptor(descriptor.Unwrap(), GpuRetirementToken{
-                                                          .queue = GpuQueueClass::Graphics,
-                                                          .progress = GpuProgressValue{7},
-                                                          .frameSerial = 1,
-                                                      });
+    auto retired = runtime.RetireDescriptor(descriptor.Unwrap(),
+                                            device.GraphicsRetirementToken(GpuProgressValue{7}, 1));
     EXPECT_TRUE(retired.IsOk()) << retired.GetError().Message();
     EXPECT_TRUE(runtime
                     .AllocateDescriptor(DescriptorSlotDesc{
@@ -824,11 +809,7 @@ TEST(GpuRuntimeContracts, DescriptorAndBindlessStateRejectStaleAndExhaustedHandl
     EXPECT_NE(recycled.Unwrap().generation, descriptor.Unwrap().generation);
     EXPECT_TRUE(runtime
                     .RetireDescriptor(descriptor.Unwrap(),
-                                      GpuRetirementToken{
-                                          .queue = GpuQueueClass::Graphics,
-                                          .progress = GpuProgressValue{8},
-                                          .frameSerial = 2,
-                                      })
+                                      device.GraphicsRetirementToken(GpuProgressValue{8}, 2))
                     .IsErr());
 
     auto bindless = runtime.AllocateBindlessSlot(BindlessSlotDesc{
@@ -845,11 +826,7 @@ TEST(GpuRuntimeContracts, DescriptorAndBindlessStateRejectStaleAndExhaustedHandl
     EXPECT_TRUE(runtime.UpdateBindlessSlot(bindless.Unwrap(), {.texture = sampled}).IsOk());
     EXPECT_TRUE(runtime
                     .FreeBindlessSlot(bindless.Unwrap(),
-                                      GpuRetirementToken{
-                                          .queue = GpuQueueClass::Graphics,
-                                          .progress = GpuProgressValue{9},
-                                          .frameSerial = 3,
-                                      })
+                                      device.GraphicsRetirementToken(GpuProgressValue{9}, 3))
                     .IsOk());
 }
 
@@ -906,13 +883,29 @@ TEST(GpuRuntimeContracts, IndexedMaterialVersionsPinRowsAndKeepAbortedRangesDirt
     ASSERT_TRUE(runtime.EncodeIndexedCopies(retry.Unwrap(), commands).IsOk());
     ASSERT_EQ(commands.recordedBufferCopies.size(), 1U);
     EXPECT_EQ(commands.recordedBufferCopies[0].size, data.size());
-    constexpr duct::rhi::GpuRetirementToken fence{.progress = {7}, .frameSerial = 2};
+    auto fence = device.GraphicsRetirementToken({7}, 2);
+    fence.Include(
+        {duct::rhi::FrontierAt({GpuQueueClass::Copy, 8, device.QueueDeviceGeneration()}), 2});
     ASSERT_TRUE(runtime.SubmitIndexedVersion(std::move(retry).Unwrap(), fence).IsOk());
     auto third = second;
     ++third.frameSerial;
     EXPECT_TRUE(runtime.PrepareIndexedVersion(third).IsErr());
-    device.MarkCompletedGpuProgressForTest(fence.progress);
-    auto stable = runtime.PrepareIndexedVersion(third);
+    device.MarkCompletedGpuProgressForTest({fence.frontier.values[0]});
+    EXPECT_TRUE(runtime.PrepareIndexedVersion(third).IsErr());
+    device.MarkCompletedCopyForTest(8);
+    auto copySecond = runtime.PrepareIndexedVersion(third);
+    ASSERT_TRUE(copySecond.IsOk()) << copySecond.GetError().Message();
+    auto secondUse = device.GraphicsRetirementToken({9}, third.frameSerial);
+    secondUse.Include(
+        {duct::rhi::FrontierAt({GpuQueueClass::Copy, 100, device.QueueDeviceGeneration()}),
+         third.frameSerial});
+    ASSERT_TRUE(runtime.SubmitIndexedVersion(std::move(copySecond).Unwrap(), secondUse).IsOk());
+    auto fourth = third;
+    ++fourth.frameSerial;
+    device.MarkCompletedCopyForTest(100);
+    EXPECT_TRUE(runtime.PrepareIndexedVersion(fourth).IsErr());
+    device.MarkCompletedGpuProgressForTest({9});
+    auto stable = runtime.PrepareIndexedVersion(fourth);
     ASSERT_TRUE(stable.IsOk()) << stable.GetError().Message();
     commands.recordedBufferCopies.clear();
     ASSERT_TRUE(runtime.EncodeIndexedCopies(stable.Unwrap(), commands).IsOk());
@@ -977,12 +970,9 @@ TEST(GpuRuntimeContracts, BindGroupWritesBlockConcurrentRetirementUntilCommit) {
 
     bool retireRejectedDuringWrite = false;
     device.SetUpdateBindGroupCallback(
-        [&runtime, handle = bindGroup.Unwrap(), &retireRejectedDuringWrite] {
-            auto retire = runtime.RetireBindGroup(handle, GpuRetirementToken{
-                                                              .queue = GpuQueueClass::Graphics,
-                                                              .progress = GpuProgressValue{42},
-                                                              .frameSerial = 1,
-                                                          });
+        [&runtime, &device, handle = bindGroup.Unwrap(), &retireRejectedDuringWrite] {
+            auto retire = runtime.RetireBindGroup(
+                handle, device.GraphicsRetirementToken(GpuProgressValue{42}, 1));
             retireRejectedDuringWrite = retire.IsErr();
         });
 
@@ -1014,12 +1004,8 @@ TEST(GpuRuntimeContracts, BindGroupWritesBlockConcurrentRetirementUntilCommit) {
     EXPECT_TRUE(update.IsOk()) << update.GetError().Message();
     EXPECT_TRUE(retireRejectedDuringWrite);
 
-    auto retireAfterCommit =
-        runtime.RetireBindGroup(bindGroup.Unwrap(), GpuRetirementToken{
-                                                        .queue = GpuQueueClass::Graphics,
-                                                        .progress = GpuProgressValue{43},
-                                                        .frameSerial = 2,
-                                                    });
+    auto retireAfterCommit = runtime.RetireBindGroup(
+        bindGroup.Unwrap(), device.GraphicsRetirementToken(GpuProgressValue{43}, 2));
     EXPECT_TRUE(retireAfterCommit.IsOk()) << retireAfterCommit.GetError().Message();
 }
 
@@ -1098,22 +1084,15 @@ TEST(GpuRuntimeContracts, SamplerCacheReusesDescriptorsAndDestroysAfterRetiremen
     EXPECT_EQ(first.Unwrap(), second.Unwrap());
     EXPECT_EQ(device.GetSamplerCreateCount(), 1u);
 
-    auto releaseFirst = runtime.ReleaseSampler(first.Unwrap(), GpuRetirementToken{
-                                                                   .queue = GpuQueueClass::Graphics,
-                                                                   .progress = GpuProgressValue{11},
-                                                                   .frameSerial = 4,
-                                                               });
+    auto releaseFirst = runtime.ReleaseSampler(
+        first.Unwrap(), device.GraphicsRetirementToken(GpuProgressValue{11}, 4));
     EXPECT_TRUE(releaseFirst.IsOk()) << releaseFirst.GetError().Message();
     device.MarkCompletedGpuProgressForTest(GpuProgressValue{11});
     runtime.CollectRetired();
     EXPECT_FALSE(device.GetSamplerDestroyed(first.Unwrap().index));
 
-    auto releaseSecond =
-        runtime.ReleaseSampler(second.Unwrap(), GpuRetirementToken{
-                                                    .queue = GpuQueueClass::Graphics,
-                                                    .progress = GpuProgressValue{12},
-                                                    .frameSerial = 5,
-                                                });
+    auto releaseSecond = runtime.ReleaseSampler(
+        second.Unwrap(), device.GraphicsRetirementToken(GpuProgressValue{12}, 5));
     EXPECT_TRUE(releaseSecond.IsOk()) << releaseSecond.GetError().Message();
     runtime.CollectRetired();
     EXPECT_FALSE(device.GetSamplerDestroyed(first.Unwrap().index));
@@ -1136,11 +1115,8 @@ TEST(GpuRuntimeContracts, SamplerPendingRetireReacquireCreatesDistinctHandle) {
 
     auto first = runtime.AcquireSampler(desc);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
-    auto release = runtime.ReleaseSampler(first.Unwrap(), GpuRetirementToken{
-                                                              .queue = GpuQueueClass::Graphics,
-                                                              .progress = GpuProgressValue{31},
-                                                              .frameSerial = 1,
-                                                          });
+    auto release = runtime.ReleaseSampler(first.Unwrap(),
+                                          device.GraphicsRetirementToken(GpuProgressValue{31}, 1));
     ASSERT_TRUE(release.IsOk()) << release.GetError().Message();
 
     auto second = runtime.AcquireSampler(desc);
@@ -1178,20 +1154,12 @@ TEST(GpuRuntimeContracts, UploadReadbackAndRetirementStateMachinesRejectIllegalT
     EXPECT_TRUE(runtime.ConsumeUpload(synchronousUpload.Unwrap()).IsOk());
 
     EXPECT_TRUE(runtime
-                    .AdvanceUploadSubmittedFromWorker(upload.Unwrap(),
-                                                      GpuRetirementToken{
-                                                          .queue = GpuQueueClass::Copy,
-                                                          .progress = GpuProgressValue{3},
-                                                          .frameSerial = 1,
-                                                      })
+                    .AdvanceUploadSubmittedFromWorker(
+                        upload.Unwrap(), device.GraphicsRetirementToken(GpuProgressValue{3}, 1))
                     .IsErr());
     EXPECT_TRUE(runtime
-                    .AdvanceUploadSubmittedByRenderOwner(upload.Unwrap(),
-                                                         GpuRetirementToken{
-                                                             .queue = GpuQueueClass::Copy,
-                                                             .progress = GpuProgressValue{3},
-                                                             .frameSerial = 1,
-                                                         })
+                    .AdvanceUploadSubmittedByRenderOwner(
+                        upload.Unwrap(), device.GraphicsRetirementToken(GpuProgressValue{3}, 1))
                     .IsOk());
     EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), TicketState::Submitted);
     runtime.CollectRetired();
@@ -1207,16 +1175,54 @@ TEST(GpuRuntimeContracts, UploadReadbackAndRetirementStateMachinesRejectIllegalT
     EXPECT_TRUE(runtime.MarkReadbackReady(readback.Unwrap()).IsErr());
     EXPECT_TRUE(runtime
                     .SubmitReadback(readback.Unwrap(),
-                                    GpuRetirementToken{
-                                        .queue = GpuQueueClass::Copy,
-                                        .progress = GpuProgressValue{4},
-                                        .frameSerial = 2,
-                                    })
+                                    device.GraphicsRetirementToken(GpuProgressValue{4}, 2))
                     .IsOk());
     EXPECT_TRUE(runtime.ConsumeReadback(readback.Unwrap()).IsErr());
     device.MarkCompletedGpuProgressForTest(GpuProgressValue{4});
     runtime.CollectRetired();
     EXPECT_TRUE(runtime.ConsumeReadback(readback.Unwrap()).IsOk());
+}
+
+TEST(GpuRuntimeContracts, StagingAndReadbackRetireOnlyAfterBothQueuePoints) {
+    for (bool graphicsFirst : {false, true}) {
+        SCOPED_TRACE(graphicsFirst);
+        const duct::rhi::GpuProgressValue graphics{graphicsFirst ? 100U : 3U};
+        const std::uint64_t copy = graphicsFirst ? 3U : 100U;
+        MockDevice device;
+        MockDevice unrelated;
+        auto created = Runtime::Create(CreateDesc{
+            .device = &device, .stagingRingCapacityBytes = 64, .stagingRingAlignment = 16});
+        ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+        auto& runtime = created.Unwrap();
+        const auto upload = runtime.StageUpload(UploadPath::StagingCopy, 64, "shared copy");
+        const auto readback = runtime.EnqueueReadback(64, "shared readback");
+        ASSERT_TRUE(upload.IsOk());
+        ASSERT_TRUE(readback.IsOk());
+        auto token = device.GraphicsRetirementToken(graphics, 1);
+        token.frontier = Join(
+            token.frontier,
+            duct::rhi::FrontierAt({GpuQueueClass::Copy, copy, device.QueueDeviceGeneration()}));
+        EXPECT_TRUE(runtime.SubmitReadback(readback.Unwrap(), {}).IsErr());
+        EXPECT_TRUE(
+            runtime.SubmitReadback(readback.Unwrap(), unrelated.GraphicsRetirementToken(graphics))
+                .IsErr());
+        ASSERT_TRUE(runtime.SubmitReadback(readback.Unwrap(), token).IsOk());
+        ASSERT_TRUE(runtime.AdvanceUploadSubmittedByRenderOwner(upload.Unwrap(), token).IsOk());
+        device.MarkCompletedGpuProgressForTest({graphicsFirst ? graphics.value : 0});
+        device.MarkCompletedCopyForTest(graphicsFirst ? 0 : copy);
+        runtime.CollectRetired();
+        EXPECT_TRUE(runtime.StageUpload(UploadPath::StagingCopy, 64, "in flight").IsErr());
+        EXPECT_TRUE(runtime.ConsumeReadback(readback.Unwrap()).IsErr());
+
+        device.MarkCompletedGpuProgressForTest(graphics);
+        device.MarkCompletedCopyForTest(copy);
+        runtime.CollectRetired();
+        EXPECT_TRUE(runtime.ConsumeReadback(readback.Unwrap()).IsOk());
+        EXPECT_TRUE(runtime.ConsumeUpload(upload.Unwrap()).IsOk());
+        const auto reused = runtime.StageUpload(UploadPath::StagingCopy, 64, "reused span");
+        ASSERT_TRUE(reused.IsOk()) << reused.GetError().Message();
+        EXPECT_EQ(runtime.GetUploadInfo(reused.Unwrap()).Unwrap().stagingOffset, 0U);
+    }
 }
 
 TEST(GpuRuntimeContracts, StagingRingFullReturnsRetryDiagnosticAndReusesAfterRetirement) {
@@ -1242,12 +1248,8 @@ TEST(GpuRuntimeContracts, StagingRingFullReturnsRetryDiagnosticAndReusesAfterRet
     EXPECT_EQ(firstInfo.Unwrap().stagingAllocatedBytes, 32u);
 
     EXPECT_TRUE(runtime
-                    .AdvanceUploadSubmittedByRenderOwner(first.Unwrap(),
-                                                         GpuRetirementToken{
-                                                             .queue = GpuQueueClass::Copy,
-                                                             .progress = GpuProgressValue{10},
-                                                             .frameSerial = 1,
-                                                         })
+                    .AdvanceUploadSubmittedByRenderOwner(
+                        first.Unwrap(), device.GraphicsRetirementToken(GpuProgressValue{10}, 1))
                     .IsOk());
 
     auto second = runtime.StageUpload(UploadDesc{
@@ -1262,7 +1264,7 @@ TEST(GpuRuntimeContracts, StagingRingFullReturnsRetryDiagnosticAndReusesAfterRet
     EXPECT_NE(diagnostic.find("staging ring full"), std::string::npos);
     EXPECT_NE(diagnostic.find("capacity=64"), std::string::npos);
     EXPECT_NE(diagnostic.find("inFlight=32"), std::string::npos);
-    EXPECT_NE(diagnostic.find("retryAfterProgress=10"), std::string::npos);
+    EXPECT_NE(diagnostic.find("retryAfterFrontier=(10,0,0)"), std::string::npos);
 
     device.MarkCompletedGpuProgressForTest(GpuProgressValue{10});
     runtime.CollectRetired();
@@ -1334,11 +1336,8 @@ TEST(GpuRuntimeContracts, CompletedStagingUploadCyclesReclaimRingRecords) {
                 runtime
                     .AdvanceUploadSubmittedByRenderOwner(
                         tickets[slot],
-                        GpuRetirementToken{
-                            .queue = GpuQueueClass::Copy,
-                            .progress = GpuProgressValue{cycle * kConcurrentUploads + slot + 1},
-                            .frameSerial = cycle + 1,
-                        })
+                        device.GraphicsRetirementToken(
+                            GpuProgressValue{cycle * kConcurrentUploads + slot + 1}, cycle + 1))
                     .IsOk());
         }
         device.MarkCompletedGpuProgressForTest(GpuProgressValue{(cycle + 1) * kConcurrentUploads});
@@ -1376,16 +1375,16 @@ TEST(GpuRuntimeContracts, StagingRingWrapsIntoCanceledGapWithoutReclaimingInFlig
     ASSERT_TRUE(full.IsErr());
     const auto initial = runtime.CaptureLedgerSnapshot().stagingRing;
     ASSERT_TRUE(initial.lastBackpressure);
-    EXPECT_FALSE(initial.lastBackpressure->retryAfterProgress.IsValid());
+    EXPECT_TRUE(initial.lastBackpressure->retryAfterFrontier.IsEmpty());
     EXPECT_EQ(initial.lastBackpressure->largestContiguousBytes, 0U);
     EXPECT_EQ(initial.creationCount, 0U);
     ASSERT_TRUE(runtime
                     .AdvanceUploadSubmittedByRenderOwner(
-                        first.Unwrap(), {.progress = GpuProgressValue{10}, .frameSerial = 1})
+                        first.Unwrap(), device.GraphicsRetirementToken(GpuProgressValue{10}, 1))
                     .IsOk());
     ASSERT_TRUE(runtime
                     .AdvanceUploadSubmittedByRenderOwner(
-                        second.Unwrap(), {.progress = GpuProgressValue{11}, .frameSerial = 2})
+                        second.Unwrap(), device.GraphicsRetirementToken(GpuProgressValue{11}, 2))
                     .IsOk());
     ASSERT_TRUE(runtime.FailUpload(canceled.Unwrap()).IsOk());
     auto wrapped = stage(16);
@@ -1482,12 +1481,8 @@ TEST(GpuRuntimeContracts, FailedStagingUploadsReleaseRangeOnlyWithoutPendingGpuW
     });
     ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
     ASSERT_TRUE(runtime
-                    .AdvanceUploadSubmittedByRenderOwner(submitted.Unwrap(),
-                                                         GpuRetirementToken{
-                                                             .queue = GpuQueueClass::Copy,
-                                                             .progress = GpuProgressValue{9},
-                                                             .frameSerial = 1,
-                                                         })
+                    .AdvanceUploadSubmittedByRenderOwner(
+                        submitted.Unwrap(), device.GraphicsRetirementToken(GpuProgressValue{9}, 1))
                     .IsOk());
     ASSERT_TRUE(runtime.FailUpload(submitted.Unwrap()).IsOk());
     ASSERT_TRUE(runtime.FailUpload(submitted.Unwrap()).IsOk());
@@ -1623,7 +1618,7 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
                 .kind = UploadResourceKind::Buffer,
                 .byteOffset = 3,
                 .byteSize = 17,
-                .lastUseProgress = GpuProgressValue{12},
+                .lastUse = device.GraphicsRetirementToken({12}).frontier,
                 .resident = true,
             },
         .size = 17,
@@ -1642,7 +1637,7 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
                 .kind = UploadResourceKind::Buffer,
                 .byteOffset = 3,
                 .byteSize = 17,
-                .lastUseProgress = GpuProgressValue{12},
+                .lastUse = device.GraphicsRetirementToken({12}).frontier,
                 .resident = true,
             },
         .size = 17,
@@ -1658,7 +1653,7 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
                 .kind = UploadResourceKind::Buffer,
                 .byteOffset = 3,
                 .byteSize = 17,
-                .lastUseProgress = GpuProgressValue{12},
+                .lastUse = device.GraphicsRetirementToken({12}).frontier,
                 .resident = true,
             },
         .size = 17,
@@ -1708,11 +1703,7 @@ TEST(GpuRuntimeContracts, ReadbackLeaseOwnsMappedLifetimeAndInvalidatesNonCohere
 
     EXPECT_TRUE(runtime
                     .SubmitReadback(readback.Unwrap(),
-                                    GpuRetirementToken{
-                                        .queue = GpuQueueClass::Copy,
-                                        .progress = GpuProgressValue{4},
-                                        .frameSerial = 2,
-                                    })
+                                    device.GraphicsRetirementToken(GpuProgressValue{4}, 2))
                     .IsOk());
     device.MarkCompletedGpuProgressForTest(GpuProgressValue{4});
     runtime.CollectRetired();
@@ -2263,7 +2254,7 @@ TEST(GpuRuntimeUploadBatch, FrameCopyCancellationDoesNotReleasePreviouslySubmitt
     device.MarkSubmittedGpuProgressForTest(progress);
     ASSERT_TRUE(runtime
                     .SubmitFrameUploads(std::move(prepared.Unwrap().plan),
-                                        {.progress = progress, .frameSerial = 1})
+                                        device.GraphicsRetirementToken(progress, 1))
                     .IsOk());
     EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRing.submittedBytes, 48U);
 
@@ -2272,7 +2263,8 @@ TEST(GpuRuntimeUploadBatch, FrameCopyCancellationDoesNotReleasePreviouslySubmitt
     auto limited = runtime.PrepareFrameUploads(next, 64);
     ASSERT_TRUE(limited.IsOk()) << FormatError(limited.GetError());
     EXPECT_EQ(limited.Unwrap().status, gpu_runtime::FrameUploadStatus::RingBusy);
-    EXPECT_EQ(limited.Unwrap().retryAfterProgress, progress);
+    EXPECT_EQ(limited.Unwrap().retryAfterFrontier,
+              device.GraphicsRetirementToken(progress).frontier);
     EXPECT_EQ(limited.Unwrap().footprintBytes, 16U);
     runtime.CancelFrameUploads(std::move(limited.Unwrap().plan));
     const auto ring = runtime.CaptureLedgerSnapshot().stagingRing;
@@ -2565,12 +2557,8 @@ TEST(GpuRuntimeContracts, FailedUploadDoesNotPublishTargetResidencyAndReleasesSt
     });
     ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
     ASSERT_TRUE(runtime
-                    .AdvanceUploadSubmittedByRenderOwner(submitted.Unwrap(),
-                                                         GpuRetirementToken{
-                                                             .queue = GpuQueueClass::Copy,
-                                                             .progress = GpuProgressValue{20},
-                                                             .frameSerial = 2,
-                                                         })
+                    .AdvanceUploadSubmittedByRenderOwner(
+                        submitted.Unwrap(), device.GraphicsRetirementToken(GpuProgressValue{20}, 2))
                     .IsOk());
     ASSERT_TRUE(runtime.FailUpload(submitted.Unwrap()).IsOk());
     EXPECT_FALSE(runtime.GetUploadInfo(submitted.Unwrap()).Unwrap().targetResidencyPublished);
@@ -2661,13 +2649,12 @@ TEST(GpuRuntimeContracts, ReadbackAbortReleasesOnlyUnsubmittedCapacityAndInvalid
     ASSERT_TRUE(second.IsOk());
     EXPECT_NE(first.Unwrap(), second.Unwrap());
     EXPECT_TRUE(runtime.GetReadbackState(first.Unwrap()).IsErr());
-    const GpuRetirementToken token{
-        .queue = GpuQueueClass::Graphics, .progress = GpuProgressValue{4}, .frameSerial = 2};
+    const GpuRetirementToken token = device.GraphicsRetirementToken(GpuProgressValue{4}, 2);
     ASSERT_TRUE(runtime.SubmitReadback(second.Unwrap(), token).IsOk());
     EXPECT_TRUE(runtime.AbortReadback(second.Unwrap()).IsErr());
     EXPECT_TRUE(runtime.ConsumeReadback(second.Unwrap()).IsErr());
     EXPECT_TRUE(runtime.EnqueueReadback(1, "still full").IsErr());
-    device.MarkCompletedGpuProgressForTest(token.progress);
+    device.MarkCompletedGpuProgressForTest({token.frontier.values[0]});
     runtime.CollectRetired();
     ASSERT_EQ(runtime.GetReadbackState(second.Unwrap()).Unwrap(), TicketState::Ready);
     ASSERT_TRUE(runtime.ConsumeReadback(second.Unwrap()).IsOk());
@@ -2778,15 +2765,14 @@ TEST(GpuRuntimeContracts, FinishReadbackRetainsUnconsumedFailuresAndClosesNative
     ASSERT_TRUE(queued.IsOk());
     auto ticket = queued.Unwrap();
     const auto originalTicket = ticket;
-    const GpuRetirementToken token{
-        .queue = GpuQueueClass::Graphics, .progress = GpuProgressValue{5}, .frameSerial = 1};
+    const GpuRetirementToken token = device.GraphicsRetirementToken(GpuProgressValue{5}, 1);
     ASSERT_TRUE(gpu.SubmitReadback(ticket, token).IsOk());
     std::array<std::byte, 16> bytes{};
     EXPECT_TRUE(gpu.FinishReadback(ticket, buffer, token, bytes).IsErr());
     EXPECT_EQ(ticket, originalTicket);
     EXPECT_EQ(buffer, originalBuffer);
     EXPECT_EQ(device.GetReadBufferCount(), 0U);
-    device.MarkCompletedGpuProgressForTest(token.progress);
+    device.MarkCompletedGpuProgressForTest({token.frontier.values[0]});
     EXPECT_TRUE(gpu.FinishReadback(ticket, buffer, token, std::span{bytes}.first(8)).IsErr());
     EXPECT_EQ(ticket, originalTicket);
     EXPECT_EQ(buffer, originalBuffer);
@@ -2819,9 +2805,8 @@ TEST(GpuRuntimeContracts, FinishReadbackCanKeepReusableStorageOrDiscardOneShotSt
     auto buffer = allocated.Unwrap();
     const std::array expected{std::byte{1}, std::byte{3}, std::byte{5}, std::byte{7}};
     ASSERT_TRUE(device.WriteBuffer(buffer, 0, expected).IsOk());
-    const GpuRetirementToken token{
-        .queue = GpuQueueClass::Graphics, .progress = GpuProgressValue{1}, .frameSerial = 1};
-    device.MarkCompletedGpuProgressForTest(token.progress);
+    const GpuRetirementToken token = device.GraphicsRetirementToken(GpuProgressValue{1}, 1);
+    device.MarkCompletedGpuProgressForTest({token.frontier.values[0]});
     auto queued = gpu.EnqueueReadback({.size = 4, .buffer = buffer});
     ASSERT_TRUE(queued.IsOk());
     auto ticket = queued.Unwrap();

@@ -18,6 +18,8 @@ namespace duct::rhi::d3d12 {
 namespace {
 
 constexpr DWORD kFenceDeviceHealthPollMilliseconds = 1000;
+constexpr std::array kCommandTypes{D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_LIST_TYPE_COMPUTE,
+                                   D3D12_COMMAND_LIST_TYPE_COPY};
 
 } // namespace
 
@@ -41,6 +43,8 @@ auto FrameExecutor::operator=(FrameExecutor&& other) noexcept -> FrameExecutor& 
     commandAllocators_ = std::move(other.commandAllocators_);
     commandList_ = std::move(other.commandList_);
     fence_ = std::move(other.fence_);
+    workQueues_ = std::exchange(other.workQueues_, {});
+    topology_ = std::exchange(other.topology_, {});
     frameFences_ = std::move(other.frameFences_);
     fenceEvent_ = std::exchange(other.fenceEvent_, nullptr);
     fenceValue_ = std::exchange(other.fenceValue_, 0);
@@ -102,6 +106,41 @@ auto FrameExecutor::Init(const FrameExecutorInitInfo& info) -> Result<void> {
         return Result<void>::Err(std::move(error));
     }
 
+    D3D12_FEATURE_DATA_D3D12_OPTIONS3 options{};
+    const bool copyTimestamps = SUCCEEDED(device_->CheckFeatureSupport(
+                                    D3D12_FEATURE_D3D12_OPTIONS3, &options, sizeof(options))) &&
+                                options.CopyQueueTimestampQueriesSupported;
+    topology_.channels[0] = {
+        .graphics = true, .compute = true, .copy = true, .imageTransferGranularity = {1, 1, 1}};
+    std::uint64_t frequency = 0;
+    if (SUCCEEDED(commandQueue_->GetTimestampFrequency(&frequency)) && frequency != 0)
+        topology_.channels[0].timestampValidBits = 64;
+    if (!info.forceSingleQueue) {
+        for (std::size_t ch = 1; ch < kGpuQueueCount; ++ch) {
+            auto& work = workQueues_[ch];
+            D3D12_COMMAND_QUEUE_DESC desc{};
+            desc.Type = kCommandTypes[ch];
+            result = device_->CreateCommandQueue(&desc, IID_PPV_ARGS(work.queue.GetAddressOf()));
+            if (SUCCEEDED(result))
+                result = device_->CreateFence(0, D3D12_FENCE_FLAG_NONE,
+                                              IID_PPV_ARGS(work.fence.GetAddressOf()));
+            if (FAILED(result)) {
+                auto error = MakeError(*deviceLostTracker_, "Creating a D3D12 work queue/fence",
+                                       result, device_);
+                Shutdown();
+                return Result<void>::Err(std::move(error));
+            }
+            topology_.actual[ch] = static_cast<GpuQueueClass>(ch);
+            auto& caps = topology_.channels[ch];
+            caps.compute = ch == QueueIndex(GpuQueueClass::Compute);
+            caps.copy = true;
+            caps.imageTransferGranularity = {1, 1, 1};
+            if ((caps.compute || copyTimestamps) &&
+                SUCCEEDED(work.queue->GetTimestampFrequency(&frequency)) && frequency != 0)
+                caps.timestampValidBits = 64;
+        }
+    }
+
     fenceEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (fenceEvent_ == nullptr) {
         const DWORD nativeError = GetLastError();
@@ -116,6 +155,8 @@ void FrameExecutor::Shutdown() noexcept {
     commandList_.Reset();
     commandAllocators_.clear();
     fence_.Reset();
+    workQueues_ = {};
+    topology_ = {};
     frameFences_.Clear();
     submittedFrameSerials_.clear();
     if (fenceEvent_ != nullptr) {
@@ -307,8 +348,16 @@ auto FrameExecutor::WaitForFenceValue(std::uint64_t value, const char* operation
     if (init.IsErr()) {
         return init;
     }
-    const auto classifyCompletion = [this](std::uint64_t requestedValue) {
-        return ClassifyFenceCompletion(fence_->GetCompletedValue(), requestedValue);
+    return WaitForFenceValue(*fence_.Get(), value, operation, waitNanoseconds);
+}
+
+auto FrameExecutor::WaitForFenceValue(ID3D12Fence& fence, std::uint64_t value,
+                                      const char* operation, std::uint64_t* waitNanoseconds)
+    -> Result<void> {
+    if (value == 0)
+        return Result<void>::Ok();
+    const auto classifyCompletion = [&fence](std::uint64_t requestedValue) {
+        return ClassifyFenceCompletion(fence.GetCompletedValue(), requestedValue);
     };
     const auto makeDeviceRemovedError = [this, operation]() -> Error {
         HRESULT removedReason = device_->GetDeviceRemovedReason();
@@ -326,7 +375,7 @@ auto FrameExecutor::WaitForFenceValue(std::uint64_t value, const char* operation
         return Result<void>::Ok();
     }
 
-    const HRESULT result = fence_->SetEventOnCompletion(value, fenceEvent_);
+    const HRESULT result = fence.SetEventOnCompletion(value, fenceEvent_);
     if (FAILED(result)) {
         return Result<void>::Err(MakeError(*deviceLostTracker_, operation, result, device_));
     }
@@ -408,6 +457,13 @@ auto FrameExecutor::WaitForGpu() -> Result<void> {
     if (waitResult.IsErr()) {
         return waitResult;
     }
+    for (auto& work : workQueues_) {
+        if (!work.fence)
+            continue;
+        DUCT_TRY(WaitForFenceValue(*work.fence.Get(), work.submitted,
+                                   "ID3D12Fence::SetEventOnCompletion(work queue)"));
+        work.completed = work.submitted;
+    }
     lastSubmittedGpuProgress_ = GpuProgressValue{signalResult.Unwrap()};
     completedGpuProgress_ = lastSubmittedGpuProgress_;
     frameFences_.Clear();
@@ -485,11 +541,122 @@ auto FrameExecutor::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressV
     return lastSubmittedGpuProgress_;
 }
 
+auto FrameExecutor::GetLastSubmittedFrontier(std::uint64_t generation) const noexcept
+    -> GpuFrontier {
+    return {{lastSubmittedGpuProgress_.value, workQueues_[1].submitted, workQueues_[2].submitted},
+            generation};
+}
+
+auto FrameExecutor::GetCompletedFrontier(std::uint64_t generation) const noexcept -> GpuFrontier {
+    return {{GetCompletedGpuProgress().value, workQueues_[1].completed, workQueues_[2].completed},
+            generation};
+}
+
+auto FrameExecutor::PollCompletedFrontier(std::uint64_t generation) -> Result<GpuFrontier> {
+    DUCT_TRY(RequireInitialized("D3D12 PollCompletedFrontier"));
+    GpuFrontier frontier{.deviceGeneration = generation};
+    for (std::size_t ch = 0; ch < workQueues_.size(); ++ch) {
+        auto* active = ch == 0 ? fence_.Get() : workQueues_[ch].fence.Get();
+        if (!active)
+            continue;
+        const auto value = active->GetCompletedValue();
+        if (value == UINT64_MAX) {
+            auto removed = device_->GetDeviceRemovedReason();
+            if (SUCCEEDED(removed))
+                removed = DXGI_ERROR_DEVICE_REMOVED;
+            return Result<GpuFrontier>::Err(MakeError(*deviceLostTracker_,
+                                                      "ID3D12Fence::GetCompletedValue(work queue)",
+                                                      removed, device_));
+        }
+        frontier.values[ch] = value;
+    }
+    completedGpuProgress_.value = frontier.values[0];
+    for (std::size_t ch = 1; ch < workQueues_.size(); ++ch)
+        workQueues_[ch].completed = frontier.values[ch];
+    return Result<GpuFrontier>::Ok(frontier);
+}
+
+auto FrameExecutor::CreateQueueRecording(GpuQueueClass channel) -> Result<InternalCopyCommandList> {
+    DUCT_TRY(RequireInitialized("D3D12 CreateQueueRecording"));
+    using R = Result<InternalCopyCommandList>;
+    const auto ch = QueueIndex(channel);
+    if (ch >= kGpuQueueCount || QueueIndex(topology_.actual[ch]) != ch)
+        return R::Err(ErrorCode::InvalidState, "Acquire requires an actual D3D12 queue",
+                      ErrorSubsystem::Rendering);
+    InternalCopyCommandList recording{};
+    const auto type = kCommandTypes[ch];
+    auto hr =
+        device_->CreateCommandAllocator(type, IID_PPV_ARGS(recording.allocator.GetAddressOf()));
+    if (SUCCEEDED(hr))
+        hr = device_->CreateCommandList(0, type, recording.allocator.Get(), nullptr,
+                                        IID_PPV_ARGS(recording.commandList.GetAddressOf()));
+    if (FAILED(hr))
+        return R::Err(
+            MakeError(*deviceLostTracker_, "Creating a D3D12 work queue recording", hr, device_));
+    return R::Ok(std::move(recording));
+}
+
+auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
+                                     std::span<ID3D12CommandList* const> lists,
+                                     std::span<const QueuePoint> waits, std::uint64_t generation)
+    -> Result<SubmitQueueBatchOutcome> {
+    DUCT_TRY(RequireInitialized("D3D12 SubmitQueueBatch"));
+    using R = Result<SubmitQueueBatchOutcome>;
+    const auto ch = QueueIndex(channel);
+    if (ch >= kGpuQueueCount || QueueIndex(topology_.actual[ch]) != ch || lists.empty())
+        return R::Err(ErrorCode::InvalidState,
+                      "Submit requires a non-empty batch on an actual queue",
+                      ErrorSubsystem::Rendering);
+    auto* queue = ch == 0 ? commandQueue_ : workQueues_[ch].queue.Get();
+    auto* fence = ch == 0 ? fence_.Get() : workQueues_[ch].fence.Get();
+    const auto submitted = GetLastSubmittedFrontier(generation);
+    GpuFrontier dependencies{.deviceGeneration = generation};
+    for (const auto point : waits) {
+        const auto index = QueueIndex(point.queue);
+        if (index >= kGpuQueueCount || point.deviceGeneration != generation || point.value == 0 ||
+            point.value > submitted.values[index])
+            return R::Err(ErrorCode::InvalidData, "Wait is not a submitted point on this device",
+                          ErrorSubsystem::Rendering);
+        if (index != ch)
+            dependencies.values[index] = (std::max)(dependencies.values[index], point.value);
+    }
+    for (std::size_t i = 0; i < kGpuQueueCount; ++i) {
+        if (dependencies.values[i] == 0)
+            continue;
+        auto* dependency = i == 0 ? fence_.Get() : workQueues_[i].fence.Get();
+        const auto hr = queue->Wait(dependency, dependencies.values[i]);
+        if (FAILED(hr))
+            return R::Err(MakeError(*deviceLostTracker_, "ID3D12CommandQueue::Wait", hr, device_));
+    }
+    queue->ExecuteCommandLists(static_cast<UINT>(lists.size()), lists.data());
+    const auto value = ch == 0 ? ++fenceValue_ : workQueues_[ch].submitted + 1;
+    const auto hr = queue->Signal(fence, value);
+    if (FAILED(hr)) {
+        auto cause = MakeError(*deviceLostTracker_, "ID3D12CommandQueue::Signal", hr, device_);
+        auto failure = MakeUntrackableSubmissionError(
+            *deviceLostTracker_, "D3D12 execution could not be tracked", std::move(cause),
+            [this, queue, fence, value]() -> Result<void> {
+                const auto drain = queue->Signal(fence, value);
+                if (FAILED(drain))
+                    return Result<void>::Err(MakeError(*deviceLostTracker_,
+                                                       "ID3D12CommandQueue::Signal(terminal drain)",
+                                                       drain, device_));
+                return WaitForFenceValue(*fence, value, "D3D12 terminal queue drain");
+            });
+        return R::Ok(UntrackableSubmission(std::move(failure)));
+    }
+    if (ch == 0)
+        lastSubmittedGpuProgress_.value = value;
+    else
+        workQueues_[ch].submitted = value;
+    return R::Ok(QueuePoint{channel, value, generation});
+}
+
 auto FrameExecutor::GetCompletedGpuProgress() const noexcept -> GpuProgressValue {
     GpuProgressValue completed = completedGpuProgress_;
     if (fence_ != nullptr) {
         const std::uint64_t fenceCompleted = fence_->GetCompletedValue();
-        if (fenceCompleted > completed.value) {
+        if (fenceCompleted != UINT64_MAX && fenceCompleted > completed.value) {
             completed = GpuProgressValue{fenceCompleted};
         }
     }
@@ -505,7 +672,9 @@ auto FrameExecutor::RefreshCompletedGpuProgress() noexcept -> GpuProgressValue {
 }
 
 auto FrameExecutor::IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool {
-    return value.value <= GetCompletedGpuProgress().value;
+    return (!deviceLostTracker_ || !deviceLostTracker_->IsDeviceLost()) &&
+           (fence_ == nullptr || fence_->GetCompletedValue() != UINT64_MAX) &&
+           value.value <= GetCompletedGpuProgress().value;
 }
 
 auto FrameExecutor::WaitForLastSubmittedGpuProgress(const char* operation) -> Result<void> {
@@ -525,7 +694,7 @@ void FrameExecutor::MarkSubmittedProgress(GpuProgressValue progress) noexcept {
     lastSubmittedGpuProgress_ = progress;
 }
 
-auto FrameExecutor::IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)
+auto FrameExecutor::IssueCompletedRetirementToken(std::uint64_t generation, const char* debugName)
     -> Result<GpuRetirementToken> {
     auto init = RequireInitialized("D3D12 IssueCompletedRetirementToken");
     if (init.IsErr()) {
@@ -539,6 +708,8 @@ auto FrameExecutor::IssueCompletedRetirementToken(GpuQueueClass queue, const cha
                 "progress",
             duct::ErrorSubsystem::Rendering);
     }
+    if (!GetLastSubmittedFrontier(generation).IsEmpty())
+        return Result<GpuRetirementToken>::Ok({GetLastSubmittedFrontier(generation), frameSerial_});
     auto signalResult =
         SignalFence(debugName != nullptr ? debugName : "ID3D12CommandQueue::Signal");
     if (signalResult.IsErr()) {
@@ -553,8 +724,7 @@ auto FrameExecutor::IssueCompletedRetirementToken(GpuQueueClass queue, const cha
     lastSubmittedGpuProgress_ = progress;
     completedGpuProgress_ = progress;
     return Result<GpuRetirementToken>::Ok(GpuRetirementToken{
-        .queue = queue,
-        .progress = progress,
+        .frontier = GetLastSubmittedFrontier(generation),
         .frameSerial = frameSerial_,
     });
 }

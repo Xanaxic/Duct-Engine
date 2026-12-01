@@ -781,8 +781,7 @@ auto Manager::ApplyMemoryPressure(rhi::GpuMemoryPressureLevel pressure, std::uin
                 break;
             }
             if (!frontier) {
-                frontier.emplace(
-                    rhi::GpuRetirementToken{.progress = device_->GetLastSubmittedGpuProgress()});
+                frontier.emplace(device_->LastSubmittedRetirementToken());
             }
             if (!frontier->IsValid()) {
                 remaining = 0;

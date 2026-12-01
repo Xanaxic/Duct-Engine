@@ -35,7 +35,8 @@ constexpr log::Category kLogCategory{"RenderFrameTransaction"};
     return device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, debugName);
 }
 
-[[nodiscard]] auto BuildSubmittedFrameToken(FrameResourceContext frameResource,
+[[nodiscard]] auto BuildSubmittedFrameToken(const rhi::Device& device,
+                                            FrameResourceContext frameResource,
                                             rhi::GpuProgressValue submittedProgress)
     -> Result<rhi::GpuRetirementToken> {
     if (!submittedProgress.IsValid()) {
@@ -44,11 +45,8 @@ constexpr log::Category kLogCategory{"RenderFrameTransaction"};
             "RHI submitted batch did not carry valid GPU progress for the physicalized frame",
             ErrorSubsystem::Application);
     }
-    return Result<rhi::GpuRetirementToken>::Ok(rhi::GpuRetirementToken{
-        .queue = rhi::GpuQueueClass::Graphics,
-        .progress = submittedProgress,
-        .frameSerial = frameResource.frameSerial,
-    });
+    return Result<rhi::GpuRetirementToken>::Ok(
+        device.GraphicsRetirementToken(submittedProgress, frameResource.frameSerial));
 }
 
 [[nodiscard]] auto MapNotPresentedReason(rhi::NotPresentedReason reason) noexcept
@@ -826,7 +824,8 @@ struct RenderFrameTransaction::Impl {
         }
 
         if (physicalizationNeedsSettlement) {
-            auto retirementToken = BuildSubmittedFrameToken(*frameResource, submittedProgress);
+            auto retirementToken =
+                BuildSubmittedFrameToken(device, *frameResource, submittedProgress);
             if (retirementToken.IsErr()) {
                 return FailSubmittedTracking(
                     std::move(retirementToken)

@@ -266,7 +266,7 @@ TEST_F(ForwardRayLightmaps, IrradianceKernelsDistinguishEmptySkyFromDistantClose
                                                 return Result<void>::Ok();
                                             }));
                         ray->RecordBuildSubmission(
-                            {.progress = device.GetLastSubmittedGpuProgress()});
+                            device.GraphicsRetirementToken(device.GetLastSubmittedGpuProgress()));
                         DUCT_TRY_ASSIGN(const bool retired, ray->PollHardwareBuild());
                         if (!retired)
                             return Result<void>::Err(
@@ -353,8 +353,8 @@ TEST_F(ForwardRayLightmaps, IrradianceKernelsDistinguishEmptySkyFromDistantClose
                                                       setup.context.primaryPresentationTarget,
                                                       *scene.runtime, *scene.lifecycle, camera, {},
                                                       Views(), nullptr, {}, nullptr, {}, execute));
-                const GpuRetirementToken completed{.progress =
-                                                       device.GetLastSubmittedGpuProgress()};
+                const GpuRetirementToken completed =
+                    device.GraphicsRetirementToken(device.GetLastSubmittedGpuProgress());
                 ray->RecordSubmission(completed);
                 DUCT_TRY(device.ReadBuffer(copy, 0, bytes));
                 DUCT_TRY(runtime.RetireBindGroup(group, completed));

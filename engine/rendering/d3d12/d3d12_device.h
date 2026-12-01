@@ -59,6 +59,17 @@ class Device final : public rhi::Device {
     [[nodiscard]] auto WaitForFrameCompletion(FrameResourceContext context)
         -> Result<void> override;
     [[nodiscard]] auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue override;
+    [[nodiscard]] auto GetQueueTopology() const noexcept -> QueueTopology override;
+    [[nodiscard]] auto GetLastSubmittedFrontier() const noexcept -> GpuFrontier override;
+    [[nodiscard]] auto GetCompletedFrontier() const noexcept -> GpuFrontier override;
+    [[nodiscard]] auto PollCompletedFrontier() -> Result<GpuFrontier> override;
+    [[nodiscard]] auto AcquireQueueCommandList(GpuQueueClass channel)
+        -> Result<rhi::CommandList*> override;
+    [[nodiscard]] auto DiscardQueueCommandList(rhi::CommandList& list) -> Result<void> override;
+    [[nodiscard]] auto SubmitQueueBatch(GpuQueueClass channel,
+                                        std::span<rhi::CommandList* const> lists,
+                                        std::span<const QueuePoint> waits)
+        -> Result<SubmitQueueBatchOutcome> override;
     [[nodiscard]] auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue override;
     [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool override;
     [[nodiscard]] auto IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)

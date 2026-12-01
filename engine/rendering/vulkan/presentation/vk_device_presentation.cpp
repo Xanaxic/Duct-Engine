@@ -230,9 +230,13 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, rhi::CommandList& cmdLi
         impl_->frameExecutor_.Submit(cmdList, sync.waitSemaphores, sync.signalSemaphores);
     if (submitted.IsErr()) {
         Error failure = std::move(submitted).TakeError();
+        const bool executionUncertain = failure.Code() == ErrorCode::DeviceLost;
         impl_->RecordTrackingFailure(
             "Vulkan queue submission failed after presentation images were acquired");
         impl_->presentationOwner_->ClearActiveBatch();
+        if (executionUncertain)
+            return Result<SubmitPresentationBatchOutcome>::Ok(
+                UntrackableSubmission(std::move(failure)));
         return Result<SubmitPresentationBatchOutcome>::Err(std::move(failure));
     }
     const GpuProgressValue submittedProgress = submitted.Unwrap();

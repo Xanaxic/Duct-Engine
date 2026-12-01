@@ -107,6 +107,8 @@ struct TransientSlotEntry {
     TransientBackingCharge backingCharge{};
     std::vector<TransientPlacedResource> placedResources;
     std::vector<TransientLedgerRecord> activeLedgerRecords;
+    rhi::GpuFrontier auxiliaryUses;
+    bool graphicsRetirementObserved = false;
 };
 
 struct TransientFrameSlotEntries {
@@ -151,6 +153,8 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // Lookup a cached slot entry by key. Returns a pointer to the entry when the key matches and
     // the slot has been retired (inUse == false). A non-null result with inUse == true is a
     // program error (spec invariant: a slot must not be reused before its GPU work retires).
+    void CollectRetiredSlot(render::FrameSlot slot, const rhi::Device& device) noexcept;
+
     [[nodiscard]] auto Lookup(render::FrameSlot slot, const TransientPlanKey& key) const
         -> Result<const TransientSlotEntry*>;
 

@@ -150,6 +150,8 @@ template <std::size_t Size>
     vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, queueFamilies.data());
 
     for (std::uint32_t i = 0; i < queueFamilyCount; ++i) {
+        if (queueFamilies[i].queueCount == 0)
+            continue;
         if ((queueFamilies[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) ==
             (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) {
             return i;
@@ -171,6 +173,8 @@ template <std::size_t Size>
     std::optional<std::uint32_t> presentFamily;
 
     for (std::uint32_t i = 0; i < queueFamilyCount; ++i) {
+        if (queueFamilies[i].queueCount == 0)
+            continue;
         if ((queueFamilies[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) ==
             (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) {
             graphicsFamily = i;
@@ -272,7 +276,8 @@ template <std::size_t Size>
 
     const VkPhysicalDeviceVulkan13Features features13 = GetFeatures13(device);
     return Result<bool>::Ok(features13.dynamicRendering == VK_TRUE &&
-                            features13.synchronization2 == VK_TRUE);
+                            features13.synchronization2 == VK_TRUE &&
+                            GetFeatures12(device).timelineSemaphore == VK_TRUE);
 }
 
 [[nodiscard]] auto BuildAdapterInfo(VkPhysicalDevice device, std::uint32_t ordinal)
@@ -405,18 +410,14 @@ auto BuildPhysicalDeviceInfo(VkPhysicalDevice device, VkSurfaceKHR surface)
     vkGetPhysicalDeviceQueueFamilyProperties(device, &qfCount, queueFamilies.data());
 
     for (std::uint32_t i = 0; i < qfCount; ++i) {
-        if (i != info.graphicsQueueFamily && i != info.presentQueueFamily) {
-            const auto& qf = queueFamilies[i];
-            if ((qf.queueFlags & VK_QUEUE_COMPUTE_BIT) &&
-                !(qf.queueFlags & VK_QUEUE_GRAPHICS_BIT)) {
-                info.hasDedicatedComputeQueue = true;
-            }
-            if ((qf.queueFlags & VK_QUEUE_TRANSFER_BIT) &&
-                !(qf.queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
-                !(qf.queueFlags & VK_QUEUE_COMPUTE_BIT)) {
-                info.hasDedicatedTransferQueue = true;
-            }
-        }
+        const auto& qf = queueFamilies[i];
+        if (qf.queueCount == 0 || (qf.queueFlags & VK_QUEUE_GRAPHICS_BIT))
+            continue;
+        if ((qf.queueFlags & VK_QUEUE_COMPUTE_BIT) && !info.computeQueueFamily)
+            info.computeQueueFamily = i;
+        if ((qf.queueFlags & VK_QUEUE_TRANSFER_BIT) && !(qf.queueFlags & VK_QUEUE_COMPUTE_BIT) &&
+            !info.copyQueueFamily)
+            info.copyQueueFamily = i;
     }
 
     return Result<std::optional<PhysicalDeviceInfo>>::Ok(std::move(info));
@@ -511,7 +512,8 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const Adapt
         if (!physicalInfo.has_value()) {
             return Result<PhysicalDeviceInfo>::Err(
                 ErrorCode::InvalidData,
-                "Selected Vulkan adapter does not support required features or presentation",
+                "Selected Vulkan adapter lacks required Vulkan 1.3 features (including timeline "
+                "semaphores), or cannot present",
                 duct::ErrorSubsystem::Rendering);
         }
 

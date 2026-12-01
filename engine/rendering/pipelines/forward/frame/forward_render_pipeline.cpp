@@ -733,10 +733,8 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
             color.views.push_back({view->settings.outputId, render::MaterialColorPass::Transparent,
                                    view->draws.transparentColor});
     }
-    const auto temporalToken =
-        context.submitted
-            ? rhi::GpuRetirementToken{.progress = device_.rhiDevice->GetLastSubmittedGpuProgress()}
-            : rhi::GpuRetirementToken{};
+    const auto temporalToken = context.submitted ? device_.rhiDevice->LastSubmittedRetirementToken()
+                                                 : rhi::GpuRetirementToken{};
     postChain_.EndFrame(context.submitted, temporalToken);
     physicalSky_.EndFrame(context.submitted);
     for (auto& [id, view] : views_) {
@@ -752,8 +750,7 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
         if (!context.submitted && view->activeLights && view->activeLights->allocatedFrame != 0 &&
             !device_.rhiDevice->IsDeviceLost()) {
             // This slot was allocated for an unsubmitted frame; it has no commands on the GPU.
-            const rhi::GpuRetirementToken token{
-                .progress = device_.rhiDevice->GetLastSubmittedGpuProgress()};
+            const rhi::GpuRetirementToken token = device_.rhiDevice->LastSubmittedRetirementToken();
             if (token.IsValid())
                 DUCT_TRY(
                     LightClusterProgram::Retire(*device_.gpuRuntime, *view->activeLights, token));
@@ -961,9 +958,9 @@ auto PipelineInstance::RetireUnusedViews(bool submitted) -> Result<void> {
         }
         auto token = view.lastSubmission;
         if (!token && retireLights) {
-            const auto progress = device_.rhiDevice->GetLastSubmittedGpuProgress();
-            if (progress.IsValid())
-                token = rhi::GpuRetirementToken{.progress = progress};
+            const auto lastSubmitted = device_.rhiDevice->LastSubmittedRetirementToken();
+            if (lastSubmitted.IsValid())
+                token = lastSubmitted;
         }
         if (!token) {
             DUCT_TRY_ASSIGN(auto completed,

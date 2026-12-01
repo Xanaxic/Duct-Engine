@@ -39,6 +39,7 @@ auto ResourceManager::Init(ResourceManagerInitInfo info) -> Result<void> {
     device_ = info.device;
     physicalDevice_ = info.physicalDevice;
     callbacks_ = std::move(info.callbacks);
+    stagingQueueFamilies_ = info.stagingQueueFamilies;
     if (device_ == VK_NULL_HANDLE) {
         Shutdown();
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -77,8 +78,6 @@ auto ResourceManager::Init(ResourceManagerInitInfo info) -> Result<void> {
 }
 
 void ResourceManager::Shutdown() noexcept {
-    FlushAllRetiredObjects();
-
     for (std::uint32_t index = 0; index < buffers_.size(); ++index) {
         DestroyBufferNow(index);
     }
@@ -115,7 +114,9 @@ void ResourceManager::Shutdown() noexcept {
     }
     samplers_.clear();
     freeSamplerIndices_.clear();
-    retirementBuckets_.clear();
+    retiredObjects_.clear();
+    terminalGpuDrained_ = false;
+    stagingQueueFamilies_ = {};
     bufferRequirementsCache_.clear();
     textureRequirementsCache_.clear();
     callbacks_ = {};
@@ -224,19 +225,28 @@ void ResourceManager::CachePlacedTextureRequirements(
         TextureRequirementsCacheEntry{.key = key, .requirements = requirements});
 }
 
-void ResourceManager::ResizeRetirementBuckets(std::uint32_t frameCount) {
-    retirementBuckets_.assign(frameCount, {});
+void ResourceManager::MarkTerminalGpuDrain() noexcept {
+    // This proof is set only after a successful drain at the untrackable-submit boundary.
+    // The owning device then rejects all subsequent recording/submission.
+    terminalGpuDrained_ = true;
+    CollectRetired();
 }
 
-void ResourceManager::FlushRetirementBucket(std::uint32_t slot) {
-    if (slot >= retirementBuckets_.size() || retirementBuckets_[slot].empty()) {
+void ResourceManager::CollectRetired() {
+    if (retiredObjects_.empty() || (IsDeviceLost() && !terminalGpuDrained_))
         return;
-    }
-
-    std::vector<RetiredObject> retired = std::move(retirementBuckets_[slot]);
-    retirementBuckets_[slot].clear();
-
-    for (const auto& object : retired) {
+    const bool hasRecording = callbacks_.hasUnsubmittedCommands();
+    const auto done = callbacks_.completedFrontier();
+    const auto submitted = callbacks_.lastSubmittedFrontier();
+    std::erase_if(retiredObjects_, [&](auto& object) {
+        if (object.waitForRecording && !terminalGpuDrained_) {
+            if (hasRecording)
+                return false;
+            object.frontier = Join(object.frontier, submitted);
+            object.waitForRecording = false;
+        }
+        if (!terminalGpuDrained_ && !Completed(done, object.frontier))
+            return false;
         switch (object.kind) {
         case RetiredObjectKind::Buffer:
             DestroyBufferNow(object.index);
@@ -248,13 +258,8 @@ void ResourceManager::FlushRetirementBucket(std::uint32_t slot) {
             DestroySamplerNow(object.index);
             break;
         }
-    }
-}
-
-void ResourceManager::FlushAllRetiredObjects() {
-    for (std::uint32_t slot = 0; slot < retirementBuckets_.size(); ++slot) {
-        FlushRetirementBucket(slot);
-    }
+        return true;
+    });
 }
 
 auto ResourceManager::CaptureResourceLeakReport() const -> ResourceLeakReport {
@@ -321,7 +326,11 @@ auto ResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandl
                                          duct::ErrorSubsystem::Rendering);
     }
 
-    DUCT_TRY_ASSIGN(auto buffer, Buffer::Create(gpuAllocator_, device_, desc));
+    std::span<const std::uint32_t> shared;
+    if (desc.persistentHostWrite && desc.usage == BufferUsage::TransferSrc &&
+        stagingQueueFamilies_[0] != stagingQueueFamilies_[1])
+        shared = stagingQueueFamilies_;
+    DUCT_TRY_ASSIGN(auto buffer, Buffer::Create(gpuAllocator_, device_, desc, 0, shared));
     const std::string debugName = desc.debugName != nullptr ? desc.debugName : "";
 
     std::uint32_t index = 0;
@@ -1160,7 +1169,8 @@ auto ResourceManager::GetSampler(SamplerHandle handle) -> Result<std::reference_
 
 auto ResourceManager::ValidateCallbacks() const -> Result<void> {
     if (!callbacks_.isDeviceLost || !callbacks_.deviceLostMessage ||
-        !callbacks_.canDestroyImmediately || !callbacks_.getRetirementSlot) {
+        !callbacks_.hasUnsubmittedCommands || !callbacks_.lastSubmittedFrontier ||
+        !callbacks_.completedFrontier) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "VulkanResourceManager::Init: missing required callback",
                                  duct::ErrorSubsystem::Rendering);
@@ -1177,11 +1187,9 @@ auto ResourceManager::DeviceLostMessage(const char* operation) const -> std::str
 }
 
 auto ResourceManager::CanDestroyImmediately() const noexcept -> bool {
-    return callbacks_.canDestroyImmediately();
-}
-
-auto ResourceManager::GetRetirementSlot() const noexcept -> std::uint32_t {
-    return callbacks_.getRetirementSlot(static_cast<std::uint32_t>(retirementBuckets_.size()));
+    return terminalGpuDrained_ ||
+           (!IsDeviceLost() && !callbacks_.hasUnsubmittedCommands() &&
+            Completed(callbacks_.completedFrontier(), callbacks_.lastSubmittedFrontier()));
 }
 
 void ResourceManager::DestroyBufferNow(std::uint32_t index) noexcept {
@@ -1259,25 +1267,8 @@ void ResourceManager::ReleaseBackingBlockNow(std::uint32_t index) noexcept {
 }
 
 void ResourceManager::QueueRetiredObject(RetiredObjectKind kind, std::uint32_t index) {
-    if (retirementBuckets_.empty()) {
-        DUCT_LOG_ERROR(log::Category{"Vulkan"},
-                       "Resource retirement bucket list is empty while queuing a retired object");
-        DUCT_ASSERT(false, "Resource retirement buckets must be initialized before deferred "
-                           "resource destruction");
-        switch (kind) {
-        case RetiredObjectKind::Buffer:
-            DestroyBufferNow(index);
-            return;
-        case RetiredObjectKind::Texture:
-            DestroyTextureNow(index);
-            return;
-        case RetiredObjectKind::Sampler:
-            DestroySamplerNow(index);
-            return;
-        }
-    }
-
-    retirementBuckets_[GetRetirementSlot()].push_back({kind, index});
+    retiredObjects_.push_back(
+        {kind, index, callbacks_.lastSubmittedFrontier(), callbacks_.hasUnsubmittedCommands()});
 }
 
 void ResourceManager::ReleasePlacedBackingReference(BackingBlockHandle backingBlock,

@@ -35,7 +35,8 @@ auto Runtime::ReleaseSampler(rhi::SamplerHandle handle, rhi::GpuRetirementToken 
     if (stateValidation.IsErr()) {
         return stateValidation;
     }
-    if (!token.IsValid()) {
+    if (!token.IsValid() ||
+        token.frontier.deviceGeneration != state_->device->QueueDeviceGeneration()) {
         return MakeInvalidData("SamplerCache: retirement token must be valid");
     }
 

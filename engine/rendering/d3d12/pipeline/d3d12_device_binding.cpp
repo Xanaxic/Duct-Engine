@@ -38,44 +38,34 @@ auto ValidateNativeStorageBinding(const BufferBinding& binding, const BufferInfo
 } // namespace
 
 void Device::Impl::ReleaseRetiredDescriptors() noexcept {
-    const GpuProgressValue completed = RefreshCompletedGpuProgress();
-    if (!completed.IsValid()) {
+    if (deviceLostTracker_.IsDeviceLost())
         return;
-    }
-    descriptorStorage_.ReleaseCompleted(completed.value);
-    registries_.bindGroups.ReleaseRetired(completed);
-}
-
-[[nodiscard]] auto Device::Impl::ReleaseDescriptor(DescriptorAllocation allocation,
-                                                   GpuProgressValue lastUseProgress,
-                                                   const char* operation) -> Result<void> {
-    auto release = lastUseProgress.IsValid()
-                       ? descriptorStorage_.Retire(allocation, lastUseProgress.value)
-                       : descriptorStorage_.ReleaseUnreferenced(allocation);
-    if (release.IsErr()) {
-        return duct::PropagateError(
-            std::move(release).TakeError(),
-            std::string(operation != nullptr ? operation : "D3D12 descriptor release"));
-    }
-    return Result<void>::Ok();
+    const auto done = frameExecutor_.GetCompletedFrontier(queueDeviceGeneration_);
+    descriptorStorage_.ReleaseCompleted(done.values[0]);
+    registries_.bindGroups.ForEachRecord([&](std::uint32_t, BindGroupRecord& record) {
+        if (record.state != RegistryRecordState::Retired || !Completed(done, record.retireFrontier))
+            return;
+        const auto release = ReleaseBindGroupDescriptors(record, "D3D12 bind group retirement");
+        if (release.IsErr())
+            Fatal("D3D12", release.GetError());
+    });
+    registries_.bindGroups.ReleaseRetired(done);
 }
 
 [[nodiscard]] auto Device::Impl::ReleaseBindGroupDescriptors(BindGroupRecord& record,
                                                              const char* operation)
     -> Result<void> {
     if (record.indexedVersion) {
-        descriptorStorage_.ReleaseIndexedVersion(
-            *record.indexedVersion,
-            record.lastUseProgress.IsValid() ? record.lastUseProgress.value : 0);
+        descriptorStorage_.ReleaseIndexedVersion(*record.indexedVersion, 0);
         record.indexedVersion.reset();
         record.descriptors.clear();
         return Result<void>::Ok();
     }
     for (auto& descriptor : record.descriptors) {
         if (descriptor.hasView) {
-            auto release = ReleaseDescriptor(descriptor.view, record.lastUseProgress, operation);
+            auto release = descriptorStorage_.ReleaseUnreferenced(descriptor.view);
             if (release.IsErr()) {
-                return release;
+                return Result<void>::Err(std::move(release).TakeError().WithContext(operation));
             }
             descriptor.hasView = false;
         }
@@ -85,8 +75,7 @@ void Device::Impl::ReleaseRetiredDescriptors() noexcept {
         descriptor.samplerHandle.Reset();
     }
     for (auto& table : record.samplerTables) {
-        descriptorStorage_.ReleaseSamplerTable(
-            table, record.lastUseProgress.IsValid() ? record.lastUseProgress.value : 0);
+        descriptorStorage_.ReleaseSamplerTable(table, 0);
     }
     record.samplerTables.clear();
     record.descriptors.clear();
@@ -293,9 +282,9 @@ void Device::DestroyPipelineLayout(PipelineHandle handle) noexcept {
     if (!impl_) {
         return;
     }
-    if (impl_->IsFrameInProgress()) {
+    if (impl_->IsFrameInProgress() || impl_->HasUnsubmittedQueueCommands()) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "DestroyPipelineLayout rejected while a D3D12 frame is active");
+                       "DestroyPipelineLayout rejected while D3D12 work is being recorded");
         return;
     }
     auto recordResult = impl_->registries_.pipelineLayouts.Lookup(handle, "DestroyPipelineLayout");
@@ -303,8 +292,8 @@ void Device::DestroyPipelineLayout(PipelineHandle handle) noexcept {
         return;
     }
     PipelineLayoutRecord& record = recordResult.Unwrap().get();
-    if (record.lastUseProgress.IsValid()) {
-        auto retire = impl_->registries_.pipelineLayouts.Retire(handle, record.lastUseProgress,
+    if (!record.lastUseFrontier.IsEmpty()) {
+        auto retire = impl_->registries_.pipelineLayouts.Retire(handle, record.lastUseFrontier,
                                                                 "DestroyPipelineLayout");
         if (retire.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
@@ -426,9 +415,9 @@ void Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
     if (!impl_) {
         return;
     }
-    if (impl_->IsFrameInProgress()) {
+    if (impl_->IsFrameInProgress() || impl_->HasUnsubmittedQueueCommands()) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "DestroyGraphicsPipeline rejected while a D3D12 frame is active");
+                       "DestroyGraphicsPipeline rejected while D3D12 work is being recorded");
         return;
     }
     auto recordResult =
@@ -437,8 +426,8 @@ void Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
         return;
     }
     GraphicsPipelineRecord& record = recordResult.Unwrap().get();
-    if (record.lastUseProgress.IsValid()) {
-        auto retire = impl_->registries_.graphicsPipelines.Retire(handle, record.lastUseProgress,
+    if (!record.lastUseFrontier.IsEmpty()) {
+        auto retire = impl_->registries_.graphicsPipelines.Retire(handle, record.lastUseFrontier,
                                                                   "DestroyGraphicsPipeline");
         if (retire.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
@@ -505,9 +494,9 @@ void Device::DestroyComputePipeline(PipelineHandle handle) noexcept {
     if (!impl_) {
         return;
     }
-    if (impl_->IsFrameInProgress()) {
+    if (impl_->IsFrameInProgress() || impl_->HasUnsubmittedQueueCommands()) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "DestroyComputePipeline rejected while a D3D12 frame is active");
+                       "DestroyComputePipeline rejected while D3D12 work is being recorded");
         return;
     }
     auto lookup = impl_->registries_.computePipelines.Lookup(handle, "DestroyComputePipeline");
@@ -515,8 +504,8 @@ void Device::DestroyComputePipeline(PipelineHandle handle) noexcept {
         return;
     }
     auto& record = lookup.Unwrap().get();
-    if (record.lastUseProgress.IsValid()) {
-        auto retire = impl_->registries_.computePipelines.Retire(handle, record.lastUseProgress,
+    if (!record.lastUseFrontier.IsEmpty()) {
+        auto retire = impl_->registries_.computePipelines.Retire(handle, record.lastUseFrontier,
                                                                  "DestroyComputePipeline");
         if (retire.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
@@ -745,22 +734,17 @@ void Device::FreeBindGroup(BindGroupHandle set) noexcept {
     }
 
     BindGroupRecord& record = recordResult.Unwrap().get();
-    if (impl_->IsFrameInProgress()) {
-        DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "FreeBindGroup rejected while a D3D12 frame is active; retire bind groups "
-                       "after submitted GPU progress is known");
+    if (impl_->IsFrameInProgress() || impl_->HasUnsubmittedQueueCommands()) {
+        DUCT_LOG_ERROR(
+            log::Category{"D3D12"},
+            "FreeBindGroup rejected while D3D12 work is being recorded; retire bind groups "
+            "after submitted GPU progress is known");
         return;
     }
 
-    auto release = impl_->ReleaseBindGroupDescriptors(record, "FreeBindGroup");
-    if (release.IsErr()) {
-        DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
-        return;
-    }
-
-    if (record.lastUseProgress.IsValid()) {
+    if (!record.lastUseFrontier.IsEmpty()) {
         auto retire =
-            impl_->registries_.bindGroups.Retire(set, record.lastUseProgress, "FreeBindGroup");
+            impl_->registries_.bindGroups.Retire(set, record.lastUseFrontier, "FreeBindGroup");
         if (retire.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
             return;
@@ -768,6 +752,12 @@ void Device::FreeBindGroup(BindGroupHandle set) noexcept {
         impl_->ReleaseRetired();
         return;
     }
+    auto release = impl_->ReleaseBindGroupDescriptors(record, "FreeBindGroup");
+    if (release.IsErr()) {
+        DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
+        return;
+    }
+
     impl_->registries_.bindGroups.Destroy(set);
 }
 
@@ -850,20 +840,15 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "Cannot update a published indexed descriptor version",
                                      ErrorSubsystem::Rendering);
-        if (impl_->currentCommandList_ != nullptr) {
-            const auto usedBindGroups = impl_->currentCommandList_->UsedBindGroups();
-            if (std::find(usedBindGroups.begin(), usedBindGroups.end(), write.bindGroup) !=
-                usedBindGroups.end()) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "D3D12 UpdateBindGroup: bind group is already referenced by the active "
-                    "command list",
-                    duct::ErrorSubsystem::Rendering);
-            }
+        if (impl_->HasRecordedBindGroupReference(write.bindGroup)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "D3D12 UpdateBindGroup: bind group is already referenced by a recording",
+                ErrorSubsystem::Rendering);
         }
-        if (bindGroup.lastUseProgress.IsValid()) {
-            const GpuProgressValue completed = impl_->RefreshCompletedGpuProgress();
-            if (!completed.IsValid() || bindGroup.lastUseProgress > completed) {
+        if (!bindGroup.lastUseFrontier.IsEmpty()) {
+            DUCT_TRY_ASSIGN(const auto completed, PollCompletedFrontier());
+            if (!Completed(completed, bindGroup.lastUseFrontier)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "D3D12 UpdateBindGroup: bind group descriptor allocation is still referenced "
@@ -1278,9 +1263,7 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
     }
     for (auto& pending : samplerTables) {
         auto& previous = pending.group->samplerTables[pending.index];
-        impl_->descriptorStorage_.ReleaseSamplerTable(
-            previous,
-            pending.group->lastUseProgress.IsValid() ? pending.group->lastUseProgress.value : 0);
+        impl_->descriptorStorage_.ReleaseSamplerTable(previous, 0);
         for (std::size_t i = 0; i < pending.slots.size(); ++i) {
             pending.slots[i]->sampler = pending.table->descriptors[i];
             pending.slots[i]->hasSampler = true;

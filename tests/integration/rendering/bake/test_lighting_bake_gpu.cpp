@@ -563,9 +563,8 @@ class LightingBakeGpu : public RhiResourceContract {
         const auto frame = device_->GetFrameResourceContext();
         ASSERT_TRUE(frame.IsOk());
         ASSERT_TRUE(SubmitFixtureCommands(*commands));
-        const GpuRetirementToken token{.queue = GpuQueueClass::Graphics,
-                                       .progress = device_->GetLastSubmittedGpuProgress(),
-                                       .frameSerial = frame.Unwrap().frameSerial};
+        const GpuRetirementToken token = device_->GraphicsRetirementToken(
+            device_->GetLastSubmittedGpuProgress(), frame.Unwrap().frameSerial);
         for (const auto group : std::span{bindings}.first(count))
             ASSERT_TRUE(gpu_->RetireBindGroup(group, token).IsOk());
         gpu_->CollectRetired();
@@ -766,9 +765,8 @@ TEST_F(LightingBakeGpu, NonFiniteLightmapReadbackRejectsTheReceiverBeforeComplet
         const auto executed = graph.Execute(*device_, *commands, {});
         ASSERT_TRUE(executed.IsOk()) << FormatError(executed.GetError());
         ASSERT_TRUE(SubmitAndWait(*commands));
-        const GpuRetirementToken submitted{.queue = GpuQueueClass::Graphics,
-                                           .progress = device_->GetLastSubmittedGpuProgress(),
-                                           .frameSerial = frame.Unwrap().frameSerial};
+        const GpuRetirementToken submitted = device_->GraphicsRetirementToken(
+            device_->GetLastSubmittedGpuProgress(), frame.Unwrap().frameSerial);
         ASSERT_TRUE(processor->FinishFrame(submitted).IsOk());
         polled = processor->Poll();
     }

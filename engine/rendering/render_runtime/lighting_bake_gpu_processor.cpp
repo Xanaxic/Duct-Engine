@@ -407,7 +407,7 @@ auto LightingBakeGpuProcessor::AppendProcess(fg::Graph& graph, FrameResourceCont
     DUCT_PROFILE_SCOPE("Prepare bake processing", duct::profiler::Owner::Scene);
     auto& p = *impl_;
     if (p.cancelled_ || !rollback.IsValid() ||
-        !p.gpu_.GetDevice().IsGpuProgressRetired(rollback.progress))
+        !p.gpu_.GetDevice().IsFrontierRetired(rollback.frontier))
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Lighting processing requires an active owner and rollback proof",
                                  ErrorSubsystem::Rendering);
@@ -551,7 +551,7 @@ auto LightingBakeGpuProcessor::AppendReadback(fg::Graph& graph) -> Result<void> 
 
 auto LightingBakeGpuProcessor::Impl::Collect(Batch& batch) -> Result<void> {
     if (!batch.occupied ||
-        (batch.submitted && !gpu_.GetDevice().IsGpuProgressRetired(batch.submitted->progress)))
+        (batch.submitted && !gpu_.GetDevice().IsFrontierRetired(batch.submitted->frontier)))
         return Result<void>::Ok();
     if (batch.ticket.IsValid()) {
         std::vector<Word> words(batch.requests.size());
@@ -590,8 +590,8 @@ auto LightingBakeGpuProcessor::Impl::CaptureSlot(std::size_t cube) -> Result<std
     if (!recording_) {
         for (std::uint32_t i = 0; i < batches_.size(); ++i) {
             auto& batch = batches_[i];
-            if (batch.occupied && (!batch.submitted || !gpu_.GetDevice().IsGpuProgressRetired(
-                                                           batch.submitted->progress)))
+            if (batch.occupied && (!batch.submitted ||
+                                   !gpu_.GetDevice().IsFrontierRetired(batch.submitted->frontier)))
                 continue;
             DUCT_TRY(Collect(batch));
             if (batch.occupied)
@@ -635,7 +635,7 @@ auto LightingBakeGpuProcessor::FinishFrame(std::optional<GpuRetirementToken> sub
             batch.copied = false;
             // A preceding partial cube may still be in flight. Keep its completion proof.
             if (!batch.submitted ||
-                p.gpu_.GetDevice().IsGpuProgressRetired(batch.submitted->progress)) {
+                p.gpu_.GetDevice().IsFrontierRetired(batch.submitted->frontier)) {
                 batch.occupied = false;
                 p.recording_.reset();
             }
@@ -668,8 +668,8 @@ bool LightingBakeGpuProcessor::ReadyForBatch() const noexcept {
     if (p.recording_)
         return p.batches_[*p.recording_].requests.empty();
     return std::ranges::any_of(p.batches_, [&](const auto& batch) {
-        return !batch.occupied || (batch.submitted && p.gpu_.GetDevice().IsGpuProgressRetired(
-                                                          batch.submitted->progress));
+        return !batch.occupied ||
+               (batch.submitted && p.gpu_.GetDevice().IsFrontierRetired(batch.submitted->frontier));
     });
 }
 
@@ -713,9 +713,9 @@ auto LightingBakeGpuProcessor::Shutdown(std::optional<GpuRetirementToken> unused
         if (p.untrackable_)
             device.WaitIdle();
         for (auto& batch : p.batches_)
-            if (batch.submitted && !device.IsGpuProgressRetired(batch.submitted->progress))
+            if (batch.submitted && !device.IsFrontierRetired(batch.submitted->frontier))
                 DUCT_TRY(device.WaitForFrameCompletion(batch.frame));
-        if (p.lastUse_ && !device.IsGpuProgressRetired(p.lastUse_->progress))
+        if (p.lastUse_ && !device.IsFrontierRetired(p.lastUse_->frontier))
             DUCT_TRY(device.WaitForFrameCompletion(p.lastFrame_));
         DUCT_TRY(FinishFrame(std::nullopt));
         for (auto& batch : p.batches_)

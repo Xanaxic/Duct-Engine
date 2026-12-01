@@ -23,8 +23,9 @@ namespace duct::rhi::vulkan {
 struct ResourceManagerCallbacks {
     std::function<bool()> isDeviceLost;
     std::function<std::string(const char*)> deviceLostMessage;
-    std::function<bool()> canDestroyImmediately;
-    std::function<std::uint32_t(std::uint32_t)> getRetirementSlot;
+    std::function<bool()> hasUnsubmittedCommands;
+    std::function<GpuFrontier()> lastSubmittedFrontier;
+    std::function<GpuFrontier()> completedFrontier;
 };
 
 struct ResourceManagerInitInfo {
@@ -32,6 +33,7 @@ struct ResourceManagerInitInfo {
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
     std::uint64_t backingBlockAlignment = 1;
     GpuAllocatorInitInfo allocatorInfo{};
+    std::array<std::uint32_t, 2> stagingQueueFamilies{};
     ResourceManagerCallbacks callbacks;
 };
 
@@ -49,9 +51,8 @@ class ResourceManager {
     void Shutdown() noexcept;
 
     [[nodiscard]] auto SupportsDeviceLocalHostVisible() const noexcept -> bool;
-    void ResizeRetirementBuckets(std::uint32_t frameCount);
-    void FlushRetirementBucket(std::uint32_t slot);
-    void FlushAllRetiredObjects();
+    void CollectRetired();
+    void MarkTerminalGpuDrain() noexcept;
 
     [[nodiscard]] auto CaptureResourceLeakReport() const -> ResourceLeakReport;
     [[nodiscard]] auto CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot;
@@ -109,6 +110,8 @@ class ResourceManager {
     struct RetiredObject {
         RetiredObjectKind kind = RetiredObjectKind::Buffer;
         std::uint32_t index = 0;
+        GpuFrontier frontier;
+        bool waitForRecording = false;
     };
 
     struct BufferEntry {
@@ -183,7 +186,6 @@ class ResourceManager {
     [[nodiscard]] auto IsDeviceLost() const noexcept -> bool;
     [[nodiscard]] auto DeviceLostMessage(const char* operation) const -> std::string;
     [[nodiscard]] auto CanDestroyImmediately() const noexcept -> bool;
-    [[nodiscard]] auto GetRetirementSlot() const noexcept -> std::uint32_t;
 
     void DestroyBufferNow(std::uint32_t index) noexcept;
     void DestroyTextureNow(std::uint32_t index) noexcept;
@@ -222,7 +224,9 @@ class ResourceManager {
     std::vector<std::uint32_t> freeBackingBlockIndices_;
     std::vector<SamplerEntry> samplers_;
     std::vector<std::uint32_t> freeSamplerIndices_;
-    std::vector<std::vector<RetiredObject>> retirementBuckets_;
+    std::vector<RetiredObject> retiredObjects_;
+    bool terminalGpuDrained_ = false;
+    std::array<std::uint32_t, 2> stagingQueueFamilies_{};
     mutable std::vector<BufferRequirementsCacheEntry> bufferRequirementsCache_;
     mutable std::vector<TextureRequirementsCacheEntry> textureRequirementsCache_;
 };

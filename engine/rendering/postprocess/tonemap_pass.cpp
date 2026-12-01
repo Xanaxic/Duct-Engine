@@ -396,7 +396,7 @@ auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime, TonemapPassResou
     }
 
     auto& device = runtime.GetDevice();
-    if (!device.IsGpuProgressRetired(completedToken.progress)) {
+    if (!device.IsFrontierRetired(completedToken.frontier)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "DestroyTonemapPassResources: retirement token must already be completed",

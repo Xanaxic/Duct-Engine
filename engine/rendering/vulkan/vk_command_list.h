@@ -190,7 +190,8 @@ ValidatePipelineAttachmentFormats(VkFormat renderingColorFormat, bool renderingH
 // Does NOT own the command buffer — the frame data owns it.
 class CommandList final : public rhi::CommandList {
   public:
-    CommandList(Device& device, VkCommandBuffer commandBuffer);
+    CommandList(Device& device, VkCommandBuffer commandBuffer,
+                GpuQueueClass channel = GpuQueueClass::Graphics, bool presentation = false);
     ~CommandList() override = default;
 
     CommandList(const CommandList&) = delete;
@@ -243,9 +244,7 @@ class CommandList final : public rhi::CommandList {
 
     // Direct access for submit (internal use).
     [[nodiscard]] VkCommandBuffer GetVkCommandBuffer() const noexcept { return commandBuffer_; }
-    [[nodiscard]] auto IsExecutable() const noexcept -> bool {
-        return !isRecording_ && !isInRendering_;
-    }
+    [[nodiscard]] auto IsExecutable() const noexcept -> bool { return isExecutable_; }
     [[nodiscard]] const std::vector<std::pair<TextureHandle, VkImageLayout>>&
     GetPendingTextureLayouts() const noexcept {
         return pendingTextureLayouts_;
@@ -268,6 +267,8 @@ class CommandList final : public rhi::CommandList {
 
     Device& device_;
     VkCommandBuffer commandBuffer_ = VK_NULL_HANDLE;
+    GpuQueueClass channel_;
+    bool presentation_;
     // Color active target
     ActiveTargetKind activeTargetKind_ = ActiveTargetKind::None;
     PresentationTargetHandle activePresentationTarget_{};
@@ -291,6 +292,7 @@ class CommandList final : public rhi::CommandList {
     VkFormat boundPipelineColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     VkFormat boundPipelineDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     bool isRecording_ = false;
+    bool isExecutable_ = false;
     bool isInRendering_ = false;
     bool activeExternalTransitions_ = false;
 

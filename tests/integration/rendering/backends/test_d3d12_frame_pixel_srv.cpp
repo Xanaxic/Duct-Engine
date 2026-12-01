@@ -620,10 +620,10 @@ TEST_F(D3D12FramePixelSrv, FullForwardLayoutIsolatesInstancesAndRetiresTableVers
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto* submission = std::get_if<SubmittedPresentationBatch>(&result.Unwrap());
     ASSERT_NE(submission, nullptr);
-    ASSERT_TRUE(
-        gpu_->SubmitIndexedVersion(std::move(indexed_), {.progress = submission->Progress(),
-                                                         .frameSerial = frame.Unwrap().frameSerial})
-            .IsOk());
+    ASSERT_TRUE(gpu_->SubmitIndexedVersion(std::move(indexed_),
+                                           device_->GraphicsRetirementToken(
+                                               submission->Progress(), frame.Unwrap().frameSerial))
+                    .IsOk());
     writtenSlots_.insert(frame.Unwrap().frameSlot);
     EXPECT_FALSE(device_->IsGpuProgressRetired(submission->Progress()));
     const auto pending = FreeViews();
@@ -652,10 +652,10 @@ TEST_F(D3D12FramePixelSrv, FullForwardLayoutIsolatesInstancesAndRetiresTableVers
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     submission = std::get_if<SubmittedPresentationBatch>(&result.Unwrap());
     ASSERT_NE(submission, nullptr);
-    ASSERT_TRUE(
-        gpu_->SubmitIndexedVersion(std::move(indexed_), {.progress = submission->Progress(),
-                                                         .frameSerial = frame.Unwrap().frameSerial})
-            .IsOk());
+    ASSERT_TRUE(gpu_->SubmitIndexedVersion(std::move(indexed_),
+                                           device_->GraphicsRetirementToken(
+                                               submission->Progress(), frame.Unwrap().frameSerial))
+                    .IsOk());
     const auto switchedDone = device_->WaitForFrameCompletion(frame.Unwrap());
     ASSERT_TRUE(switchedDone.IsOk()) << switchedDone.GetError().Message();
     ReadPixels(readback, b.Unwrap(), c.Unwrap(), "frame-bc.csv");

@@ -1175,7 +1175,8 @@ TEST_F(ForwardTaa, ResolveSanitizesNonFiniteAndOverRangeHdrBeforeFeedback) {
         const auto capture = [&]() -> Result<Capture> {
             DUCT_TRY_ASSIGN(auto frame,
                             Read({view}, false, "ResolvedSceneColor", 0, {}, {}, {}, append));
-            DUCT_TRY(pass.EndFrame(gpu, true, {.progress = device.GetLastSubmittedGpuProgress()}));
+            DUCT_TRY(pass.EndFrame(
+                gpu, true, device.GraphicsRetirementToken(device.GetLastSubmittedGpuProgress())));
             return Result<Capture>::Ok(std::move(frame));
         };
         for (int i = 0; i < 3; ++i) {

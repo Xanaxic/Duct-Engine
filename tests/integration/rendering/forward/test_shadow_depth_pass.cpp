@@ -630,7 +630,7 @@ TEST_F(IndexedShadowDepth, SamplesBothIndicesWithinAWaveAndReadsTwoSelectorsInOn
         ASSERT_TRUE(SubmitAndWait(*commands, &progress));
         ASSERT_TRUE(gpu.SubmitIndexedVersion(
                            std::move(lease).Unwrap(),
-                           {.progress = progress, .frameSerial = active.Unwrap().frameSerial})
+                           device_->GraphicsRetirementToken(progress, active.Unwrap().frameSerial))
                         .IsOk());
         ASSERT_TRUE(
             device_->ReadBuffer(readback, 0, std::as_writable_bytes(std::span{pixels})).IsOk());
@@ -684,7 +684,7 @@ TEST_F(IndexedShadowDepth, SamplesBothIndicesWithinAWaveAndReadsTwoSelectorsInOn
         ASSERT_TRUE(SubmitFixtureCommands(*commands, &progress));
         ASSERT_TRUE(gpu.SubmitIndexedVersion(
                            std::move(lease).Unwrap(),
-                           {.progress = progress, .frameSerial = contexts[frame].frameSerial})
+                           device_->GraphicsRetirementToken(progress, contexts[frame].frameSerial))
                         .IsOk());
     }
     EXPECT_NE(contexts[0].frameSlot, contexts[1].frameSlot);

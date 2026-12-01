@@ -273,7 +273,7 @@ struct ResourceSubrange {
     rhi::TextureSubresource subresource{};
     std::uint64_t byteOffset = 0;
     std::uint64_t byteSize = 0;
-    rhi::GpuProgressValue lastUseProgress{};
+    rhi::GpuFrontier lastUse{};
     bool resident = false;
 };
 
@@ -373,7 +373,7 @@ struct FrameUploadPreparation {
     FrameUploadPlan plan{};
     FrameUploadStatus status = FrameUploadStatus::Complete;
     std::uint64_t footprintBytes = 0;
-    rhi::GpuProgressValue retryAfterProgress{};
+    rhi::GpuFrontier retryAfterFrontier{};
 };
 
 struct UploadVisibilityProof {
@@ -512,7 +512,7 @@ struct StagingRingBackpressure {
     std::uint64_t largestContiguousBytes = 0;
     std::uint64_t reservedBytes = 0;
     std::uint64_t submittedBytes = 0;
-    rhi::GpuProgressValue retryAfterProgress{};
+    rhi::GpuFrontier retryAfterFrontier{};
     std::string target{};
 };
 

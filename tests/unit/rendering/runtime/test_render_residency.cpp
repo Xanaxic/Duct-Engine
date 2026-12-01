@@ -332,7 +332,7 @@ TEST(RenderResidencyLightmap, FrameBudgetCommitsRowsAndRectanglesOnlyOnSubmissio
             h.device.MarkSubmittedGpuProgressForTest(progress);
             ASSERT_TRUE(h.manager
                             ->SubmitFrameUploadTransaction(
-                                upload, {.progress = progress, .frameSerial = serial})
+                                upload, h.device.GraphicsRetirementToken(progress, serial))
                             .IsOk());
             h.device.MarkCompletedGpuProgressForTest(progress);
             h.gpuRuntime->CollectRetired();
@@ -517,7 +517,7 @@ TEST(RenderResidencyManager, FileTailUsesSourceMipNumbersAndReplaysAnAbortedBand
         h.device.MarkSubmittedGpuProgressForTest(progress);
         ASSERT_TRUE(h.manager
                         ->SubmitFrameUploadTransaction(
-                            upload, {.progress = progress, .frameSerial = serial})
+                            upload, h.device.GraphicsRetirementToken(progress, serial))
                         .IsOk());
         submitted |= !copies.empty();
         h.device.MarkCompletedGpuProgressForTest(progress);
@@ -622,7 +622,7 @@ TEST(RenderResidencyManager, FileTailUsesSourceMipNumbersAndReplaysAnAbortedBand
         h.device.MarkSubmittedGpuProgressForTest(progress);
         ASSERT_TRUE(h.manager
                         ->SubmitFrameUploadTransaction(
-                            transaction, {.progress = progress, .frameSerial = serial})
+                            transaction, h.device.GraphicsRetirementToken(progress, serial))
                         .IsOk());
         if (completeSubmission) {
             h.device.MarkCompletedGpuProgressForTest(progress);
@@ -658,7 +658,7 @@ TEST(RenderResidencyManager, FileTailUsesSourceMipNumbersAndReplaysAnAbortedBand
         h.device.MarkSubmittedGpuProgressForTest(pending);
         ASSERT_TRUE(h.gpuRuntime
                         ->SubmitFrameUploads(std::move(obstruction.plan),
-                                             {.progress = pending, .frameSerial = serial})
+                                             h.device.GraphicsRetirementToken(pending, serial))
                         .IsOk());
         ASSERT_EQ(h.gpuRuntime->AvailableFrameUploadBytes(), 0U);
         const auto beforeBusy = h.gpuRuntime->CaptureUploadSubmissionDiagnostics().frameCopyBytes;
@@ -836,7 +836,7 @@ TEST(RenderResidencyManager, CandidateCapacityAndGpuCopyBudgetAreSharedAcrossTex
         h.device.MarkSubmittedGpuProgressForTest(progress);
         ASSERT_TRUE(h.manager
                         ->SubmitFrameUploadTransaction(
-                            upload, {.progress = progress, .frameSerial = serial})
+                            upload, h.device.GraphicsRetirementToken(progress, serial))
                         .IsOk());
         EXPECT_LE(h.gpuRuntime->CaptureUploadSubmissionDiagnostics().frameCopyBytes - before,
                   budget);
@@ -974,7 +974,8 @@ TEST(RenderResidencyManager, CandidateCapacityAndGpuCopyBudgetAreSharedAcrossTex
         h.gpuRuntime->TryCreateBudgetedTexture(desc, sharedRevision, allocated, 0).Unwrap().value();
     const rhi::GpuProgressValue pending{++serial};
     h.device.MarkSubmittedGpuProgressForTest(pending);
-    ASSERT_TRUE(h.gpuRuntime->RetireTexture(image, {.progress = pending}).IsOk());
+    ASSERT_TRUE(
+        h.gpuRuntime->RetireTexture(image, h.device.GraphicsRetirementToken(pending)).IsOk());
     h.gpuRuntime->CollectRetired();
     EXPECT_FALSE(h.device.IsTextureReleased(image));
     EXPECT_EQ(h.gpuRuntime->RemainingTransientGrowth(sharedRevision), remaining - allocated);
@@ -1054,7 +1055,7 @@ TEST(RenderResidencyManager, TextureReplacementSharesFrameBudgetAndKeepsPublishe
             h.device.MarkSubmittedGpuProgressForTest(progress);
             ASSERT_TRUE(h.manager
                             ->SubmitFrameUploadTransaction(
-                                upload, {.progress = progress, .frameSerial = serial})
+                                upload, h.device.GraphicsRetirementToken(progress, serial))
                             .IsOk());
             h.device.MarkCompletedGpuProgressForTest(progress);
             h.gpuRuntime->CollectRetired();

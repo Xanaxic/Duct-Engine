@@ -99,8 +99,8 @@ struct WorldSky {
 };
 
 auto RetireAfterGraphics(Device& device) -> Result<GpuRetirementToken> {
-    if (const auto progress = device.GetLastSubmittedGpuProgress(); progress.IsValid())
-        return Result<GpuRetirementToken>::Ok({.progress = progress});
+    if (const auto token = device.LastSubmittedRetirementToken(); token.IsValid())
+        return Result<GpuRetirementToken>::Ok(token);
     return device.IssueCompletedRetirementToken(GpuQueueClass::Graphics, "physical_sky");
 }
 
@@ -595,7 +595,7 @@ auto PhysicalSkyPass::Prepare(render::WorldId id, PhysicalSkyView& view, float c
                  sun.irradiance * sky.skyIntensity};
     w.sun = sun;
     if (view.owned.lut.IsValid() && view.world != id)
-        DUCT_TRY(RetireView(view, {.progress = s.gpu->GetDevice().GetLastSubmittedGpuProgress()}));
+        DUCT_TRY(RetireView(view, s.gpu->GetDevice().LastSubmittedRetirementToken()));
     view.world = id;
     view.height = std::max(cameraY * 0.001F, kReferenceHeightKm);
     view.disk = drawDisk && sky.skyShowSunDisk;
@@ -711,8 +711,7 @@ auto PhysicalSkyPass::RetireWorlds(const RenderSceneSource& source) -> Result<vo
             ++it;
             continue;
         }
-        DUCT_TRY(s.RetireWorld(it->second,
-                               {.progress = s.gpu->GetDevice().GetLastSubmittedGpuProgress()}));
+        DUCT_TRY(s.RetireWorld(it->second, s.gpu->GetDevice().LastSubmittedRetirementToken()));
         it = s.worlds.erase(it);
     }
     return Result<void>::Ok();

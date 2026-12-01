@@ -398,6 +398,12 @@ auto Device::Impl::CommandList::End() -> Result<void> {
 }
 
 auto Device::Impl::CommandList::BeginRendering(const RenderingInfo& info) -> Result<void> {
+    if (commandList_.GetType() != D3D12_COMMAND_LIST_TYPE_DIRECT ||
+        (!presentation_ && info.hasColor &&
+         info.colorAttachment.target.kind == RenderingAttachmentTargetKind::PresentationTarget))
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Operation requires a compatible GPU command list",
+                                 ErrorSubsystem::Rendering);
     if (state_ != State::Recording) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  state_ == State::InRendering ? "Already in rendering pass"
@@ -743,6 +749,24 @@ auto Device::Impl::CommandList::BuildAccelerationStructure(
 
 auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barriers)
     -> Result<void> {
+    const auto type = commandList_.GetType();
+    if (type == D3D12_COMMAND_LIST_TYPE_COPY && !barriers.empty())
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "COPY transitions use COMMON promotion/decay",
+                                 ErrorSubsystem::Rendering);
+    const auto lower = [type](Result<D3D12_RESOURCE_STATES> state) {
+        if (state.IsOk() && type == D3D12_COMMAND_LIST_TYPE_COMPUTE &&
+            (state.Unwrap() & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) != 0)
+            return Result<D3D12_RESOURCE_STATES>::Ok(
+                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        return state;
+    };
+    if (std::ranges::any_of(barriers, [](const auto& barrier) {
+            return barrier.releaseQueue != barrier.acquireQueue;
+        }))
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 queue copy handoffs use COMMON state",
+                                 ErrorSubsystem::Rendering);
     auto recording = RequireRecording("TransitionResources");
     if (recording.IsErr()) {
         return recording;
@@ -820,12 +844,12 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
     for (const ResourceBarrierDesc& barrier : barriers) {
         switch (barrier.kind) {
         case ResourceBarrierKind::Texture: {
-            auto beforeNative = ToD3D12TextureState(barrier.before);
+            auto beforeNative = lower(ToD3D12TextureState(barrier.before));
             if (beforeNative.IsErr()) {
                 return duct::PropagateError(std::move(beforeNative).TakeError(),
                                             "TransitionResources");
             }
-            auto afterNative = ToD3D12TextureState(barrier.after);
+            auto afterNative = lower(ToD3D12TextureState(barrier.after));
             if (afterNative.IsErr()) {
                 return duct::PropagateError(std::move(afterNative).TakeError(),
                                             "TransitionResources");
@@ -833,6 +857,11 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
             ID3D12Resource* resource = nullptr;
             auto sourceState = beforeNative.Unwrap();
             if (barrier.texture.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+                if (!presentation_)
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Operation requires a compatible GPU command list",
+                                             ErrorSubsystem::Rendering);
+
                 if (barrier.textureRange.baseMipLevel != 0 ||
                     barrier.textureRange.mipLevelCount != 0 ||
                     barrier.textureRange.baseArrayLayer != 0 ||
@@ -907,12 +936,12 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
             break;
         }
         case ResourceBarrierKind::Buffer: {
-            auto beforeNative = ToD3D12BufferState(barrier.before);
+            auto beforeNative = lower(ToD3D12BufferState(barrier.before));
             if (beforeNative.IsErr()) {
                 return duct::PropagateError(std::move(beforeNative).TakeError(),
                                             "TransitionResources");
             }
-            auto afterNative = ToD3D12BufferState(barrier.after);
+            auto afterNative = lower(ToD3D12BufferState(barrier.after));
             if (afterNative.IsErr()) {
                 return duct::PropagateError(std::move(afterNative).TakeError(),
                                             "TransitionResources");
@@ -1107,9 +1136,12 @@ auto Device::Impl::CommandList::CopyBufferToTexture(BufferHandle src, std::uint6
                  source.get().info, srcOffset, srcRowPitchBytes, destination.get().info, dstRegion,
                  limits.textureUploadOffsetAlignment, limits.textureUploadRowPitchAlignment)
                  .Map([](auto) {}));
-    if (destination.get().currentState != ResourceState::CopyDst ||
+    const bool copyQueue = commandList_.GetType() == D3D12_COMMAND_LIST_TYPE_COPY;
+    const auto target = copyQueue ? ResourceState::Common : ResourceState::CopyDst;
+    const auto srcState = copyQueue ? ResourceState::Common : ResourceState::CopySrc;
+    if (destination.get().currentState != target ||
         (source.get().info.memoryUsage != MemoryUsage::CpuToGpu &&
-         source.get().currentState != ResourceState::CopySrc)) {
+         source.get().currentState != srcState)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: source/destination require CopySrc/CopyDst",
                                  ErrorSubsystem::Rendering);
@@ -1190,6 +1222,7 @@ auto Device::Impl::CommandList::CopyTextureToBuffer(TextureHandle src, BufferHan
 auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
                                                   TextureHandle destination,
                                                   const TextureCopyRegion& region) -> Result<void> {
+    const bool copyQueue = commandList_.GetType() == D3D12_COMMAND_LIST_TYPE_COPY;
     auto recording = RequireRecording("CopyTextureRegion");
     if (recording.IsErr()) {
         return recording;
@@ -1206,7 +1239,8 @@ auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarge
     }
     TextureRecord& destinationRecord = destinationResult.Unwrap().get();
     if (!HasAnyFlag(destinationRecord.info.usage, TextureUsage::TransferDst) ||
-        destinationRecord.currentState != ResourceState::CopyDst) {
+        destinationRecord.currentState !=
+            (copyQueue ? ResourceState::Common : ResourceState::CopyDst)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "CopyTextureRegion: destination requires TransferDst usage and CopyDst state",
@@ -1217,6 +1251,11 @@ auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarge
     TextureInfo sourceInfo{};
     TextureRecord* sourceRecord = nullptr;
     if (source.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+        if (!presentation_)
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Operation requires a compatible GPU command list",
+                                     ErrorSubsystem::Rendering);
+
         auto targetRecord =
             owner_.ResolveActivePresentationTarget(source.presentationTarget, "CopyTextureRegion");
         if (targetRecord.IsErr()) {
@@ -1257,7 +1296,8 @@ auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarge
         sourceResource = sourceRecord->resource.Get();
         sourceInfo = sourceRecord->info;
         if (!HasAnyFlag(sourceInfo.usage, TextureUsage::TransferSrc) ||
-            sourceRecord->currentState != ResourceState::CopySrc) {
+            sourceRecord->currentState !=
+                (copyQueue ? ResourceState::Common : ResourceState::CopySrc)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "CopyTextureRegion: source requires TransferSrc usage and CopySrc state",
@@ -1354,6 +1394,10 @@ auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarge
 }
 
 auto Device::Impl::CommandList::SetComputePipeline(PipelineHandle pipeline) -> Result<void> {
+    if (commandList_.GetType() == D3D12_COMMAND_LIST_TYPE_COPY)
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Operation requires a compatible GPU command list",
+                                 ErrorSubsystem::Rendering);
     DUCT_TRY(RequireRecording("SetComputePipeline"));
     if (state_ != State::Recording) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -1406,6 +1450,23 @@ auto Device::Impl::CommandList::CopyBufferRegion(BufferHandle src, std::uint64_t
                     owner_.registries_.buffers.Lookup(dst, "CopyBufferRegion dst"));
     DUCT_TRY(ValidateBufferRegionCopy(src, source.get().info, srcOffset, dst,
                                       destination.get().info, dstOffset, size));
+    if (commandList_.GetType() == D3D12_COMMAND_LIST_TYPE_COPY) {
+        const auto& read = source.get();
+        const auto& write = destination.get();
+        if (src == dst ||
+            (read.info.memoryUsage != MemoryUsage::CpuToGpu &&
+             read.nativeState != D3D12_RESOURCE_STATE_COMMON) ||
+            (write.info.memoryUsage != MemoryUsage::GpuToCpu &&
+             write.nativeState != D3D12_RESOURCE_STATE_COMMON))
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "COPY buffers require COMMON or fixed host heaps",
+                                     ErrorSubsystem::Rendering);
+        commandList_.CopyBufferRegion(write.resource.Get(), dstOffset, read.resource.Get(),
+                                      srcOffset, size);
+        TrackBufferUse(src);
+        TrackBufferUse(dst);
+        return Result<void>::Ok();
+    }
     if (src == dst) {
         const auto originalState = source.get().nativeState;
         if ((originalState & D3D12_RESOURCE_STATE_COPY_SOURCE) == 0 &&

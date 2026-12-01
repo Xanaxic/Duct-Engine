@@ -1043,9 +1043,7 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
         if (const auto* tracked =
                 std::get_if<duct::rhi::SubmittedPresentationBatch>(&submitOutcome)) {
             const auto token =
-                duct::rhi::GpuRetirementToken{.queue = duct::rhi::GpuQueueClass::Graphics,
-                                              .progress = tracked->Progress(),
-                                              .frameSerial = active.frame.frameSerial};
+                device.GraphicsRetirementToken(tracked->Progress(), active.frame.frameSerial);
             auto finished = bake ? bake->FinishFrame(active.frame, token, offered)
                                  : capture->FinishFrame(token);
             if (finished.IsErr())
@@ -1082,11 +1080,8 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
     auto submitted = std::get<duct::rhi::SubmittedPresentationBatch>(std::move(submitOutcome));
     if (physicalization.has_value()) {
         auto physicalizedSubmit = runtime.SubmitPhysicalizedFrame(
-            active.frame, duct::rhi::GpuRetirementToken{
-                              .queue = duct::rhi::GpuQueueClass::Graphics,
-                              .progress = submitted.Progress(),
-                              .frameSerial = active.frame.frameSerial,
-                          });
+            active.frame,
+            device.GraphicsRetirementToken(submitted.Progress(), active.frame.frameSerial));
         if (physicalizedSubmit.IsErr()) {
             auto error = std::move(physicalizedSubmit)
                              .TakeError()

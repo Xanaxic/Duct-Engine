@@ -243,86 +243,12 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
         }
     }
 
-    for (AccelerationStructureHandle structure : d3d12CommandList->UsedAccelerationStructures()) {
-        auto recordResult = impl_->registries_.accelerationStructures.Lookup(
-            structure, "SubmitAndPresent acceleration structure");
-        if (recordResult.IsErr()) {
-            return finishUntrackable(
-                "D3D12 submitted command list acceleration structure lifetime tracking failed",
-                std::move(recordResult)
-                    .TakeError()
-                    .WithContext("tracking submitted D3D12 acceleration structure lifetime"));
-        }
-        recordResult.Unwrap().get().lastUseProgress = submittedProgress;
-    }
-    for (BufferHandle buffer : d3d12CommandList->UsedBuffers()) {
-        auto recordResult = impl_->registries_.buffers.Lookup(buffer, "SubmitAndPresent buffer");
-        if (recordResult.IsErr()) {
-            return finishUntrackable("D3D12 submitted command list buffer lifetime tracking failed",
-                                     std::move(recordResult)
-                                         .TakeError()
-                                         .WithContext("tracking submitted D3D12 buffer lifetime"));
-        }
-        recordResult.Unwrap().get().lastUseProgress = submittedProgress;
-    }
-    for (TextureHandle texture : d3d12CommandList->UsedTextures()) {
-        auto recordResult = impl_->registries_.textures.Lookup(texture, "SubmitAndPresent texture");
-        if (recordResult.IsErr()) {
-            return finishUntrackable(
-                "D3D12 submitted command list texture lifetime tracking failed",
-                std::move(recordResult)
-                    .TakeError()
-                    .WithContext("tracking submitted D3D12 texture lifetime"));
-        }
-        recordResult.Unwrap().get().lastUseProgress = submittedProgress;
-    }
-    for (PipelineHandle pipelineLayout : d3d12CommandList->UsedPipelineLayouts()) {
-        auto recordResult = impl_->registries_.pipelineLayouts.Lookup(
-            pipelineLayout, "SubmitAndPresent pipeline layout");
-        if (recordResult.IsErr()) {
-            return finishUntrackable(
-                "D3D12 submitted command list pipeline layout lifetime tracking failed",
-                std::move(recordResult)
-                    .TakeError()
-                    .WithContext("tracking submitted D3D12 pipeline layout lifetime"));
-        }
-        recordResult.Unwrap().get().lastUseProgress = submittedProgress;
-    }
-    for (PipelineHandle pipeline : d3d12CommandList->UsedGraphicsPipelines()) {
-        auto recordResult =
-            impl_->registries_.graphicsPipelines.Lookup(pipeline, "SubmitAndPresent pipeline");
-        if (recordResult.IsErr()) {
-            return finishUntrackable(
-                "D3D12 submitted command list graphics pipeline lifetime tracking failed",
-                std::move(recordResult)
-                    .TakeError()
-                    .WithContext("tracking submitted D3D12 graphics pipeline lifetime"));
-        }
-        recordResult.Unwrap().get().lastUseProgress = submittedProgress;
-    }
-    for (PipelineHandle pipeline : d3d12CommandList->UsedComputePipelines()) {
-        auto recordResult =
-            impl_->registries_.computePipelines.Lookup(pipeline, "SubmitAndPresent pipeline");
-        if (recordResult.IsErr()) {
-            return finishUntrackable(
-                "D3D12 submitted command list compute pipeline lifetime tracking failed",
-                std::move(recordResult)
-                    .TakeError()
-                    .WithContext("tracking submitted D3D12 compute pipeline lifetime"));
-        }
-        recordResult.Unwrap().get().lastUseProgress = submittedProgress;
-    }
-    for (BindGroupHandle bindGroup : d3d12CommandList->UsedBindGroups()) {
-        auto recordResult = impl_->registries_.bindGroups.Lookup(bindGroup, "SubmitAndPresent");
-        if (recordResult.IsErr()) {
-            return finishUntrackable(
-                "D3D12 submitted command list bind group lifetime tracking failed",
-                std::move(recordResult)
-                    .TakeError()
-                    .WithContext("tracking submitted D3D12 bind group lifetime"));
-        }
-        recordResult.Unwrap().get().lastUseProgress = submittedProgress;
-    }
+    auto tracked = impl_->TrackCommandListUses(
+        *d3d12CommandList,
+        FrontierAt({GpuQueueClass::Graphics, submittedProgress.value, QueueDeviceGeneration()}));
+    if (tracked.IsErr())
+        return finishUntrackable("D3D12 submitted frame resource lifetime tracking failed",
+                                 std::move(tracked).TakeError());
     auto targetProgress = impl_->presentationOwner_->MarkActiveTargetsSubmitted(submittedProgress);
     if (targetProgress.IsErr()) {
         return finishUntrackable("D3D12 submitted batch lost a presentation completion owner",

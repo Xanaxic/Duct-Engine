@@ -100,7 +100,8 @@ auto Buffer::operator=(Buffer&& other) noexcept -> Buffer& {
 // ── Create ───────────────────────────────────────────────────────
 
 auto Buffer::Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& desc,
-                    VkBufferUsageFlags nativeUsage) -> Result<Buffer> {
+                    VkBufferUsageFlags nativeUsage, std::span<const std::uint32_t> sharedFamilies)
+    -> Result<Buffer> {
     if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
         !allocator.SupportsBufferDeviceAddress()) {
         return Result<Buffer>::Err(
@@ -115,6 +116,12 @@ auto Buffer::Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& 
     }
 
     bufferInfo.Unwrap().usage |= nativeUsage;
+    if (!sharedFamilies.empty()) {
+        bufferInfo.Unwrap().sharingMode = VK_SHARING_MODE_CONCURRENT;
+        bufferInfo.Unwrap().queueFamilyIndexCount =
+            static_cast<std::uint32_t>(sharedFamilies.size());
+        bufferInfo.Unwrap().pQueueFamilyIndices = sharedFamilies.data();
+    }
     VkBuffer buffer = VK_NULL_HANDLE;
     DUCT_VK_CHECK_RET(vkCreateBuffer(device, &bufferInfo.Unwrap(), nullptr, &buffer), Buffer);
 

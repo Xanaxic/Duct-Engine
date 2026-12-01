@@ -17,6 +17,7 @@
 #undef GetMessage
 #endif
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -30,6 +31,7 @@ struct FrameExecutorInitInfo {
     DeviceLostTracker& deviceLostTracker;
     std::uint32_t framesInFlight = 1;
     bool enableDebugLabels = true;
+    bool forceSingleQueue = false;
 };
 
 struct InternalCopyCommandList {
@@ -75,12 +77,24 @@ class FrameExecutor {
     [[nodiscard]] auto MarkCurrentFrameSubmitted(std::uint64_t fenceValue) -> Result<void>;
 
     [[nodiscard]] auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue;
+    [[nodiscard]] auto GetQueueTopology() const noexcept -> QueueTopology { return topology_; }
+    [[nodiscard]] auto GetLastSubmittedFrontier(std::uint64_t generation) const noexcept
+        -> GpuFrontier;
+    [[nodiscard]] auto GetCompletedFrontier(std::uint64_t generation) const noexcept -> GpuFrontier;
+    [[nodiscard]] auto PollCompletedFrontier(std::uint64_t generation) -> Result<GpuFrontier>;
+    [[nodiscard]] auto CreateQueueRecording(GpuQueueClass channel)
+        -> Result<InternalCopyCommandList>;
+    [[nodiscard]] auto SubmitQueueBatch(GpuQueueClass channel,
+                                        std::span<ID3D12CommandList* const> lists,
+                                        std::span<const QueuePoint> waits, std::uint64_t generation)
+        -> Result<SubmitQueueBatchOutcome>;
     [[nodiscard]] auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue;
     [[nodiscard]] auto RefreshCompletedGpuProgress() noexcept -> GpuProgressValue;
     [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool;
     [[nodiscard]] auto WaitForLastSubmittedGpuProgress(const char* operation) -> Result<void>;
     void MarkSubmittedProgress(GpuProgressValue progress) noexcept;
-    [[nodiscard]] auto IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)
+    [[nodiscard]] auto IssueCompletedRetirementToken(std::uint64_t generation,
+                                                     const char* debugName)
         -> Result<GpuRetirementToken>;
 
     [[nodiscard]] auto BeginInternalCopyCommandList(const char* operation)
@@ -90,9 +104,13 @@ class FrameExecutor {
                                                  std::uint64_t* waitNanoseconds) -> Result<void>;
 
   private:
+    friend struct DeviceTestAccess;
     [[nodiscard]] auto RecreateClosedCommandList(ID3D12CommandAllocator& commandAllocator)
         -> Result<void>;
     [[nodiscard]] auto RequireInitialized(const char* operation) const -> Result<void>;
+    [[nodiscard]] auto WaitForFenceValue(ID3D12Fence& fence, std::uint64_t value,
+                                         const char* operation,
+                                         std::uint64_t* waitNanoseconds = nullptr) -> Result<void>;
 
     ID3D12Device* device_ = nullptr;
     ID3D12CommandQueue* commandQueue_ = nullptr;
@@ -103,6 +121,14 @@ class FrameExecutor {
     // that existed on CommandList4. Do not call newer methods until a product path needs them.
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList7> commandList_;
     Microsoft::WRL::ComPtr<ID3D12Fence> fence_;
+    struct WorkQueue {
+        Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
+        Microsoft::WRL::ComPtr<ID3D12Fence> fence;
+        std::uint64_t submitted = 0;
+        std::uint64_t completed = 0;
+    };
+    std::array<WorkQueue, kGpuQueueCount> workQueues_{};
+    QueueTopology topology_{};
     FrameFenceTracker frameFences_;
     HANDLE fenceEvent_ = nullptr;
     std::uint64_t fenceValue_ = 0;

@@ -69,10 +69,10 @@ Device::Impl::~Impl() {
 }
 
 void Device::Impl::Destroy() noexcept {
-    if (device_ != VK_NULL_HANDLE) {
+    if (device_ != VK_NULL_HANDLE && !deviceLostObservers_.HasDeviceLost()) {
         const VkResult waitResult = vkDeviceWaitIdle(device_);
         RecordVkFailure("vkDeviceWaitIdle", waitResult);
-        if (presentQueue_ != VK_NULL_HANDLE) {
+        if (waitResult == VK_SUCCESS && presentQueue_ != VK_NULL_HANDLE) {
             const VkResult presentWaitResult = vkQueueWaitIdle(presentQueue_);
             RecordVkFailure("vkQueueWaitIdle(presentation shutdown)", presentWaitResult);
         }
@@ -125,6 +125,7 @@ void Device::Impl::RecordTrackingFailure(std::string message) {
             if (result != VK_SUCCESS) {
                 return Result<void>::Err(MakeVkError("vkDeviceWaitIdle(untrackable work)", result));
             }
+            resourceManager_.MarkTerminalGpuDrain();
             return Result<void>::Ok();
         });
 }
@@ -153,10 +154,12 @@ auto Device::Impl::DeviceLostMessage(const char* operation) const -> std::string
 
 Device::Device() noexcept = default;
 
-Device::Device(Device&& other) noexcept : impl_(std::move(other.impl_)) {}
+Device::Device(Device&& other) noexcept
+    : rhi::Device(std::move(other)), impl_(std::move(other.impl_)) {}
 
 auto Device::operator=(Device&& other) noexcept -> Device& {
     if (this != &other) {
+        rhi::Device::operator=(std::move(other));
         impl_ = std::move(other.impl_);
     }
     return *this;
@@ -305,6 +308,43 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     vkGetPhysicalDeviceQueueFamilyProperties(physicalInfo.device, &queueFamilyCount,
                                              queueFamilies.data());
     const auto timestampBits = queueFamilies[physicalInfo.graphicsQueueFamily].timestampValidBits;
+    QueueTopology topology;
+    std::array<std::uint32_t, kGpuQueueCount> workFamilies{physicalInfo.graphicsQueueFamily,
+                                                           physicalInfo.graphicsQueueFamily,
+                                                           physicalInfo.graphicsQueueFamily};
+    if (!config.forceSingleQueue) {
+        if (physicalInfo.computeQueueFamily) {
+            topology.actual[QueueIndex(GpuQueueClass::Compute)] = GpuQueueClass::Compute;
+            workFamilies[QueueIndex(GpuQueueClass::Compute)] = *physicalInfo.computeQueueFamily;
+        }
+        if (physicalInfo.copyQueueFamily) {
+            topology.actual[QueueIndex(GpuQueueClass::Copy)] = GpuQueueClass::Copy;
+            workFamilies[QueueIndex(GpuQueueClass::Copy)] = *physicalInfo.copyQueueFamily;
+        }
+    }
+    for (std::size_t channel = 0; channel < kGpuQueueCount; ++channel) {
+        if (QueueIndex(topology.actual[channel]) != channel)
+            continue;
+        const auto& family = queueFamilies[workFamilies[channel]];
+        const auto extent = family.minImageTransferGranularity;
+        topology.channels[channel] = {
+            .graphics = (family.queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0,
+            .compute = (family.queueFlags & VK_QUEUE_COMPUTE_BIT) != 0,
+            .copy = true,
+            .imageTransferGranularity = {extent.width, extent.height, extent.depth},
+            .timestampValidBits = family.timestampValidBits,
+        };
+    }
+    for (std::size_t logical = 0; logical < kGpuQueueCount; ++logical) {
+        const auto actual = QueueIndex(topology.actual[logical]);
+        const auto& caps = topology.channels[actual];
+        DUCT_LOG_INFO(log::Category{"Vulkan"},
+                      "Work queue %zu -> %zu: family %u, index 0, image granularity %ux%ux%u, "
+                      "timestamp bits %u",
+                      logical, actual, workFamilies[actual], caps.imageTransferGranularity[0],
+                      caps.imageTransferGranularity[1], caps.imageTransferGranularity[2],
+                      caps.timestampValidBits);
+    }
     auto memoryBudgetSupport = detail::DeviceExtensionSupported(
         impl->physicalDevice_, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     if (memoryBudgetSupport.IsErr()) {
@@ -367,7 +407,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
         .maxBindGroups = physicalInfo.properties.limits.maxBoundDescriptorSets,
         .supportsSeparateTextureSampler = false,
         .supportsCombinedImageSampler = true,
-        .supportsDedicatedCopyQueue = false,
+        .supportsDedicatedCopyQueue = topology.Resolve(GpuQueueClass::Copy) == GpuQueueClass::Copy,
         .supportsBindless = supportsBindlessBaseline,
         .supportsDeviceLocalHostVisibleMemory = false,
         .supportsBufferDeviceAddress = supportsBufferDeviceAddress,
@@ -418,6 +458,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     std::vector<VkDeviceQueueCreateInfo> queueCreateInfos;
     std::set<std::uint32_t> uniqueQueueFamilies = {impl->graphicsQueueFamily_,
                                                    impl->presentQueueFamily_};
+    uniqueQueueFamilies.insert(workFamilies.begin(), workFamilies.end());
 
     const float queuePriority = 1.0f;
     for (std::uint32_t qFamily : uniqueQueueFamilies) {
@@ -448,6 +489,8 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
 
     VkPhysicalDeviceVulkan12Features vulkan12Feature{};
     vulkan12Feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+    vulkan12Feature.timelineSemaphore = VK_TRUE;
+    vulkan12Feature.hostQueryReset = physicalInfo.features12.hostQueryReset;
     vulkan12Feature.bufferDeviceAddress = supportsBufferDeviceAddress ? VK_TRUE : VK_FALSE;
     if (impl->featureProfile_.supportsIndexedMaterialTable) {
         vulkan12Feature.descriptorBindingPartiallyBound = VK_TRUE;
@@ -588,6 +631,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                 .enableMemoryBudget = supportsMemoryBudget,
                 .enableBufferDeviceAddress = supportsBufferDeviceAddress,
             },
+        .stagingQueueFamilies = {workFamilies[0], workFamilies[2]},
         .callbacks = ResourceManagerCallbacks{
             .isDeviceLost = [implRaw]() -> bool {
                 return implRaw->deviceLostObservers_.HasDeviceLost();
@@ -595,12 +639,12 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
             .deviceLostMessage = [implRaw](const char* operation) -> std::string {
                 return implRaw->DeviceLostMessage(operation);
             },
-            .canDestroyImmediately = [implRaw]() -> bool {
-                return implRaw->frameExecutor_.CanDestroyImmediately();
-            },
-            .getRetirementSlot = [implRaw](std::uint32_t bucketCount) -> std::uint32_t {
-                return implRaw->frameExecutor_.GetRetirementSlot(bucketCount);
-            },
+            .hasUnsubmittedCommands =
+                [implRaw]() { return implRaw->frameExecutor_.HasUnsubmittedCommands(); },
+            .lastSubmittedFrontier =
+                [implRaw]() { return implRaw->frameExecutor_.GetLastSubmittedFrontier(); },
+            .completedFrontier =
+                [implRaw]() { return implRaw->frameExecutor_.GetCompletedFrontier(); },
         },
     });
     if (resourceManagerInit.IsErr()) {
@@ -692,6 +736,11 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     // ── Get queues ──────────────────────────────────────────────
     vkGetDeviceQueue(impl->device_, impl->graphicsQueueFamily_, 0, &impl->graphicsQueue_);
     vkGetDeviceQueue(impl->device_, impl->presentQueueFamily_, 0, &impl->presentQueue_);
+    std::array<VkQueue, kGpuQueueCount> workQueues{impl->graphicsQueue_};
+    for (std::size_t channel = 1; channel < workQueues.size(); ++channel) {
+        if (QueueIndex(topology.actual[channel]) == channel)
+            vkGetDeviceQueue(impl->device_, workFamilies[channel], 0, &workQueues[channel]);
+    }
 
     auto copyServiceInit = impl->copyService_.Init(CopyServiceInitInfo{
         .device = impl->device_,
@@ -747,6 +796,9 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
         .device = impl->device_,
         .graphicsQueue = impl->graphicsQueue_,
         .graphicsQueueFamily = impl->graphicsQueueFamily_,
+        .queueFamilies = workFamilies,
+        .queues = workQueues,
+        .topology = topology,
         .maxFramesInFlight = requestedFramesInFlight,
         .ownerDevice = *device,
         .callbacks = FrameExecutorCallbacks{
@@ -760,16 +812,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                 [implRaw](const char* operation, VkResult result) {
                     implRaw->RecordVkFailure(operation, result);
                 },
-            .flushRetirementBucket =
-                [implRaw](std::uint32_t slot) {
-                    implRaw->resourceManager_.FlushRetirementBucket(slot);
-                },
-            .flushAllRetiredObjects =
-                [implRaw]() { implRaw->resourceManager_.FlushAllRetiredObjects(); },
-            .resizeRetirementBuckets =
-                [implRaw](std::uint32_t frameCount) {
-                    implRaw->resourceManager_.ResizeRetirementBuckets(frameCount);
-                },
+            .collectRetired = [implRaw]() { implRaw->resourceManager_.CollectRetired(); },
             .commitTextureLayout =
                 [implRaw](TextureHandle handle, VkImageLayout layout) {
                     implRaw->resourceManager_.SetTextureLayout(handle, layout);
@@ -843,6 +886,48 @@ auto Device::WaitForFrameCompletion(FrameResourceContext context) -> Result<void
 
 auto Device::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue {
     return impl_ ? impl_->frameExecutor_.GetLastSubmittedGpuProgress() : GpuProgressValue{};
+}
+
+auto Device::GetQueueTopology() const noexcept -> QueueTopology {
+    return impl_ ? impl_->frameExecutor_.GetQueueTopology() : QueueTopology{};
+}
+
+auto Device::GetLastSubmittedFrontier() const noexcept -> GpuFrontier {
+    return impl_ ? impl_->frameExecutor_.GetLastSubmittedFrontier() : GpuFrontier{};
+}
+
+auto Device::GetCompletedFrontier() const noexcept -> GpuFrontier {
+    return impl_ ? impl_->frameExecutor_.GetCompletedFrontier() : GpuFrontier{};
+}
+
+auto Device::PollCompletedFrontier() -> Result<GpuFrontier> {
+    if (!impl_)
+        return Result<GpuFrontier>::Err(ErrorCode::NotInitialized, "Vulkan device not initialized",
+                                        ErrorSubsystem::Rendering);
+    return impl_->frameExecutor_.PollCompletedFrontier();
+}
+
+auto Device::AcquireQueueCommandList(GpuQueueClass channel) -> Result<rhi::CommandList*> {
+    if (!impl_)
+        return Result<rhi::CommandList*>::Err(
+            ErrorCode::NotInitialized, "Vulkan device not initialized", ErrorSubsystem::Rendering);
+    return impl_->frameExecutor_.AcquireQueueCommandList(channel);
+}
+
+auto Device::DiscardQueueCommandList(rhi::CommandList& list) -> Result<void> {
+    if (!impl_)
+        return Result<void>::Err(ErrorCode::NotInitialized, "Vulkan device not initialized",
+                                 ErrorSubsystem::Rendering);
+    return impl_->frameExecutor_.DiscardQueueCommandList(list);
+}
+
+auto Device::SubmitQueueBatch(GpuQueueClass channel, std::span<rhi::CommandList* const> lists,
+                              std::span<const QueuePoint> waits)
+    -> Result<SubmitQueueBatchOutcome> {
+    if (!impl_)
+        return Result<SubmitQueueBatchOutcome>::Err(
+            ErrorCode::NotInitialized, "Vulkan device not initialized", ErrorSubsystem::Rendering);
+    return impl_->frameExecutor_.SubmitQueueBatch(channel, lists, waits);
 }
 
 auto Device::GetCompletedGpuProgress() const noexcept -> GpuProgressValue {
@@ -931,6 +1016,10 @@ VkPhysicalDevice Device::GetVkPhysicalDevice() const noexcept {
 
 VkInstance Device::GetVkInstance() const noexcept {
     return impl_ ? impl_->instance_.Get() : VK_NULL_HANDLE;
+}
+
+auto Device::WorkQueueFamily(GpuQueueClass channel) const noexcept -> std::uint32_t {
+    return impl_->frameExecutor_.WorkQueueFamily(channel);
 }
 
 std::uint32_t Device::GetGraphicsQueueFamily() const noexcept {
@@ -1267,7 +1356,7 @@ auto Device::ReadCompletedBuffer(BufferHandle handle, std::uint64_t offset,
         return Result<void>::Err(ErrorCode::DeviceLost,
                                  impl_->DeviceLostMessage("ReadCompletedBuffer"),
                                  ErrorSubsystem::Rendering);
-    if (!token.IsValid() || !IsGpuProgressRetired(token.progress))
+    if (!token.IsValid() || !IsFrontierRetired(token.frontier))
         return Result<void>::Err(ErrorCode::InvalidState, "Readback writer has not retired",
                                  ErrorSubsystem::Rendering);
     DUCT_TRY_ASSIGN(auto info, GetBufferInfo(handle));

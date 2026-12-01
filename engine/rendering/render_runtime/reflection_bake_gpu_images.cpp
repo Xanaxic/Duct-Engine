@@ -311,7 +311,7 @@ auto ReflectionBakeGpuImages::Poll() -> Result<void> {
     for (auto it = p.pending.begin(); it != p.pending.end();) {
         const auto record = *it;
         if (!record->submitted ||
-            !p.gpu.GetDevice().IsGpuProgressRetired(record->submitted->progress)) {
+            !p.gpu.GetDevice().IsFrontierRetired(record->submitted->frontier)) {
             ++it;
             continue;
         }
@@ -372,9 +372,9 @@ auto ReflectionBakeGpuImages::Shutdown() -> Result<void> {
     if (p.untrackable)
         device.WaitIdle();
     for (const auto& record : p.pending)
-        if (record->submitted && !device.IsGpuProgressRetired(record->submitted->progress))
+        if (record->submitted && !device.IsFrontierRetired(record->submitted->frontier))
             DUCT_TRY(device.WaitForFrameCompletion(record->frame));
-    if (p.lastUse && !device.IsGpuProgressRetired(p.lastUse->progress))
+    if (p.lastUse && !device.IsFrontierRetired(p.lastUse->frontier))
         DUCT_TRY(device.WaitForFrameCompletion(p.lastFrame));
     DUCT_TRY(Poll());
     DUCT_TRY(FinishFrame({}, std::nullopt));

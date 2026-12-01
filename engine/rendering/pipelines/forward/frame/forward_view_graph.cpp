@@ -110,8 +110,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         if (view.lightSlots.size() < frameResource.framesInFlight)
             view.lightSlots.resize(frameResource.framesInFlight);
         view.activeLights = &view.lightSlots[frameResource.frameSlot];
-        const auto token = view.lastSubmission.value_or(
-            rhi::GpuRetirementToken{.progress = device_.rhiDevice->GetLastSubmittedGpuProgress()});
+        const auto token =
+            view.lastSubmission.value_or(device_.rhiDevice->LastSubmittedRetirementToken());
         DUCT_TRY(lightClusters_.Ensure(*device_.rhiDevice, *localShaderLibrary_));
         DUCT_TRY_ASSIGN(lightTable,
                         lightClusters_.Append(builder, *device_.gpuRuntime, view.lightInput,
@@ -373,8 +373,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                  .finalShaderReadStages = readers});
         }
         view.fogSample.serial = frameResource.frameSerial;
-        auto token = view.lastSubmission.value_or(
-            rhi::GpuRetirementToken{.progress = device_.rhiDevice->GetLastSubmittedGpuProgress()});
+        auto token =
+            view.lastSubmission.value_or(device_.rhiDevice->LastSubmittedRetirementToken());
         if (view.volumetricFog.allocated && *view.volumetricFog.allocated != *view.fogGrid &&
             !token.IsValid()) {
             DUCT_TRY_ASSIGN(token, device_.rhiDevice->IssueCompletedRetirementToken(

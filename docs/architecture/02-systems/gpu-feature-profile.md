@@ -117,9 +117,10 @@ table/type/capacity diagnostics when the tier is insufficient.
 VkPhysicalDeviceVulkan13Features features13{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
 features13.dynamicRendering = VK_TRUE;
 features13.synchronization2 = VK_TRUE;
-features13.timelineSemaphore = VK_TRUE;
-features13.shaderNonSemanticInfo = VK_TRUE;
-features13.maintenance4 = VK_TRUE;
+VkPhysicalDeviceVulkan12Features features12{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+features12.timelineSemaphore = VK_TRUE;
+features12.pNext = &features13;
+// Enable optional maintenance4 and hostQueryReset only when reported.
 // Verify all requested features are supported before device creation
 ```
 
@@ -127,10 +128,10 @@ features13.maintenance4 = VK_TRUE;
 
 ```cpp
 if (profile.SupportsTier1()) {
-    features13.bufferDeviceAddress = VK_TRUE;
-    features13.descriptorBindingPartiallyBound = VK_TRUE;
-    features13.descriptorBindingVariableDescriptorCount = VK_TRUE;
-    features13.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+    features12.bufferDeviceAddress = VK_TRUE;
+    features12.descriptorBindingPartiallyBound = VK_TRUE;
+    features12.descriptorBindingVariableDescriptorCount = VK_TRUE;
+    features12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
 }
 ```
 
@@ -150,8 +151,11 @@ auto DetectGPUFeatureProfile(VkPhysicalDevice device, VkSurfaceKHR surface) -> G
     VkPhysicalDeviceVulkan13Features features13{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES
     };
+    VkPhysicalDeviceVulkan12Features features12{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &features13
+    };
     VkPhysicalDeviceFeatures2 features2{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &features13
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &features12
     };
     vkGetPhysicalDeviceFeatures2(device, &features2);
 
@@ -161,10 +165,11 @@ auto DetectGPUFeatureProfile(VkPhysicalDevice device, VkSurfaceKHR surface) -> G
     constexpr RequiredCoreFeature kRequiredCore[] = {
         {&VkPhysicalDeviceVulkan13Features::dynamicRendering,        "dynamicRendering"},
         {&VkPhysicalDeviceVulkan13Features::synchronization2,       "synchronization2"},
-        {&VkPhysicalDeviceVulkan13Features::timelineSemaphore,      "timelineSemaphore"},
-        {&VkPhysicalDeviceVulkan13Features::maintenance4,           "maintenance4"},
-        {&VkPhysicalDeviceVulkan13Features::shaderNonSemanticInfo,  "shaderNonSemanticInfo"},
     };
+    if (!features12.timelineSemaphore) {
+        Log::Fatal("Vulkan timelineSemaphore not supported by physical device");
+        return {};
+    }
     for (auto& req : kRequiredCore) {
         if (!(features13.*(req.pMember))) {
             // Fatal — cannot start without Vulkan 1.3 core features
@@ -366,7 +371,7 @@ auto DetectGPUFeatureProfile(VkPhysicalDevice, VkSurfaceKHR) -> GPUFeatureProfil
 ### Detection Flow
 
 1. Enumerate `VkPhysicalDevice` list.
-2. For each device, query `VkPhysicalDeviceVulkan13Features` — reject if any **全层级必需** 1.3 core feature is unsupported (dynamicRendering, synchronization2, timelineSemaphore, maintenance4).
+2. For each device, query `VkPhysicalDeviceVulkan13Features` — reject if a required Vulkan 1.3 feature is unsupported (dynamicRendering, synchronization2) or the Vulkan 1.2 timelineSemaphore feature is unsupported. maintenance4 and hostQueryReset are optional.
 3. Query device extensions via `vkEnumerateDeviceExtensionProperties`.
 4. Populate `GPUFeatureProfile` from extension presence + feature queries — Tier 1 features (bufferDeviceAddress, descriptor indexing, mesh shader, VRS) are checked but not required for Tier 0.
 5. Query `VkPhysicalDeviceMemoryProperties2` for VRAM budget.

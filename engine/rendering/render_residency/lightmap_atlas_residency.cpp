@@ -83,7 +83,7 @@ auto RetireAtlas(rhi::Device& device, gpu_runtime::Runtime& gpu, LightmapAtlasRe
     record.upload.reset();
     if (device.IsDeviceLost())
         return Result<void>::Ok();
-    const rhi::GpuRetirementToken token{.progress = device.GetLastSubmittedGpuProgress()};
+    const rhi::GpuRetirementToken token = device.LastSubmittedRetirementToken();
     std::optional<Error> error;
     const auto keep = [&](Result<void> retired) {
         if (retired.IsErr()) {

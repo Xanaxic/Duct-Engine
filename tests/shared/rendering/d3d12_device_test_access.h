@@ -12,6 +12,11 @@ struct DeviceTestAccess {
     static auto GraphicsQueue(Device& device) noexcept -> ID3D12CommandQueue& {
         return *device.impl_->commandQueue_.Get();
     }
+    static auto WorkQueue(Device& device, GpuQueueClass channel) noexcept -> ID3D12CommandQueue& {
+        if (channel == GpuQueueClass::Graphics)
+            return GraphicsQueue(device);
+        return *device.impl_->frameExecutor_.workQueues_[QueueIndex(channel)].queue.Get();
+    }
     static auto RootDwordCost(Device& device, PipelineHandle pipelineLayout)
         -> Result<std::uint32_t> {
         DUCT_TRY_ASSIGN(auto layout, device.impl_->registries_.pipelineLayouts.Lookup(

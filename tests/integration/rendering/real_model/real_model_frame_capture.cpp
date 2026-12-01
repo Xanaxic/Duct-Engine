@@ -690,7 +690,8 @@ auto RenderRealModelFrame(duct::rhi::Device& device,
     const auto submitted = device.GetLastSubmittedGpuProgress();
     if (submitted > beforeSubmit) {
         DUCT_TRY(gpu.SubmitIndexedVersion(
-            std::move(indexed), {.progress = submitted, .frameSerial = frameContext.frameSerial}));
+            std::move(indexed),
+            device.GraphicsRetirementToken(submitted, frameContext.frameSerial)));
     } else {
         gpu.CancelIndexedVersion(std::move(indexed));
     }

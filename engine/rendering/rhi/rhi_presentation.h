@@ -6,6 +6,7 @@
 #include "engine/core/error/result.h"
 #include "engine/platform/window_id.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -48,18 +49,94 @@ struct GpuProgressValue {
     }
 };
 
-enum class GpuQueueClass : std::uint8_t {
-    Graphics,
-    Compute,
-    Copy,
+inline constexpr std::size_t kGpuQueueCount = 3;
+
+[[nodiscard]] constexpr auto QueueIndex(GpuQueueClass queue) noexcept -> std::size_t {
+    return static_cast<std::size_t>(queue);
+}
+
+struct QueuePoint {
+    GpuQueueClass queue = GpuQueueClass::Graphics;
+    std::uint64_t value = 0;
+    std::uint64_t deviceGeneration = 0;
+};
+
+struct GpuFrontier {
+    std::array<std::uint64_t, kGpuQueueCount> values{};
+    std::uint64_t deviceGeneration = 0;
+
+    [[nodiscard]] constexpr auto IsEmpty() const noexcept -> bool {
+        return values[0] == 0 && values[1] == 0 && values[2] == 0;
+    }
+
+    [[nodiscard]] constexpr auto operator==(const GpuFrontier&) const noexcept -> bool = default;
+};
+
+[[nodiscard]] constexpr auto FrontierAt(QueuePoint point) noexcept -> GpuFrontier {
+    GpuFrontier result{.deviceGeneration = point.deviceGeneration};
+    result.values[QueueIndex(point.queue)] = point.value;
+    return result;
+}
+
+[[nodiscard]] constexpr auto Completed(GpuFrontier done, GpuFrontier need) noexcept -> bool {
+    if (need.IsEmpty())
+        return true;
+    if (need.deviceGeneration == 0 || done.deviceGeneration != need.deviceGeneration)
+        return false;
+    for (std::size_t queue = 0; queue < kGpuQueueCount; ++queue) {
+        if (done.values[queue] < need.values[queue])
+            return false;
+    }
+    return true;
+}
+
+// Call only with points from a single device generation. Empty frontiers carry no usage.
+[[nodiscard]] constexpr auto Join(GpuFrontier a, GpuFrontier b) noexcept -> GpuFrontier {
+    if (a.IsEmpty())
+        return b;
+    if (b.IsEmpty())
+        return a;
+    if (a.deviceGeneration != b.deviceGeneration) {
+        a.deviceGeneration = 0; // A mismatched join must never become completed work.
+        return a;
+    }
+    for (std::size_t queue = 0; queue < kGpuQueueCount; ++queue) {
+        if (b.values[queue] > a.values[queue])
+            a.values[queue] = b.values[queue];
+    }
+    return a;
+}
+
+struct QueueCapabilities {
+    bool graphics = false;
+    bool compute = false;
+    bool copy = false;
+    std::array<std::uint32_t, 3> imageTransferGranularity{};
+    std::uint32_t timestampValidBits = 0;
+};
+
+struct QueueTopology {
+    std::array<GpuQueueClass, kGpuQueueCount> actual{};
+    std::array<QueueCapabilities, kGpuQueueCount> channels{};
+
+    [[nodiscard]] constexpr auto Resolve(GpuQueueClass requested) const noexcept -> GpuQueueClass {
+        return actual[QueueIndex(requested)];
+    }
 };
 
 struct GpuRetirementToken {
-    GpuQueueClass queue = GpuQueueClass::Graphics;
-    GpuProgressValue progress{};
+    GpuFrontier frontier{};
     std::uint64_t frameSerial = 0;
 
-    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return progress.IsValid(); }
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
+        return !frontier.IsEmpty() && frontier.deviceGeneration != 0;
+    }
+
+    void Include(GpuRetirementToken use) noexcept {
+        frontier = Join(frontier, use.frontier);
+        if (use.frameSerial > frameSerial)
+            frameSerial = use.frameSerial;
+    }
 };
 
 enum class PresentationPacingRole : std::uint8_t {
@@ -223,6 +300,9 @@ class UntrackableSubmission {
 
 using SubmitPresentationBatchOutcome =
     std::variant<SubmittedPresentationBatch, UntrackableSubmission>;
+
+// Err means no command lists were executed. An uncertain execution has no publishable point.
+using SubmitQueueBatchOutcome = std::variant<QueuePoint, UntrackableSubmission>;
 
 struct PresentationTargetRetirementTicket {
     std::uint64_t serial = 0;

@@ -69,10 +69,9 @@ auto SubmitBakeFrame(GpuWindowTestContext& context, editor::LightingBake& bake,
     }
     auto& outcome = result.Unwrap();
     if (const auto* tracked = std::get_if<SubmittedPresentationBatch>(&outcome)) {
-        DUCT_TRY(bake.FinishFrame(active.frame,
-                                  GpuRetirementToken{.queue = GpuQueueClass::Graphics,
-                                                     .progress = tracked->Progress(),
-                                                     .frameSerial = active.frame.frameSerial}));
+        DUCT_TRY(bake.FinishFrame(
+            active.frame,
+            device.GraphicsRetirementToken(tracked->Progress(), active.frame.frameSerial)));
     } else {
         bake.NotifyUntrackableSubmission();
     }

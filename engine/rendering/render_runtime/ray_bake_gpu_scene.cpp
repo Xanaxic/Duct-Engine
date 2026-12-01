@@ -473,7 +473,7 @@ auto RayBakeGpuScene::PollHardwareBuild() -> Result<bool> {
         return Result<bool>::Ok(true);
     auto& hw = *hardware_;
     auto& device = gpu_.GetDevice();
-    if (!device.IsGpuProgressRetired(lastUse_->progress))
+    if (!device.IsFrontierRetired(lastUse_->frontier))
         return Result<bool>::Ok(false);
     if (hw.timer.IsValid()) {
         std::array<std::uint64_t, 2> ticks{};
@@ -611,7 +611,9 @@ auto RayBakeGpuScene::ReadTrace(frame_graph::Builder& graph, const TraceResource
 }
 
 void RayBakeGpuScene::RecordSubmission(rhi::GpuRetirementToken submitted) noexcept {
-    if (!lastUse_ || lastUse_->progress < submitted.progress)
+    if (lastUse_)
+        lastUse_->Include(submitted);
+    else
         lastUse_ = submitted;
     traceUsed_ = true;
 }
@@ -633,7 +635,7 @@ auto RayBakeGpuScene::Shutdown() -> Result<void> {
                                        rhi::GpuQueueClass::Graphics, "ray_bake_scene_unused"));
         }
         if (hardware_) {
-            if (!device.IsGpuProgressRetired(token->progress))
+            if (!device.IsFrontierRetired(token->frontier))
                 device.WaitIdle();
             DUCT_TRY(ReleaseBuildInputs(*token));
             // The processor retires its TLAS binding before giving the scene back.

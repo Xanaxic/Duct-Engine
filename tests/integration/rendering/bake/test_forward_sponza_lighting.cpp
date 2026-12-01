@@ -919,7 +919,8 @@ TEST_F(ForwardRayLightmaps, PublishedRayGeometryBuildBudget) {
                 return Result<void>::Ok();
             });
         ASSERT_TRUE(drawn.IsOk()) << FormatError(drawn.GetError());
-        ray.RecordBuildSubmission({.progress = Device().GetLastSubmittedGpuProgress()});
+        ray.RecordBuildSubmission(
+            Device().GraphicsRetirementToken(Device().GetLastSubmittedGpuProgress()));
         const auto finished = ray.PollHardwareBuild();
         ASSERT_TRUE(finished.IsOk()) << FormatError(finished.GetError());
         ASSERT_TRUE(finished.Unwrap());

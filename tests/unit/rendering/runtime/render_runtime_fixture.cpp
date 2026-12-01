@@ -378,16 +378,16 @@ auto SceneRuntimeHarness::SubmitRecordedFrame(duct::render::FrameToken& token,
     DUCT_TRY(lifecycle->AcquireOutputs(token));
     DUCT_TRY(lifecycle->BeginGraphBuild(token));
     DUCT_TRY(lifecycle->PrepareSubmission(token));
-    const duct::rhi::GpuRetirementToken submitted{
-        .progress = {device.GetLastSubmittedGpuProgress().value + 1}, .frameSerial = serial.value};
-    device.MarkSubmittedGpuProgressForTest(submitted.progress);
-    DUCT_TRY(runtime->SubmitPhysicalizedFrame(frame, submitted));
+    const duct::rhi::GpuProgressValue progress{device.GetLastSubmittedGpuProgress().value + 1};
+    device.MarkSubmittedGpuProgressForTest(progress);
+    DUCT_TRY(runtime->SubmitPhysicalizedFrame(
+        frame, device.GraphicsRetirementToken(progress, serial.value)));
     DUCT_TRY(lifecycle->ConfirmGpuSubmission(serial));
     DUCT_TRY(runtime->EndFrame(serial, true));
     DUCT_TRY(lifecycle->Present());
     DUCT_TRY(lifecycle->RetireFrame(serial));
     DUCT_TRY(lifecycle->MarkGpuFenceRetired(serial));
-    return duct::Result<duct::rhi::GpuProgressValue>::Ok(submitted.progress);
+    return duct::Result<duct::rhi::GpuProgressValue>::Ok(progress);
 }
 
 void SceneRuntimeHarness::Shutdown() {

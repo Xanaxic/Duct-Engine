@@ -199,7 +199,7 @@ auto ReflectionCubeEncoder::AppendCommands(frame_graph::Graph& graph,
                                            rhi::GpuRetirementToken rollback) -> Result<void> {
     if (IsRetired() || planned_ || submitted_ || cancelled_)
         return Result<void>::Ok();
-    if (!rollback.IsValid() || !gpu_.GetDevice().IsGpuProgressRetired(rollback.progress))
+    if (!rollback.IsValid() || !gpu_.GetDevice().IsFrontierRetired(rollback.frontier))
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Reflection encoding requires rollback proof",
                                  ErrorSubsystem::Rendering);
@@ -343,7 +343,7 @@ auto ReflectionCubeEncoder::Poll() -> Result<void> {
     if (gpu_.GetDevice().IsDeviceLost())
         return Result<void>::Err(ErrorCode::DeviceLost, "Reflection encoder device lost",
                                  ErrorSubsystem::Rendering);
-    if (submitted_ && gpu_.GetDevice().IsGpuProgressRetired(submitted_->progress)) {
+    if (submitted_ && gpu_.GetDevice().IsFrontierRetired(submitted_->frontier)) {
         auto completion = Result<void>::Ok();
         if (ticket_.IsValid()) {
             std::vector<std::byte> bytes;

@@ -231,8 +231,8 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
                                        .packEnvironmentLut = true},
                                       upload));
         if (physical->bindGroup.IsValid() && physical->brdfLut.texture != gpu.get().texture) {
-            DUCT_TRY(gpuRuntime_->RetireBindGroup(
-                physical->bindGroup, {.progress = device_->GetLastSubmittedGpuProgress()}));
+            DUCT_TRY(gpuRuntime_->RetireBindGroup(physical->bindGroup,
+                                                  device_->LastSubmittedRetirementToken()));
             physical->bindGroup.Reset();
         }
         if (!physical->bindGroup.IsValid()) {

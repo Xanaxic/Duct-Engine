@@ -87,42 +87,46 @@ void Device::Impl::FinalizeBackingBlockRelease(BackingBlockHandle handle,
 }
 
 void Device::Impl::ReleaseRetiredResources() noexcept {
-    const GpuProgressValue completed = RefreshCompletedGpuProgress();
-    if (!completed.IsValid()) {
+    const auto polled = frameExecutor_.PollCompletedFrontier(queueDeviceGeneration_);
+    if (polled.IsErr())
         return;
-    }
+    const auto completed = polled.Unwrap();
     registries_.buffers.ForEachRecord([this, completed](std::uint32_t, BufferRecord& record) {
-        if (record.state == RegistryRecordState::Retired && !(record.retireProgress > completed)) {
+        if (record.state == RegistryRecordState::Retired &&
+            Completed(completed, record.retireFrontier)) {
             ReleaseBufferResources(record);
         }
     });
     registries_.textures.ForEachRecord([this, completed](std::uint32_t, TextureRecord& record) {
-        if (record.state == RegistryRecordState::Retired && !(record.retireProgress > completed)) {
+        if (record.state == RegistryRecordState::Retired &&
+            Completed(completed, record.retireFrontier)) {
             ReleaseTextureResources(record);
         }
     });
-    registries_.pipelineLayouts.ForEachRecord([completed](std::uint32_t,
-                                                          PipelineLayoutRecord& record) {
-        if (record.state == RegistryRecordState::Retired && !(record.retireProgress > completed)) {
-            record.bindGroupLayouts.clear();
-            record.pushConstantRanges.clear();
-            record.rootSignature = RootSignature{};
-            record.rootSignaturePlan = RootSignaturePlan{};
-        }
-    });
-    registries_.graphicsPipelines.ForEachRecord([completed](std::uint32_t,
-                                                            GraphicsPipelineRecord& record) {
-        if (record.state == RegistryRecordState::Retired && !(record.retireProgress > completed)) {
-            record.pipeline = GraphicsPipeline{};
-            record.vertexShader.Reset();
-            record.fragmentShader.Reset();
-            record.pipelineLayout.Reset();
-        }
-    });
+    registries_.pipelineLayouts.ForEachRecord(
+        [completed](std::uint32_t, PipelineLayoutRecord& record) {
+            if (record.state == RegistryRecordState::Retired &&
+                Completed(completed, record.retireFrontier)) {
+                record.bindGroupLayouts.clear();
+                record.pushConstantRanges.clear();
+                record.rootSignature = RootSignature{};
+                record.rootSignaturePlan = RootSignaturePlan{};
+            }
+        });
+    registries_.graphicsPipelines.ForEachRecord(
+        [completed](std::uint32_t, GraphicsPipelineRecord& record) {
+            if (record.state == RegistryRecordState::Retired &&
+                Completed(completed, record.retireFrontier)) {
+                record.pipeline = GraphicsPipeline{};
+                record.vertexShader.Reset();
+                record.fragmentShader.Reset();
+                record.pipelineLayout.Reset();
+            }
+        });
     registries_.accelerationStructures.ForEachRecord(
         [this, completed](std::uint32_t, AccelerationStructureRecord& record) {
             if (record.state == RegistryRecordState::Retired &&
-                !(record.retireProgress > completed))
+                Completed(completed, record.retireFrontier))
                 gpuAllocator_.Release(record.storage);
         });
     registries_.accelerationStructures.ReleaseRetired(completed);
@@ -130,13 +134,14 @@ void Device::Impl::ReleaseRetiredResources() noexcept {
     registries_.textures.ReleaseRetired(completed);
     registries_.pipelineLayouts.ReleaseRetired(completed);
     registries_.graphicsPipelines.ReleaseRetired(completed);
-    registries_.computePipelines.ForEachRecord([completed](std::uint32_t,
-                                                           ComputePipelineRecord& record) {
-        if (record.state == RegistryRecordState::Retired && !(record.retireProgress > completed)) {
-            record.pipeline.Reset();
-            record.pipelineLayout.Reset();
-        }
-    });
+    registries_.computePipelines.ForEachRecord(
+        [completed](std::uint32_t, ComputePipelineRecord& record) {
+            if (record.state == RegistryRecordState::Retired &&
+                Completed(completed, record.retireFrontier)) {
+                record.pipeline.Reset();
+                record.pipelineLayout.Reset();
+            }
+        });
     registries_.computePipelines.ReleaseRetired(completed);
 }
 
@@ -265,9 +270,9 @@ void Device::DestroyBuffer(BufferHandle handle) noexcept {
     if (!impl_) {
         return;
     }
-    if (impl_->IsFrameInProgress()) {
+    if (impl_->IsFrameInProgress() || impl_->HasUnsubmittedQueueCommands()) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "DestroyBuffer rejected while a D3D12 frame is active");
+                       "DestroyBuffer rejected while D3D12 work is being recorded");
         return;
     }
     impl_->DestroyBuffer(handle);
@@ -279,8 +284,8 @@ void Device::Impl::DestroyBuffer(BufferHandle handle) noexcept {
         return;
     }
     BufferRecord& record = recordResult.Unwrap().get();
-    if (record.lastUseProgress.IsValid()) {
-        auto retire = registries_.buffers.Retire(handle, record.lastUseProgress, "DestroyBuffer");
+    if (!record.lastUseFrontier.IsEmpty()) {
+        auto retire = registries_.buffers.Retire(handle, record.lastUseFrontier, "DestroyBuffer");
         if (retire.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
         }
@@ -1149,7 +1154,7 @@ auto Device::ReadCompletedBuffer(BufferHandle handle, std::uint64_t offset,
         return Result<void>::Err(ErrorCode::DeviceLost,
                                  impl_->DeviceLostMessage("ReadCompletedBuffer"),
                                  ErrorSubsystem::Rendering);
-    if (!token.IsValid() || !IsGpuProgressRetired(token.progress))
+    if (!token.IsValid() || !IsFrontierRetired(token.frontier))
         return Result<void>::Err(ErrorCode::InvalidState, "Readback writer has not retired",
                                  ErrorSubsystem::Rendering);
     DUCT_TRY_ASSIGN(auto entry, impl_->registries_.buffers.Lookup(handle, "ReadCompletedBuffer"));
@@ -1356,9 +1361,9 @@ void Device::DestroyTexture(TextureHandle handle) noexcept {
     if (!impl_) {
         return;
     }
-    if (impl_->IsFrameInProgress()) {
+    if (impl_->IsFrameInProgress() || impl_->HasUnsubmittedQueueCommands()) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "DestroyTexture rejected while a D3D12 frame is active");
+                       "DestroyTexture rejected while D3D12 work is being recorded");
         return;
     }
     auto recordResult = impl_->registries_.textures.Lookup(handle, "DestroyTexture");
@@ -1366,9 +1371,9 @@ void Device::DestroyTexture(TextureHandle handle) noexcept {
         return;
     }
     TextureRecord& record = recordResult.Unwrap().get();
-    if (record.lastUseProgress.IsValid()) {
+    if (!record.lastUseFrontier.IsEmpty()) {
         auto retire =
-            impl_->registries_.textures.Retire(handle, record.lastUseProgress, "DestroyTexture");
+            impl_->registries_.textures.Retire(handle, record.lastUseFrontier, "DestroyTexture");
         if (retire.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
         }
@@ -1555,9 +1560,9 @@ void Device::DestroyAccelerationStructure(AccelerationStructureHandle handle) no
     if (lookup.IsErr())
         return;
     auto& record = lookup.Unwrap().get();
-    if (record.lastUseProgress.IsValid() && !IsGpuProgressRetired(record.lastUseProgress)) {
+    if (!record.lastUseFrontier.IsEmpty() && !IsFrontierRetired(record.lastUseFrontier)) {
         const auto retired = impl_->registries_.accelerationStructures.Retire(
-            handle, record.lastUseProgress, "Destroy AS");
+            handle, record.lastUseFrontier, "Destroy AS");
         if (retired.IsErr())
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retired.GetError());
         return;

@@ -1043,11 +1043,8 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
                 "RHI submission became untrackable");
         }
         auto physicalizedSubmit = scenePath->SubmitPhysicalizedFrame(
-            active.frame, duct::rhi::GpuRetirementToken{
-                              .queue = duct::rhi::GpuQueueClass::Graphics,
-                              .progress = submitted->Progress(),
-                              .frameSerial = active.frame.frameSerial,
-                          });
+            active.frame,
+            device->GraphicsRetirementToken(submitted->Progress(), active.frame.frameSerial));
         if (physicalizedSubmit.IsErr()) {
             PrintResultError("RenderRuntimeInstance::SubmitPhysicalizedFrame", physicalizedSubmit);
             scenePath.reset();

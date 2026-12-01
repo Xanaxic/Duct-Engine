@@ -28,9 +28,7 @@ struct FrameExecutorCallbacks {
     std::function<bool()> isDeviceLost;
     std::function<std::string(const char*)> deviceLostMessage;
     std::function<void(const char*, VkResult)> recordVkFailure;
-    std::function<void(std::uint32_t)> flushRetirementBucket;
-    std::function<void()> flushAllRetiredObjects;
-    std::function<void(std::uint32_t)> resizeRetirementBuckets;
+    std::function<void()> collectRetired;
     std::function<void(TextureHandle, VkImageLayout)> commitTextureLayout;
 };
 
@@ -38,6 +36,9 @@ struct FrameExecutorInitInfo {
     VkDevice device = VK_NULL_HANDLE;
     VkQueue graphicsQueue = VK_NULL_HANDLE;
     std::uint32_t graphicsQueueFamily = 0;
+    std::array<std::uint32_t, kGpuQueueCount> queueFamilies{};
+    std::array<VkQueue, kGpuQueueCount> queues{};
+    QueueTopology topology;
     std::uint32_t maxFramesInFlight = 1;
     Device& ownerDevice;
     FrameExecutorCallbacks callbacks;
@@ -58,16 +59,14 @@ class FrameExecutor {
 
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
     [[nodiscard]] auto IsFrameInProgress() const noexcept -> bool;
-    [[nodiscard]] auto CanDestroyImmediately() const noexcept -> bool;
-    [[nodiscard]] auto GetRetirementSlot(std::uint32_t retirementBucketCount) const noexcept
-        -> std::uint32_t;
+    [[nodiscard]] auto HasUnsubmittedCommands() const noexcept -> bool;
     [[nodiscard]] auto GetFramesInFlight() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetLastSubmittedFrameSlot() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetCurrentFrameSlot() const noexcept -> std::uint32_t;
     [[nodiscard]] auto IsCurrentCommandList(const rhi::CommandList& commandList) const noexcept
         -> bool;
 
-    // Waits for the next device-global frame slot without advancing or resetting its fence. Target
+    // Waits for the next device-global frame slot without advancing it. Target
     // acquire semaphores are indexed with GetCurrentFrameSlot() only after this succeeds.
     [[nodiscard]] auto PrepareFrameSlot() -> Result<void>;
     void CancelFrameSlotPreparation() noexcept;
@@ -89,6 +88,17 @@ class FrameExecutor {
 
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext>;
     [[nodiscard]] auto BeginCommandList() -> Result<rhi::CommandList*>;
+    [[nodiscard]] auto GetQueueTopology() const noexcept -> QueueTopology { return topology_; }
+    [[nodiscard]] auto WorkQueueFamily(GpuQueueClass channel) const noexcept -> std::uint32_t;
+    [[nodiscard]] auto GetLastSubmittedFrontier() const noexcept -> GpuFrontier;
+    [[nodiscard]] auto GetCompletedFrontier() const noexcept -> GpuFrontier;
+    [[nodiscard]] auto PollCompletedFrontier() -> Result<GpuFrontier>;
+    [[nodiscard]] auto AcquireQueueCommandList(GpuQueueClass channel) -> Result<rhi::CommandList*>;
+    [[nodiscard]] auto DiscardQueueCommandList(rhi::CommandList& list) -> Result<void>;
+    [[nodiscard]] auto SubmitQueueBatch(GpuQueueClass channel,
+                                        std::span<rhi::CommandList* const> lists,
+                                        std::span<const QueuePoint> waits)
+        -> Result<SubmitQueueBatchOutcome>;
     [[nodiscard]] auto Submit(rhi::CommandList& cmdList,
                               std::span<const VkSemaphore> waitSemaphores,
                               std::span<const VkSemaphore> signalSemaphores)
@@ -107,8 +117,9 @@ class FrameExecutor {
                                            std::span<const VkSemaphore> signalSemaphores)
         -> Result<GpuProgressValue>;
     [[nodiscard]] auto RecoverFrameAfterFailedSubmission(Error failure) -> Result<GpuProgressValue>;
+    [[nodiscard]] auto WaitForGraphicsPoint(GpuProgressValue progress) -> Result<void>;
+    void CollectCompletedFrameSlots() noexcept;
     void FinishSubmittedFrame() noexcept;
-    void UpdateGpuIdleFromSubmittedFrames() noexcept;
     void AdvanceFrameSlot() noexcept;
     void RecordVkFailure(const char* operation, VkResult result);
     [[nodiscard]] auto DeviceLostMessage(const char* operation) const -> std::string;
@@ -116,6 +127,22 @@ class FrameExecutor {
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkQueue graphicsQueue_ = VK_NULL_HANDLE;
+    struct WorkQueue {
+        VkQueue queue = VK_NULL_HANDLE;
+        VkSemaphore timeline = VK_NULL_HANDLE;
+        std::uint32_t family = 0;
+        std::uint64_t submitted = 0;
+        std::uint64_t completed = 0;
+        struct Recording {
+            DeviceFrameData commands;
+            std::unique_ptr<CommandList> list;
+            std::uint64_t submitted = 0;
+        };
+        std::vector<Recording> recordings;
+    };
+    std::array<WorkQueue, kGpuQueueCount> workQueues_{};
+    QueueTopology topology_{};
+    std::uint64_t generation_ = 0;
     std::uint32_t graphicsQueueFamily_ = 0;
     Device* ownerDevice_ = nullptr;
     FrameExecutorCallbacks callbacks_{};
@@ -129,9 +156,7 @@ class FrameExecutor {
     std::vector<GpuProgressValue> submittedFrameProgress_;
     GpuProgressValue lastSubmittedGpuProgress_{};
     GpuProgressValue completedGpuProgress_{};
-    std::uint64_t gpuProgressCounter_ = 0;
     std::uint64_t frameSerial_ = 0;
-    bool gpuIdle_ = true;
     bool frameSlotPrepared_ = false;
 
     std::unique_ptr<CommandList> currentCommandList_;

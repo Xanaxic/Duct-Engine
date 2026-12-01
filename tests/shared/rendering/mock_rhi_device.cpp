@@ -722,7 +722,7 @@ void MockDevice::WaitIdle() noexcept {
     return completedGpuProgress_;
 }
 
-[[nodiscard]] auto MockDevice::IssueCompletedRetirementToken(duct::rhi::GpuQueueClass queue,
+[[nodiscard]] auto MockDevice::IssueCompletedRetirementToken(duct::rhi::GpuQueueClass,
                                                              const char* debugName)
     -> duct::Result<duct::rhi::GpuRetirementToken> {
     if (failNextCompletedToken_) {
@@ -742,11 +742,8 @@ void MockDevice::WaitIdle() noexcept {
     const auto progress = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
     lastSubmittedGpuProgress_ = progress;
     completedGpuProgress_ = progress;
-    return duct::Result<duct::rhi::GpuRetirementToken>::Ok(duct::rhi::GpuRetirementToken{
-        .queue = queue,
-        .progress = progress,
-        .frameSerial = frameSerial_,
-    });
+    return duct::Result<duct::rhi::GpuRetirementToken>::Ok(
+        GraphicsRetirementToken(progress, frameSerial_));
 }
 
 [[nodiscard]] auto
@@ -1452,7 +1449,7 @@ MockDevice::ExecuteBlockingCopyBatch(std::span<const duct::rhi::BlockingCopyComm
                                                    std::uint64_t offset, std::span<std::byte> dst,
                                                    const duct::rhi::GpuRetirementToken& token)
     -> duct::Result<void> {
-    if (!token.IsValid() || !IsGpuProgressRetired(token.progress))
+    if (!token.IsValid() || !IsFrontierRetired(token.frontier))
         return duct::Result<void>::Err(duct::ErrorCode::InvalidState,
                                        "mock: readback submission is not retired",
                                        duct::ErrorSubsystem::Rendering);

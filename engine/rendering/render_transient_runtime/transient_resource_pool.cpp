@@ -325,6 +325,10 @@ auto TransientResourcePool::Submit(render::FrameSlot slot, ITransientLedgerSink&
                                      " out of range",
                                  duct::ErrorSubsystem::Rendering);
     }
+    if (!token.IsValid())
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransientResourcePool: submission requires a GPU frontier",
+                                 ErrorSubsystem::Rendering);
     bool submittedAny = false;
     for (auto& entry : slots_[slot.value].entries) {
         if (entry.state == TransientSlotState::ActiveFresh ||
@@ -333,6 +337,11 @@ auto TransientResourcePool::Submit(render::FrameSlot slot, ITransientLedgerSink&
             for (auto& placed : entry.placedResources) {
                 placed.committedState = placed.pendingState;
             }
+            // FrameLifecycle supplies the Graphics proof for this slot. Independent work
+            // still needs its own queue completion, even after Graphics has retired.
+            entry.auxiliaryUses = token.frontier;
+            entry.auxiliaryUses.values[rhi::QueueIndex(rhi::GpuQueueClass::Graphics)] = 0;
+            entry.graphicsRetirementObserved = false;
             entry.state = TransientSlotState::SubmittedPending;
             submittedAny = true;
         }
@@ -614,13 +623,27 @@ auto TransientResourcePool::SlotState(render::FrameSlot slot) const
     return Result<std::pair<bool, bool>>::Ok({anyActive, anyAllocated});
 }
 
+void TransientResourcePool::CollectRetiredSlot(render::FrameSlot slot,
+                                               const rhi::Device& device) noexcept {
+    if (!ValidateSlot(slot))
+        return;
+    for (auto& entry : slots_[slot.value].entries) {
+        if (entry.state == TransientSlotState::SubmittedPending &&
+            entry.graphicsRetirementObserved && device.IsFrontierRetired(entry.auxiliaryUses)) {
+            entry.state = TransientSlotState::CachedRetired;
+        }
+    }
+}
+
 void TransientResourcePool::OnFrameSlotRetired(render::FrameSlot slot, render::FrameSerial serial) {
     if (!ValidateSlot(slot)) {
         return;
     }
     for (auto& entry : slots_[slot.value].entries) {
         if (entry.state == TransientSlotState::SubmittedPending) {
-            entry.state = TransientSlotState::CachedRetired;
+            entry.graphicsRetirementObserved = true;
+            if (entry.auxiliaryUses.IsEmpty())
+                entry.state = TransientSlotState::CachedRetired;
         } else if (entry.state == TransientSlotState::ActiveFresh ||
                    entry.state == TransientSlotState::ActiveReused) {
             DUCT_LOG_ERROR(
@@ -639,10 +662,8 @@ void TransientResourcePool::OnFrameSlotCanceled(render::FrameSlot slot,
         return;
     }
     for (auto& entry : slots_[slot.value].entries) {
-        if (entry.state == TransientSlotState::SubmittedPending) {
-            entry.state = TransientSlotState::CachedRetired;
-        } else if (entry.state == TransientSlotState::ActiveFresh ||
-                   entry.state == TransientSlotState::ActiveReused) {
+        if (entry.state == TransientSlotState::ActiveFresh ||
+            entry.state == TransientSlotState::ActiveReused) {
             DUCT_LOG_ERROR(
                 kLogCategory,
                 "Cancellation notification for slot %u serial %llu reached active transient "

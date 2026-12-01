@@ -15,6 +15,12 @@ struct ClearColor {
     float a = 1.0f;
 };
 
+enum class GpuQueueClass : std::uint8_t {
+    Graphics,
+    Compute,
+    Copy,
+};
+
 enum class Format : std::uint32_t {
     Undefined = 0,
     B8G8R8A8_UNorm,

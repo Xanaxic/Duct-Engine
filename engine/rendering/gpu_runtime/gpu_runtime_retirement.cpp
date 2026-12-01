@@ -87,6 +87,10 @@ auto RetireAfterCompletedWork(Runtime& runtime, rhi::SamplerHandle handle, const
 
 void Runtime::CollectRetired() {
     assert(state_ && state_->device != nullptr);
+    auto polled = state_->device->PollCompletedFrontier();
+    if (polled.IsErr())
+        return;
+    const auto completed = polled.Unwrap();
     std::lock_guard lock(state_->mutex);
 
     const auto eachPinnedVersion = [&](const auto& predicate) {
@@ -98,9 +102,8 @@ void Runtime::CollectRetired() {
     if (state_->indexedTable) {
         auto& table = *state_->indexedTable;
         for (auto& version : table.versions) {
-            if (version.readers == 0 &&
-                (!version.lastUse.IsValid() ||
-                 state_->device->IsGpuProgressRetired(version.lastUse.progress))) {
+            if (version.readers == 0 && (!version.lastUse.IsValid() ||
+                                         rhi::Completed(completed, version.lastUse.frontier))) {
                 version.lastUse = {};
                 version.visibleRows.clear();
                 version.slots.clear();
@@ -125,7 +128,7 @@ void Runtime::CollectRetired() {
         for (auto& slot : state_->bindlessSlots[kind]) {
             if (slot.state == BindlessRecordState::Retired &&
                 (!slot.retireToken.IsValid() ||
-                 state_->device->IsGpuProgressRetired(slot.retireToken.progress)) &&
+                 rhi::Completed(completed, slot.retireToken.frontier)) &&
                 !eachPinnedVersion([&](const auto& version) {
                     return std::ranges::find(version.slots, slot.handle) != version.slots.end();
                 })) {
@@ -143,7 +146,7 @@ void Runtime::CollectRetired() {
     auto bufferIt = state_->buffers.begin();
     while (bufferIt != state_->buffers.end()) {
         if (bufferIt->state == RhiRecordState::Retiring &&
-            state_->device->IsGpuProgressRetired(bufferIt->retireToken.progress)) {
+            rhi::Completed(completed, bufferIt->retireToken.frontier)) {
             state_->device->DestroyBuffer(bufferIt->handle);
             bufferIt = state_->buffers.erase(bufferIt);
         } else {
@@ -154,7 +157,7 @@ void Runtime::CollectRetired() {
     auto textureIt = state_->textures.begin();
     while (textureIt != state_->textures.end()) {
         if (textureIt->state == RhiRecordState::Retiring &&
-            state_->device->IsGpuProgressRetired(textureIt->retireToken.progress) &&
+            rhi::Completed(completed, textureIt->retireToken.frontier) &&
             !eachPinnedVersion([&](const auto& version) {
                 return std::ranges::find(version.textures, textureIt->handle) !=
                        version.textures.end();
@@ -174,7 +177,7 @@ void Runtime::CollectRetired() {
     auto bindGroupIt = state_->bindGroups.begin();
     while (bindGroupIt != state_->bindGroups.end()) {
         if (bindGroupIt->state == RhiRecordState::Retiring &&
-            state_->device->IsGpuProgressRetired(bindGroupIt->retireToken.progress)) {
+            rhi::Completed(completed, bindGroupIt->retireToken.frontier)) {
             state_->device->FreeBindGroup(bindGroupIt->handle);
             FreeDescriptorRecordLocked(*state_, bindGroupIt->descriptor);
             bindGroupIt = state_->bindGroups.erase(bindGroupIt);
@@ -185,7 +188,7 @@ void Runtime::CollectRetired() {
 
     for (auto& record : state_->allocations) {
         if (record.state == AllocationRecordState::Retiring &&
-            state_->device->IsGpuProgressRetired(record.retireToken.progress)) {
+            rhi::Completed(completed, record.retireToken.frontier)) {
             record.state = AllocationRecordState::Free;
             ++record.handle.generation;
             record.retireToken = {};
@@ -194,7 +197,7 @@ void Runtime::CollectRetired() {
 
     for (auto& record : state_->descriptors) {
         if (record.state == DescriptorRecordState::Retired &&
-            state_->device->IsGpuProgressRetired(record.retireToken.progress)) {
+            rhi::Completed(completed, record.retireToken.frontier)) {
             record.state = DescriptorRecordState::Free;
             ++record.allocation.generation;
             record.retireToken = {};
@@ -205,7 +208,7 @@ void Runtime::CollectRetired() {
     auto samplerIt = state_->samplers.begin();
     while (samplerIt != state_->samplers.end()) {
         if (samplerIt->state == SamplerCacheRecordState::Retiring && samplerIt->refCount == 0 &&
-            state_->device->IsGpuProgressRetired(samplerIt->retireToken.progress) &&
+            rhi::Completed(completed, samplerIt->retireToken.frontier) &&
             !eachPinnedVersion([&](const auto& version) {
                 return std::ranges::find(version.samplers, samplerIt->handle) !=
                        version.samplers.end();
@@ -219,7 +222,7 @@ void Runtime::CollectRetired() {
 
     for (auto& record : state_->uploads) {
         if (record.state == TicketState::Submitted || record.state == TicketState::WaitingForGpu) {
-            if (state_->device->IsGpuProgressRetired(record.retireToken.progress)) {
+            if (rhi::Completed(completed, record.retireToken.frontier)) {
                 record.state = TicketState::Resident;
                 record.targetResidencyPublished = true;
                 ReleaseStagingRingRecordLocked(*state_, record.ticket);
@@ -231,13 +234,12 @@ void Runtime::CollectRetired() {
     // A failed upload that was already submitted has no live ticket in the loop above; its ring
     // bytes stay occupied until the device proves the submitted work retired.
     std::erase_if(state_->stagingRingRecords, [&](const auto& record) {
-        return record.submitted &&
-               state_->device->IsGpuProgressRetired(record.retireToken.progress);
+        return record.submitted && rhi::Completed(completed, record.retireToken.frontier);
     });
 
     for (auto& record : state_->readbacks) {
         if (record.state == TicketState::Submitted || record.state == TicketState::WaitingForGpu) {
-            if (state_->device->IsGpuProgressRetired(record.retireToken.progress)) {
+            if (rhi::Completed(completed, record.retireToken.frontier)) {
                 record.state = TicketState::Ready;
             } else if (record.state == TicketState::Submitted) {
                 record.state = TicketState::WaitingForGpu;

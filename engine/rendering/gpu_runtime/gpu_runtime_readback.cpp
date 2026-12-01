@@ -85,7 +85,8 @@ auto Runtime::SubmitReadback(ReadbackTicket ticket, rhi::GpuRetirementToken toke
     if (stateValidation.IsErr()) {
         return stateValidation;
     }
-    if (!token.IsValid()) {
+    if (!token.IsValid() ||
+        token.frontier.deviceGeneration != state_->device->QueueDeviceGeneration()) {
         return MakeInvalidData("GpuReadbackTicket: retirement token must be valid");
     }
 
@@ -118,7 +119,7 @@ auto Runtime::MarkReadbackReady(ReadbackTicket ticket) -> Result<void> {
     if (record.state != TicketState::Submitted && record.state != TicketState::WaitingForGpu) {
         return MakeInvalidData("GpuReadbackTicket: readback is not waiting for GPU progress");
     }
-    if (!state_->device->IsGpuProgressRetired(record.retireToken.progress)) {
+    if (!state_->device->IsFrontierRetired(record.retireToken.frontier)) {
         if (record.state == TicketState::Submitted) {
             record.state = TicketState::WaitingForGpu;
         }
