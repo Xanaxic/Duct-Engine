@@ -1495,6 +1495,104 @@ TEST_F(RhiResourceContract, BufferRegionCopiesKeepDisjointSelfCopiesAndRejectInv
     }));
 }
 
+TEST_F(RhiResourceContract, NativeComputeTimestampsRetireOnTheirOwnQueue) {
+    using namespace duct;
+    constexpr auto queue = GpuQueueClass::Compute;
+    ASSERT_EQ(device_->GetQueueTopology().Resolve(queue), queue);
+    const auto caps = device_->GetTimestampCapabilities(queue);
+    ASSERT_TRUE(caps.supported && caps.calibrationAvailable);
+    auto calibration = device_->ReadTimestampClock(queue);
+    ASSERT_TRUE(calibration.IsOk()) << FormatError(calibration.GetError());
+    const auto filename =
+        kBackend == Backend::D3D12 ? "empty_compute.comp.dxil" : "empty_compute.comp.spv";
+    std::ifstream input(std::filesystem::path(DUCT_RHI_SHADER_DIR) / filename,
+                        std::ios::binary | std::ios::ate);
+    ASSERT_TRUE(input.is_open());
+    const auto size = input.tellg();
+    ASSERT_GT(size, 0);
+    std::vector<std::byte> bytecode(static_cast<std::size_t>(size));
+    input.seekg(0);
+    ASSERT_TRUE(input.read(reinterpret_cast<char*>(bytecode.data()), size));
+    auto shader = device_->CreateShaderModule({.format = kBackend == Backend::D3D12
+                                                             ? ShaderBytecodeFormat::Dxil
+                                                             : ShaderBytecodeFormat::Spirv,
+                                               .stage = ShaderStage::Compute,
+                                               .bytecode = bytecode,
+                                               .entryPoint = "main"});
+    ASSERT_TRUE(shader.IsOk()) << FormatError(shader.GetError());
+    shaders_.push_back(shader.Unwrap());
+    auto layout = device_->CreatePipelineLayout({});
+    ASSERT_TRUE(layout.IsOk()) << FormatError(layout.GetError());
+    layouts_.push_back(layout.Unwrap());
+    auto pipeline = device_->CreateComputePipeline(
+        {.computeShader = shader.Unwrap(), .pipelineLayout = layout.Unwrap()});
+    ASSERT_TRUE(pipeline.IsOk()) << FormatError(pipeline.GetError());
+    computePipelines_.push_back(pipeline.Unwrap());
+    auto pool = device_->CreateTimestampQueryPool(
+        {.count = 2, .debugName = "Independent Compute timestamps", .queue = queue});
+    ASSERT_TRUE(pool.IsOk()) << FormatError(pool.GetError());
+    struct PoolLease {
+        rhi::Device& device;
+        TimestampQueryPoolHandle pool;
+        ~PoolLease() {
+            device.WaitIdle();
+            device.DestroyTimestampQueryPool(pool);
+        }
+    } lease{*device_, pool.Unwrap()};
+    auto acquired = device_->AcquireQueueCommandList(queue);
+    ASSERT_TRUE(acquired.IsOk()) << FormatError(acquired.GetError());
+    auto replacement = device_->AcquireQueueCommandList(queue);
+    ASSERT_TRUE(replacement.IsOk()) << FormatError(replacement.GetError());
+    auto copy = device_->AcquireQueueCommandList(GpuQueueClass::Copy);
+    ASSERT_TRUE(copy.IsOk()) << FormatError(copy.GetError());
+    auto* commands = acquired.Unwrap();
+    auto* next = replacement.Unwrap();
+    ASSERT_TRUE(copy.Unwrap()->Begin().IsOk());
+    const auto wrongQueue = copy.Unwrap()->ResetTimestamps(lease.pool, 0, 2);
+    ASSERT_TRUE(wrongQueue.IsErr());
+    EXPECT_EQ(wrongQueue.GetError().Code(), ErrorCode::InvalidState);
+    ASSERT_TRUE(device_->DiscardQueueCommandList(*copy.Unwrap()).IsOk());
+    ASSERT_TRUE(commands->Begin().IsOk());
+    ASSERT_TRUE(commands->ResetTimestamps(lease.pool, 0, 2).IsOk());
+    ASSERT_TRUE(commands->WriteTimestamp(lease.pool, 0).IsOk());
+    ASSERT_TRUE(commands->SetComputePipeline(pipeline.Unwrap()).IsOk());
+    for (int n = 0; n < 32; ++n)
+        ASSERT_TRUE(commands->Dispatch(16, 16, 1).IsOk());
+    ASSERT_TRUE(commands->WriteTimestamp(lease.pool, 1).IsOk());
+    ASSERT_TRUE(commands->ResolveTimestamps(lease.pool, 0, 2).IsOk());
+    ASSERT_TRUE(commands->End().IsOk());
+    const std::array<rhi::CommandList*, 1> batch{commands};
+    auto submitted = device_->SubmitQueueBatch(queue, batch, {});
+    ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+    ASSERT_TRUE(std::holds_alternative<QueuePoint>(submitted.Unwrap()));
+    const auto point = std::get<QueuePoint>(submitted.Unwrap());
+    ASSERT_EQ(point.queue, queue);
+    ASSERT_TRUE(next->Begin().IsOk());
+    ASSERT_FALSE(Completed(device_->GetCompletedFrontier(), FrontierAt(point)));
+    const auto busy = next->ResetTimestamps(lease.pool, 0, 2);
+    ASSERT_TRUE(busy.IsErr());
+    EXPECT_EQ(busy.GetError().Code(), ErrorCode::InvalidState);
+    std::array<std::uint64_t, 2> ticks{};
+    auto early = device_->ReadTimestamps(lease.pool, 0, 2, ticks);
+    ASSERT_TRUE(early.IsOk()) << FormatError(early.GetError());
+    EXPECT_FALSE(early.Unwrap());
+    device_->WaitIdle();
+    const auto completed = device_->PollCompletedFrontier();
+    ASSERT_TRUE(completed.IsOk()) << FormatError(completed.GetError());
+    ASSERT_TRUE(Completed(completed.Unwrap(), FrontierAt(point)));
+    auto ready = device_->ReadTimestamps(lease.pool, 0, 2, ticks);
+    ASSERT_TRUE(ready.IsOk()) << FormatError(ready.GetError());
+    ASSERT_TRUE(ready.Unwrap());
+    const auto ns = TimestampDeltaNs(ticks[0], ticks[1], caps.validBits, caps.periodNs);
+    EXPECT_GT(ns, 0.0);
+    EXPECT_TRUE(next->ResetTimestamps(lease.pool, 0, 2).IsOk());
+    EXPECT_TRUE(device_->DiscardQueueCommandList(*next).IsOk());
+    std::printf(
+        "Compute timestamps: frequency=%.3f Hz validBits=%u deviation=%llu ns duration=%.1f ns\n",
+        1.0e9 / caps.periodNs, caps.validBits,
+        static_cast<unsigned long long>(calibration.Unwrap().deviationNs), ns);
+}
+
 TEST_F(RhiResourceContract, EmptyComputeLayoutDispatchesBeforeAndAfterAnotherRootSignature) {
     const auto filename =
         kBackend == Backend::D3D12 ? "empty_compute.comp.dxil" : "empty_compute.comp.spv";

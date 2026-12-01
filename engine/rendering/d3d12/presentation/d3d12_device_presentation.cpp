@@ -208,6 +208,9 @@ auto Device::SubmitAndPresentAfter(PresentationBatch&& batch, CommandList& cmdLi
     auto entry = d3d12CommandList->ValidateBatchEntryStates();
     if (entry.IsErr())
         return failBeforeSubmission(std::move(entry).TakeError());
+    auto timestamps = d3d12CommandList->ValidateTimestampSubmission();
+    if (timestamps.IsErr())
+        return failBeforeSubmission(std::move(timestamps).TakeError());
     if (!waits.empty()) {
         auto queued = impl_->frameExecutor_.WaitForQueuePoints(GpuQueueClass::Graphics, waits,
                                                                QueueDeviceGeneration());
@@ -246,13 +249,8 @@ auto Device::SubmitAndPresentAfter(PresentationBatch&& batch, CommandList& cmdLi
     const std::uint64_t submittedFence = signalResult.Unwrap();
     const GpuProgressValue submittedProgress{submittedFence};
     impl_->frameExecutor_.MarkSubmittedProgress(submittedProgress);
-    for (auto& pool : impl_->timestampPools_) {
-        for (std::uint32_t index = 0; index < pool.count && pool.heap != nullptr; ++index) {
-            if (pool.recordedSerials[index] == d3d12CommandList->FrameSerial()) {
-                pool.progress[index] = submittedProgress;
-            }
-        }
-    }
+    d3d12CommandList->CommitTimestampSubmission(
+        {GpuQueueClass::Graphics, submittedProgress.value, QueueDeviceGeneration()});
 
     auto tracked = impl_->TrackCommandListUses(
         *d3d12CommandList,

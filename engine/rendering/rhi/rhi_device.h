@@ -332,16 +332,25 @@ class Device {
 
     // ── Resource creation / destruction (RHI public API) ─────────────
 
-    // Optional calibrated clock for profiling. Unsupported native calibration returns
-    // InvalidData; timestamp frame measurement itself does not depend on this capability.
-    [[nodiscard]] virtual auto ReadTimestampClock() -> Result<TimestampClock> = 0;
+    // Queue is an actual lane, not a queue preference that can fold to Graphics.
+    [[nodiscard]] virtual auto GetTimestampCapabilities(GpuQueueClass queue) const noexcept
+        -> TimestampCapabilities {
+        if (queue != GpuQueueClass::Graphics)
+            return {};
+        const auto& limits = GetFeatureProfile().limits;
+        return {limits.timestampQueries, limits.timestampValidBits, limits.timestampPeriodNs,
+                false};
+    }
+    // InvalidData denotes unavailable native calibration, rather than device loss.
+    [[nodiscard]] virtual auto ReadTimestampClock(GpuQueueClass queue = GpuQueueClass::Graphics)
+        -> Result<TimestampClock> = 0;
 
     [[nodiscard]] virtual auto CreateTimestampQueryPool(const TimestampQueryPoolDesc& desc)
         -> Result<TimestampQueryPoolHandle> = 0;
     // The owner must retire all recorded uses before destroying the pool.
     virtual void DestroyTimestampQueryPool(TimestampQueryPoolHandle pool) noexcept = 0;
-    // Non-blocking. Read only after the associated frame slot has retired. Ok(false) means that
-    // no completed result is available; it does not modify out. No buffer mapping API is required.
+    // Non-blocking on the pool's actual queue. Ok(false) leaves out unchanged if the query
+    // has not been resolved by a tracked submission or its queue point is still in flight.
     [[nodiscard]] virtual auto ReadTimestamps(TimestampQueryPoolHandle pool, std::uint32_t first,
                                               std::uint32_t count, std::span<std::uint64_t> out)
         -> Result<bool> = 0;

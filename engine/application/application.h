@@ -77,6 +77,7 @@ struct ApplicationDesc {
     // paths leave this disabled; enabling it requires the primary swapchain to support CopySrc.
     bool requireSwapchainTransferSource = false;
     bool forceSingleQueue = false;
+    bool disableCopyQueueTimestamps = false;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
     platform::WindowSystemPreference windowSystemPreference =
         platform::WindowSystemPreference::Automatic;

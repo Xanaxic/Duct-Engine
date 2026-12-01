@@ -1221,6 +1221,7 @@ struct ForwardBudgetObservation {
     duct::gpu_runtime::Runtime* runtime = nullptr;
     bool exerciseCopyPrefix = false;
     bool forceSingleQueue = false;
+    bool disableCopyQueueTimestamps = false;
     std::optional<duct::rhi::QueuePoint> interruptedCopy;
     duct::rhi::GpuFrontier interruptedFrontier{};
     std::uint64_t interruptedCopyBytes = 0;
@@ -1542,6 +1543,7 @@ auto RegisterStreamingMaterial(duct::app::EngineContext& ctx,
     desc.engineResourceRoot = std::filesystem::path(DUCT_ENGINE_RESOURCE_DIR);
     desc.initialFramePolicy = duct::app::ApplicationInitialFramePolicy::Immediate;
     desc.forceSingleQueue = budget && budget->forceSingleQueue;
+    desc.disableCopyQueueTimestamps = budget && budget->disableCopyQueueTimestamps;
     return duct::app::Application::Create(desc);
 }
 
@@ -1669,6 +1671,8 @@ TEST_P(ForwardLocalBudgetGpu, CopyPrefixSurvivesInterruptedGraphicsSubmission) {
             ASSERT_TRUE(next.IsOk()) << FormatError(next.GetError());
             EXPECT_TRUE(std::holds_alternative<app::FramePresented>(next.Unwrap()));
         }
+        EXPECT_EQ(app.GetGpuFrameTiming().status, app::GpuTimingStatus::Ready);
+        EXPECT_GT(app.GetGpuFrameTiming().frameGpuNs, 0.0);
         EXPECT_EQ(observation.device->GetLastSubmittedFrontier()
                       .values[rhi::QueueIndex(rhi::GpuQueueClass::Copy)],
                   copied);
@@ -1854,6 +1858,7 @@ TEST_P(ForwardLocalBudgetGpu, StreamsFileMipsAcrossCopyAndMatchesFoldedGraphics)
         auto& device = *observation.device;
         const auto copyOrigin = device.GetLastSubmittedFrontier().values[copyLane];
         std::uint64_t peakFrameBytes = 0;
+        bool copyTimingObserved = false;
         const auto step = [&]() {
             const auto before = gpu.CaptureUploadSubmissionDiagnostics();
             auto outcome = app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
@@ -1868,6 +1873,34 @@ TEST_P(ForwardLocalBudgetGpu, StreamsFileMipsAcrossCopyAndMatchesFoldedGraphics)
             EXPECT_LE(bytes, 8U << 20);
             EXPECT_EQ(after.blockingSubmissionCount, before.blockingSubmissionCount);
             EXPECT_EQ(after.blockingWaitNanoseconds, before.blockingWaitNanoseconds);
+            const auto& gpuFrame = app.GetGpuFrameTiming();
+            const auto& copy = gpuFrame.queues[copyLane];
+            if (copy.batchCount && !copyTimingObserved) {
+                copyTimingObserved = true;
+                const auto& graphics = gpuFrame.queues[graphicsLane];
+                EXPECT_FALSE(folded);
+                EXPECT_EQ(gpuFrame.status, app::GpuTimingStatus::Ready);
+                EXPECT_GT(gpuFrame.frameGpuNs, 0.0);
+                EXPECT_GE(gpuFrame.unattributedGpuNs, 0.0);
+                EXPECT_EQ(copy.batchCount, copy.signalCount);
+                EXPECT_GT(copy.passCount, 0U);
+                EXPECT_TRUE(copy.timestamps.supported);
+                EXPECT_GT(copy.measuredPassNs.value_or(-1.0), 0.0);
+                EXPECT_TRUE(copy.calibrationDeviationNs);
+                EXPECT_TRUE(graphics.calibrationDeviationNs);
+                EXPECT_TRUE(gpuFrame.multiQueueSpanNs && gpuFrame.overlapNs);
+                for (const auto lane : {rhi::GpuQueueClass::Graphics, rhi::GpuQueueClass::Copy}) {
+                    const auto& summary = gpuFrame.queues[rhi::QueueIndex(lane)];
+                    std::printf(
+                        "Forward timing %s: frequency=%.3f Hz validBits=%u deviation=%llu "
+                        "ns passes=%.1f ns batches=%u waits=%u signals=%u\n",
+                        app::GpuTimingQueueName(lane).data(), 1.0e9 / summary.timestamps.periodNs,
+                        summary.timestamps.validBits,
+                        static_cast<unsigned long long>(summary.calibrationDeviationNs.value_or(0)),
+                        summary.measuredPassNs.value_or(-1.0), summary.batchCount,
+                        summary.timelineWaitCount, summary.signalCount);
+                }
+            }
             return std::holds_alternative<app::FramePresented>(outcome.Unwrap());
         };
         const auto settle = [&] {
@@ -1913,6 +1946,13 @@ TEST_P(ForwardLocalBudgetGpu, StreamsFileMipsAcrossCopyAndMatchesFoldedGraphics)
         EXPECT_EQ(afterSteady.values[graphicsLane] - steady.values[graphicsLane], 4U);
         EXPECT_EQ(gpu.CaptureUploadSubmissionDiagnostics().frameUploadSubmissionCount,
                   steadyUpload.frameUploadSubmissionCount);
+        EXPECT_EQ(copyTimingObserved, !folded);
+        const auto& steadyGpu = app.GetGpuFrameTiming();
+        EXPECT_EQ(steadyGpu.status, app::GpuTimingStatus::Ready);
+        EXPECT_GT(steadyGpu.frameGpuNs, 0.0);
+        EXPECT_EQ(steadyGpu.queues[copyLane].batchCount, 0U);
+        EXPECT_TRUE(steadyGpu.auxiliaryBatches.empty());
+        EXPECT_FALSE(steadyGpu.multiQueueSpanNs);
         const auto copyCount = afterSteady.values[copyLane] - copyOrigin;
         EXPECT_EQ(copyCount, trace.copySubmissions);
         if (folded)
@@ -1998,6 +2038,48 @@ TEST_P(ForwardLocalBudgetGpu, StreamsFileMipsAcrossCopyAndMatchesFoldedGraphics)
                     static_cast<unsigned long long>(copyCount),
                     static_cast<unsigned long long>(peakFrameBytes));
     }
+}
+
+TEST_P(ForwardLocalBudgetGpu, NativeCopyUploadStillWorksWithoutTimestampQueries) {
+    using namespace duct;
+    constexpr auto copy = rhi::GpuQueueClass::Copy;
+    tests::rendering::RequiredValidationDiagnosticsGuard diagnostics;
+    ForwardBudgetObservation observation{
+        .validation = diagnostics,
+        .backend = GetParam(),
+        .exerciseCopyPrefix = true,
+        .disableCopyQueueTimestamps = true,
+        .observeCopy = [](const auto&, const auto&) { return Result<void>::Ok(); },
+    };
+    auto created = CreateSceneProductApplication(&observation);
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    auto app = std::move(created).Unwrap();
+    EXPECT_EQ(observation.device->GetQueueTopology().Resolve(copy), copy);
+    EXPECT_FALSE(observation.device->GetTimestampCapabilities(copy).supported);
+    const auto clock = observation.device->ReadTimestampClock(copy);
+    ASSERT_TRUE(clock.IsErr());
+    EXPECT_EQ(clock.GetError().Code(), ErrorCode::InvalidData);
+    const auto start = observation.runtime->CaptureUploadSubmissionDiagnostics();
+    bool observed = false;
+    for (int frame = 0; frame < 6; ++frame) {
+        auto step = app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
+        ASSERT_TRUE(step.IsOk()) << FormatError(step.GetError());
+        ASSERT_TRUE(std::holds_alternative<app::FramePresented>(step.Unwrap()));
+        const auto& timing = app.GetGpuFrameTiming();
+        const auto& queue = timing.queues[rhi::QueueIndex(copy)];
+        if (!queue.batchCount)
+            continue;
+        observed = true;
+        EXPECT_FALSE(queue.measuredPassNs);
+        EXPECT_EQ(queue.fallbackReason, "queue timestamp queries unavailable");
+        EXPECT_FALSE(timing.multiQueueSpanNs);
+        EXPECT_FALSE(timing.overlapNs);
+        EXPECT_GT(timing.frameGpuNs, 0.0);
+    }
+    EXPECT_TRUE(observed);
+    const auto end = observation.runtime->CaptureUploadSubmissionDiagnostics();
+    EXPECT_GT(end.frameCopyBytes, start.frameCopyBytes);
+    EXPECT_EQ(end.blockingSubmissionCount, start.blockingSubmissionCount);
 }
 
 TEST_P(ForwardLocalBudgetGpu, AdmitsBothFullHdTransientSlots) {

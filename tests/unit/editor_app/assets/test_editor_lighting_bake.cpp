@@ -1080,6 +1080,52 @@ TEST(LightingBakeTrace, ConsecutiveBakesKeepTheirIdentityAndBoundRetainedDiagnos
                item.entry.message.starts_with("submit frame=513 bake_start_ns=513");
     }));
 }
+
+TEST(LightingBakeTrace, KeepsMissingCopyTimeOutOfTheGraphicsPassGroups) {
+    LightingBakeTrace trace(true);
+    for (int frame = 0; frame < 5; ++frame)
+        (void)trace.PrepareFrame(1, LightingBakeTraceFrame{.size = 64, .faces = 12}, 10);
+    trace.SubmitFrame(81319);
+    app::GpuFrameTiming gpu{.status = app::GpuTimingStatus::Ready,
+                            .frameSerial = 81319,
+                            .frameGpuNs = 300,
+                            .passes = {{.name = "Probe bake/0/0", .gpuNs = 200}},
+                            .unattributedGpuNs = 100};
+    gpu.queues[0] = {.batchCount = 1,
+                     .passCount = 1,
+                     .timelineWaitCount = 1,
+                     .signalCount = 1,
+                     .measuredPassNs = 200};
+    gpu.queues[2] = {.batchCount = 1,
+                     .passCount = 1,
+                     .signalCount = 1,
+                     .fallbackReason = "queue timestamp queries unavailable"};
+    ASSERT_TRUE(trace.Observe(app::FrameTiming{.frameSerial = 81319}, gpu, std::nullopt).IsOk());
+    const auto previous = log::SnapshotRecentEntries().nextSequence;
+    (void)trace.PrepareFrame(std::nullopt, std::nullopt, 80);
+    ASSERT_TRUE(
+        trace
+            .Observe(app::FrameTiming{.frameSerial = 81320, .startNs = 70, .intervalNs = 20}, gpu,
+                     std::nullopt)
+            .IsOk());
+    bool copy = false, graphicsPass = false;
+    for (const auto& entry : log::SnapshotRecentEntries().entries) {
+        if (entry.sequence < previous)
+            continue;
+        const auto& message = entry.entry.message;
+        if (message.starts_with("gpu_queue frame=81319 queue=Copy")) {
+            EXPECT_NE(message.find("measured_pass_ns=unavailable"), std::string::npos);
+            copy = true;
+        }
+        if (message.starts_with("pass_group frame=81319")) {
+            EXPECT_NE(message.find("gpu_ns=200.000"), std::string::npos);
+            EXPECT_NE(message.find("cpu_available=0"), std::string::npos);
+            graphicsPass = true;
+        }
+    }
+    EXPECT_TRUE(copy);
+    EXPECT_TRUE(graphicsPass);
+}
 auto CubePixels(float value) -> std::vector<std::byte> {
     const std::array<std::uint16_t, 4> pixel{math::FloatToHalfBits(value), 0, 0,
                                              math::FloatToHalfBits(1)};

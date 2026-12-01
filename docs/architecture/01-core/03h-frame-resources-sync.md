@@ -45,7 +45,7 @@ standards:
 | Presentation retirement | `PresentationRetirementTracker` 已接入 Vulkan/D3D12 target release，并同时承载 Vulkan retired swapchain generation：opaque retirement id 把 GPU completion 与 WSI/present completion 拆成两个 gate。never-present 可同步满足 WSI；pollable completion 必须匹配 opaque identity；fallback shared queue drain 只能由显式 `AllowPresentQueueDrain` safe point 满足。`PollOnly` 只报告 drain required，不阻塞、不伪造完成。queue 有固定 budget；backend 在 irreversible transition 前先 reserve，target/generation payload storage 也预分配到同一上限，ready resource 在 native destroy acknowledge 前不出队。Application shutdown 先 release primary，再在无 active batch 的 safe point service/验证 ticket，最后销毁 device/window。 |
 | GPU Runtime upload and readback | The render owner allocates and writes staging spans in the persistent ring. Forward imports the ring and destinations for the graphics copy pass, then declares the actual consuming reads. Residency advances its cursor when the frame confirms submission. Both submission and cancellation settle imported-only graphs exactly once. Readback leases and non-coherent flush/invalidate rules remain separate. |
 | Transient copy | `CopyBuffer` / `CopyBufferToTexture` 使用 transient command buffer + transient fence，并同步等待完成。 |
-| Frame pools | Graphics frame slot 保留已有 WSI 周期；独立通道的命令池凭各自回执复用。运行时暂存环、读回、索引材质版本与延迟销毁等待各自记录的整个前沿。Transient slot 等待 Graphics 交还及该次提交的其他通道完成。当前 Forward 默认仍为单个 Graphics 批，不创建空辅助提交。 |
+| Frame pools | Graphics frame slot 保留已有 WSI 周期；独立通道的命令池凭各自回执复用。运行时暂存环、读回、索引材质版本与延迟销毁等待各自记录的整个前沿。Transient slot 等待 Graphics 交还及该次提交的其他通道完成。没有辅助工作时不创建空提交，也不操作辅助 query pool。 |
 | D3D12 command submit slice | 当前 public D3D12 backend 使用 per-frame command allocator/fence slot 与 N 个 backend-private target owner 执行 command-list recording、barrier、render pass、bind/draw、one-submit/multi-present。`maxFramesInFlight = 0` 归一为 1，超过 D3D12 flip-model 上限 8 时返回显式 `InvalidData`。`SubmitAndPresent()` 在 `ExecuteCommandLists()` 与本批所有 native `Present` 之后 signal 并记录当前 slot fence；该 post-present common progress 同时驱动 submitted resource last-use 与 target resize readiness。signal 或任何提交后 tracking 失败说明 GPU/WSI work 已发生但 lifetime 无法安全追踪，sticky device lost 并返回 terminal untrackable outcome。target-local Present status 不影响同批其他 target；pending resize 在 target progress 未完成时只返回该 target `NotReady`，不会等待 device。下一次 batch 复用该 slot 时才等待。HRESULT/Win32 failure 保留 native domain/value；重入、无 active batch 的 submit、foreign/stale batch、非 executable/current-frame command list 统一为 `InvalidState`。显式 `WaitIdle()`、teardown 与获批 retirement drain safe point 保留全队列 flush；正常 resize 不再 flush。 |
 
 ---
@@ -121,8 +121,17 @@ Frame-local 指针、bind group、mapped slice 和 command list 都不能跨 fra
 Standalone 列表提交只接受已经提交的 QueuePoint 依赖，异队列等待由 GPU 执行；同一实际通道依靠自身顺序，不等待自己的 timeline。
 提交后无法生成可信回执时，返回终止结果并禁止资源复用。设备丢失不是“全部完成”。
 
-FrameGraph 当前仍只录制 Graphics。跨队列产品调度、资源所有权规划、别名依赖与分队列 GPU 计时留给后续接线；
-压力驱逐与回滚分别使用已提交前沿和已完成证明，不把二者混用。
+没有独立批次时，FrameGraph 走原 Graphics 列表；有独立批次时按实际通道录制并提交编译后的依赖，
+最后由 Graphics 呈现。辅助批已提交而呈现中止时，仅按真实提交前缀结算。压力驱逐与回滚分别使用已提交前沿
+和已完成证明，不把二者混用。
+
+GPU 时间戳池与实际通道绑定。只有记录 resolve 的可追踪提交可以产生读回结果；即使 Graphics 中止，已提交
+的 Copy query range 也必须等该 Copy 点退休。Vulkan Copy 有效位非零且开启 host query reset 时才计时，
+在提交前从主机复位；D3D12 Copy 需要专用时间戳 heap 能力。计时不支持时不改队列路由。
+
+Profiler 原 Graphics 帧耗时和未归属耗时只统计呈现列表。辅助批按通道报告耗时；所有参与批次校准后才报告
+覆盖时间并集、以及扣除校准不确定度后可确认的重叠。设置 `DUCT_GPU_TIMING_CSV` 时原 CSV 不变，
+实际多队列帧另写同名路径后缀 `.queues.csv`，未测量字段留空。
 
 ### 3. Frame 生命周期
 

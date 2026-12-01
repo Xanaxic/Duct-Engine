@@ -1040,6 +1040,8 @@ auto DrawTimeline(Painter& p) -> Result<void> {
                                       arrowRect.min, arrowRect.max, arrow));
             DUCT_TRY(p.Text(Box(r.min.x + p.S(24), gpuY, p.S(s.trackWidth - 28), p.S(18)),
                             "GPU Graphics", p.body, C::TextPrimary));
+            if (hit.hovered && active && active->gpu && !active->gpu->queueSummary.empty())
+                p.Tip("profiler.gpu.queues", "GPU queues", active->gpu->queueSummary, head);
             const bool calibrated = !active || !active->gpu || active->gpu->calibrated;
             if (!calibrated) {
                 const auto warning = Box(r.min.x + p.S(109), gpuY, p.S(12), p.S(18));

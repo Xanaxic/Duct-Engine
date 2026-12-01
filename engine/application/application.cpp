@@ -590,6 +590,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .requireSwapchainTransferSrc = desc.requireSwapchainTransferSource,
             .indexedTable = rhi::IndexedTableReservation{},
             .forceSingleQueue = desc.forceSingleQueue,
+            .disableCopyQueueTimestamps = desc.disableCopyQueueTimestamps,
         };
 
         auto deviceResult = rhi::CreateDevice(rhiConfig, window);

@@ -81,6 +81,31 @@ TEST(EditorProfilerModel, MergesLateGpuOnlyIntoItsMatchingSerial) {
     EXPECT_DOUBLE_EQ(model.Frames()[0]->gpu->startMs, .5);
     EXPECT_EQ(model.Frames()[0]->gpu->passes[1].owner, Owner::Editor);
 }
+
+TEST(EditorProfilerModel, ReportsQueueFactsWithoutAddingCopyTimeToGraphics) {
+    ProfilerModel model;
+    model.Observe(Cpu(1), {}, "Edit");
+    auto frame = Gpu(2);
+    frame.queues[0] = {.batchCount = 1,
+                       .passCount = 2,
+                       .timelineWaitCount = 1,
+                       .signalCount = 1,
+                       .measuredPassNs = 5'000'000};
+    frame.queues[2] = {.batchCount = 1,
+                       .passCount = 1,
+                       .signalCount = 1,
+                       .fallbackReason = "queue timestamp queries unavailable"};
+    model.Observe(Cpu(2), frame, "Edit");
+    ASSERT_EQ(model.Frames().size(), 1U);
+    ASSERT_TRUE(model.Frames().front()->gpu);
+    const auto& gpu = *model.Frames().front()->gpu;
+    EXPECT_DOUBLE_EQ(gpu.durationMs, 10);
+    EXPECT_DOUBLE_EQ(gpu.unattributedMs, 5);
+    EXPECT_EQ(gpu.passes.size(), 2U);
+    EXPECT_NE(gpu.queueSummary.find("Copy: 1 batches"), std::string::npos);
+    EXPECT_NE(gpu.queueSummary.find("timestamp queries unavailable"), std::string::npos);
+    EXPECT_EQ(gpu.queueSummary.find("confirmed overlap"), std::string::npos);
+}
 TEST(EditorProfilerModel, RefreshSharesFramesAndLateTimingReplacesOnlyItsNode) {
     ProfilerModel model;
     const editor::profiler::State state{.cpuTab = true};

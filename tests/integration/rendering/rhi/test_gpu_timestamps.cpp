@@ -2,6 +2,7 @@
 #include "engine/rendering/rhi/rhi_timestamp.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 
 #include <gtest/gtest.h>
 
@@ -18,17 +19,23 @@ TEST(GpuTimestamps, TwoGraphPassesFitInsideTheRetiredFrameRange) {
     constexpr auto kBackend = rhi::Backend::Vulkan;
     constexpr auto kSurface = platform::WindowSurfaceIntent::VulkanSurface;
 #endif
-    auto setup =
-        tests::rendering::CreateGpuWindowTestContext({.windowTitle = "Duct timestamp integration",
-                                                      .width = 320,
-                                                      .height = 240,
-                                                      .preferredBackend = kBackend,
-                                                      .surfaceIntent = kSurface});
+    tests::rendering::RequiredValidationDiagnosticsGuard diagnostics;
+    auto setup = tests::rendering::CreateGpuWindowTestContext(
+        {.windowTitle = "Duct timestamp integration",
+         .width = 320,
+         .height = 240,
+         .validationPolicy = rhi::ValidationPolicy::Required,
+         .preferredBackend = kBackend,
+         .surfaceIntent = kSurface});
     if (setup.status == tests::rendering::GpuWindowSetupStatus::Skip) {
         GTEST_SKIP() << setup.message;
     }
     ASSERT_EQ(setup.status, tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
     auto& device = *setup.context.device;
+    diagnostics.Arm(device, kBackend);
+    if constexpr (kBackend == rhi::Backend::D3D12)
+        ASSERT_TRUE(device.GetValidationDiagnostics()->CaptureReport().HasFacility(
+            rhi::ValidationFacility::D3D12GpuBasedValidation));
     const auto& limits = device.GetFeatureProfile().limits;
     ASSERT_TRUE(limits.timestampQueries) << "P0 stop condition: GPU timestamps unavailable";
     ASSERT_GT(limits.timestampPeriodNs, 0.0);
@@ -127,5 +134,70 @@ TEST(GpuTimestamps, TwoGraphPassesFitInsideTheRetiredFrameRange) {
     EXPECT_LE(passSum, relative[5]);
     const double unattributed = static_cast<double>(relative[5]) - static_cast<double>(passSum);
     EXPECT_GE(unattributed, 0.0);
+    device.DestroyTimestampQueryPool(pool);
+}
+
+TEST(GpuTimestamps, NativeCopyRangeCannotResetUntilItsOwnPointRetires) {
+    using namespace duct;
+#ifdef DUCT_TIMESTAMP_TEST_D3D12
+    constexpr auto kBackend = rhi::Backend::D3D12;
+    constexpr auto kSurface = platform::WindowSurfaceIntent::NativeHandleOnly;
+#else
+    constexpr auto kBackend = rhi::Backend::Vulkan;
+    constexpr auto kSurface = platform::WindowSurfaceIntent::VulkanSurface;
+#endif
+    tests::rendering::RequiredValidationDiagnosticsGuard diagnostics;
+    auto setup = tests::rendering::CreateGpuWindowTestContext(
+        {.windowTitle = "Duct Copy query retirement",
+         .width = 320,
+         .height = 240,
+         .validationPolicy = rhi::ValidationPolicy::Required,
+         .preferredBackend = kBackend,
+         .surfaceIntent = kSurface});
+    ASSERT_EQ(setup.status, tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
+    auto& device = *setup.context.device;
+    diagnostics.Arm(device, kBackend);
+    if constexpr (kBackend == rhi::Backend::D3D12)
+        ASSERT_TRUE(device.GetValidationDiagnostics()->CaptureReport().HasFacility(
+            rhi::ValidationFacility::D3D12GpuBasedValidation));
+    constexpr auto copy = rhi::GpuQueueClass::Copy;
+    ASSERT_EQ(device.GetQueueTopology().Resolve(copy), copy);
+    auto created = device.CreateTimestampQueryPool({.count = 2, .queue = copy});
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    const auto pool = created.Unwrap();
+    auto submitting = device.AcquireQueueCommandList(copy);
+    ASSERT_TRUE(submitting.IsOk()) << FormatError(submitting.GetError());
+    auto replacement = device.AcquireQueueCommandList(copy);
+    ASSERT_TRUE(replacement.IsOk()) << FormatError(replacement.GetError());
+    auto* list = submitting.Unwrap();
+    ASSERT_TRUE(list->Begin().IsOk());
+    ASSERT_TRUE(list->ResetTimestamps(pool, 0, 2).IsOk());
+    ASSERT_TRUE(list->WriteTimestamp(pool, 0).IsOk());
+    ASSERT_TRUE(list->WriteTimestamp(pool, 1).IsOk());
+    ASSERT_TRUE(list->ResolveTimestamps(pool, 0, 2).IsOk());
+    ASSERT_TRUE(list->End().IsOk());
+    const auto gfx = device.GetLastSubmittedFrontier().values[0];
+    auto submitted = device.SubmitQueueBatch(copy, {&list, 1}, {});
+    ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+    ASSERT_TRUE(std::holds_alternative<rhi::QueuePoint>(submitted.Unwrap()));
+    const auto point = std::get<rhi::QueuePoint>(submitted.Unwrap());
+    EXPECT_EQ(point.queue, copy);
+    EXPECT_EQ(device.GetLastSubmittedFrontier().values[0], gfx);
+    ASSERT_FALSE(rhi::Completed(device.GetCompletedFrontier(), rhi::FrontierAt(point)));
+    auto* next = replacement.Unwrap();
+    ASSERT_TRUE(next->Begin().IsOk());
+    const auto busy = next->ResetTimestamps(pool, 0, 2);
+    ASSERT_TRUE(busy.IsErr());
+    EXPECT_EQ(busy.GetError().Code(), ErrorCode::InvalidState);
+    device.WaitIdle();
+    auto done = device.PollCompletedFrontier();
+    ASSERT_TRUE(done.IsOk()) << FormatError(done.GetError());
+    EXPECT_TRUE(rhi::Completed(done.Unwrap(), rhi::FrontierAt(point)));
+    std::array<std::uint64_t, 2> ticks{};
+    auto result = device.ReadTimestamps(pool, 0, 2, ticks);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    EXPECT_TRUE(result.Unwrap());
+    ASSERT_TRUE(next->ResetTimestamps(pool, 0, 2).IsOk());
+    ASSERT_TRUE(device.DiscardQueueCommandList(*next).IsOk());
     device.DestroyTimestampQueryPool(pool);
 }

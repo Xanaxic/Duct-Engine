@@ -206,8 +206,36 @@ auto LightingBakeTrace::WriteSamples() -> Result<void> {
                 std::uint64_t cpuNs = 0;
                 std::size_t count = 0;
             };
+            const bool multiQueue = gpu.queues[1].batchCount || gpu.queues[2].batchCount;
+            if (multiQueue) {
+                for (std::size_t lane = 0; lane < gpu.queues.size(); ++lane) {
+                    const auto& queue = gpu.queues[lane];
+                    if (!queue.batchCount)
+                        continue;
+                    const auto name =
+                        app::GpuTimingQueueName(static_cast<rhi::GpuQueueClass>(lane));
+                    const auto measured = queue.measuredPassNs
+                                              ? std::to_string(*queue.measuredPassNs)
+                                              : "unavailable";
+                    const auto deviation = queue.calibrationDeviationNs
+                                               ? std::to_string(*queue.calibrationDeviationNs)
+                                               : "unavailable";
+                    DUCT_LOG_INFO(
+                        kCategory,
+                        "gpu_queue frame=%llu queue=%s batches=%u passes=%u waits=%u "
+                        "signals=%u measured_pass_ns=%s deviation_ns=%s fallback=\"%.*s\"",
+                        serial, name.data(), queue.batchCount, queue.passCount,
+                        queue.timelineWaitCount, queue.signalCount, measured.c_str(),
+                        deviation.c_str(), static_cast<int>(queue.fallbackReason.size()),
+                        queue.fallbackReason.empty() ? "" : queue.fallbackReason.data());
+                }
+                if (gpu.multiQueueSpanNs && gpu.overlapNs)
+                    DUCT_LOG_INFO(kCategory, "gpu_coverage frame=%llu span_ns=%.3f overlap_ns=%.3f",
+                                  serial, *gpu.multiQueueSpanNs, *gpu.overlapNs);
+            }
             const bool cpuPassesAvailable = sample.scopesAvailable && sample.droppedScopes == 0 &&
-                                            !gpu.truncated && passCpuNs.size() == gpu.passes.size();
+                                            !multiQueue && !gpu.truncated &&
+                                            passCpuNs.size() == gpu.passes.size();
             std::map<std::string, PassTotal> groups;
             for (std::size_t i = 0; i < gpu.passes.size(); ++i) {
                 const auto& pass = gpu.passes[i];

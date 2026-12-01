@@ -31,6 +31,7 @@ struct GpuFrame {
     bool calibrated = false, truncated = false;
     std::uint32_t passLimit = 0;
     std::vector<Pass> passes{};
+    std::string queueSummary;
 };
 struct CpuScope {
     std::string name;

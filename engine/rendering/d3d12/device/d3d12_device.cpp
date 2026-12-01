@@ -409,6 +409,27 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     }
     impl->featureProfile_.supportsDedicatedCopyQueue =
         impl->frameExecutor_.GetQueueTopology().Resolve(GpuQueueClass::Copy) == GpuQueueClass::Copy;
+    D3D12_FEATURE_DATA_D3D12_OPTIONS3 options3{};
+    const bool copyTiming = !config.disableCopyQueueTimestamps &&
+                            SUCCEEDED(impl->device_->CheckFeatureSupport(
+                                D3D12_FEATURE_D3D12_OPTIONS3, &options3, sizeof(options3))) &&
+                            options3.CopyQueueTimestampQueriesSupported;
+    for (std::size_t index = 0; index < kGpuQueueCount; ++index) {
+        const auto queue = static_cast<GpuQueueClass>(index);
+        auto* native = impl->frameExecutor_.GetActualQueue(queue);
+        if (!native || (queue == GpuQueueClass::Copy && !copyTiming))
+            continue;
+        UINT64 frequency = timestampFrequency;
+        if (queue != GpuQueueClass::Graphics && FAILED(native->GetTimestampFrequency(&frequency)))
+            continue;
+        if (frequency != 0)
+            impl->timestampCaps_[index] = {
+                .supported = true,
+                .validBits = 64,
+                .periodNs = 1.0e9 / static_cast<double>(frequency),
+                .calibrationAvailable = true,
+            };
+    }
     // Device10 and the FrameExecutor's CommandList7 include the Device5/List4 contracts.
     if (impl->capabilities_.inlineRayQuery) {
         impl->featureProfile_.supportsInlineRayQuery = true;
@@ -805,6 +826,11 @@ auto Device::SubmitQueueBatch(GpuQueueClass channel, std::span<rhi::CommandList*
             std::ranges::find(recordings, &*it) != recordings.end())
             return R::Err(ErrorCode::InvalidState, "Batch contains an invalid D3D12 command list",
                           ErrorSubsystem::Rendering);
+        DUCT_TRY(it->list->ValidateTimestampSubmission());
+        for (const auto* prior : recordings)
+            if (TimestampRangesOverlap(prior->list->TimestampRanges(), it->list->TimestampRanges()))
+                return R::Err(ErrorCode::InvalidState, "Batch reuses a timestamp query range",
+                              ErrorSubsystem::Rendering);
         recordings.push_back(&*it);
         native.push_back(it->native.commandList.Get());
     }
@@ -816,6 +842,7 @@ auto Device::SubmitQueueBatch(GpuQueueClass channel, std::span<rhi::CommandList*
         for (auto* record : recordings) {
             record->submission = *point;
             record->list->MarkSubmitted();
+            record->list->CommitTimestampSubmission(*point);
             auto tracked = impl_->TrackCommandListUses(*record->list, FrontierAt(*point));
             if (tracked.IsErr())
                 return R::Ok(UntrackableSubmission(MakeUntrackableSubmissionError(

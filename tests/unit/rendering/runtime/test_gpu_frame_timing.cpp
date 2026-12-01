@@ -1,3 +1,4 @@
+#include "engine/application/gpu_frame_timing.h"
 #include "engine/rendering/rhi/rhi_timestamp.h"
 #include "tests/benchmark/rendering/frame_timing_statistics.h"
 #include "tests/benchmark/rendering/gpu_benchmark_content.h"
@@ -15,6 +16,40 @@ TEST(GpuTimestamp, MasksHighBitsAndWrapsAtTheValidCounterWidth) {
 
 TEST(GpuTimestamp, HandlesFullWidthCounterRollover) {
     EXPECT_EQ(duct::rhi::TimestampDeltaTicks(std::numeric_limits<std::uint64_t>::max(), 4, 64), 5U);
+}
+
+TEST(GpuTimestamp, MapsBeforeAndAfterCalibrationWithIndependentCounterPeriods) {
+    const duct::rhi::TimestampCapabilities copy{true, 8, 5.0, true};
+    const duct::rhi::TimestampCapabilities compute{true, 16, 0.5, true};
+    EXPECT_DOUBLE_EQ(duct::rhi::TimestampOffsetNs(254, 2, copy), 20);
+    EXPECT_DOUBLE_EQ(duct::rhi::TimestampOffsetNs(2, 254, copy), -20);
+    EXPECT_DOUBLE_EQ(duct::rhi::TimestampOffsetNs(65535, 2, compute), 1.5);
+}
+
+TEST(GpuTimestamp, SeparatesQueueCoverageFromUncertainOrUncalibratedOverlap) {
+    using namespace duct;
+    std::array batches{app::GpuBatchTiming{.queue = rhi::GpuQueueClass::Graphics,
+                                           .startCpuNs = 0,
+                                           .deviationNs = 4,
+                                           .durationNs = 30},
+                       app::GpuBatchTiming{.queue = rhi::GpuQueueClass::Copy,
+                                           .startCpuNs = 25,
+                                           .deviationNs = 4,
+                                           .durationNs = 20},
+                       app::GpuBatchTiming{.queue = rhi::GpuQueueClass::Compute,
+                                           .startCpuNs = 50,
+                                           .deviationNs = 2,
+                                           .durationNs = 15}};
+    const auto coverage = app::MeasureGpuQueueCoverage(batches);
+    ASSERT_TRUE(coverage);
+    EXPECT_DOUBLE_EQ(coverage->spanNs, 60);
+    EXPECT_DOUBLE_EQ(coverage->overlapNs, 0);
+    batches[1].startCpuNs = 14;
+    const auto overlap = app::MeasureGpuQueueCoverage(batches);
+    ASSERT_TRUE(overlap);
+    EXPECT_DOUBLE_EQ(overlap->overlapNs, 8);
+    batches[2].startCpuNs.reset();
+    EXPECT_FALSE(app::MeasureGpuQueueCoverage(batches));
 }
 
 TEST(GpuTimestamp, SlotSegmentsDoNotOverlapAtFullPassCapacity) {

@@ -221,6 +221,12 @@ class MockDevice final : public duct::rhi::Device {
     // Scripted query readback; unsupported remains the default for existing callers.
     void EnableTimestamps(double periodNs = 1.0, std::uint32_t validBits = 64);
     std::optional<duct::rhi::TimestampClock> timestampClock;
+    std::array<duct::rhi::TimestampCapabilities, duct::rhi::kGpuQueueCount> timestampCapabilities{};
+    std::array<std::optional<duct::rhi::TimestampClock>, duct::rhi::kGpuQueueCount> queueClocks{};
+    std::array<std::vector<std::uint64_t>, duct::rhi::kGpuQueueCount> queueTicks{};
+    std::array<unsigned, duct::rhi::kGpuQueueCount> timestampPoolsCreated{};
+    auto GetTimestampCapabilities(duct::rhi::GpuQueueClass queue) const noexcept
+        -> duct::rhi::TimestampCapabilities override;
     std::optional<duct::Error> timestampClockFailure;
     std::optional<duct::Error> timestampReadFailure;
     std::vector<std::uint64_t> timestampTicks;
@@ -228,7 +234,8 @@ class MockDevice final : public duct::rhi::Device {
     std::uint32_t timestampReadCount = 0;
     std::uint32_t timestampDestroyedPools = 0;
 
-    auto ReadTimestampClock() -> duct::Result<duct::rhi::TimestampClock> override;
+    auto ReadTimestampClock(duct::rhi::GpuQueueClass = duct::rhi::GpuQueueClass::Graphics)
+        -> duct::Result<duct::rhi::TimestampClock> override;
     auto CreateTimestampQueryPool(const duct::rhi::TimestampQueryPoolDesc& desc)
         -> duct::Result<duct::rhi::TimestampQueryPoolHandle> override;
     void DestroyTimestampQueryPool(duct::rhi::TimestampQueryPoolHandle) noexcept override;

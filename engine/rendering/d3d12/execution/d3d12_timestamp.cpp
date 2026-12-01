@@ -4,10 +4,16 @@
 #include "engine/core/error/result_macros.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace duct::rhi::d3d12 {
 
-auto Device::ReadTimestampClock() -> Result<TimestampClock> {
+auto Device::GetTimestampCapabilities(GpuQueueClass queue) const noexcept -> TimestampCapabilities {
+    const auto index = QueueIndex(queue);
+    return impl_ && index < kGpuQueueCount ? impl_->timestampCaps_[index] : TimestampCapabilities{};
+}
+
+auto Device::ReadTimestampClock(GpuQueueClass queue) -> Result<TimestampClock> {
     if (!impl_ || impl_->commandQueue_ == nullptr) {
         return Result<TimestampClock>::Err(ErrorCode::NotInitialized,
                                            "D3D12 device is not initialized",
@@ -18,9 +24,24 @@ auto Device::ReadTimestampClock() -> Result<TimestampClock> {
                                            impl_->DeviceLostMessage("ReadTimestampClock"),
                                            ErrorSubsystem::Rendering);
     }
+    if (!GetTimestampCapabilities(queue).calibrationAvailable) {
+        return Result<TimestampClock>::Err(ErrorCode::InvalidData,
+                                           "No D3D12 timestamp calibration for this queue",
+                                           ErrorSubsystem::Rendering);
+    }
+    auto* native = impl_->frameExecutor_.GetActualQueue(queue);
     UINT64 gpu = 0;
     UINT64 cpu = 0;
-    const auto result = impl_->commandQueue_->GetClockCalibration(&gpu, &cpu);
+    LARGE_INTEGER before;
+    LARGE_INTEGER after;
+    QueryPerformanceCounter(&before);
+    const auto result = native->GetClockCalibration(&gpu, &cpu);
+    QueryPerformanceCounter(&after);
+    if (result == E_NOTIMPL || result == DXGI_ERROR_UNSUPPORTED) {
+        return Result<TimestampClock>::Err(ErrorCode::InvalidData,
+                                           "D3D12 queue clock calibration is unavailable",
+                                           ErrorSubsystem::Rendering);
+    }
     if (FAILED(result)) {
         return Result<TimestampClock>::Err(MakeError(
             impl_->deviceLostTracker_, "GetClockCalibration", result, impl_->device_.Get()));
@@ -32,10 +53,18 @@ auto Device::ReadTimestampClock() -> Result<TimestampClock> {
             ErrorSubsystem::Platform,
             NativeErrorCode{NativeErrorDomain::Win32, static_cast<std::int64_t>(GetLastError())}));
     }
+    const auto period = 1.0e9 / static_cast<double>(frequency.QuadPart);
+    const auto distance = [cpu](LARGE_INTEGER counter) {
+        const auto tick = static_cast<std::uint64_t>(counter.QuadPart);
+        return cpu > tick ? cpu - tick : tick - cpu;
+    };
+    // D3D12 supplies a correlation, but no error bound. Bracket it in the same QPC domain.
+    const auto deviation = (std::max)(distance(before), distance(after));
     return Result<TimestampClock>::Ok(
         {.gpuTicks = gpu,
-         .cpuNs = static_cast<std::uint64_t>(static_cast<double>(cpu) * 1.0e9 /
-                                             static_cast<double>(frequency.QuadPart))});
+         .cpuNs = static_cast<std::uint64_t>(static_cast<double>(cpu) * period),
+         .deviationNs = static_cast<std::uint64_t>(
+             std::ceil((static_cast<double>(deviation) + 1.0) * period))});
 }
 
 auto Device::Impl::GetTimestampPool(TimestampQueryPoolHandle handle, std::uint32_t first,
@@ -71,17 +100,19 @@ auto Device::CreateTimestampQueryPool(const TimestampQueryPoolDesc& desc)
             ErrorCode::DeviceLost, impl_->DeviceLostMessage("CreateTimestampQueryPool"),
             ErrorSubsystem::Rendering);
     }
-    if (!impl_->featureProfile_.limits.timestampQueries || desc.count == 0) {
+    if (!GetTimestampCapabilities(desc.queue).supported || desc.count == 0) {
         return Result<TimestampQueryPoolHandle>::Err(
             ErrorCode::InvalidData, "Timestamp queries are unsupported or pool count is zero",
             ErrorSubsystem::Rendering);
     }
     Impl::TimestampPool record;
     record.count = desc.count;
-    record.recordedSerials.resize(desc.count);
+    record.queue = desc.queue;
+    record.resolved.resize(desc.count);
     record.progress.resize(desc.count);
     D3D12_QUERY_HEAP_DESC heapDesc{};
-    heapDesc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+    heapDesc.Type = desc.queue == GpuQueueClass::Copy ? D3D12_QUERY_HEAP_TYPE_COPY_QUEUE_TIMESTAMP
+                                                      : D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
     heapDesc.Count = desc.count;
     auto result =
         impl_->device_->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(record.heap.GetAddressOf()));
@@ -144,7 +175,7 @@ void Device::DestroyTimestampQueryPool(TimestampQueryPoolHandle handle) noexcept
     record.heap.Reset();
     record.mapped = nullptr;
     record.progress.clear();
-    record.recordedSerials.clear();
+    record.resolved.clear();
     ++record.generation;
 }
 
@@ -154,14 +185,18 @@ auto Device::ReadTimestamps(TimestampQueryPoolHandle handle, std::uint32_t first
         return Result<bool>::Err(ErrorCode::NotInitialized, "D3D12 device is not initialized",
                                  ErrorSubsystem::Rendering);
     }
+    if (IsDeviceLost())
+        return Result<bool>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("ReadTimestamps"),
+                                 ErrorSubsystem::Rendering);
     DUCT_TRY_ASSIGN(auto reference, impl_->GetTimestampPool(handle, first, count));
     if (out.size() < count) {
         return Result<bool>::Err(ErrorCode::InvalidData, "Timestamp output span is too small",
                                  ErrorSubsystem::Rendering);
     }
     const auto& record = reference.get();
+    const auto done = GetCompletedFrontier();
     for (std::uint32_t index = first; index < first + count; ++index) {
-        if (!record.progress[index].IsValid() || !IsGpuProgressRetired(record.progress[index])) {
+        if (!record.resolved[index] || !Completed(done, FrontierAt(record.progress[index]))) {
             return Result<bool>::Ok(false);
         }
     }
@@ -177,19 +212,39 @@ auto Device::Impl::CommandList::ResetTimestamps(TimestampQueryPoolHandle pool, s
                                  "Timestamp reset requires recording outside rendering",
                                  ErrorSubsystem::Rendering);
     }
-    DUCT_TRY_ASSIGN(auto reference, owner_.GetTimestampPool(pool, first, count));
-    auto& record = reference.get();
-    for (std::uint32_t index = first; index < first + count; ++index) {
-        record.recordedSerials[index] = 0;
-        record.progress[index] = {};
-    }
-    // D3D12 timestamp queries have no reset command; EndQuery overwrites each slot.
+    auto& owner = owner_;
+    DUCT_TRY_ASSIGN(auto reference, owner.GetTimestampPool(pool, first, count));
+    const auto& record = reference.get();
+    const auto type = commandList_.GetType();
+    const auto channel = type == D3D12_COMMAND_LIST_TYPE_COPY      ? GpuQueueClass::Copy
+                         : type == D3D12_COMMAND_LIST_TYPE_COMPUTE ? GpuQueueClass::Compute
+                                                                   : GpuQueueClass::Graphics;
+    const TimestampQueryRange range{pool, first, count};
+    if (record.queue != channel || std::ranges::any_of(timestampRanges_, [&](const auto& existing) {
+            return range.Overlaps(existing);
+        }))
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Timestamp reset needs a fresh range on its owning queue",
+                                 ErrorSubsystem::Rendering);
+    const auto done = owner_.frameExecutor_.GetCompletedFrontier(owner_.queueDeviceGeneration_);
+    for (std::uint32_t index = first; index < first + count; ++index)
+        if (!Completed(done, FrontierAt(record.progress[index])))
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Previous timestamp queue point has not retired",
+                                     ErrorSubsystem::Rendering);
+    timestampRanges_.push_back(range);
     return Result<void>::Ok();
 }
 
 auto Device::Impl::CommandList::WriteTimestamp(TimestampQueryPoolHandle pool, std::uint32_t index)
     -> Result<void> {
     DUCT_TRY(RequireRecording("WriteTimestamp"));
+
+    if (std::ranges::none_of(timestampRanges_,
+                             [&](const auto& reset) { return reset.Contains(pool, index, 1); }))
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Timestamp write requires a reset on the recording list",
+                                 ErrorSubsystem::Rendering);
     DUCT_TRY_ASSIGN(auto reference, owner_.GetTimestampPool(pool, index, 1));
     commandList_.EndQuery(reference.get().heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, index);
     return Result<void>::Ok();
@@ -204,15 +259,45 @@ auto Device::Impl::CommandList::ResolveTimestamps(TimestampQueryPoolHandle pool,
                                  "Timestamp resolve requires recording outside rendering",
                                  ErrorSubsystem::Rendering);
     }
+    if (count == 0 || std::ranges::none_of(timestampRanges_, [&](const auto& reset) {
+            return !reset.resolved && reset.Contains(pool, first, count);
+        }))
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Timestamp resolve requires a reset on the recording list",
+                                 ErrorSubsystem::Rendering);
     DUCT_TRY_ASSIGN(auto reference, owner_.GetTimestampPool(pool, first, count));
-    auto& record = reference.get();
+    const auto& record = reference.get();
     commandList_.ResolveQueryData(record.heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, first, count,
                                   record.readback.Get(),
                                   static_cast<std::uint64_t>(first) * sizeof(std::uint64_t));
-    for (std::uint32_t index = first; index < first + count; ++index) {
-        record.recordedSerials[index] = frameSerial_;
+    timestampRanges_.push_back({pool, first, count, true});
+    return Result<void>::Ok();
+}
+
+auto Device::Impl::CommandList::ValidateTimestampSubmission() const -> Result<void> {
+    if (timestampRanges_.empty())
+        return Result<void>::Ok();
+    const auto done = owner_.frameExecutor_.GetCompletedFrontier(owner_.queueDeviceGeneration_);
+    for (const auto& range : timestampRanges_) {
+        DUCT_TRY_ASSIGN(auto reference,
+                        owner_.GetTimestampPool(range.pool, range.first, range.count));
+        const auto& record = reference.get();
+
+        for (auto index = range.first; index < range.first + range.count; ++index)
+            if (!Completed(done, FrontierAt(record.progress[index])))
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Timestamp range is still in flight at submission",
+                                         ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
+}
+
+void Device::Impl::CommandList::CommitTimestampSubmission(QueuePoint point) noexcept {
+    for (const auto& range : timestampRanges_) {
+        auto& record = owner_.timestampPools_[range.pool.index];
+        std::fill_n(record.progress.begin() + range.first, range.count, point);
+        std::fill_n(record.resolved.begin() + range.first, range.count, range.resolved ? 1 : 0);
+    }
 }
 
 } // namespace duct::rhi::d3d12

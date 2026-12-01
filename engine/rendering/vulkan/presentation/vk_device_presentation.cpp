@@ -230,8 +230,6 @@ auto Device::SubmitAndPresentAfter(PresentationBatch&& batch, rhi::CommandList& 
     }
     auto sync = std::move(synchronization).Unwrap();
 
-    const auto submittedFrame =
-        impl_->frameExecutor_.GetFrameResourceContext().Unwrap().frameSerial;
     auto submitted =
         impl_->frameExecutor_.Submit(cmdList, sync.waitSemaphores, sync.signalSemaphores, waits);
     if (submitted.IsErr()) {
@@ -248,13 +246,6 @@ auto Device::SubmitAndPresentAfter(PresentationBatch&& batch, rhi::CommandList& 
         return Result<SubmitPresentationBatchOutcome>::Err(std::move(failure));
     }
     const GpuProgressValue submittedProgress = submitted.Unwrap();
-    for (auto& pool : impl_->timestampPools_) {
-        for (std::uint32_t index = 0; index < pool.count && pool.pool != VK_NULL_HANDLE; ++index) {
-            if (pool.recordedSerials[index] == submittedFrame) {
-                pool.progress[index] = submittedProgress;
-            }
-        }
-    }
     auto finishUntrackable = [this](std::string message,
                                     Error cause) -> Result<SubmitPresentationBatchOutcome> {
         impl_->RecordTrackingFailure(message);

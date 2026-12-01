@@ -53,7 +53,19 @@ auto Device::Impl::InitializeTimestampClock() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto Device::ReadTimestampClock() -> Result<TimestampClock> {
+auto Device::GetTimestampCapabilities(GpuQueueClass queue) const noexcept -> TimestampCapabilities {
+    const auto index = QueueIndex(queue);
+    const auto topology = GetQueueTopology();
+    if (!impl_ || index >= kGpuQueueCount || topology.Resolve(queue) != queue)
+        return {};
+    const auto bits = topology.channels[index].timestampValidBits;
+    const bool supported =
+        bits != 0 && (queue != GpuQueueClass::Copy || impl_->copyTimestampReset_);
+    return {supported, bits, impl_->featureProfile_.limits.timestampPeriodNs,
+            supported && impl_->timestampHostDomain_.has_value()};
+}
+
+auto Device::ReadTimestampClock(GpuQueueClass queue) -> Result<TimestampClock> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<TimestampClock>::Err(ErrorCode::NotInitialized,
                                            "Vulkan device is not initialized",
@@ -64,14 +76,10 @@ auto Device::ReadTimestampClock() -> Result<TimestampClock> {
                                            impl_->DeviceLostMessage("ReadTimestampClock"),
                                            ErrorSubsystem::Rendering);
     }
-    if (!impl_->timestampClockCalibration_) {
+    const auto caps = GetTimestampCapabilities(queue);
+    if (!caps.calibrationAvailable) {
         return Result<TimestampClock>::Err(ErrorCode::InvalidData,
-                                           "Native calibrated timestamps are unavailable",
-                                           ErrorSubsystem::Rendering);
-    }
-    if (!impl_->timestampHostDomain_) {
-        return Result<TimestampClock>::Err(ErrorCode::InvalidData,
-                                           "Calibrated timestamps have no supported host clock",
+                                           "No Vulkan timestamp calibration for this queue",
                                            ErrorSubsystem::Rendering);
     }
     std::array<VkCalibratedTimestampInfoEXT, 2> info{};
@@ -101,9 +109,9 @@ auto Device::ReadTimestampClock() -> Result<TimestampClock> {
                                        static_cast<double>(frequency.QuadPart));
 #endif
     return Result<TimestampClock>::Ok(
-        {.gpuTicks =
-             TimestampDeltaTicks(0, values[0], impl_->featureProfile_.limits.timestampValidBits),
-         .cpuNs = cpuNs});
+        {.gpuTicks = TimestampDeltaTicks(0, values[0], caps.validBits),
+         .cpuNs = cpuNs,
+         .deviationNs = deviation});
 }
 
 auto Device::Impl::GetTimestampPool(TimestampQueryPoolHandle handle, std::uint32_t first,
@@ -138,14 +146,15 @@ auto Device::CreateTimestampQueryPool(const TimestampQueryPoolDesc& desc)
             ErrorCode::DeviceLost, impl_->DeviceLostMessage("CreateTimestampQueryPool"),
             ErrorSubsystem::Rendering);
     }
-    if (!impl_->featureProfile_.limits.timestampQueries || desc.count == 0) {
+    if (!GetTimestampCapabilities(desc.queue).supported || desc.count == 0) {
         return Result<TimestampQueryPoolHandle>::Err(
             ErrorCode::InvalidData, "Timestamp queries are unsupported or pool count is zero",
             ErrorSubsystem::Rendering);
     }
     Impl::TimestampPool record;
     record.count = desc.count;
-    record.recordedSerials.resize(desc.count);
+    record.queue = desc.queue;
+    record.resolved.resize(desc.count);
     record.progress.resize(desc.count);
     VkQueryPoolCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
@@ -179,7 +188,7 @@ void Device::DestroyTimestampQueryPool(TimestampQueryPoolHandle handle) noexcept
     }
     vkDestroyQueryPool(impl_->device_, record.pool, nullptr);
     record.pool = VK_NULL_HANDLE;
-    record.recordedSerials.clear();
+    record.resolved.clear();
     record.progress.clear();
     ++record.generation;
 }
@@ -196,8 +205,9 @@ auto Device::ReadTimestamps(TimestampQueryPoolHandle handle, std::uint32_t first
                                  ErrorSubsystem::Rendering);
     }
     const auto& record = impl_->timestampPools_[handle.index];
+    const auto done = GetCompletedFrontier();
     for (std::uint32_t index = first; index < first + count; ++index) {
-        if (!record.progress[index].IsValid() || !IsGpuProgressRetired(record.progress[index])) {
+        if (!record.resolved[index] || !Completed(done, FrontierAt(record.progress[index]))) {
             return Result<bool>::Ok(false);
         }
     }
@@ -215,7 +225,7 @@ auto Device::ReadTimestamps(TimestampQueryPoolHandle handle, std::uint32_t first
             return Result<bool>::Ok(false);
         }
     }
-    const auto bits = impl_->featureProfile_.limits.timestampValidBits;
+    const auto bits = GetTimestampCapabilities(record.queue).validBits;
     const auto mask =
         bits == 64 ? std::numeric_limits<std::uint64_t>::max() : (std::uint64_t{1} << bits) - 1;
     for (std::uint32_t index = 0; index < count; ++index) {
@@ -231,25 +241,40 @@ auto CommandList::ResetTimestamps(TimestampQueryPoolHandle pool, std::uint32_t f
                                  "Timestamp reset requires recording outside rendering",
                                  ErrorSubsystem::Rendering);
     }
-    DUCT_TRY_ASSIGN(auto native, device_.impl_->GetTimestampPool(pool, first, count));
-    auto& record = device_.impl_->timestampPools_[pool.index];
-    for (std::uint32_t index = first; index < first + count; ++index) {
-        record.recordedSerials[index] = 0;
-        record.progress[index] = {};
-    }
-    vkCmdResetQueryPool(commandBuffer_, native, first, count);
+    auto& owner = *device_.impl_;
+    DUCT_TRY_ASSIGN(auto native, owner.GetTimestampPool(pool, first, count));
+    const auto& record = owner.timestampPools_[pool.index];
+    const TimestampQueryRange range{pool, first, count};
+    if (record.queue != channel_ ||
+        std::ranges::any_of(timestampRanges_,
+                            [&](const auto& existing) { return range.Overlaps(existing); }))
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Timestamp reset needs a fresh range on its owning queue",
+                                 ErrorSubsystem::Rendering);
+    const auto done = device_.GetCompletedFrontier();
+    for (std::uint32_t index = first; index < first + count; ++index)
+        if (!Completed(done, FrontierAt(record.progress[index])))
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Previous timestamp queue point has not retired",
+                                     ErrorSubsystem::Rendering);
+    timestampRanges_.push_back(range);
+    if (channel_ != GpuQueueClass::Copy)
+        vkCmdResetQueryPool(commandBuffer_, native, first, count);
     return Result<void>::Ok();
 }
 
 auto CommandList::WriteTimestamp(TimestampQueryPoolHandle pool, std::uint32_t index)
     -> Result<void> {
-    if (!isRecording_) {
+    if (!isRecording_)
         return Result<void>::Err(ErrorCode::InvalidState, "Timestamp write requires recording",
                                  ErrorSubsystem::Rendering);
-    }
+
+    if (std::ranges::none_of(timestampRanges_,
+                             [&](const auto& reset) { return reset.Contains(pool, index, 1); }))
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Timestamp write requires a reset on the recording list",
+                                 ErrorSubsystem::Rendering);
     DUCT_TRY_ASSIGN(auto native, device_.impl_->GetTimestampPool(pool, index, 1));
-    DUCT_TRY_ASSIGN(auto frame, device_.impl_->frameExecutor_.GetFrameResourceContext());
-    device_.impl_->timestampPools_[pool.index].recordedSerials[index] = frame.frameSerial;
     vkCmdWriteTimestamp2(commandBuffer_, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, native, index);
     return Result<void>::Ok();
 }
@@ -261,10 +286,56 @@ auto CommandList::ResolveTimestamps(TimestampQueryPoolHandle pool, std::uint32_t
                                  "Timestamp resolve requires recording outside rendering",
                                  ErrorSubsystem::Rendering);
     }
-    DUCT_TRY_ASSIGN(auto native, device_.impl_->GetTimestampPool(pool, first, count));
-    (void)native;
-    // Vulkan host reads retrieve the query pool directly; no resolve command is needed.
+    if (count == 0 || std::ranges::none_of(timestampRanges_, [&](const auto& reset) {
+            return !reset.resolved && reset.Contains(pool, first, count);
+        }))
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Timestamp resolve requires a reset on the recording list",
+                                 ErrorSubsystem::Rendering);
+    DUCT_TRY_ASSIGN([[maybe_unused]] const auto native,
+                    device_.impl_->GetTimestampPool(pool, first, count));
+    // Vulkan retrieves query values directly, without a native resolve operation.
+    timestampRanges_.push_back({pool, first, count, true});
     return Result<void>::Ok();
+}
+
+auto CommandList::ValidateTimestampSubmission() const -> Result<void> {
+    if (timestampRanges_.empty())
+        return Result<void>::Ok();
+    const auto done = device_.GetCompletedFrontier();
+    for (const auto& range : timestampRanges_) {
+        DUCT_TRY_ASSIGN([[maybe_unused]] const auto native,
+                        device_.impl_->GetTimestampPool(range.pool, range.first, range.count));
+        const auto& record = device_.impl_->timestampPools_[range.pool.index];
+
+        for (auto index = range.first; index < range.first + range.count; ++index)
+            if (!Completed(done, FrontierAt(record.progress[index])))
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Timestamp range is still in flight at submission",
+                                         ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
+void CommandList::ResetHostTimestamps() noexcept {
+    if (channel_ != GpuQueueClass::Copy)
+        return;
+    auto& owner = *device_.impl_;
+    for (const auto& range : timestampRanges_) {
+        if (range.resolved)
+            continue;
+        auto& record = owner.timestampPools_[range.pool.index];
+        vkResetQueryPool(owner.device_, record.pool, range.first, range.count);
+        std::fill_n(record.resolved.begin() + range.first, range.count, 0);
+    }
+}
+
+void CommandList::CommitTimestampSubmission(QueuePoint point) noexcept {
+    for (const auto& range : timestampRanges_) {
+        auto& record = device_.impl_->timestampPools_[range.pool.index];
+        std::fill_n(record.progress.begin() + range.first, range.count, point);
+        std::fill_n(record.resolved.begin() + range.first, range.count, range.resolved ? 1 : 0);
+    }
 }
 
 } // namespace duct::rhi::vulkan

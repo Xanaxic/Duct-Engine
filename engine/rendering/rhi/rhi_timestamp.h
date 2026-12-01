@@ -1,15 +1,25 @@
 #pragma once
 
 #include "rhi_handles.h"
+#include "rhi_types.h"
 
 #include <cstdint>
 #include <limits>
+#include <span>
 
 namespace duct::rhi {
 
 struct TimestampQueryPoolDesc {
     std::uint32_t count = 0;
     const char* debugName = nullptr;
+    GpuQueueClass queue = GpuQueueClass::Graphics;
+};
+
+struct TimestampCapabilities {
+    bool supported = false;
+    std::uint32_t validBits = 0;
+    double periodNs = 0.0;
+    bool calibrationAvailable = false;
 };
 
 // One native, non-blocking CPU/GPU clock correlation. cpuNs belongs to the backend's monotonic
@@ -17,7 +27,37 @@ struct TimestampQueryPoolDesc {
 struct TimestampClock {
     std::uint64_t gpuTicks = 0;
     std::uint64_t cpuNs = 0;
+    std::uint64_t deviationNs = 0;
 };
+
+// Ranges recorded in one native list. A reset consumes the entire range, even if only a
+// prefix was written and resolved. Only resolved queries can be read back.
+struct TimestampQueryRange {
+    TimestampQueryPoolHandle pool;
+    std::uint32_t first = 0;
+    std::uint32_t count = 0;
+    bool resolved = false;
+
+    [[nodiscard]] auto Contains(TimestampQueryPoolHandle handle, std::uint32_t start,
+                                std::uint32_t length) const noexcept -> bool {
+        return pool == handle && start >= first && start - first <= count &&
+               length <= count - (start - first);
+    }
+    [[nodiscard]] auto Overlaps(const TimestampQueryRange& other) const noexcept -> bool {
+        return pool == other.pool && first < other.first + other.count &&
+               other.first < first + count;
+    }
+};
+
+[[nodiscard]] inline auto TimestampRangesOverlap(std::span<const TimestampQueryRange> a,
+                                                 std::span<const TimestampQueryRange> b) noexcept
+    -> bool {
+    for (const auto& left : a)
+        for (const auto& right : b)
+            if (left.Overlaps(right))
+                return true;
+    return false;
+}
 
 // Unsigned subtraction followed by masking also handles a counter rollover. The caller must
 // measure intervals shorter than one counter period; validBits is in [1, 64].
@@ -33,6 +73,16 @@ struct TimestampClock {
                                            std::uint32_t validBits, double periodNs) noexcept
     -> double {
     return static_cast<double>(TimestampDeltaTicks(begin, end, validBits)) * periodNs;
+}
+
+// Correlation samples and measured ticks are close enough to disambiguate half a wrap.
+[[nodiscard]] inline auto TimestampOffsetNs(std::uint64_t anchor, std::uint64_t tick,
+                                            TimestampCapabilities caps) noexcept -> double {
+    const auto forward = TimestampDeltaTicks(anchor, tick, caps.validBits);
+    const auto half = std::uint64_t{1} << (caps.validBits - 1);
+    if (forward < half)
+        return static_cast<double>(forward) * caps.periodNs;
+    return -TimestampDeltaNs(tick, anchor, caps.validBits, caps.periodNs);
 }
 
 [[nodiscard]] constexpr auto TimestampSegmentLength(std::uint32_t passLimit) noexcept

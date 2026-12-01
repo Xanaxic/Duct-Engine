@@ -686,6 +686,12 @@ auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
             std::ranges::find(recordings, &*record) != recordings.end())
             return R::Err(ErrorCode::InvalidState, "Batch contains an invalid Vulkan command list",
                           ErrorSubsystem::Rendering);
+        DUCT_TRY(record->list->ValidateTimestampSubmission());
+        for (const auto* prior : recordings)
+            if (TimestampRangesOverlap(prior->list->TimestampRanges(),
+                                       record->list->TimestampRanges()))
+                return R::Err(ErrorCode::InvalidState, "Batch reuses a timestamp query range",
+                              ErrorSubsystem::Rendering);
         recordings.push_back(&*record);
         commands.push_back({.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
                             .commandBuffer = record->commands.commandBuffer});
@@ -723,6 +729,8 @@ auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
                              .pCommandBufferInfos = commands.data(),
                              .signalSemaphoreInfoCount = 1,
                              .pSignalSemaphoreInfos = &signal};
+    for (auto* recording : recordings)
+        recording->list->ResetHostTimestamps();
     const auto result = vkQueueSubmit2(queue.queue, 1, &info, VK_NULL_HANDLE);
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkQueueSubmit2(work queue)", result);
@@ -740,6 +748,7 @@ auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
         pendingReleases_.swap(*releases);
     for (auto* recording : recordings) {
         recording->submitted = value;
+        recording->list->CommitTimestampSubmission(point);
         for (const auto& [texture, layout] : recording->list->GetPendingTextureLayouts())
             callbacks_.commitTextureLayout(texture, layout);
     }
@@ -787,8 +796,9 @@ auto FrameExecutor::Submit(rhi::CommandList& cmdList, std::span<const VkSemaphor
             {GpuQueueClass::Graphics, lastSubmittedGpuProgress_.value + 1, generation_},
             dependencies));
     }
+    DUCT_TRY(vkCmdList->ValidateTimestampSubmission());
     auto submitted = SubmitCommandBuffer(vkCmdList->GetVkCommandBuffer(), waitSemaphores,
-                                         signalSemaphores, dependencies);
+                                         signalSemaphores, dependencies, vkCmdList);
     if (submitted.IsErr()) {
         return submitted;
     }
@@ -813,7 +823,8 @@ auto FrameExecutor::ValidateCallbacks() const -> Result<void> {
 auto FrameExecutor::SubmitCommandBuffer(VkCommandBuffer commandBuffer,
                                         std::span<const VkSemaphore> waitSemaphores,
                                         std::span<const VkSemaphore> signalSemaphores,
-                                        GpuFrontier dependencies) -> Result<GpuProgressValue> {
+                                        GpuFrontier dependencies, CommandList* timestampList)
+    -> Result<GpuProgressValue> {
     if (!frameInProgress_ || commandBuffer == VK_NULL_HANDLE || waitSemaphores.empty() ||
         waitSemaphores.size() != signalSemaphores.size()) {
         return Result<GpuProgressValue>::Err(
@@ -894,6 +905,9 @@ auto FrameExecutor::SubmitCommandBuffer(VkCommandBuffer commandBuffer,
     lastSubmittedGpuProgress_ = submittedProgress;
     submittedFrameProgress_[currentFrameSlot_] = submittedProgress;
     submittedFrameSerials_[currentFrameSlot_] = frameSerial_;
+    if (timestampList)
+        timestampList->CommitTimestampSubmission(
+            {GpuQueueClass::Graphics, submittedProgress.value, generation_});
     frameInProgress_ = false;
     lastSubmittedFrameSlot_ = currentFrameSlot_;
     FinishSubmittedFrame();

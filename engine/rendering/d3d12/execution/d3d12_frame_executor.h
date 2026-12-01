@@ -79,6 +79,12 @@ class FrameExecutor {
     [[nodiscard]] auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue;
     void RetainFrameBatch(std::uint32_t slot, QueuePoint point) noexcept;
     [[nodiscard]] auto GetQueueTopology() const noexcept -> QueueTopology { return topology_; }
+    [[nodiscard]] auto GetActualQueue(GpuQueueClass queue) const noexcept -> ID3D12CommandQueue* {
+        if (QueueIndex(queue) >= kGpuQueueCount)
+            return nullptr;
+        return queue == GpuQueueClass::Graphics ? commandQueue_
+                                                : workQueues_[QueueIndex(queue)].queue.Get();
+    }
     [[nodiscard]] auto GetLastSubmittedFrontier(std::uint64_t generation) const noexcept
         -> GpuFrontier;
     [[nodiscard]] auto GetCompletedFrontier(std::uint64_t generation) const noexcept -> GpuFrontier;

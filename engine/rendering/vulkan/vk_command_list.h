@@ -3,8 +3,10 @@
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
+#include "engine/rendering/rhi/rhi_presentation.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/rendering/rhi/rhi_timestamp.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
 #include <vulkan/vulkan.h>
@@ -260,6 +262,13 @@ class CommandList final : public rhi::CommandList {
     GetPendingTextureLayouts() const noexcept {
         return pendingTextureLayouts_;
     }
+    [[nodiscard]] auto TimestampRanges() const noexcept -> std::span<const TimestampQueryRange> {
+        return timestampRanges_;
+    }
+    auto ValidateTimestampSubmission() const -> Result<void>;
+    void ResetHostTimestamps() noexcept;
+    void CommitTimestampSubmission(QueuePoint point) noexcept;
+
     [[nodiscard]] auto GetQueueHandoffs() const noexcept -> std::span<const QueueHandoff> {
         return queueHandoffs_;
     }
@@ -296,6 +305,7 @@ class CommandList final : public rhi::CommandList {
     VkImageLayout activeDepthFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
     std::vector<std::pair<TextureHandle, VkImageLayout>> pendingTextureLayouts_;
     std::vector<QueueHandoff> queueHandoffs_;
+    std::vector<TimestampQueryRange> timestampRanges_;
     std::vector<std::pair<PresentationTargetHandle, VkImageLayout>> pendingPresentationLayouts_;
     VkFormat activeColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     VkFormat activeDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;

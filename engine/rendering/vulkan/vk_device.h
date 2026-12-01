@@ -40,7 +40,10 @@ struct PresentationImageBinding {
 // PIMPL — Vulkan types are hidden from the public RHI header.
 class Device final : public rhi::Device {
   public:
-    auto ReadTimestampClock() -> Result<TimestampClock> override;
+    auto GetTimestampCapabilities(GpuQueueClass queue) const noexcept
+        -> TimestampCapabilities override;
+    auto ReadTimestampClock(GpuQueueClass queue = GpuQueueClass::Graphics)
+        -> Result<TimestampClock> override;
     auto CreateTimestampQueryPool(const TimestampQueryPoolDesc& desc)
         -> Result<TimestampQueryPoolHandle> override;
     void DestroyTimestampQueryPool(TimestampQueryPoolHandle pool) noexcept override;

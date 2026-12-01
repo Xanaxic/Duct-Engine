@@ -180,6 +180,7 @@ struct Device::Impl {
 
     FeatureProfile featureProfile_{};
     bool timestampClockCalibration_ = false;
+    bool copyTimestampReset_ = false;
     PFN_vkGetCalibratedTimestampsEXT calibratedTimestamps_ = nullptr;
     std::optional<VkTimeDomainEXT> timestampHostDomain_;
     auto InitializeTimestampClock() -> Result<void>;
@@ -187,8 +188,9 @@ struct Device::Impl {
         VkQueryPool pool = VK_NULL_HANDLE;
         std::uint32_t generation = 1;
         std::uint32_t count = 0;
-        std::vector<std::uint64_t> recordedSerials;
-        std::vector<GpuProgressValue> progress;
+        GpuQueueClass queue = GpuQueueClass::Graphics;
+        std::vector<std::uint8_t> resolved;
+        std::vector<QueuePoint> progress;
     };
     std::vector<TimestampPool> timestampPools_;
     auto GetTimestampPool(TimestampQueryPoolHandle pool, std::uint32_t first, std::uint32_t count)

@@ -2477,6 +2477,7 @@ class GpuFrameTimerReadback : public testing::Test {
         for (const auto* name : passes)
             capture.Unwrap().passes->push_back({name, duct::profiler::Owner::Scene, name});
         ASSERT_TRUE(timer_->EndFrame({0, 1, 1}, commands_).IsOk());
+        timer_->CommitFrame({0, 1, 1}, static_cast<std::uint32_t>(passes.size()), 0);
     }
     MockDevice device_;
     duct::tests::rendering::MockCommandList commands_;
@@ -2533,6 +2534,7 @@ TEST(GpuFrameTimer, RetiredSlotKeepsOwnerStartAndOriginalCalibrationAcrossRollov
                                         duct::profiler::Owner::Editor, "Thumbnail · Scene color"});
     *capture.Unwrap().truncated = true;
     ASSERT_TRUE(timer->EndFrame(first, commands).IsOk());
+    timer->CommitFrame(first, 1, 0);
     EXPECT_EQ(timer->Latest().status, duct::app::GpuTimingStatus::Waiting);
     device.timestampClock = duct::rhi::TimestampClock{50, 9000};
     device.timestampTicks = {250, 254, 2, 20};
@@ -2564,10 +2566,12 @@ TEST(GpuFrameTimer, UnsupportedCalibrationKeepsRelativeTimingAndNotReadyDoesNotF
     duct::tests::rendering::MockCommandList commands;
     ASSERT_TRUE(timer->BeginFrame({0, 1, 1}, commands).IsOk());
     ASSERT_TRUE(timer->EndFrame({0, 1, 1}, commands).IsOk());
+    timer->CommitFrame({0, 1, 1}, 0, 0);
     ASSERT_TRUE(timer->BeginFrame({0, 1, 2}, commands).IsOk());
     EXPECT_EQ(timer->Latest().frameSerial, 0U);
     EXPECT_EQ(timer->Latest().status, duct::app::GpuTimingStatus::Waiting);
     ASSERT_TRUE(timer->EndFrame({0, 1, 2}, commands).IsOk());
+    timer->CommitFrame({0, 1, 2}, 0, 0);
     device.timestampTicks = {100, 140};
     ASSERT_TRUE(timer->BeginFrame({0, 1, 3}, commands).IsOk());
     EXPECT_EQ(timer->Latest().frameSerial, 2U);
@@ -2594,6 +2598,7 @@ TEST(GpuFrameTimer, CaptureFrameBeyond512PassesKeepsTheTailInTheSameRetiredSlot)
     for (std::uint32_t pass = 0; pass < 600; ++pass)
         capture.Unwrap().passes->push_back({"pass_" + std::to_string(pass)});
     ASSERT_TRUE(timer->EndFrame({1, 2, 71}, commands).IsOk());
+    timer->CommitFrame({1, 2, 71}, 600, 0);
     device.timestampTicks.resize(1202);
     for (std::uint32_t tick = 0; tick < device.timestampTicks.size(); ++tick)
         device.timestampTicks[tick] = tick;
@@ -2627,6 +2632,7 @@ TEST(GpuFrameTimer, CalibrationAndReadbackDeviceLossKeepTheirFailureAndFrameClea
         if (readback) {
             ASSERT_TRUE(timer->BeginFrame({0, 1, 10}, commands).IsOk());
             ASSERT_TRUE(timer->EndFrame({0, 1, 10}, commands).IsOk());
+            timer->CommitFrame({0, 1, 10}, 0, 0);
             device.timestampReadFailure = failure;
         } else {
             device.timestampClockFailure = failure;
@@ -2641,6 +2647,89 @@ TEST(GpuFrameTimer, CalibrationAndReadbackDeviceLossKeepTheirFailureAndFrameClea
         EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
         EXPECT_EQ(timer->Latest().frameSerial, 0U);
     }
+}
+
+TEST(GpuFrameTimer, GraphicsUnattributedIsIndependentOfConcurrentPasses) {
+    using namespace duct;
+    using enum rhi::GpuQueueClass;
+    MockDevice device;
+    device.EnableTimestamps(2.0, 8);
+    device.timestampClock = rhi::TimestampClock{250, 1000, 2};
+    const auto compute = rhi::QueueIndex(Compute);
+    const auto copy = rhi::QueueIndex(Copy);
+    device.timestampCapabilities[copy] = {true, 8, 5.0, true};
+    device.timestampCapabilities[compute] = {true, 16, 1.0, true};
+    device.queueClocks[copy] = rhi::TimestampClock{100, 1005, 2};
+    device.queueClocks[compute] = rhi::TimestampClock{10, 1010, 2};
+    auto created = app::GpuFrameTimer::Create(device, 1);
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    auto timer = std::move(created).Unwrap();
+    tests::rendering::MockCommandList commands;
+    const rhi::FrameResourceContext first{0, 1, 1};
+    ASSERT_TRUE(timer->PrepareFrame(first).IsOk());
+    for (const auto lane : {Copy, Compute}) {
+        const auto id = lane == Copy ? 0U : 1U;
+        auto begin =
+            timer->BeginBatch(first, {.batchId = id, .queue = lane, .passes = {id}}, commands);
+        ASSERT_TRUE(begin.IsOk()) << FormatError(begin.GetError());
+        ASSERT_TRUE(begin.Unwrap());
+        begin.Unwrap()->passes->push_back({"aux"});
+        ASSERT_TRUE(timer->EndBatch(first, commands).IsOk());
+        timer->CommitBatch(first, id, {lane, 1, device.QueueDeviceGeneration()}, 0);
+    }
+    auto main = timer->BeginFrame(first, commands);
+    ASSERT_TRUE(main.IsOk()) << FormatError(main.GetError());
+    main.Unwrap().passes->push_back({"graphics"});
+    ASSERT_TRUE(timer->EndFrame(first, commands).IsOk());
+    timer->CommitFrame(first, 1, 2);
+    device.timestampTicks = {250, 255, 34, 44};
+    device.queueTicks[copy] = {100, 100, 117, 118};
+    device.queueTicks[compute] = {10, 11, 85, 90};
+    ASSERT_TRUE(timer->PrepareFrame({0, 1, 2}).IsOk());
+    const auto& frame = timer->Latest();
+    ASSERT_TRUE(frame.multiQueueSpanNs && frame.overlapNs);
+    EXPECT_DOUBLE_EQ(frame.frameGpuNs, 100);
+    EXPECT_DOUBLE_EQ(frame.unattributedGpuNs, 30);
+    EXPECT_DOUBLE_EQ(*frame.multiQueueSpanNs, 100);
+    EXPECT_GT(*frame.overlapNs, 0);
+    ASSERT_TRUE(frame.queues[copy].measuredPassNs && frame.queues[compute].measuredPassNs);
+    EXPECT_DOUBLE_EQ(*frame.queues[copy].measuredPassNs, 85);
+    EXPECT_DOUBLE_EQ(*frame.queues[compute].measuredPassNs, 74);
+    EXPECT_EQ(frame.queues[0].timelineWaitCount, 2U);
+    EXPECT_EQ(device.timestampPoolsCreated, (std::array{1U, 1U, 1U}));
+}
+
+TEST(GpuFrameTimer, UnsupportedCopyAndGraphicsOnlyFramesDoNotOpenAuxiliaryPools) {
+    using namespace duct;
+    MockDevice device;
+    device.EnableTimestamps();
+    auto created = app::GpuFrameTimer::Create(device, 1);
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    auto timer = std::move(created).Unwrap();
+    tests::rendering::MockCommandList commands;
+    const rhi::FrameResourceContext first{0, 1, 1}, second{0, 1, 2};
+    ASSERT_TRUE(timer->BeginFrame(first, commands).IsOk());
+    ASSERT_TRUE(timer->EndFrame(first, commands).IsOk());
+    timer->CommitFrame(first, 1, 0);
+    device.timestampTicks = {100, 120};
+    ASSERT_TRUE(timer->PrepareFrame(second).IsOk());
+    const auto copy = rhi::GpuQueueClass::Copy;
+    auto unavailable =
+        timer->BeginBatch(second, {.batchId = 0, .queue = copy, .passes = {0}}, commands);
+    ASSERT_TRUE(unavailable.IsOk()) << FormatError(unavailable.GetError());
+    EXPECT_FALSE(unavailable.Unwrap());
+    ASSERT_TRUE(timer->EndBatch(second, commands).IsOk());
+    timer->CommitBatch(second, 0, {copy, 1, device.QueueDeviceGeneration()}, 0);
+    ASSERT_TRUE(timer->BeginFrame(second, commands).IsOk());
+    ASSERT_TRUE(timer->EndFrame(second, commands).IsOk());
+    timer->CommitFrame(second, 1, 1);
+    ASSERT_TRUE(timer->PrepareFrame({0, 1, 3}).IsOk());
+    const auto& frame = timer->Latest();
+    EXPECT_EQ(frame.queues[rhi::QueueIndex(copy)].batchCount, 1U);
+    EXPECT_FALSE(frame.queues[rhi::QueueIndex(copy)].measuredPassNs);
+    EXPECT_FALSE(frame.multiQueueSpanNs);
+    EXPECT_DOUBLE_EQ(frame.frameGpuNs, 20);
+    EXPECT_EQ(device.timestampPoolsCreated, (std::array{1U, 0U, 0U}));
 }
 
 TEST(ApplicationRenderPathLifecycle,

@@ -126,10 +126,10 @@ class FrameExecutor {
         -> const DeviceFrameData*;
     [[nodiscard]] auto GetCurrentDeviceFrame() noexcept -> DeviceFrameData&;
     [[nodiscard]] auto GetCurrentDeviceFrame() const noexcept -> const DeviceFrameData&;
-    [[nodiscard]] auto SubmitCommandBuffer(VkCommandBuffer commandBuffer,
-                                           std::span<const VkSemaphore> waitSemaphores,
-                                           std::span<const VkSemaphore> signalSemaphores,
-                                           GpuFrontier dependencies = {})
+    [[nodiscard]] auto
+    SubmitCommandBuffer(VkCommandBuffer commandBuffer, std::span<const VkSemaphore> waitSemaphores,
+                        std::span<const VkSemaphore> signalSemaphores,
+                        GpuFrontier dependencies = {}, CommandList* timestampList = nullptr)
         -> Result<GpuProgressValue>;
     [[nodiscard]] auto RecoverFrameAfterFailedSubmission(Error failure) -> Result<GpuProgressValue>;
     [[nodiscard]] auto WaitForGraphicsPoint(GpuProgressValue progress) -> Result<void>;

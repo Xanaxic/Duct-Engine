@@ -275,6 +275,30 @@ void ProfilerModel::Observe(std::optional<app::FrameTiming> cpu, const app::GpuF
     for (const auto& pass : gpu.passes)
         resolved.passes.push_back({pass.name, pass.owner, pass.startNs / kNsPerMs,
                                    pass.gpuNs / kNsPerMs, pass.displayName});
+    if (gpu.queues[1].batchCount || gpu.queues[2].batchCount) {
+        for (std::size_t lane = 0; lane < gpu.queues.size(); ++lane) {
+            const auto& queue = gpu.queues[lane];
+            if (!queue.batchCount)
+                continue;
+            const auto name = app::GpuTimingQueueName(static_cast<rhi::GpuQueueClass>(lane));
+            resolved.queueSummary += std::format(
+                "{}: {} batches · {} passes · {} waits · {} signals\n", name, queue.batchCount,
+                queue.passCount, queue.timelineWaitCount, queue.signalCount);
+            if (queue.measuredPassNs)
+                resolved.queueSummary +=
+                    std::format("{:.3f} ms in measured passes", *queue.measuredPassNs / kNsPerMs);
+            if (!queue.fallbackReason.empty()) {
+                if (queue.measuredPassNs)
+                    resolved.queueSummary += " · ";
+                resolved.queueSummary += queue.fallbackReason;
+            }
+            resolved.queueSummary += '\n';
+        }
+        if (gpu.multiQueueSpanNs && gpu.overlapNs)
+            resolved.queueSummary +=
+                std::format("{:.3f} ms covered · {:.3f} ms confirmed overlap",
+                            *gpu.multiQueueSpanNs / kNsPerMs, *gpu.overlapNs / kNsPerMs);
+    }
     WriteFrame(*found).gpu = std::move(resolved);
     liveVersion_ = ++version_;
 }

@@ -464,8 +464,8 @@ struct RenderFrameTransaction::Impl {
     }
 
     [[nodiscard]] auto RecordAuxiliaryBatches(frame_graph::Graph& graph,
-                                              const frame_graph::CompilePlan& plan)
-        -> Result<void> {
+                                              const frame_graph::CompilePlan& plan,
+                                              rhi::FrameResourceContext frame) -> Result<void> {
         const auto& queue = plan.queuePlan;
         if (queue.batches.back().queue != rhi::GpuQueueClass::Graphics)
             return Result<void>::Err(ErrorCode::InvalidState,
@@ -478,14 +478,22 @@ struct RenderFrameTransaction::Impl {
             auto& recording = recordings[batch.batchId];
             DUCT_TRY_ASSIGN(recording.list, device.AcquireQueueCommandList(batch.queue));
             DUCT_TRY(recording.list->Begin());
-            DUCT_TRY(graph.ExecuteBatch(device, batch.batchId, *recording.list, physicalization));
+            std::optional<frame_graph::PassTimestamps> timing;
+            if (timer) {
+                DUCT_TRY_ASSIGN(timing, timer->BeginBatch(frame, batch, *recording.list));
+            }
+            DUCT_TRY(graph.ExecuteBatch(device, batch.batchId, *recording.list, physicalization,
+                                        timing ? &*timing : nullptr));
+            if (timer)
+                DUCT_TRY(timer->EndBatch(frame, *recording.list));
             DUCT_TRY(recording.list->End());
         }
         return Result<void>::Ok();
     }
 
     [[nodiscard]] auto SubmitAuxiliaryBatches(frame_graph::Graph& graph,
-                                              const frame_graph::QueuePlan& plan)
+                                              const frame_graph::QueuePlan& plan,
+                                              rhi::FrameResourceContext frame)
         -> Result<std::optional<Error>> {
         for (const auto& batch : plan.batches) {
             if (batch.batchId == plan.batches.back().batchId)
@@ -501,6 +509,9 @@ struct RenderFrameTransaction::Impl {
             recording.point = std::get<rhi::QueuePoint>(outcome);
             device.RetainFrameBatch(frameResource->frameSlot, recording.point);
             submittedPrefix = rhi::Join(submittedPrefix, rhi::FrontierAt(recording.point));
+            if (timer)
+                timer->CommitBatch(frame, batch.batchId, recording.point,
+                                   static_cast<std::uint32_t>(waits.count));
             auto settled = graph.NotifyBatchSubmitted(batch.batchId, recording.point);
             if (settled.IsErr())
                 return Result<std::optional<Error>>::Err(std::move(settled).TakeError());
@@ -764,9 +775,15 @@ struct RenderFrameTransaction::Impl {
             }
             phase = Phase::ResourcesReady;
             const auto& compile = graph.GetCompilePlan().Unwrap().get();
+            if (timer) {
+                auto timing = timer->PrepareFrame(active.frame);
+                if (timing.IsErr())
+                    return AbortUnsubmitted(std::move(timing).TakeError(),
+                                            render::FrameAbortReason::ValidationFailed);
+            }
             if (!compile.queuePlan.batches.empty()) {
                 queues = &compile.queuePlan;
-                auto recorded = RecordAuxiliaryBatches(graph, compile);
+                auto recorded = RecordAuxiliaryBatches(graph, compile, active.frame);
                 if (recorded.IsErr())
                     return AbortUnsubmitted(std::move(recorded).TakeError(),
                                             render::FrameAbortReason::ValidationFailed);
@@ -844,7 +861,7 @@ struct RenderFrameTransaction::Impl {
 
         BatchWaits presentationWaits;
         if (queues != nullptr) {
-            auto aux = SubmitAuxiliaryBatches(graph, *queues);
+            auto aux = SubmitAuxiliaryBatches(graph, *queues, active.frame);
             if (aux.IsErr()) {
                 auto failure = std::move(aux).TakeError();
                 if (!submittedPrefix.IsEmpty())
@@ -896,6 +913,13 @@ struct RenderFrameTransaction::Impl {
         phase = Phase::SubmittedTrackable;
         auto submitted = std::get<rhi::SubmittedPresentationBatch>(std::move(submitOutcome));
         const rhi::GpuProgressValue submittedProgress = submitted.Progress();
+        if (timestamps) {
+            const auto count = queues
+                                   ? queues->batches.back().passes.size()
+                                   : graph.GetCompilePlan().Unwrap().get().execution.passes.size();
+            timer->CommitFrame(active.frame, static_cast<std::uint32_t>(count),
+                               static_cast<std::uint32_t>(presentationWaits.count));
+        }
         if (queues != nullptr) {
             auto settled =
                 graph.NotifyBatchSubmitted(queues->batches.back().batchId,

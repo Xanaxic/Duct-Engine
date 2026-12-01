@@ -491,6 +491,8 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     vulkan12Feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
     vulkan12Feature.timelineSemaphore = VK_TRUE;
     vulkan12Feature.hostQueryReset = physicalInfo.features12.hostQueryReset;
+    impl->copyTimestampReset_ =
+        vulkan12Feature.hostQueryReset && !config.disableCopyQueueTimestamps;
     vulkan12Feature.bufferDeviceAddress = supportsBufferDeviceAddress ? VK_TRUE : VK_FALSE;
     if (impl->featureProfile_.supportsIndexedMaterialTable) {
         vulkan12Feature.descriptorBindingPartiallyBound = VK_TRUE;

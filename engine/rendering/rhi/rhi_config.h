@@ -57,6 +57,8 @@ struct Config {
     // One reservation per frame slot; not part of the ordinary descriptor budget.
     std::optional<IndexedTableReservation> indexedTable;
     bool forceSingleQueue = false;
+    // Disables Copy instrumentation without changing queue topology or upload routing.
+    bool disableCopyQueueTimestamps = false;
 };
 
 } // namespace duct::rhi

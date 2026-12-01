@@ -116,6 +116,7 @@ auto CommandList::Begin() -> Result<void> {
 
     pendingTextureLayouts_.clear();
     queueHandoffs_.clear();
+    timestampRanges_.clear();
     isExecutable_ = false;
     pendingPresentationLayouts_.clear();
     activeTargetKind_ = ActiveTargetKind::None;

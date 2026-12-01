@@ -6,6 +6,7 @@
 #include "engine/core/profiler/profiler.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iomanip>
@@ -18,7 +19,7 @@
 namespace duct::app {
 
 namespace {
-auto OpenTimingCapture() -> Result<std::ofstream> {
+auto TimingCapturePath() -> std::filesystem::path {
     std::filesystem::path path;
 #if defined(_MSC_VER) && defined(_WIN32)
     wchar_t* value = nullptr;
@@ -30,9 +31,13 @@ auto OpenTimingCapture() -> Result<std::ofstream> {
     if (const auto* value = std::getenv("DUCT_GPU_TIMING_CSV"))
         path = value;
 #endif
+    return path;
+}
+
+auto OpenTimingCapture(const std::filesystem::path& path) -> Result<std::ofstream> {
     if (path.empty())
         return Result<std::ofstream>::Ok(std::ofstream{});
-    std::ofstream output(path, std::ios::app);
+    std::ofstream output(path, std::ios::app | std::ios::ate);
     if (!output) {
         return Result<std::ofstream>::Err(ErrorCode::PlatformFailure,
                                           "Cannot open requested GPU timing CSV",
@@ -59,7 +64,12 @@ auto GpuFrameTimer::Create(rhi::Device& device, std::uint32_t framesInFlight)
                         {.count = framesInFlight * rhi::TimestampSegmentLength(kPassCapacity),
                          .debugName = "Product frame timestamps"}));
     auto timer = std::unique_ptr<GpuFrameTimer>(new GpuFrameTimer(device, pool, framesInFlight));
-    DUCT_TRY_ASSIGN(timer->capture_, OpenTimingCapture());
+    const auto path = TimingCapturePath();
+    DUCT_TRY_ASSIGN(timer->capture_, OpenTimingCapture(path));
+    if (!path.empty()) {
+        timer->queueCapturePath_ = path;
+        timer->queueCapturePath_ += ".queues.csv";
+    }
 #ifdef DUCT_ENABLE_PROFILING
     DUCT_TRY(timer->InitializeTracy());
 #endif
@@ -74,6 +84,9 @@ GpuFrameTimer::GpuFrameTimer(rhi::Device& device, rhi::TimestampQueryPoolHandle 
 }
 
 GpuFrameTimer::~GpuFrameTimer() {
+    for (const auto pool : batchPools_)
+        if (pool.IsValid())
+            device_.DestroyTimestampQueryPool(pool);
     device_.DestroyTimestampQueryPool(pool_);
 }
 
@@ -97,9 +110,51 @@ void GpuFrameTimer::CaptureLatest() {
         row({}, 0);
     for (const auto& pass : latest_.passes)
         row(pass.name, pass.gpuNs);
+    if (latest_.queues[1].batchCount || latest_.queues[2].batchCount)
+        CaptureQueues(observed);
     if (!capture_) {
         DUCT_LOG_WARN(log::Category{"GpuTiming"}, "GPU timing CSV write failed; capture stopped");
         capture_.close();
+    }
+}
+
+void GpuFrameTimer::CaptureQueues(std::int64_t observed) {
+    if (queueCapturePath_.empty())
+        return;
+    if (!queueCapture_.is_open()) {
+        queueCapture_.open(queueCapturePath_, std::ios::app | std::ios::ate);
+        if (queueCapture_.tellp() == 0)
+            queueCapture_ << "observed_cpu_ns,frame_serial,queue,batches,passes,timeline_waits,"
+                             "signals,timestamps,valid_bits,period_ns,deviation_ns,"
+                             "measured_pass_ns,multi_queue_span_ns,overlap_ns,fallback\n";
+        queueCapture_ << std::setprecision(17);
+    }
+    const auto field = [this](const auto& value) {
+        if (value)
+            queueCapture_ << *value;
+        queueCapture_ << ',';
+    };
+    for (std::size_t lane = 0; lane < latest_.queues.size(); ++lane) {
+        const auto& queue = latest_.queues[lane];
+        if (!queue.batchCount)
+            continue;
+        queueCapture_ << observed << ',' << latest_.frameSerial << ','
+                      << GpuTimingQueueName(static_cast<rhi::GpuQueueClass>(lane)) << ','
+                      << queue.batchCount << ',' << queue.passCount << ','
+                      << queue.timelineWaitCount << ',' << queue.signalCount << ','
+                      << queue.timestamps.supported << ',' << queue.timestamps.validBits << ','
+                      << queue.timestamps.periodNs << ',';
+        field(queue.calibrationDeviationNs);
+        field(queue.measuredPassNs);
+        field(latest_.multiQueueSpanNs);
+        field(latest_.overlapNs);
+        queueCapture_ << queue.fallbackReason << '\n';
+    }
+    if (!queueCapture_) {
+        DUCT_LOG_WARN(log::Category{"GpuTiming"},
+                      "GPU queue timing CSV write failed; capture stopped");
+        queueCapture_.close();
+        queueCapturePath_.clear();
     }
 }
 
@@ -131,16 +186,75 @@ auto GpuFrameTimer::InitializeTracy() -> Result<void> {
     tracyEnabled_ = true;
     return Result<void>::Ok();
 }
+
+void GpuFrameTimer::InitializeBatchTrace(rhi::GpuQueueClass queue, const rhi::TimestampClock& clock,
+                                         rhi::TimestampCapabilities caps) {
+    auto& context = tracyQueues_[rhi::QueueIndex(queue)];
+    if (context)
+        return;
+    const auto id = tracy::GetGpuCtxCounter().fetch_add(1);
+    DUCT_ASSERT(id != 255, "Tracy GPU context ID capacity exhausted");
+    DUCT_ASSERT(slots_.size() * kBatchQueryCapacity <= 65536,
+                "Tracy query IDs must fit the auxiliary timestamp pool");
+    context = TracyClock{.cpuNs = clock.cpuNs, .ticks = clock.gpuTicks, .context = id};
+    ___tracy_emit_gpu_new_context_serial(
+        {.gpuTime = 0,
+         .period = static_cast<float>(caps.periodNs),
+         .context = id,
+         .flags = 1,
+         .type = static_cast<std::uint8_t>(device_.GetBackend() == rhi::Backend::Vulkan
+                                               ? tracy::GpuContextType::Vulkan
+                                               : tracy::GpuContextType::Direct3D12)});
+    const auto name = GpuTimingQueueName(queue);
+    ___tracy_emit_gpu_context_name_serial(
+        {.context = id, .name = name.data(), .len = static_cast<std::uint16_t>(name.size())});
+}
+
+void GpuFrameTimer::TraceBatch(const Batch& batch, std::span<const std::uint64_t> ticks,
+                               rhi::TimestampCapabilities caps) {
+    if (!batch.clock)
+        return;
+    auto& context = *tracyQueues_[rhi::QueueIndex(batch.queue)];
+    const auto offset = [&](auto base, auto tick) {
+        return static_cast<std::int64_t>(
+            std::llround(rhi::TimestampOffsetNs(base, tick, caps) / caps.periodNs));
+    };
+    const auto anchor = context.unwrappedTicks + offset(context.ticks, batch.clock->gpuTicks);
+    if (context.cpuNs != batch.clock->cpuNs) {
+        ___tracy_emit_gpu_calibration_serial(
+            {.gpuTime = anchor,
+             .cpuDelta = static_cast<std::int64_t>(batch.clock->cpuNs) -
+                         static_cast<std::int64_t>(context.cpuNs),
+             .context = context.context});
+    }
+    context.cpuNs = batch.clock->cpuNs;
+    context.ticks = batch.clock->gpuTicks;
+    context.unwrappedTicks = anchor;
+    for (std::size_t i = 0; i < batch.passes.size(); ++i) {
+        const auto& name = batch.passes[i].name;
+        const auto tick = 1 + 2 * i;
+        const auto query = static_cast<std::uint16_t>(batch.first + tick);
+        const auto location =
+            ___tracy_alloc_srcloc_name(__LINE__, __FILE__, sizeof(__FILE__) - 1, __func__,
+                                       sizeof(__func__) - 1, name.data(), name.size(), 0);
+        ___tracy_emit_gpu_zone_begin_alloc_serial(
+            {.srcloc = location, .queryId = query, .context = context.context});
+        ___tracy_emit_gpu_zone_end_serial(
+            {.queryId = static_cast<std::uint16_t>(query + 1), .context = context.context});
+        for (std::uint16_t boundary = 0; boundary < 2; ++boundary)
+            ___tracy_emit_gpu_time_serial(
+                {.gpuTime = anchor + offset(context.ticks, ticks[tick + boundary]),
+                 .queryId = static_cast<std::uint16_t>(query + boundary),
+                 .context = context.context});
+    }
+}
 #endif
 
-auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList& commandList)
-    -> Result<frame_graph::PassTimestamps> {
+auto GpuFrameTimer::PrepareFrame(rhi::FrameResourceContext frame) -> Result<void> {
     DUCT_ASSERT(frame.frameSlot < slots_.size(), "GPU timer uses the device frame slot");
     auto& slot = slots_[frame.frameSlot];
     const auto first = rhi::TimestampSegmentFirst(frame.frameSlot, kPassCapacity);
-    const auto passLimit = profiler::IsRecording() ? kPassCapacity : kDefaultPassLimit;
-    const auto length = rhi::TimestampSegmentLength(passLimit);
-    const auto& limits = device_.GetFeatureProfile().limits;
+    const auto caps = device_.GetTimestampCapabilities(rhi::GpuQueueClass::Graphics);
     // BeginPresentationBatch has already retired this slot through the backend's existing fence.
     if (slot.recorded) {
         const auto count = 2 + 2 * static_cast<std::uint32_t>(slot.passes.size());
@@ -175,52 +289,76 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
             completed.truncated = slot.truncated;
             completed.passLimit = slot.passLimit;
             const auto frameTicks =
-                rhi::TimestampDeltaTicks(ticks_[0], ticks_[count - 1], limits.timestampValidBits);
-            completed.frameGpuNs = static_cast<double>(frameTicks) * limits.timestampPeriodNs;
+                rhi::TimestampDeltaTicks(ticks_[0], ticks_[count - 1], caps.validBits);
+            completed.frameGpuNs = static_cast<double>(frameTicks) * caps.periodNs;
             auto unattributedTicks = frameTicks;
             for (std::size_t index = 0; index < slot.passes.size(); ++index) {
                 const auto begin = 1 + 2 * index;
-                const auto passTicks = rhi::TimestampDeltaTicks(ticks_[begin], ticks_[begin + 1],
-                                                                limits.timestampValidBits);
+                const auto passTicks =
+                    rhi::TimestampDeltaTicks(ticks_[begin], ticks_[begin + 1], caps.validBits);
                 if (passTicks > unattributedTicks) {
-                    return Result<frame_graph::PassTimestamps>::Err(
-                        ErrorCode::BackendFailure, "GPU pass times exceed the measured frame range",
-                        ErrorSubsystem::Rendering);
+                    return Result<void>::Err(ErrorCode::BackendFailure,
+                                             "GPU pass times exceed the measured frame range",
+                                             ErrorSubsystem::Rendering);
                 }
                 unattributedTicks -= passTicks;
-                const auto passNs = static_cast<double>(passTicks) * limits.timestampPeriodNs;
+                const auto passNs = static_cast<double>(passTicks) * caps.periodNs;
                 completed.passes.push_back({
                     .name = slot.passes[index].name,
                     .gpuNs = passNs,
-                    .startNs =
-                        rhi::TimestampDeltaNs(ticks_[0], ticks_[begin], limits.timestampValidBits,
-                                              limits.timestampPeriodNs),
+                    .startNs = rhi::TimestampDeltaNs(ticks_[0], ticks_[begin], caps.validBits,
+                                                     caps.periodNs),
                     .owner = slot.passes[index].owner,
                     .displayName = slot.passes[index].displayName,
                 });
             }
-            completed.unattributedGpuNs =
-                static_cast<double>(unattributedTicks) * limits.timestampPeriodNs;
+            completed.unattributedGpuNs = static_cast<double>(unattributedTicks) * caps.periodNs;
+            GpuBatchTiming main{.durationNs = completed.frameGpuNs};
             if (slot.clock) {
-                completed.gpuStartCpuNs =
-                    slot.clock->cpuNs + static_cast<std::uint64_t>(rhi::TimestampDeltaNs(
-                                            slot.clock->gpuTicks, ticks_[0],
-                                            limits.timestampValidBits, limits.timestampPeriodNs));
+                main.startCpuNs = static_cast<double>(slot.clock->cpuNs) +
+                                  rhi::TimestampOffsetNs(slot.clock->gpuTicks, ticks_[0], caps);
+                main.deviationNs = slot.clock->deviationNs;
+                completed.gpuStartCpuNs = static_cast<std::uint64_t>(*main.startCpuNs);
             }
+            completed.queues = slot.queues;
+            auto& graphics = completed.queues[rhi::QueueIndex(rhi::GpuQueueClass::Graphics)];
+            if (!completed.passes.empty())
+                graphics.measuredPassNs = completed.frameGpuNs - completed.unattributedGpuNs;
+            if (slot.clock)
+                graphics.calibrationDeviationNs = slot.clock->deviationNs;
+            else
+                graphics.fallbackReason = "calibration unavailable";
+            if (!slot.batches.empty())
+                DUCT_TRY(CollectBatches(slot, completed, std::move(main)));
             latest_ = std::move(completed);
             CaptureLatest();
         }
     }
+    slot.serial = frame.frameSerial;
+    slot.passes.clear();
+    slot.batches.clear();
+    slot.batchQueries = {};
+    slot.queues = {};
+    slot.queues[rhi::QueueIndex(rhi::GpuQueueClass::Graphics)].timestamps = caps;
+    slot.truncated = false;
+    slot.recorded = false;
+    return Result<void>::Ok();
+}
+
+auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList& commandList)
+    -> Result<frame_graph::PassTimestamps> {
+    auto& slot = slots_[frame.frameSlot];
+    if (slot.serial != frame.frameSerial)
+        DUCT_TRY(PrepareFrame(frame));
+    const auto first = rhi::TimestampSegmentFirst(frame.frameSlot, kPassCapacity);
+    const auto passLimit = profiler::IsRecording() ? kPassCapacity : kDefaultPassLimit;
+    const auto length = rhi::TimestampSegmentLength(passLimit);
     auto calibration = device_.ReadTimestampClock();
     if (calibration.IsErr() && calibration.GetError().Code() != ErrorCode::InvalidData) {
         return Result<frame_graph::PassTimestamps>::Err(std::move(calibration).TakeError());
     }
     slot.clock = calibration.IsOk() ? std::optional{calibration.Unwrap()} : std::nullopt;
-    slot.serial = frame.frameSerial;
     slot.passLimit = passLimit;
-    slot.passes.clear();
-    slot.truncated = false;
-    slot.recorded = false;
     DUCT_TRY(commandList.ResetTimestamps(pool_, first, length));
     DUCT_TRY(commandList.WriteTimestamp(pool_, first));
     return Result<frame_graph::PassTimestamps>::Ok({
@@ -237,8 +375,107 @@ auto GpuFrameTimer::EndFrame(rhi::FrameResourceContext frame, rhi::CommandList& 
     auto& slot = slots_[frame.frameSlot];
     const auto first = rhi::TimestampSegmentFirst(frame.frameSlot, kPassCapacity);
     const auto count = 2 + 2 * static_cast<std::uint32_t>(slot.passes.size());
+    DUCT_TRY(commandList.WriteTimestamp(pool_, first + count - 1));
+    DUCT_TRY(commandList.ResolveTimestamps(pool_, first, count));
+    return Result<void>::Ok();
+}
+
+auto GpuFrameTimer::BeginBatch(rhi::FrameResourceContext frame,
+                               const frame_graph::QueueBatch& entry, rhi::CommandList& commandList)
+    -> Result<std::optional<frame_graph::PassTimestamps>> {
+    using R = Result<std::optional<frame_graph::PassTimestamps>>;
+    auto& slot = slots_[frame.frameSlot];
+    DUCT_ASSERT(entry.batchId == slot.batches.size(), "Timestamp ranges follow native batch order");
+    auto& batch = slot.batches.emplace_back();
+    batch.queue = entry.queue;
+    batch.passCount = static_cast<std::uint32_t>(entry.passes.size());
+    const auto lane = rhi::QueueIndex(entry.queue);
+    auto& summary = slot.queues[lane];
+    summary.timestamps = device_.GetTimestampCapabilities(entry.queue);
+    if (!summary.timestamps.supported) {
+        summary.fallbackReason = "queue timestamp queries unavailable";
+        return R::Ok(std::nullopt);
+    }
+    auto& used = slot.batchQueries[lane];
+    if (kBatchQueryCapacity - used < 2) {
+        summary.fallbackReason = "timestamp range capacity exhausted";
+        return R::Ok(std::nullopt);
+    }
+    auto& pool = batchPools_[lane];
+    if (!pool.IsValid()) {
+        DUCT_TRY_ASSIGN(
+            pool, device_.CreateTimestampQueryPool({
+                      .count = static_cast<std::uint32_t>(slots_.size()) * kBatchQueryCapacity,
+                      .debugName = "Product auxiliary batch timestamps",
+                      .queue = entry.queue,
+                  }));
+    }
+    if (summary.timestamps.calibrationAvailable) {
+        auto calibration = device_.ReadTimestampClock(entry.queue);
+        if (calibration.IsOk())
+            batch.clock = calibration.Unwrap();
+        else if (calibration.GetError().Code() != ErrorCode::InvalidData)
+            return R::Err(std::move(calibration).TakeError());
+    }
+    if (!batch.clock)
+        summary.fallbackReason = "calibration unavailable";
+#ifdef DUCT_ENABLE_PROFILING
+    if (batch.clock)
+        InitializeBatchTrace(entry.queue, *batch.clock, summary.timestamps);
+#endif
+    batch.first = frame.frameSlot * kBatchQueryCapacity + used;
+    batch.passLimit = (std::min)(batch.passCount, (kBatchQueryCapacity - used - 2) / 2);
+    batch.truncated = batch.passLimit < batch.passCount;
+    const auto length = rhi::TimestampSegmentLength(batch.passLimit);
+    used += length;
+    batch.sampled = true;
+    DUCT_TRY(commandList.ResetTimestamps(pool, batch.first, length));
+    DUCT_TRY(commandList.WriteTimestamp(pool, batch.first));
+    return R::Ok(frame_graph::PassTimestamps{
+        .pool = pool,
+        .first = batch.first,
+        .passLimit = batch.passLimit,
+        .passes = &batch.passes,
+        .truncated = &batch.truncated,
+    });
+}
+
+auto GpuFrameTimer::EndBatch(rhi::FrameResourceContext frame, rhi::CommandList& commandList)
+    -> Result<void> {
+    const auto& batch = slots_[frame.frameSlot].batches.back();
+    if (!batch.sampled)
+        return Result<void>::Ok();
+    const auto pool = batchPools_[rhi::QueueIndex(batch.queue)];
+    const auto count = rhi::TimestampSegmentLength(static_cast<std::uint32_t>(batch.passes.size()));
+    DUCT_TRY(commandList.WriteTimestamp(pool, batch.first + count - 1));
+    return commandList.ResolveTimestamps(pool, batch.first, count);
+}
+
+void GpuFrameTimer::CommitBatch(rhi::FrameResourceContext frame, std::uint32_t id,
+                                rhi::QueuePoint point, std::uint32_t timelineWaits) noexcept {
+    auto& slot = slots_[frame.frameSlot];
+    auto& batch = slot.batches[id];
+    DUCT_ASSERT(batch.queue == point.queue,
+                "Timestamp batch receipt must match its recording lane");
+    batch.point = point;
+    auto& summary = slot.queues[rhi::QueueIndex(point.queue)];
+    ++summary.batchCount;
+    summary.passCount += batch.passCount;
+    summary.timelineWaitCount += timelineWaits;
+    ++summary.signalCount;
+}
+
+void GpuFrameTimer::CommitFrame(rhi::FrameResourceContext frame, std::uint32_t passes,
+                                std::uint32_t timelineWaits) noexcept {
+    auto& slot = slots_[frame.frameSlot];
+    auto& summary = slot.queues[rhi::QueueIndex(rhi::GpuQueueClass::Graphics)];
+    ++summary.batchCount;
+    summary.passCount += passes;
+    summary.timelineWaitCount += timelineWaits;
+    ++summary.signalCount;
 #ifdef DUCT_ENABLE_PROFILING
     if (tracyEnabled_) {
+        const auto first = rhi::TimestampSegmentFirst(frame.frameSlot, kPassCapacity);
         // Only timestamped passes enter slot.passes; publish their complete zones here.
         for (std::size_t index = 0; index < slot.passes.size(); ++index) {
             const auto& name = slot.passes[index].name;
@@ -254,9 +491,74 @@ auto GpuFrameTimer::EndFrame(rhi::FrameResourceContext frame, rhi::CommandList& 
         }
     }
 #endif
-    DUCT_TRY(commandList.WriteTimestamp(pool_, first + count - 1));
-    DUCT_TRY(commandList.ResolveTimestamps(pool_, first, count));
     slot.recorded = true;
+}
+
+auto GpuFrameTimer::CollectBatches(Slot& slot, GpuFrameTiming& completed, GpuBatchTiming main)
+    -> Result<void> {
+    auto comparable = main.startCpuNs.has_value();
+    bool multipleQueues = false;
+    for (const auto& batch : slot.batches) {
+        DUCT_ASSERT(batch.point.value != 0, "Presented frames settle the full batch prefix");
+        const auto lane = rhi::QueueIndex(batch.queue);
+        auto& summary = completed.queues[lane];
+        multipleQueues |= batch.queue != rhi::GpuQueueClass::Graphics;
+        if (!batch.sampled) {
+            comparable = false;
+            continue;
+        }
+        const auto count =
+            rhi::TimestampSegmentLength(static_cast<std::uint32_t>(batch.passes.size()));
+        ticks_.resize((std::max)(ticks_.size(), static_cast<std::size_t>(count)));
+        DUCT_TRY_ASSIGN(const auto available,
+                        device_.ReadTimestamps(batchPools_[lane], batch.first, count, ticks_));
+        if (!available) {
+            summary.fallbackReason = "submitted timestamps unavailable";
+            comparable = false;
+            continue;
+        }
+        const auto caps = summary.timestamps;
+        const auto duration = [&](std::uint64_t first, std::uint64_t last) {
+            return rhi::TimestampDeltaNs(first, last, caps.validBits, caps.periodNs);
+        };
+        GpuBatchTiming result{.queue = batch.queue,
+                              .durationNs = duration(ticks_.front(), ticks_[count - 1])};
+        comparable &= batch.clock.has_value();
+        if (batch.clock) {
+            result.startCpuNs = static_cast<double>(batch.clock->cpuNs) +
+                                rhi::TimestampOffsetNs(batch.clock->gpuTicks, ticks_[0], caps);
+            result.deviationNs = batch.clock->deviationNs;
+            summary.calibrationDeviationNs =
+                (std::max)(summary.calibrationDeviationNs.value_or(0), result.deviationNs);
+        }
+        double measured = 0.0;
+        for (std::size_t i = 0; i < batch.passes.size(); ++i) {
+            const auto& pass = batch.passes[i];
+            const auto begin = 1 + 2 * i;
+            const double nanoseconds = duration(ticks_[begin], ticks_[begin + 1]);
+            measured += nanoseconds;
+            result.passes.push_back({.name = pass.name,
+                                     .gpuNs = nanoseconds,
+                                     .startNs = duration(ticks_[0], ticks_[begin]),
+                                     .owner = pass.owner,
+                                     .displayName = pass.displayName});
+        }
+#ifdef DUCT_ENABLE_PROFILING
+        TraceBatch(batch, ticks_, caps);
+#endif
+        if (!batch.passes.empty())
+            summary.measuredPassNs = summary.measuredPassNs.value_or(0.0) + measured;
+        if (batch.truncated)
+            summary.fallbackReason = "pass timestamp range truncated";
+        completed.auxiliaryBatches.push_back(std::move(result));
+    }
+    if (multipleQueues && comparable) {
+        completed.auxiliaryBatches.push_back(std::move(main));
+        const auto coverage = MeasureGpuQueueCoverage(completed.auxiliaryBatches);
+        completed.multiQueueSpanNs = coverage->spanNs;
+        completed.overlapNs = coverage->overlapNs;
+        completed.auxiliaryBatches.pop_back();
+    }
     return Result<void>::Ok();
 }
 

@@ -309,11 +309,25 @@ void MockDevice::EnableTimestamps(double periodNs, std::uint32_t validBits) {
     featureProfile_.limits.timestampValidBits = validBits;
 }
 
-auto MockDevice::ReadTimestampClock() -> duct::Result<duct::rhi::TimestampClock> {
+auto MockDevice::GetTimestampCapabilities(duct::rhi::GpuQueueClass queue) const noexcept
+    -> duct::rhi::TimestampCapabilities {
+    if (queue == duct::rhi::GpuQueueClass::Graphics) {
+        auto caps = Device::GetTimestampCapabilities(queue);
+        caps.calibrationAvailable = timestampClock.has_value();
+        return caps;
+    }
+    return timestampCapabilities[duct::rhi::QueueIndex(queue)];
+}
+
+auto MockDevice::ReadTimestampClock(duct::rhi::GpuQueueClass queue)
+    -> duct::Result<duct::rhi::TimestampClock> {
     if (timestampClockFailure)
         return duct::Result<duct::rhi::TimestampClock>::Err(duct::Error{*timestampClockFailure});
-    if (timestampClock)
-        return duct::Result<duct::rhi::TimestampClock>::Ok(*timestampClock);
+    const auto& clock = queue == duct::rhi::GpuQueueClass::Graphics
+                            ? timestampClock
+                            : queueClocks[duct::rhi::QueueIndex(queue)];
+    if (clock)
+        return duct::Result<duct::rhi::TimestampClock>::Ok(*clock);
     return duct::Result<duct::rhi::TimestampClock>::Err(duct::ErrorCode::InvalidData,
                                                         "mock device has no calibrated GPU clock",
                                                         duct::ErrorSubsystem::Rendering);
@@ -321,9 +335,12 @@ auto MockDevice::ReadTimestampClock() -> duct::Result<duct::rhi::TimestampClock>
 
 auto MockDevice::CreateTimestampQueryPool(const duct::rhi::TimestampQueryPoolDesc& desc)
     -> duct::Result<duct::rhi::TimestampQueryPoolHandle> {
-    if (featureProfile_.limits.timestampQueries) {
+    if (GetTimestampCapabilities(desc.queue).supported) {
+        const auto lane = duct::rhi::QueueIndex(desc.queue);
+        ++timestampPoolsCreated[lane];
         timestampPoolQueryCount = desc.count;
-        return duct::Result<duct::rhi::TimestampQueryPoolHandle>::Ok({0, 1});
+        return duct::Result<duct::rhi::TimestampQueryPoolHandle>::Ok(
+            {static_cast<std::uint32_t>(lane), 1});
     }
     return duct::Result<duct::rhi::TimestampQueryPoolHandle>::Err(
         duct::ErrorCode::InvalidData, "mock device does not support timestamp queries",
@@ -334,15 +351,16 @@ void MockDevice::DestroyTimestampQueryPool(duct::rhi::TimestampQueryPoolHandle) 
     ++timestampDestroyedPools;
 }
 
-auto MockDevice::ReadTimestamps(duct::rhi::TimestampQueryPoolHandle, std::uint32_t,
+auto MockDevice::ReadTimestamps(duct::rhi::TimestampQueryPoolHandle pool, std::uint32_t,
                                 std::uint32_t count, std::span<std::uint64_t> output)
     -> duct::Result<bool> {
     ++timestampReadCount;
     if (timestampReadFailure)
         return duct::Result<bool>::Err(duct::Error{*timestampReadFailure});
-    if (timestampTicks.size() < count)
+    const auto& ticks = pool.index == 0 ? timestampTicks : queueTicks[pool.index];
+    if (ticks.size() < count)
         return duct::Result<bool>::Ok(false);
-    std::copy_n(timestampTicks.begin(), count, output.begin());
+    std::copy_n(ticks.begin(), count, output.begin());
     return duct::Result<bool>::Ok(true);
 }
 

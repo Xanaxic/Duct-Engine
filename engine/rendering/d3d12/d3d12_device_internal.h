@@ -112,6 +112,12 @@ struct Device::Impl {
 
         [[nodiscard]] auto FrameSerial() const noexcept -> std::uint64_t { return frameSerial_; }
         void MarkSubmitted() noexcept;
+        [[nodiscard]] auto TimestampRanges() const noexcept
+            -> std::span<const TimestampQueryRange> {
+            return timestampRanges_;
+        }
+        auto ValidateTimestampSubmission() const -> Result<void>;
+        void CommitTimestampSubmission(QueuePoint point) noexcept;
 
         [[nodiscard]] auto UsedBindGroups() const noexcept -> std::span<const BindGroupHandle> {
             return usedBindGroups_;
@@ -202,6 +208,7 @@ struct Device::Impl {
         std::uint32_t requiredVertexSlots_ = 0, boundVertexSlots_ = 0;
         bool hasBoundIndexBuffer_ = false;
         std::vector<BindGroupHandle> usedBindGroups_;
+        std::vector<TimestampQueryRange> timestampRanges_;
         std::vector<BufferHandle> usedBuffers_;
         std::vector<AccelerationStructureHandle> usedAccelerationStructures_;
         std::vector<TextureHandle> usedTextures_;
@@ -299,9 +306,11 @@ struct Device::Impl {
         std::uint64_t* mapped = nullptr;
         std::uint32_t generation = 1;
         std::uint32_t count = 0;
-        std::vector<std::uint64_t> recordedSerials;
-        std::vector<GpuProgressValue> progress;
+        GpuQueueClass queue = GpuQueueClass::Graphics;
+        std::vector<std::uint8_t> resolved;
+        std::vector<QueuePoint> progress;
     };
+    std::array<TimestampCapabilities, kGpuQueueCount> timestampCaps_{};
     std::vector<TimestampPool> timestampPools_;
     auto GetTimestampPool(TimestampQueryPoolHandle pool, std::uint32_t first, std::uint32_t count)
         -> Result<std::reference_wrapper<TimestampPool>>;
