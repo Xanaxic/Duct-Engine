@@ -36,6 +36,7 @@ struct TextureRecord;
 
 namespace duct::resource {
 class AssetRegistry;
+class MaterialTextureLookup;
 class Registry;
 } // namespace duct::resource
 
@@ -60,14 +61,27 @@ struct MaterialTextureFallbacks {
                                                      render_residency::UploadTransaction* upload)
     -> Result<MaterialTextureFallbacks>;
 
-[[nodiscard]] auto ResolveItemMaterial(
+struct PreparedItemMaterial {
+    const render_residency::MaterialRecord* resident = nullptr;
+    std::array<const render_residency::TextureRecord*, 5> streamableTextures{};
+    bool hasStreamable = false;
+    std::uint8_t fallbackCount = 0;
+};
+
+[[nodiscard]] auto PrepareItemMaterial(
     resource::AssetRegistry& assets, resource::Registry& resources,
-    render_residency::Manager& residency, PipelineFrameDiagnostics& diagnostics,
-    const scene_renderer::RenderItem& item, const resource::MaterialResource& material,
-    const MaterialTextureFallbacks& fallbacks, render_residency::UploadTransaction* upload,
-    const resource::MeshResource* mesh = nullptr,
-    const render_residency::MaterialTextureView* materialView = nullptr)
-    -> Result<const render_residency::MaterialRecord*>;
+    resource::MaterialTextureLookup& textureLookup, render_residency::Manager& residency,
+    PipelineFrameDiagnostics& diagnostics, const scene_renderer::RenderItem& item,
+    const resource::MaterialResource& material, const MaterialTextureFallbacks& fallbacks,
+    render_residency::UploadTransaction* upload, bool frozen, bool& reusable)
+    -> Result<PreparedItemMaterial>;
+
+void OfferItemMaterialMips(const PreparedItemMaterial& prepared,
+                           const scene_renderer::RenderItem& item,
+                           const resource::MaterialResource& material,
+                           const resource::MeshResource& mesh,
+                           const render_residency::MaterialTextureView& view,
+                           render_residency::Manager& residency);
 
 class MaterialBindings final {
   public:

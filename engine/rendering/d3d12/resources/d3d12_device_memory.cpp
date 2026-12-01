@@ -1379,6 +1379,10 @@ void Device::DestroyTexture(TextureHandle handle) noexcept {
     impl_->registries_.textures.Destroy(handle);
 }
 
+auto Device::IsTextureReleased(TextureHandle handle) const noexcept -> bool {
+    return impl_ && impl_->registries_.textures.WasReleased(handle);
+}
+
 auto Device::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
     if (!impl_) {
         return Result<TextureInfo>::Err(ErrorCode::NotInitialized,

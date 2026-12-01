@@ -160,6 +160,11 @@ void Runtime::CollectRetired() {
                        version.textures.end();
             })) {
             state_->device->DestroyTexture(textureIt->handle);
+            if (textureIt->growthBytes != 0 &&
+                textureIt->growthRevision == state_->localVramBudget.revision) {
+                state_->pendingGrowthTextureReleases.push_back(
+                    {textureIt->handle, textureIt->growthBytes});
+            }
             textureIt = state_->textures.erase(textureIt);
         } else {
             ++textureIt;

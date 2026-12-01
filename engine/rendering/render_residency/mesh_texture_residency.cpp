@@ -570,14 +570,15 @@ auto Manager::PrepareFrameTexture(resource::Handle<resource::MaterialTextureSour
     const auto asset = source.Asset();
     const TextureKey key{.policy = policy, .fileSource = handle};
     auto& versions = frameTextures_[policy.colorSpace == resource::MaterialColorSpace::SRGB];
-    auto [found, inserted] = textures_.try_emplace(key);
+    auto found = textures_.find(key);
+    if (found == textures_.end())
+        found = textures_
+                    .emplace(key, TextureRecord{.handle = NextTextureHandle(),
+                                                .frameAsset = asset,
+                                                .state = State::Uploading,
+                                                .fileSource = handle})
+                    .first;
     auto& record = found->second;
-    if (inserted) {
-        record.handle = NextTextureHandle();
-        record.state = State::Uploading;
-        record.fileSource = handle;
-        record.frameAsset = asset;
-    }
     record.lastUseFrame = frameIndex_;
     if (record.state == State::Resident)
         return R::Ok(&record);
@@ -661,6 +662,7 @@ auto Manager::PrepareFrameTexture(resource::Handle<resource::MaterialTextureSour
         .format = record.format,
         .data = band,
     }};
+    DUCT_TRY_ASSIGN(const auto before, gpuRuntime_->MeasureUploadBatch(frame.batch));
     DUCT_TRY_ASSIGN(const auto next,
                     gpuRuntime_->QueueUploadPrefix(frame.batch, rows, job.cursor,
                                                    *frame.frameBudget, frame.allowOversizeRow));
@@ -675,7 +677,9 @@ auto Manager::PrepareFrameTexture(resource::Handle<resource::MaterialTextureSour
         pending.transaction = nullptr;
         pending.completesInFrame = false;
     });
-    frame.commitActions.emplace_back([this, key, next] {
+    DUCT_TRY_ASSIGN(const auto after, gpuRuntime_->MeasureUploadBatch(frame.batch));
+    frame.commitActions.emplace_back([this, key, next, footprint = after - before] {
+        metrics_.materialStreaming.ringFootprintBytes += footprint;
         auto& pending = pendingTextures_.at(key);
         auto& texture = textures_.at(key);
         pending.cursor = next;
@@ -693,6 +697,15 @@ auto Manager::PrepareFrameTexture(resource::Handle<resource::MaterialTextureSour
                 mip.resident = true;
             texture.layerReadiness[0].resident = true;
             texture.state = State::Resident;
+            if (range.residentBaseMip != 0) {
+                const auto [stream, inserted] = materialMipStreams_.try_emplace(
+                    &texture, MaterialMipStream{.tail = texture.texture,
+                                                .tailBytes = texture.residentByteSize,
+                                                .tailBase = range.residentBaseMip});
+                DUCT_ASSERT(inserted,
+                            "Only initial Tail publication creates a material mip stream");
+                texture.materialMipObservation = &stream->second.observation;
+            }
             frameTextures_[key.policy.colorSpace == resource::MaterialColorSpace::SRGB]
                 .insert_or_assign(texture.frameAsset, key);
             ClosePendingTextureRead(pending);

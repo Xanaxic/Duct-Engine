@@ -297,9 +297,11 @@ auto DrawToolbar(Painter& p) -> Result<void> {
                          .persistentSurface = true,
                          .scale = p.desc.scale}));
     p.result.togglePause |= button.clicked;
-    const auto count =
+    auto count =
         std::format("{} · {} · {}{} {}", m.mode, m.backend, m.paused ? "Paused · " : "",
                     m.displayFrames.size(), m.displayFrames.size() == 1 ? "frame" : "frames");
+    if (!m.materialStreaming.empty())
+        count += " · " + m.materialStreaming;
     return p.Text(
         Box(buttonRect.max.x + p.S(8), r.min.y, r.max.x - buttonRect.max.x - p.S(16), r.Height()),
         count, p.annotation, C::TextSecondary, true);

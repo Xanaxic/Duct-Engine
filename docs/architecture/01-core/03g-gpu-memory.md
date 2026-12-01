@@ -164,3 +164,7 @@ Critical/OutOfBudget 只把当前退休槽不再需要的缓存送入既有安�
 - `03h-frame-resources-sync.md` — frame resources 的复用条件依赖本 memory retirement 规则。
 - `03c-rendering-scene.md` — render target、GBuffer、shadow atlas、streamed mesh/texture memory 依赖本合约。
 - `06-resource.md` — 上层资源 streaming/eviction 监听 memory pressure，但不反向进入 L2。
+
+## 局部显存紧张时的纹理质量
+
+材质先发布可采样 Tail，再从屏幕需求细化。压力降级优先复用常驻 Tail，预算不足时暂停可选增长；不把对象数量、mip payload 或驱动原生分配估计当成 OS 显存。Residency 的结构化诊断分开报告已发布流、在途候选、原生退役、磁盘读取、staging footprint 和重叠 GPU 拷贝。Profiler 的既有工具栏消费该快照；详细计数可通过帧诊断读取。

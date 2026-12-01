@@ -999,6 +999,10 @@ void Device::ReleaseBackingBlock(BackingBlockHandle handle) noexcept {
     }
 }
 
+auto Device::IsTextureReleased(TextureHandle handle) const noexcept -> bool {
+    return impl_ && impl_->resourceManager_.IsTextureReleased(handle);
+}
+
 auto Device::IsBackingBlockReleased(BackingBlockHandle handle) const noexcept -> bool {
     return impl_ && impl_->resourceManager_.IsBackingBlockReleased(handle);
 }

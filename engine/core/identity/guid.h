@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -30,6 +31,8 @@ struct GuidHash {
 
 [[nodiscard]] auto GenerateGuidV4() -> Guid;
 [[nodiscard]] auto ParseGuid(std::string_view text) -> Result<Guid>;
+inline constexpr std::size_t kGuidTextSize = 36;
+void WriteGuid(Guid id, std::span<char, kGuidTextSize> text) noexcept;
 [[nodiscard]] auto FormatGuid(Guid id) -> std::string;
 
 } // namespace duct::core

@@ -89,6 +89,7 @@ class ResourceManager {
 
     [[nodiscard]] auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle>;
     void DestroyTexture(TextureHandle handle) noexcept;
+    [[nodiscard]] auto IsTextureReleased(TextureHandle handle) const noexcept -> bool;
     [[nodiscard]] auto GetTexture(TextureHandle handle) -> Result<std::reference_wrapper<Texture>>;
     [[nodiscard]] auto GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo>;
     [[nodiscard]] auto GetTextureLayout(TextureHandle handle) const -> Result<VkImageLayout>;

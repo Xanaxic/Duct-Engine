@@ -212,6 +212,11 @@ struct MeshRecord {
     core::AssetId frameAsset{};
 };
 
+struct MaterialMipObservation {
+    MaterialMipDemand demand;
+    std::uint64_t frame = 0;
+};
+
 struct TextureRecord {
     TextureHandle handle{};
     core::AssetId frameAsset{};
@@ -231,6 +236,8 @@ struct TextureRecord {
     std::size_t residentByteSize = 0;
     TextureCompressionMetadata compression{};
     TextureStreamingMipRange streamingMipRange{};
+    // Borrowed from the node owned by Manager::materialMipStreams_.
+    MaterialMipObservation* materialMipObservation = nullptr;
     VirtualTextureHandle virtualTexture{};
     TiledTextureHandle tiledTexture{};
     SparseTiledTextureBindingRecord sparseBinding{};
@@ -371,6 +378,8 @@ class Manager {
     void OfferMaterialMip(const TextureRecord& record, TextureDemandClass priority, double mip,
                           double coverage);
     void ResetMaterialMipObservation() noexcept;
+    [[nodiscard]] auto ApplyMemoryPressure(const gpu_runtime::LocalVramBudget& budget,
+                                           std::uint64_t frameIndex) -> Result<EvictionOutcome>;
     [[nodiscard]] auto AdvanceMaterialMips(UploadTransaction& transaction,
                                            const resource::Registry& resources,
                                            const resource::AssetRegistry& assets) -> Result<void>;
@@ -594,21 +603,33 @@ class Manager {
         rhi::TextureHandle tail;
         std::size_t tailBytes = 0;
         std::uint32_t tailBase = 0;
+        std::uint32_t pressureFloorBase = 0;
+        std::uint64_t activeAllocationBytes = 0;
         MaterialMipHistory history;
-        MaterialMipDemand vote;
-        std::uint64_t voteFrame = 0;
+        MaterialMipObservation observation;
         std::uint64_t waitingSince = 0;
         std::uint64_t lastWorkFrame = 0;
         std::optional<MaterialMipCandidate> candidate;
         std::optional<std::uint32_t> failedTarget;
+        std::uint64_t deniedAllocationRevision = 0;
         bool returnToTail = false;
+        bool pressureReturn = false;
     };
-    struct RetiringMipCandidate {
+    struct RetiringMipImage {
+        rhi::TextureHandle handle;
         std::uint64_t bytes;
-        rhi::GpuRetirementToken token;
+        bool candidate = false;
+        bool relievesPressure = false;
     };
     std::unordered_map<TextureRecord*, MaterialMipStream> materialMipStreams_;
-    std::vector<RetiringMipCandidate> retiringMipCandidates_;
+    std::vector<RetiringMipImage> retiringMipImages_;
+    gpu_runtime::LocalVramBudget streamingBudget_;
+    std::uint8_t normalBudgetRevisions_ = 0;
+    std::uint64_t confirmedReliefBytes_ = 0;
+    void CollectMaterialMipReleases();
+    void CacheMaterialStreamingUsage() noexcept;
+    [[nodiscard]] auto PublishMaterialMip(TextureRecord& record, MaterialMipStream& stream,
+                                          bool useTail) -> Result<void>;
     [[nodiscard]] auto AdvanceMipCandidate(TextureRecord& record, MaterialMipStream& stream,
                                            UploadTransaction& transaction,
                                            const resource::MaterialTextureSource& source)

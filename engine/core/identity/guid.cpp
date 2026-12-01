@@ -22,11 +22,12 @@ namespace {
     return -1;
 }
 
-void AppendHex64(std::string& out, std::uint64_t value, int nibbleCount) {
+auto WriteHex64(char* out, std::uint64_t value, int nibbleCount) noexcept -> char* {
     constexpr char kHexChars[] = "0123456789abcdef";
     for (int i = nibbleCount - 1; i >= 0; --i) {
-        out.push_back(kHexChars[(value >> (i * 4)) & 0xFU]);
+        *out++ = kHexChars[(value >> (i * 4)) & 0xFU];
     }
+    return out;
 }
 
 } // namespace
@@ -42,7 +43,7 @@ auto GenerateGuidV4() -> Guid {
 }
 
 auto ParseGuid(std::string_view text) -> Result<Guid> {
-    if (text.size() != 36) {
+    if (text.size() != kGuidTextSize) {
         return Result<Guid>::Err(ErrorCode::InvalidData, "Guid must use canonical UUID format",
                                  duct::ErrorSubsystem::Core);
     }
@@ -84,19 +85,21 @@ auto ParseGuid(std::string_view text) -> Result<Guid> {
     return Result<Guid>::Ok(id);
 }
 
-auto FormatGuid(Guid id) -> std::string {
-    std::string result;
-    result.reserve(36);
+void WriteGuid(Guid id, std::span<char, kGuidTextSize> text) noexcept {
+    auto* out = WriteHex64(text.data(), id.hi >> 32U, 8);
+    *out++ = '-';
+    out = WriteHex64(out, id.hi >> 16U, 4);
+    *out++ = '-';
+    out = WriteHex64(out, id.hi, 4);
+    *out++ = '-';
+    out = WriteHex64(out, id.lo >> 48U, 4);
+    *out++ = '-';
+    WriteHex64(out, id.lo, 12);
+}
 
-    AppendHex64(result, id.hi >> 32U, 8);
-    result.push_back('-');
-    AppendHex64(result, (id.hi >> 16U) & 0xFFFFU, 4);
-    result.push_back('-');
-    AppendHex64(result, id.hi & 0xFFFFU, 4);
-    result.push_back('-');
-    AppendHex64(result, id.lo >> 48U, 4);
-    result.push_back('-');
-    AppendHex64(result, id.lo & 0x0000FFFFFFFFFFFFULL, 12);
+auto FormatGuid(Guid id) -> std::string {
+    std::string result(kGuidTextSize, '\0');
+    WriteGuid(id, std::span<char, kGuidTextSize>(result.data(), result.size()));
     return result;
 }
 

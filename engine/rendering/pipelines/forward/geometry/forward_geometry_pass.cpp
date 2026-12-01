@@ -21,6 +21,7 @@
 #include <numeric>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 
 namespace duct::render_pipeline_forward {
@@ -949,6 +950,11 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
     }
 
     std::optional<MaterialTextureFallbacks> fallbacks;
+    resource::MaterialTextureLookup textureLookup(resources, assets);
+    using MaterialHandle = resource::Handle<resource::MaterialResource>;
+    std::unordered_map<MaterialHandle, PreparedItemMaterial, MaterialHandle::Hash> materialBindings;
+    const auto role = materialView ? materialView->priority : render::MaterialTextureViewRole::None;
+    const bool frozen = role == render::MaterialTextureViewRole::FrozenCapture;
 
     draws.opaque.reserve(items.size());
     draws.alphaTest.reserve(items.size());
@@ -1025,15 +1031,30 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                                 CreateStandardPBRFallbackTextures(residency, upload));
                 fallbacks = std::move(resolved);
             }
-            DUCT_TRY_ASSIGN(const auto* resident,
-                            ResolveItemMaterial(assets, resources, residency, diagnostics, item,
-                                                material, *fallbacks, upload, &mesh, materialView));
-            if (!resident) {
+            PreparedItemMaterial prepared;
+            const auto cached = materialBindings.find(item.resolvedMaterial);
+            const auto* binding = &prepared;
+            if (cached != materialBindings.end()) {
+                binding = &cached->second;
+                diagnostics.fallbackTextureUseCount += binding->fallbackCount;
+            } else {
+                bool reusable = true;
+                DUCT_TRY_ASSIGN(prepared,
+                                PrepareItemMaterial(assets, resources, textureLookup, residency,
+                                                    diagnostics, item, material, *fallbacks, upload,
+                                                    frozen, reusable));
+                if (reusable && prepared.resident)
+                    materialBindings.emplace(item.resolvedMaterial, prepared);
+            }
+            if (!binding->resident) {
                 draws.pendingUploads = true;
                 return Result<void>::Ok();
             }
-            row = resident->indexedRow;
-            materialImages = resident->indexedImages;
+            if (!caster && role != render::MaterialTextureViewRole::None && !frozen &&
+                binding->hasStreamable)
+                OfferItemMaterialMips(*binding, item, material, mesh, *materialView, residency);
+            row = binding->resident->indexedRow;
+            materialImages = binding->resident->indexedImages;
         }
 
         const bool depthNormal = lit && depthPrepassed &&

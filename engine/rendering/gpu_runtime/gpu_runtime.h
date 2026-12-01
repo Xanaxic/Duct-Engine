@@ -789,6 +789,12 @@ class Runtime {
     [[nodiscard]] auto CaptureUploadSubmissionDiagnostics() const -> UploadSubmissionDiagnostics;
     void RefreshMemoryBudgetIfDue(std::chrono::steady_clock::time_point now);
     [[nodiscard]] auto GetLocalVramBudget() const -> LocalVramBudget;
+    // Optional growth uses the same revision ledger as transient backing. An empty return
+    // is admission denial; backend creation failures retain their original error.
+    [[nodiscard]] auto TryCreateBudgetedTexture(const rhi::TextureDesc& desc,
+                                                std::uint64_t revision, std::uint64_t nativeBytes,
+                                                std::uint64_t reserveBytes)
+        -> Result<std::optional<rhi::TextureHandle>>;
     [[nodiscard]] auto RemainingTransientGrowth(std::uint64_t sampleRevision) const
         -> std::optional<std::uint64_t>;
     void AccountTransientBacking(std::uint64_t sampleRevision, std::uint64_t newBytes);

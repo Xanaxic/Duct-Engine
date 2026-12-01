@@ -3,6 +3,7 @@
 #include "engine/application/cpu_scope_timing.h"
 #include "engine/application/frame_timing.h"
 #include "engine/application/gpu_frame_timing.h"
+#include "engine/rendering/render_core/residency_metrics.h"
 #include "engine/ui/editor_surfaces/editor_profiler_surface.h"
 
 #include <deque>
@@ -21,6 +22,7 @@ class ProfilerModel {
                  std::string_view mode,
                  std::optional<app::CpuScopeFrameTiming> scopes = std::nullopt);
     void TogglePause();
+    void ObserveMaterialStreaming(const render::MaterialStreamingMetrics& metrics) noexcept;
     void RefreshView(double deltaSeconds, const profiler::State& state);
     [[nodiscard]] auto Paused() const noexcept -> bool { return paused_; }
     [[nodiscard]] auto Frames() const noexcept -> const FrameHistory&;
@@ -36,6 +38,7 @@ class ProfilerModel {
         std::string mode;
         profiler::GpuStatus gpuStatus;
         std::uint64_t version = 0;
+        render::MaterialStreamingMetrics streaming{};
     };
     struct ProjectionKey {
         std::uint64_t version;
@@ -44,6 +47,7 @@ class ProfilerModel {
         friend auto operator==(const ProjectionKey&, const ProjectionKey&) -> bool = default;
     };
     FrameHistory live_;
+    render::MaterialStreamingMetrics streaming_{};
     std::optional<Snapshot> view_;
     double refreshSeconds_ = 0;
     double axisCeilingMs_ = 16.67, lowerAxisSeconds_ = 0;

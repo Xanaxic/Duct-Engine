@@ -166,6 +166,7 @@ struct Model {
     bool cpuTruncated = false;
     std::uint32_t cpuScopeLimit = 0;
     std::map<std::string, std::string> passDisplayNames;
+    std::string materialStreaming;
 };
 struct Geometry {
     dgui::Rect toolbar, viewport, hotspots, details, frames, timeline;

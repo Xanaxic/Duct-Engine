@@ -187,11 +187,21 @@ TEST(SceneRendererVisibility, CulledBlendDoesNotRequireUnusedTextureButVisibleBl
         EXPECT_TRUE(renderer.GetRenderItemBatch().GetShadowCasterItems().empty());
         EXPECT_EQ(renderer.GetFrameMetrics().hardResourceErrorCount, 0U);
     }
-    StampCulled(culling, f.entity, true);
+    const auto shared = *f.world.TryGetComponent<duct::scene::MeshRenderer>(f.entity);
+    const auto second = f.world.CreateEntity();
+    ASSERT_TRUE(f.world.AddComponent<duct::scene::LocalToWorld>(second).IsOk());
+    f.world.AddComponent<duct::scene::MeshRenderer>(second).Unwrap().get() = shared;
+    std::vector<duct::ecs::EntityHandle> order;
+    f.world.ForEachEntityWith<duct::scene::MeshRenderer, duct::scene::LocalToWorld>(
+        [&](auto entity, const auto&, const auto&) { order.push_back(entity); });
+    ASSERT_EQ(order.size(), 2U);
+    culling = duct::scene_renderer::ViewCullingResult(culling.generation, culling.hasActiveCamera,
+                                                      {{order[0], false}, {order[1], true}});
     EXPECT_TRUE(
         renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(f.world), culling, nullptr, true)
             .IsErr());
     EXPECT_EQ(renderer.GetFrameMetrics().hardResourceErrorCount, 1U);
+    EXPECT_EQ(renderer.GetFrameMetrics().matchedEntityCount, 2U);
 }
 
 } // namespace

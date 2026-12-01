@@ -371,6 +371,8 @@ struct Runtime::State {
         std::string debugName;
         RhiRecordState state = RhiRecordState::Live;
         rhi::GpuRetirementToken retireToken{};
+        std::uint64_t growthRevision = 0;
+        std::uint64_t growthBytes = 0;
     };
 
     struct AllocationRecord {
@@ -520,12 +522,17 @@ struct Runtime::State {
     std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
     rhi::GpuMemoryBudgetSnapshot memoryBudget{};
     LocalVramBudget localVramBudget{};
-    std::uint64_t transientBytesSinceBudgetSample = 0;
+    std::uint64_t localGrowthBytesSinceBudgetSample = 0;
     struct PendingTransientBackingRelease {
         rhi::BackingBlockHandle handle;
         std::uint64_t bytes;
     };
     std::vector<PendingTransientBackingRelease> pendingTransientBackingReleases;
+    struct PendingGrowthTextureRelease {
+        rhi::TextureHandle handle;
+        std::uint64_t bytes;
+    };
+    std::vector<PendingGrowthTextureRelease> pendingGrowthTextureReleases;
     std::chrono::steady_clock::time_point nextMemoryBudgetSample{};
     bool samplingMemoryBudget = false;
     bool memoryBudgetDeviceLost = false;

@@ -93,6 +93,41 @@ auto Runtime::RetireTexture(rhi::TextureHandle handle, rhi::GpuRetirementToken t
     return Result<void>::Ok();
 }
 
+auto Runtime::TryCreateBudgetedTexture(const rhi::TextureDesc& desc, std::uint64_t revision,
+                                       std::uint64_t nativeBytes, std::uint64_t reserveBytes)
+    -> Result<std::optional<rhi::TextureHandle>> {
+    DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::TryCreateBudgetedTexture"));
+    const auto remaining = RemainingTransientGrowth(revision);
+    if (!remaining || *remaining < reserveBytes || nativeBytes > *remaining - reserveBytes)
+        return Result<std::optional<rhi::TextureHandle>>::Ok(std::nullopt);
+    {
+        std::lock_guard lock(state_->mutex);
+        const auto& sample = state_->localVramBudget;
+        const auto available =
+            sample.growthHeadroomBytes - state_->localGrowthBytesSinceBudgetSample;
+        if (sample.revision != revision || available < reserveBytes ||
+            nativeBytes > available - reserveBytes)
+            return Result<std::optional<rhi::TextureHandle>>::Ok(std::nullopt);
+        state_->localGrowthBytesSinceBudgetSample += nativeBytes;
+    }
+    auto image = state_->device->CreateTexture(desc);
+    std::lock_guard lock(state_->mutex);
+    const bool sameRevision = state_->localVramBudget.revision == revision;
+    if (image.IsErr()) {
+        if (sameRevision)
+            state_->localGrowthBytesSinceBudgetSample -= nativeBytes;
+        return Result<std::optional<rhi::TextureHandle>>::Err(std::move(image).TakeError());
+    }
+    state_->textures.push_back(State::TextureRecord{
+        .handle = image.Unwrap(),
+        .bytes = TextureDescEstimatedBytes(desc),
+        .debugName = DebugNameOrEmpty(desc.debugName),
+        .growthRevision = revision,
+        .growthBytes = sameRevision ? nativeBytes : 0,
+    });
+    return Result<std::optional<rhi::TextureHandle>>::Ok(image.Unwrap());
+}
+
 auto Runtime::TrackAllocation(const AllocationDesc& desc) -> Result<AllocationHandle> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::TrackAllocation");
     if (stateValidation.IsErr()) {

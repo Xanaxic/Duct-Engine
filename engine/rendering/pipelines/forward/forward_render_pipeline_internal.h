@@ -332,6 +332,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     bool firstSceneActivation_ = true;
     bool physicalizedTransientSlot_ = false;
     std::uint64_t residencyFrameIndex_ = 0;
+    gpu_runtime::LocalVramBudget frameLocalBudget_{};
     std::vector<render::OverlayPassDesc> overlayPasses_{};
     std::optional<PipelineFrameSettings> frameSettings_{};
     PipelineFrameDiagnostics frameDiagnostics_{};

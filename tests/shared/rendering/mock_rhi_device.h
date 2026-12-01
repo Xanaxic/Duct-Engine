@@ -362,6 +362,7 @@ class MockDevice final : public duct::rhi::Device {
     void ReleaseBackingBlock(duct::rhi::BackingBlockHandle handle) noexcept override;
     auto IsBackingBlockReleased(duct::rhi::BackingBlockHandle handle) const noexcept
         -> bool override;
+    auto IsTextureReleased(duct::rhi::TextureHandle handle) const noexcept -> bool override;
 
     [[nodiscard]] auto CreatePlacedBuffer(const duct::rhi::PlacedBufferDesc& desc)
         -> duct::Result<duct::rhi::BufferHandle> override;

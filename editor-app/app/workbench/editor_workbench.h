@@ -37,6 +37,10 @@ namespace duct::render_runtime {
 class Instance;
 } // namespace duct::render_runtime
 
+namespace duct::render {
+struct MaterialStreamingMetrics;
+}
+
 namespace duct::platform {
 struct Event;
 class Input;
@@ -93,6 +97,7 @@ struct WorkbenchDrawContext {
     IManagedWindowPlatform* managedWindows = nullptr;
     std::array<ui_runtime::UiTextureHandle, kViewportSlotCount> viewportTextures{};
     bool sceneLoading = false;
+    const render::MaterialStreamingMetrics* profilerStreaming = nullptr;
 };
 
 struct InputCaptureState {
@@ -130,6 +135,7 @@ class Workbench {
                              std::uint32_t fallbackViewportHeight, bool wireframeSupported)
         -> Result<std::vector<render_runtime::ViewRequest>>;
     [[nodiscard]] auto ViewportViewCount() const noexcept -> std::size_t;
+    [[nodiscard]] auto ShowsProfiler() const noexcept -> bool;
     [[nodiscard]] auto PlayActiveOutputId() const -> std::optional<render::OutputId>;
     [[nodiscard]] auto SynchronizePlaySession(app::EngineContext& engine) -> Result<void>;
     [[nodiscard]] auto RequestPlayMode(app::EngineContext& engine, PlayMode mode) -> Result<void>;

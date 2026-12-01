@@ -145,3 +145,7 @@ Adjacent but separate:
 - `03c-rendering-scene.md` - consumes GPU resources prepared by runtime/upload/residency systems.
 - `06d-runtime-resource-resolution.md` - future residency/load states coordinate with GPU upload completion.
 - `11-editor.md` and `30-debugging.md` - future GPU debugging views consume runtime statistics.
+
+## 材质 mip 流式与预算观测
+
+Forward 一帧只读取一份缓存的 `LocalVramBudget`。可选材质候选与 transient backing 共用该 revision 的增长扣账：材质按整张目标图的 RHI native requirement 准入，先保留 32 MiB 或预算的 5%（取大者）。不提供有效预算时暂停可选升清，已发布图和 Tail 继续可用。退役保留旧 indexed 读者；继承同 revision 的扣账由后端确认 native release 后回冲。驱动保留的堆与 OS 下次预算采样不是同一个指标。

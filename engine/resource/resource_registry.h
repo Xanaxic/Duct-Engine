@@ -82,6 +82,7 @@ class Registry {
     };
 
     [[nodiscard]] static auto NormalizeResourcePath(std::string_view path) -> Result<std::string>;
+    [[nodiscard]] static auto IsCanonicalResourcePath(std::string_view path) noexcept -> bool;
     [[nodiscard]] static auto ToSlotIndex(std::uint32_t handleIndex) noexcept -> std::uint32_t;
     [[nodiscard]] static auto ToHandleIndex(std::uint32_t slotIndex) noexcept -> std::uint32_t;
 
@@ -93,7 +94,13 @@ class Registry {
     duct::io::VFS* vfs_ = nullptr;
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> freeList_;
-    std::unordered_map<std::string, std::uint32_t> pathIndex_;
+    struct PathHash {
+        using is_transparent = void;
+        auto operator()(std::string_view path) const noexcept -> std::size_t {
+            return std::hash<std::string_view>{}(path);
+        }
+    };
+    std::unordered_map<std::string, std::uint32_t, PathHash, std::equal_to<>> pathIndex_;
     std::size_t loadedCount_ = 0;
     std::uint64_t unloadedCount_ = 0;
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
@@ -306,21 +313,25 @@ template <typename T> auto Registry::FindLoaded(std::string_view path) const -> 
 
     static_assert(std::is_base_of_v<Resource, T>, "Resource type T must inherit from ResourceBase");
 
-    // Normalize the path.
-    auto normalizedResult = NormalizeResourcePath(path);
-    if (!normalizedResult) {
-        return Result<Handle<T>>::Err(std::move(normalizedResult).TakeError());
+    // Stored keys are canonical. A direct hit needs neither validation nor an owned copy.
+    std::string normalized;
+    auto it = pathIndex_.find(path);
+    if (it == pathIndex_.end() && !IsCanonicalResourcePath(path)) {
+        auto result = NormalizeResourcePath(path);
+        if (result.IsErr())
+            return Result<Handle<T>>::Err(std::move(result).TakeError());
+        normalized = std::move(result).Unwrap();
+        path = normalized;
+        it = pathIndex_.find(path);
     }
-    std::string normalizedPath = std::move(normalizedResult).Unwrap();
-
-    auto it = pathIndex_.find(normalizedPath);
     if (it == pathIndex_.end()) {
         return Result<Handle<T>>::Err(ErrorCode::ResourceNotFound,
-                                      std::string("Resource not found: ") + normalizedPath,
+                                      std::string("Resource not found: ").append(path),
                                       duct::ErrorSubsystem::Resource);
     }
 
     const Slot& slot = slots_[it->second];
+    const auto& normalizedPath = it->first;
 
     if (slot.loading) {
         return Result<Handle<T>>::Err(ErrorCode::ResourceNotLoaded,

@@ -47,16 +47,32 @@ TEST(MaterialTextureReader, FileLeaseAndExplicitFullTextureHaveIndependentLifeti
         std::holds_alternative<resource::Handle<resource::MaterialTextureSource>>(lease.Unwrap()));
     const auto source = std::get<resource::Handle<resource::MaterialTextureSource>>(lease.Unwrap());
     EXPECT_EQ(resources.Get(source).Unwrap().get().Artifact(), artifact);
+    EXPECT_EQ(resources
+                  .FindLoaded<resource::MaterialTextureSource>(
+                      "/material-texture-source/00000000-0000-0003-0000-000000000005/"
+                      "00000000-0000-0007-0000-00000000000b")
+                  .Unwrap(),
+              source);
     EXPECT_TRUE(resources.FindLoaded<resource::TextureResource>(uri).IsErr());
     const auto full = resources.Load<resource::TextureResource>(uri);
     ASSERT_TRUE(full.IsOk());
     EXPECT_EQ(resources.Get(full.Unwrap()).Unwrap().get().GetData().front(), std::byte{0x91});
     EXPECT_EQ(resource::FindMaterialTexture(resources, assets, id).Unwrap(), lease.Unwrap());
+    {
+        resource::MaterialTextureLookup lookup(resources, assets);
+        EXPECT_EQ(lookup.Find(id).Unwrap(), lease.Unwrap());
+        EXPECT_EQ(lookup.Find(id).Unwrap(), lease.Unwrap());
+    }
     ASSERT_TRUE(resources.Unload(source).IsOk());
     EXPECT_TRUE(resources.IsValid(full.Unwrap()));
     EXPECT_EQ(std::get<resource::Handle<resource::TextureResource>>(
                   resource::FindMaterialTexture(resources, assets, id).Unwrap()),
               full.Unwrap());
+    {
+        resource::MaterialTextureLookup lookup(resources, assets);
+        EXPECT_EQ(std::get<resource::Handle<resource::TextureResource>>(lookup.Find(id).Unwrap()),
+                  full.Unwrap());
+    }
     ASSERT_TRUE(resources.Unload(full.Unwrap()).IsOk());
     EXPECT_EQ(resources.GetHeldRefCountTotal(), 0U);
 }

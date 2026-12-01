@@ -3,6 +3,15 @@
 #include "engine/core/error/assert.h"
 
 namespace duct::resource {
+namespace {
+
+auto HasTraversal(std::string_view path) noexcept -> bool {
+    return path.find("/./") != std::string_view::npos ||
+           path.find("/../") != std::string_view::npos || path.ends_with("/.") ||
+           path.ends_with("/..");
+}
+
+} // namespace
 
 Registry::Registry(duct::io::VFS& vfs)
     : vfs_(&vfs)
@@ -86,6 +95,12 @@ auto Registry::GetVFS() noexcept -> duct::io::VFS& {
     return *vfs_;
 }
 
+auto Registry::IsCanonicalResourcePath(std::string_view path) noexcept -> bool {
+    return path.size() > 1 && path.front() == '/' && path.back() != '/' &&
+           path.find('\\') == std::string_view::npos && path.find("//") == std::string_view::npos &&
+           !HasTraversal(path);
+}
+
 auto Registry::NormalizeResourcePath(std::string_view path) -> Result<std::string> {
     if (path.empty()) {
         return Result<std::string>::Err(ErrorCode::InvalidPath, "Resource path is empty",
@@ -121,9 +136,7 @@ auto Registry::NormalizeResourcePath(std::string_view path) -> Result<std::strin
     }
 
     // Reject path traversal.
-    if (result.find("/./") != std::string::npos || result.find("/../") != std::string::npos ||
-        result.ends_with("/.") || result.ends_with("/..") || result == "/" || result == "/." ||
-        result == "/..") {
+    if (HasTraversal(result) || result == "/") {
         if (result == "/") {
             return Result<std::string>::Err(ErrorCode::InvalidPath, "Resource path is root '/'",
                                             duct::ErrorSubsystem::Resource);

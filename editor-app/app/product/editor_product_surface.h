@@ -29,6 +29,10 @@ namespace duct::editor_framework {
 struct Services;
 }
 
+namespace duct::render {
+struct MaterialStreamingMetrics;
+}
+
 namespace duct::editor {
 
 class ChromeController;
@@ -81,6 +85,7 @@ struct ProductSurfaceDrawDesc {
     bool interactionEnabled = true;
     std::optional<ViewportContextMenuRequest> viewportContextMenu{};
     const InputSession* inputSession = nullptr;
+    const render::MaterialStreamingMetrics* profilerStreaming = nullptr;
 };
 
 struct ProductSurfaceCommitDesc {

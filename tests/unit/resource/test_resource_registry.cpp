@@ -540,6 +540,27 @@ TEST(ResourceRegistry, FindLoadedMissing) {
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 }
 
+TEST(ResourceRegistry, FindLoadedAcceptsSlicedCanonicalPathAndNormalizesAliases) {
+    duct::io::VFS vfs;
+    duct::resource::Registry registry(vfs);
+    using duct::resource::RawData;
+    const auto registered =
+        registry.RegisterLoaded<RawData>("/test/nested/resource.bin", RawData({std::byte{'z'}}));
+    ASSERT_TRUE(registered.IsOk());
+    constexpr std::string_view canonicalWithSuffix = "/test/nested/resource.binignored";
+    const auto canonical = registry.FindLoaded<RawData>(canonicalWithSuffix.substr(0, 25));
+    ASSERT_TRUE(canonical.IsOk());
+    EXPECT_EQ(canonical.Unwrap(), registered.Unwrap());
+    const auto alias = registry.FindLoaded<RawData>("test\\nested//resource.bin/");
+    ASSERT_TRUE(alias.IsOk());
+    EXPECT_EQ(alias.Unwrap(), canonical.Unwrap());
+    for (const auto* invalid : {"", "/", "/test/./nested/resource.bin", "test\\..\\resource.bin"}) {
+        const auto result = registry.FindLoaded<RawData>(invalid);
+        ASSERT_TRUE(result.IsErr());
+        EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
+    }
+}
+
 TEST(ResourceRegistry, FindLoadedWrongType) {
     duct::io::VFS vfs;
     duct::resource::Registry registry(vfs);

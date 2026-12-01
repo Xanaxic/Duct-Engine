@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <unordered_map>
 #include <variant>
 
 namespace duct::resource {
@@ -40,6 +41,21 @@ using MaterialTextureLease = std::variant<Handle<TextureResource>, Handle<Materi
 [[nodiscard]] auto FindMaterialTexture(const Registry& resources, const AssetRegistry& assets,
                                        core::AssetId asset) -> Result<MaterialTextureLease>;
 
+// Scope to one extraction or draw preparation. Cache identities, never physical images or
+// upload readiness: both may change between views, and the next extraction sees new artifacts.
+class MaterialTextureLookup {
+  public:
+    MaterialTextureLookup(const Registry& resources, const AssetRegistry& assets) noexcept
+        : resources_(resources), assets_(assets) {}
+
+    [[nodiscard]] auto Find(core::AssetId asset) -> Result<MaterialTextureLease>;
+
+  private:
+    const Registry& resources_;
+    const AssetRegistry& assets_;
+    std::unordered_map<core::AssetId, MaterialTextureLease, core::AssetIdHash> leases_;
+};
+
 struct MaterialTextureBand {
     std::uint32_t mip;
     std::uint32_t firstRow;
@@ -51,6 +67,10 @@ struct MaterialTextureBand {
 class MaterialTextureReader {
   public:
     using FileId = std::uint64_t;
+    struct IoMetrics {
+        std::uint64_t reservedBytes = 0;
+        std::uint64_t bytesRead = 0;
+    };
     virtual ~MaterialTextureReader() = default;
 
     virtual auto TryOpen(Handle<MaterialTextureSource> generation, std::filesystem::path file)
@@ -61,6 +81,7 @@ class MaterialTextureReader {
     virtual void ReleaseBand(FileId file) noexcept = 0;
     virtual void Close(FileId file) noexcept = 0;
     virtual void Stop() noexcept = 0;
+    [[nodiscard]] virtual auto Metrics() const noexcept -> IoMetrics { return {}; }
 };
 
 } // namespace duct::resource

@@ -640,12 +640,21 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
             });
         });
     auto& gpu = *device_.gpuRuntime;
-    const auto local = gpu.GetLocalVramBudget();
+    auto local = frameLocalBudget_;
+    auto growth = gpu.RemainingTransientGrowth(local.revision);
+    if (!growth) {
+        // Another frame owner may have refreshed the cached sample since BeginFrame.
+        const auto latest = gpu.GetLocalVramBudget();
+        if (latest.revision != local.revision) {
+            local = latest;
+            growth = gpu.RemainingTransientGrowth(local.revision);
+        }
+    }
     frame_graph::TransientBudgetInput budget{
         .transientBudgetBytes = 0,
         .enableAliasing = true,
         .debugNamePrefix = "forward_transient",
-        .localGrowthBudgetBytes = gpu.RemainingTransientGrowth(local.revision),
+        .localGrowthBudgetBytes = growth,
         .sampleRevision = local.revision,
     };
     auto physicalizationPlan =

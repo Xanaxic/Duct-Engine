@@ -1589,6 +1589,10 @@ void MockDevice::DestroyTexture(duct::rhi::TextureHandle handle) noexcept {
     }
 }
 
+auto MockDevice::IsTextureReleased(duct::rhi::TextureHandle handle) const noexcept -> bool {
+    return handle.IsValid() && handle.index < textures_.size() && textures_[handle.index].destroyed;
+}
+
 [[nodiscard]] auto MockDevice::GetTextureInfo(duct::rhi::TextureHandle handle) const
     -> duct::Result<duct::rhi::TextureInfo> {
     if (!handle.IsValid() || handle.index >= textures_.size() ||

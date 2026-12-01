@@ -18,8 +18,8 @@
 #include "engine/scene/scene_lightmaps.h"
 #include "engine/scene/scene_visibility.h"
 
-#include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 namespace duct::scene_renderer {
@@ -61,6 +61,14 @@ auto SceneRenderer::OnUpdate(
     const std::uint64_t currentCullingGen = culling.generation;
 
     auto extractError = duct::Result<void>::Ok();
+    resource::MaterialTextureLookup textureLookup(*resourceRegistry_, *assetRegistry_);
+    struct ResolvedMaterialSlot {
+        const resource::MaterialResource* material = nullptr;
+        resource::Handle<resource::MaterialResource> handle{};
+        RenderQueue queue = RenderQueue::Opaque;
+        bool texturesValidated = false;
+    };
+    std::unordered_map<core::AssetId, ResolvedMaterialSlot, core::AssetIdHash> materialSlots;
 
     auto requireLoadedTexture =
         [&](const duct::resource::Ref<duct::resource::TextureResource>& textureRef,
@@ -69,8 +77,7 @@ auto SceneRenderer::OnUpdate(
             return true;
         }
 
-        auto texResolve = duct::resource::FindMaterialTexture(*resourceRegistry_, *assetRegistry_,
-                                                              textureRef.assetId);
+        auto texResolve = textureLookup.Find(textureRef.assetId);
         if (texResolve.IsErr()) {
             ++metrics_.hardResourceErrorCount;
             auto error = std::move(texResolve).TakeError();
@@ -183,53 +190,55 @@ auto SceneRenderer::OnUpdate(
             return;
         }
 
-        struct ResolvedMaterialSlot {
-            const duct::resource::MaterialResource* material = nullptr;
-            duct::resource::Handle<duct::resource::MaterialResource> handle{};
-            RenderQueue queue = RenderQueue::Opaque;
-        };
-        auto failSlot = [&](duct::Error error) -> std::optional<ResolvedMaterialSlot> {
+        auto failSlot = [&](duct::Error error) -> const ResolvedMaterialSlot* {
             ++metrics_.hardResourceErrorCount;
             extractError = duct::Result<void>::Err(std::move(error));
             addVisibility(VisibilityClassification::SkippedInvalidResource,
                           VisibilityReason::InvalidResource);
-            return std::nullopt;
+            return nullptr;
         };
-        auto resolveSlot = [&](std::uint32_t slot) -> std::optional<ResolvedMaterialSlot> {
+        auto resolveSlot = [&](std::uint32_t slot) -> const ResolvedMaterialSlot* {
             if (slot >= meshRenderer.materials.size() || meshRenderer.materials[slot].IsNull()) {
                 return failSlot(
                     duct::Error(duct::ErrorCode::InvalidData,
                                 "MeshRenderer has no material for submesh material slot",
                                 duct::ErrorSubsystem::Rendering));
             }
-            auto matResolve = FindLoadedResourceRef<duct::resource::MaterialResource>(
-                meshRenderer.materials[slot], *assetRegistry_, *resourceRegistry_);
-            if (matResolve.IsErr()) {
-                return failSlot(std::move(matResolve).TakeError());
+            const auto& ref = meshRenderer.materials[slot];
+            auto found = materialSlots.find(ref.assetId);
+            const bool firstUse = found == materialSlots.end();
+            if (firstUse) {
+                auto matResolve = FindLoadedResourceRef<resource::MaterialResource>(
+                    ref, *assetRegistry_, *resourceRegistry_);
+                if (matResolve.IsErr())
+                    return failSlot(std::move(matResolve).TakeError());
+                const auto handle = matResolve.Unwrap();
+                auto material = resourceRegistry_->Get(handle);
+                if (material.IsErr())
+                    return failSlot(std::move(material).TakeError());
+                found = materialSlots
+                            .emplace(ref.assetId,
+                                     ResolvedMaterialSlot{.material = &material.Unwrap().get(),
+                                                          .handle = handle})
+                            .first;
             }
-            auto handle = std::move(matResolve).Unwrap();
-            auto matGetResult = resourceRegistry_->Get<duct::resource::MaterialResource>(handle);
-            if (matGetResult.IsErr()) {
-                return failSlot(std::move(matGetResult).TakeError());
-            }
-            const auto* material = &matGetResult.Unwrap().get();
+            auto& resolved = found->second;
             // Culled BLEND submeshes have no color or shadow consumer this frame.
-            if (!culled || material->IsShadowCaster()) {
-                for (const auto& texture : material->TextureRefs()) {
+            if (!resolved.texturesValidated && (!culled || resolved.material->IsShadowCaster())) {
+                for (const auto& texture : resolved.material->TextureRefs()) {
                     if (!requireLoadedTexture(texture.binding->texture, texture.slot)) {
-                        return std::nullopt;
+                        return nullptr;
                     }
                 }
+                resolved.texturesValidated = true;
             }
-            auto renderQueueResult = RenderQueueFromAlphaMode(material->GetAlphaMode());
-            if (renderQueueResult.IsErr()) {
-                return failSlot(std::move(renderQueueResult).TakeError());
+            if (firstUse) {
+                auto queue = RenderQueueFromAlphaMode(resolved.material->GetAlphaMode());
+                if (queue.IsErr())
+                    return failSlot(std::move(queue).TakeError());
+                resolved.queue = queue.Unwrap();
             }
-            return ResolvedMaterialSlot{
-                .material = material,
-                .handle = handle,
-                .queue = renderQueueResult.Unwrap(),
-            };
+            return &resolved;
         };
 
         const auto modelMatrix = ltw.matrix;
@@ -248,8 +257,8 @@ auto SceneRenderer::OnUpdate(
                 return;
             }
 
-            auto resolved = resolveSlot(subMesh.materialSlot);
-            if (!resolved.has_value()) {
+            const auto* resolved = resolveSlot(subMesh.materialSlot);
+            if (!resolved) {
                 return;
             }
 

@@ -144,3 +144,7 @@ Slot handle 包含 `index + generation + kind + deviceEpoch`。shader 只接收�
 - `03b-gpu-runtime.md` — 未来实现 descriptor allocator 与 bindless table。
 - `03c-rendering-scene.md` — 材质、纹理数组和场景常量绑定依赖本合约。
 - `06-resource.md` — 资源驻留状态可缓存 bindless runtime slot，但持久资源引用仍使用 `AssetId`。
+
+## 流式材质的稳定槽位
+
+DTEX Tail、锐化图、返回 Tail 都是同一 artifact 和纹理策略的不同物理图，使用同一逻辑槽。只在帧边界更新槽内容，再准备新的 Indexed 版本；保留旧版本借用的物理图，直到旧帧与 GPU 拷贝源使用均已退休。该路径不重写 272 B 的材质行、不改 sampler bank，也不改变 shader 绑定 ABI。替换 artifact 仍独立换代，不能拷贝原 artifact 的 mip。

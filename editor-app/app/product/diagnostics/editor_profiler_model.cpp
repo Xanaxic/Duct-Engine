@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <map>
 #include <numeric>
 #include <tuple>
@@ -284,7 +285,13 @@ void ProfilerModel::CaptureView() {
     snapshot.mode = mode_;
     snapshot.gpuStatus = gpuStatus_;
     snapshot.version = ++version_;
+    snapshot.streaming = streaming_;
     refreshSeconds_ = 0;
+}
+
+void ProfilerModel::ObserveMaterialStreaming(
+    const render::MaterialStreamingMetrics& metrics) noexcept {
+    streaming_ = metrics;
 }
 
 void ProfilerModel::TogglePause() {
@@ -352,6 +359,18 @@ auto ProfilerModel::Project(const profiler::State& state, std::string_view backe
     model.backend = backend;
     model.gpuStatus = view_ ? view_->gpuStatus : gpuStatus_;
     model.paused = Paused();
+    const auto& streaming = view_ ? view_->streaming : streaming_;
+    model.materialStreaming.clear();
+    if (streaming.streamCount != 0) {
+        constexpr auto mib = 1024.0 * 1024.0;
+        model.materialStreaming =
+            std::format("Textures: {} full / {} tail · {:.0f} MiB headroom", streaming.fullCount,
+                        streaming.tailOnlyCount, streaming.headroomBytes / mib);
+        if (!streaming.budgetAvailable)
+            model.materialStreaming =
+                std::format("Textures: {} full / {} tail · budget unavailable", streaming.fullCount,
+                            streaming.tailOnlyCount);
+    }
     model.axisCeilingMs = axisCeilingMs_;
     const auto& history = view_ ? view_->frames : live_;
     const auto end = state.frameEnd == 0 ? (history.empty() ? 0 : history.back()->serial)

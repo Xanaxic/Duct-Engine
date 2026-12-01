@@ -126,6 +126,7 @@ class Device final : public rhi::Device {
 
     [[nodiscard]] auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> override;
     void DestroyTexture(TextureHandle handle) noexcept override;
+    auto IsTextureReleased(TextureHandle handle) const noexcept -> bool override;
     [[nodiscard]] auto GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> override;
     [[nodiscard]] auto
     QueryAccelerationStructureBuildSizes(const AccelerationStructureBuildInputs& inputs) const

@@ -81,3 +81,7 @@ Copies restore the old image to shader read even if the frame has no draw for it
 frame publishes a submitted complete candidate into the existing indexed texture slot
 before taking a descriptor version. Older descriptor versions continue holding their images
 until their last graphics use retires.
+
+### 压力下保住首图
+
+Warning 暂停候选并每帧最多将一张低贡献图直接换回 Tail。Critical / OutOfBudget 先取消未发布候选，再每帧最多换四张。换槽不分配 image、不占 staging、不等待旧帧。按预算 revision 分开记录已排队和尚待 GPU/描述符读者结束的释放、已确认的原生释放，以及下一次实测的 OS 样本。已排队和已确认释放覆盖预算缺口时停止降级；降级不足且没有更高 mip 可降时，才继续现有整项驱逐。经两个不同的连续 Normal revision 才解除压力级下界。

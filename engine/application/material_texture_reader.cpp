@@ -25,6 +25,10 @@ class FileTextureReader final : public MaterialTextureReader {
 
     ~FileTextureReader() override { Stop(); }
 
+    auto Metrics() const noexcept -> IoMetrics override {
+        return {buffered_, bytesRead_.load(std::memory_order_relaxed)};
+    }
+
     void Stop() noexcept override {
         stopped_ = true;
         for (auto& [id, read] : files_)
@@ -53,7 +57,7 @@ class FileTextureReader final : public MaterialTextureReader {
             entry->work,
             jobs_.SubmitWorker({
                 .body =
-                    [entry, path = std::move(path)](jobs::JobContext&) {
+                    [this, entry, path = std::move(path)](jobs::JobContext&) {
                         if (entry->cancel.load())
                             return;
                         auto& input = entry->input;
@@ -69,6 +73,8 @@ class FileTextureReader final : public MaterialTextureReader {
                         }
                         input.seekg(0);
                         auto result = ReadTextureFileLayout(input, static_cast<std::uint64_t>(end));
+                        bytesRead_.fetch_add(static_cast<std::uint64_t>(input.gcount()),
+                                             std::memory_order_relaxed);
                         if (result.IsOk())
                             entry->layout = std::move(result).Unwrap();
                         else
@@ -114,12 +120,14 @@ class FileTextureReader final : public MaterialTextureReader {
         buffered_ += bytes;
         auto submitted = jobs_.SubmitWorker({
             .body =
-                [entry, band, bytes](jobs::JobContext&) {
+                [this, entry, band, bytes](jobs::JobContext&) {
                     if (entry->cancel.load())
                         return;
                     entry->bytes.resize(static_cast<std::size_t>(bytes));
                     auto result = ReadTextureMipRows(entry->input, *entry->layout, band.mip,
                                                      band.firstRow, band.rowCount, entry->bytes);
+                    bytesRead_.fetch_add(static_cast<std::uint64_t>(entry->input.gcount()),
+                                         std::memory_order_relaxed);
                     if (result.IsErr())
                         entry->error = std::move(result).TakeError();
                     if (entry->error || entry->cancel.load())
@@ -201,6 +209,7 @@ class FileTextureReader final : public MaterialTextureReader {
     bool stopped_ = false;
     std::uint64_t buffered_ = 0;
     std::uint32_t inFlight_ = 0;
+    std::atomic<std::uint64_t> bytesRead_ = 0;
     std::unordered_map<FileId, std::shared_ptr<File>> files_;
 };
 

@@ -502,8 +502,11 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                      desc.engine->applicationControl->GetGpuFrameTiming(), modeName,
                                      desc.engine->applicationControl->GetCpuScopeTiming());
     }
-    if (impl_->state.activePage == WorkspacePage::Profiler)
+    if (impl_->state.activePage == WorkspacePage::Profiler) {
+        impl_->profilerModel.ObserveMaterialStreaming(
+            desc.profilerStreaming ? *desc.profilerStreaming : render::MaterialStreamingMetrics{});
         impl_->profilerModel.RefreshView(desc.frameDeltaSeconds, impl_->profilerState);
+    }
     impl_->overlaySeconds += desc.frameDeltaSeconds;
     if (impl_->state.statsOverlay && impl_->overlaySeconds >= .25F) {
         impl_->overlay = impl_->profilerModel.RecentStats();

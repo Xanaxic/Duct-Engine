@@ -408,6 +408,8 @@ class Device {
     // ── Texture ─────────────────────────────────────────────────────
     [[nodiscard]] virtual auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> = 0;
     virtual void DestroyTexture(TextureHandle handle) noexcept = 0;
+    // Owner-thread poll of native destruction, not just logical handle invalidation.
+    [[nodiscard]] virtual auto IsTextureReleased(TextureHandle handle) const noexcept -> bool = 0;
     [[nodiscard]] virtual auto GetTextureInfo(TextureHandle handle) const
         -> Result<TextureInfo> = 0;
 

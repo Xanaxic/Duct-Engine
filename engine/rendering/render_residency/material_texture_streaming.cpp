@@ -85,16 +85,26 @@ auto EstimateMaterialMip(const MaterialTextureProjection& projection, std::optio
         sampling.sampler.minFilter == Filter::Linear)
         return -1;
     const auto& transform = sampling.transform;
-    const auto c = std::cos(double(transform.rotation)), s = std::sin(double(transform.rotation));
-    const auto a = c * transform.scale.x * width, b = -s * transform.scale.y * width;
-    const auto d = s * transform.scale.x * height, e = c * transform.scale.y * height;
-    const auto determinant = std::abs(a * e - b * d);
-    if (!(determinant > 0))
-        return -1;
-    const auto x = a * a + d * d, y = b * b + e * e, z = a * b + d * e;
-    const auto largest = std::sqrt((x + y + std::hypot(x - y, 2 * z)) * .5);
-    // Product of both singular values is |det T|, avoiding cancellation in sigma_min.
-    const auto q = projection.pixelsPerMetre * *stretch * *metresPerUv * (largest / determinant);
+    double inverseMinSingular;
+    if (transform.rotation == 0 && transform.scale.x == 1 && transform.scale.y == 1) {
+        const auto shorter = (std::min)(width, height);
+        if (shorter == 0)
+            return -1;
+        inverseMinSingular = 1.0 / shorter;
+    } else {
+        const auto c = std::cos(double(transform.rotation)),
+                   s = std::sin(double(transform.rotation));
+        const auto a = c * transform.scale.x * width, b = -s * transform.scale.y * width;
+        const auto d = s * transform.scale.x * height, e = c * transform.scale.y * height;
+        const auto determinant = std::abs(a * e - b * d);
+        if (!(determinant > 0))
+            return -1;
+        const auto x = a * a + d * d, y = b * b + e * e, z = a * b + d * e;
+        const auto largest = std::sqrt((x + y + std::hypot(x - y, 2 * z)) * .5);
+        // Product of both singular values is |det T|, avoiding cancellation in sigma_min.
+        inverseMinSingular = largest / determinant;
+    }
+    const auto q = projection.pixelsPerMetre * *stretch * *metresPerUv * inverseMinSingular;
     return std::isfinite(q) ? -std::log2((std::max)(q, 1e-12)) - .5 : -1;
 }
 
@@ -151,29 +161,12 @@ auto IsCurrentSource(const TextureRecord& record, const resource::Registry& reso
 
 void Manager::OfferMaterialMip(const TextureRecord& record, TextureDemandClass priority, double mip,
                                double coverage) {
-    if (priority == TextureDemandClass::None || record.fileSource.IsNull() ||
-        !record.sourceLayout || record.state != State::Resident)
+    auto* observation = record.materialMipObservation;
+    if (priority == TextureDemandClass::None || observation == nullptr)
         return;
-    auto& logical = textures_.at(
-        {.policy = {.colorSpace = record.colorSpace}, .fileSource = record.fileSource});
-    auto stream = materialMipStreams_.find(&logical);
-    if (stream == materialMipStreams_.end()) {
-        if (record.streamingMipRange.residentBaseMip == 0)
-            return;
-        stream =
-            materialMipStreams_
-                .emplace(&logical,
-                         MaterialMipStream{.tail = record.texture,
-                                           .tailBytes = record.residentByteSize,
-                                           .tailBase = record.streamingMipRange.residentBaseMip})
-                .first;
-    }
-    auto& state = stream->second;
-    if (state.voteFrame != frameIndex_) {
-        state.vote = {};
-        state.voteFrame = frameIndex_;
-    }
-    state.vote.Merge(priority, mip, coverage);
+    if (observation->frame != frameIndex_)
+        *observation = {.demand = {}, .frame = frameIndex_};
+    observation->demand.Merge(priority, mip, coverage);
 }
 
 void Manager::ResetMaterialMipObservation() noexcept {
@@ -195,13 +188,16 @@ auto Manager::CancelMipCandidate(TextureRecord& record, MaterialMipStream& strea
         readiness.requested = readiness.resident;
     if (device_->IsDeviceLost())
         return Result<void>::Ok();
-    if (!candidate.submitted.IsValid())
-        return gpu_runtime::RetireAfterCompletedWork(*gpuRuntime_, candidate.image,
-                                                     "unused_mip_candidate");
-    const auto token = candidate.submitted;
-    DUCT_TRY(gpuRuntime_->RetireTexture(candidate.image, token));
-    if (!device_->IsGpuProgressRetired(token.progress))
-        retiringMipCandidates_.push_back({candidate.allocationBytes, token});
+    if (!candidate.submitted.IsValid()) {
+        DUCT_TRY(gpu_runtime::RetireAfterCompletedWork(*gpuRuntime_, candidate.image,
+                                                       "unused_mip_candidate"));
+    } else {
+        DUCT_TRY(gpuRuntime_->RetireTexture(candidate.image, candidate.submitted));
+    }
+    retiringMipImages_.push_back(
+        {candidate.image, candidate.allocationBytes, true,
+         streamingBudget_.available &&
+             streamingBudget_.pressure >= rhi::GpuMemoryPressureLevel::Critical});
     return Result<void>::Ok();
 }
 
@@ -219,6 +215,7 @@ void Manager::DestroyMaterialMipStream(TextureRecord& record) noexcept {
         if (retire.IsErr())
             Fatal("MaterialMipStreaming", std::move(retire).TakeError());
     }
+    record.materialMipObservation = nullptr;
     materialMipStreams_.erase(found);
 }
 
@@ -229,41 +226,196 @@ auto Manager::PublishMaterialMips(const resource::Registry& resources,
         if (!stream.returnToTail && (!stream.candidate || !stream.candidate->ready))
             continue;
         if (!IsCurrentSource(*record, resources, assets)) {
+            metrics_.materialStreaming.discardedGenerationCount += stream.candidate.has_value();
             DUCT_TRY(CancelMipCandidate(*record, stream));
             stream.returnToTail = false;
             continue;
         }
-        auto& range = record->streamingMipRange;
-        const auto next = stream.returnToTail ? stream.tail : stream.candidate->image;
-        const auto base = stream.returnToTail ? stream.tailBase : stream.candidate->target;
-        const auto old = record->texture;
-        DUCT_TRY(UpdateIndexedTexture(record->handle, next));
-        record->texture = next;
-        const auto& layout = *record->sourceLayout;
-        const auto& top = layout.levels[base];
-        record->width = top.width;
-        record->height = top.height;
-        record->mipLevels = layout.mipCount - base;
-        record->residentByteSize = static_cast<std::size_t>(layout.fileBytes - top.fileOffset) +
-                                   (next == stream.tail ? 0 : stream.tailBytes);
-        range = {base, record->mipLevels, base, record->mipLevels, range.capacityLimited};
-        for (std::uint32_t level = 0; level < layout.mipCount; ++level)
-            record->mipReadiness[level] = {.requested = level >= base, .resident = level >= base};
-        if (old != stream.tail) {
-            // The latest graphics submission includes the old image's final copy-source use.
-            // Runtime also protects it while an older indexed descriptor version is pinned.
-            DUCT_TRY(gpuRuntime_->RetireTexture(
-                old, {.progress = device_->GetLastSubmittedGpuProgress()}));
-        }
-        stream.candidate.reset();
-        stream.returnToTail = false;
-        stream.history = {};
-        stream.waitingSince = 0;
+        if (!streamingBudget_.available ||
+            (!stream.returnToTail &&
+             streamingBudget_.pressure != rhi::GpuMemoryPressureLevel::Normal))
+            continue;
+        DUCT_TRY(PublishMaterialMip(*record, stream, stream.returnToTail));
         changed = true;
     }
-    if (changed)
+    if (changed) {
         RecomputeMetrics();
+        CacheMaterialStreamingUsage();
+    }
     return Result<void>::Ok();
+}
+
+auto Manager::PublishMaterialMip(TextureRecord& record, MaterialMipStream& stream, bool useTail)
+    -> Result<void> {
+    auto& range = record.streamingMipRange;
+    const auto next = useTail ? stream.tail : stream.candidate->image;
+    const auto base = useTail ? stream.tailBase : stream.candidate->target;
+    const auto old = record.texture;
+    const auto previousBase = range.residentBaseMip;
+    DUCT_TRY(UpdateIndexedTexture(record.handle, next));
+    record.texture = next;
+    const auto& layout = *record.sourceLayout;
+    const auto& top = layout.levels[base];
+    record.width = top.width;
+    record.height = top.height;
+    record.mipLevels = layout.mipCount - base;
+    record.residentByteSize = static_cast<std::size_t>(layout.fileBytes - top.fileOffset) +
+                              (next == stream.tail ? 0 : stream.tailBytes);
+    range = {base, record.mipLevels, base, record.mipLevels, range.capacityLimited};
+    for (std::uint32_t level = 0; level < layout.mipCount; ++level)
+        record.mipReadiness[level] = {.requested = level >= base, .resident = level >= base};
+    if (old != stream.tail) {
+        // The graphics frontier includes the texture's last overlap-copy source use.
+        DUCT_TRY(
+            gpuRuntime_->RetireTexture(old, {.progress = device_->GetLastSubmittedGpuProgress()}));
+        retiringMipImages_.push_back(
+            {old, stream.activeAllocationBytes, false, stream.pressureReturn});
+    }
+    stream.activeAllocationBytes = useTail ? 0 : stream.candidate->allocationBytes;
+    auto& diagnostics = metrics_.materialStreaming;
+    diagnostics.upgradeCount += base < previousBase;
+    diagnostics.downgradeCount += base > previousBase;
+    stream.candidate.reset();
+    stream.returnToTail = false;
+    stream.pressureReturn = false;
+    stream.history = {};
+    stream.waitingSince = 0;
+    return Result<void>::Ok();
+}
+
+void Manager::CollectMaterialMipReleases() {
+    if (retiringMipImages_.empty())
+        return;
+    gpuRuntime_->CollectRetired();
+    std::erase_if(retiringMipImages_, [&](const auto& image) {
+        if (!device_->IsTextureReleased(image.handle))
+            return false;
+        metrics_.materialStreaming.releasedAllocationEstimate += image.bytes;
+        if (image.relievesPressure)
+            confirmedReliefBytes_ += image.bytes;
+        return true;
+    });
+}
+
+void Manager::CacheMaterialStreamingUsage() noexcept {
+    auto& m = metrics_.materialStreaming;
+    m.streamCount = m.tailOnlyCount = m.partialCount = m.fullCount = 0;
+    m.upgradeInFlight = m.downgradePending = m.capacityLimitedCount = 0;
+    m.activePayloadBytes = m.pinnedTailBytes = m.targetPayloadBytes = 0;
+    m.candidateAllocationEstimate = m.retiringAllocationEstimate = 0;
+    m.scheduledReliefBytes = 0;
+    m.confirmedReliefBytes = confirmedReliefBytes_;
+    if (materialTextureReader_) {
+        const auto io = materialTextureReader_->Metrics();
+        m.ioReservedBytes = io.reservedBytes;
+        m.diskBytesRead = io.bytesRead;
+    }
+    for (const auto& [record, stream] : materialMipStreams_) {
+        ++m.streamCount;
+        const auto& range = record->streamingMipRange;
+        m.tailOnlyCount += range.residentBaseMip == stream.tailBase;
+        m.fullCount += range.residentBaseMip == 0;
+        m.partialCount += range.residentBaseMip > 0 && range.residentBaseMip < stream.tailBase;
+        m.capacityLimitedCount += range.capacityLimited;
+        m.pinnedTailBytes += record->texture == stream.tail ? 0 : stream.tailBytes;
+        const auto& layout = *record->sourceLayout;
+        m.activePayloadBytes += layout.fileBytes - layout.levels[range.residentBaseMip].fileOffset;
+        m.targetPayloadBytes += layout.fileBytes - layout.levels[range.requestedBaseMip].fileOffset;
+        if (stream.candidate) {
+            m.candidateAllocationEstimate += stream.candidate->allocationBytes;
+            m.upgradeInFlight += stream.candidate->target < range.residentBaseMip;
+        }
+        m.downgradePending +=
+            stream.returnToTail ||
+            (stream.candidate && stream.candidate->target > range.residentBaseMip);
+    }
+    for (const auto& image : retiringMipImages_) {
+        m.retiringAllocationEstimate += image.bytes;
+        if (image.relievesPressure)
+            m.scheduledReliefBytes += image.bytes;
+    }
+}
+
+auto Manager::ApplyMemoryPressure(const gpu_runtime::LocalVramBudget& budget,
+                                  std::uint64_t frameIndex) -> Result<EvictionOutcome> {
+    using Level = rhi::GpuMemoryPressureLevel;
+    using Wait = render::MaterialStreamingWait;
+    auto& m = metrics_.materialStreaming;
+    const bool freshBudget = budget.revision != streamingBudget_.revision;
+    if (freshBudget) {
+        confirmedReliefBytes_ = 0;
+        if (budget.available && budget.pressure == Level::Normal)
+            normalBudgetRevisions_ =
+                std::min(std::uint8_t{2}, std::uint8_t(normalBudgetRevisions_ + 1));
+    }
+    if (!budget.available || budget.pressure != Level::Normal)
+        normalBudgetRevisions_ = 0;
+    streamingBudget_ = budget;
+    m.budgetRevision = budget.revision;
+    m.pressure = budget.pressure;
+    m.budgetAvailable = budget.available;
+    m.candidateCapBytes = kMaterialMipCandidateBudget;
+    m.waiting = !budget.available                  ? Wait::BudgetUnavailable
+                : budget.pressure == Level::Normal ? Wait::None
+                                                   : Wait::Pressure;
+    if (!DeviceAvailable())
+        return Result<EvictionOutcome>::Ok({});
+    CollectMaterialMipReleases();
+    m.headroomBytes = gpuRuntime_->RemainingTransientGrowth(budget.revision).value_or(0);
+    if (freshBudget && normalBudgetRevisions_ == 2)
+        for (auto& [record, stream] : materialMipStreams_)
+            stream.pressureFloorBase = 0;
+
+    // Advance the age clock even when no whole-record eviction is admitted.
+    DUCT_TRY(ApplyMemoryPressure(Level::Normal, frameIndex).Map([](auto) {}));
+    if (!budget.available || budget.pressure == Level::Normal) {
+        CacheMaterialStreamingUsage();
+        return Result<EvictionOutcome>::Ok({});
+    }
+
+    const bool emergency = budget.pressure >= Level::Critical;
+    const auto warning = static_cast<std::uint64_t>(static_cast<double>(budget.budgetBytes) *
+                                                    rhi::GpuMemoryBudgetThresholds{}.warningRatio);
+    const auto targetUsage = warning == 0 ? 0 : warning - 1;
+    const auto required = budget.usageBytes - std::min(budget.usageBytes, targetUsage);
+    std::vector<std::pair<TextureRecord*, MaterialMipStream*>> eligible;
+    for (auto& [record, stream] : materialMipStreams_) {
+        stream.history = {};
+        if (emergency)
+            DUCT_TRY(CancelMipCandidate(*record, stream));
+        if (record->texture != stream.tail)
+            eligible.emplace_back(record, &stream);
+    }
+    std::uint64_t relief = confirmedReliefBytes_;
+    for (const auto& image : retiringMipImages_)
+        if (image.relievesPressure)
+            relief += image.bytes;
+    std::ranges::sort(eligible, [](const auto& a, const auto& b) {
+        if (a.second->observation.frame != b.second->observation.frame)
+            return a.second->observation.frame < b.second->observation.frame;
+        if (a.second->observation.demand.coverage != b.second->observation.demand.coverage)
+            return a.second->observation.demand.coverage < b.second->observation.demand.coverage;
+        if (a.second->activeAllocationBytes != b.second->activeAllocationBytes)
+            return a.second->activeAllocationBytes > b.second->activeAllocationBytes;
+        return a.first->handle.index < b.first->handle.index;
+    });
+    std::size_t downgraded = 0;
+    for (const auto& [record, stream] : eligible) {
+        if (relief >= required || downgraded == (emergency ? 4U : 1U))
+            break;
+        DUCT_TRY(CancelMipCandidate(*record, *stream));
+        stream->pressureReturn = true;
+        stream->pressureFloorBase = stream->tailBase;
+        relief += stream->activeAllocationBytes;
+        DUCT_TRY(PublishMaterialMip(*record, *stream, true));
+        ++downgraded;
+    }
+    if (downgraded)
+        RecomputeMetrics();
+    CacheMaterialStreamingUsage();
+    if (relief < required && downgraded == eligible.size())
+        return ApplyMemoryPressure(budget.pressure, frameIndex);
+    return Result<EvictionOutcome>::Ok({});
 }
 
 auto Manager::AdvanceMipCandidate(TextureRecord& record, MaterialMipStream& stream,
@@ -274,6 +426,8 @@ auto Manager::AdvanceMipCandidate(TextureRecord& record, MaterialMipStream& stre
     const auto& layout = *record.sourceLayout;
     const auto active = record.streamingMipRange.residentBaseMip;
     auto host = candidate.hostCursor;
+    std::uint64_t hostFootprint = 0;
+    const auto overlapBefore = frame.overlapBytes;
     if (candidate.hostMip < active) {
         if (!candidate.file) {
             DUCT_TRY_ASSIGN(const auto file,
@@ -318,9 +472,14 @@ auto Manager::AdvanceMipCandidate(TextureRecord& record, MaterialMipStream& stre
                                 .rowPitch = mip.tightRowBytes,
                                 .format = record.format,
                                 .data = band}};
+                        DUCT_TRY_ASSIGN(const auto before,
+                                        gpuRuntime_->MeasureUploadBatch(frame.batch));
                         DUCT_TRY_ASSIGN(host,
                                         gpuRuntime_->QueueUploadPrefix(frame.batch, copies, host,
                                                                        *frame.frameBudget, false));
+                        DUCT_TRY_ASSIGN(const auto after,
+                                        gpuRuntime_->MeasureUploadBatch(frame.batch));
+                        hostFootprint = after - before;
                     }
                 }
             }
@@ -359,7 +518,10 @@ auto Manager::AdvanceMipCandidate(TextureRecord& record, MaterialMipStream& stre
         return Result<void>::Ok();
     stream.lastWorkFrame = frameIndex_;
     frame.submittedActions.emplace_back(
-        [this, &candidate, &layout, host, copyMip, copyRow, active](rhi::GpuRetirementToken token) {
+        [this, &candidate, &layout, host, copyMip, copyRow, active, hostFootprint,
+         overlapBytes = frame.overlapBytes - overlapBefore](rhi::GpuRetirementToken token) {
+            metrics_.materialStreaming.ringFootprintBytes += hostFootprint;
+            metrics_.materialStreaming.gpuOverlapCopyBytes += overlapBytes;
             candidate.submitted = token;
             candidate.copyMip = copyMip;
             candidate.copyRow = copyRow;
@@ -389,18 +551,19 @@ auto Manager::AdvanceMaterialMips(UploadTransaction& transaction,
     auto& frame = *transaction.impl_;
     if (!frame.frameBudget)
         return Result<void>::Ok();
-    if (std::ranges::any_of(retiringMipCandidates_, [&](const auto& retired) {
-            return device_->IsGpuProgressRetired(retired.token.progress);
-        })) {
-        gpuRuntime_->CollectRetired();
-        std::erase_if(retiringMipCandidates_, [&](const auto& retired) {
-            return device_->IsGpuProgressRetired(retired.token.progress);
-        });
-    }
+    using Wait = render::MaterialStreamingWait;
+    using Level = rhi::GpuMemoryPressureLevel;
+    if (!streamingBudget_.available || streamingBudget_.pressure != Level::Normal)
+        return Result<void>::Ok();
+    auto& diagnostics = metrics_.materialStreaming;
     std::uint64_t usedBytes = 0;
-    auto count = retiringMipCandidates_.size();
-    for (const auto& retired : retiringMipCandidates_)
-        usedBytes += retired.bytes;
+    std::size_t count = 0;
+    for (const auto& retired : retiringMipImages_) {
+        if (retired.candidate) {
+            usedBytes += retired.bytes;
+            ++count;
+        }
+    }
 
     struct Request {
         TextureRecord* record;
@@ -410,9 +573,11 @@ auto Manager::AdvanceMaterialMips(UploadTransaction& transaction,
     };
     std::vector<Request> requests;
     for (auto& [record, stream] : materialMipStreams_) {
-        const auto demand = stream.voteFrame == frameIndex_ ? stream.vote : MaterialMipDemand{};
+        const auto demand = stream.observation.frame == frameIndex_ ? stream.observation.demand
+                                                                    : MaterialMipDemand{};
         const auto active = record->streamingMipRange.residentBaseMip;
-        const auto target = stream.history.Target(demand, active, stream.tailBase);
+        const auto target = std::max(stream.pressureFloorBase,
+                                     stream.history.Target(demand, active, stream.tailBase));
         auto history = stream.history;
         history.Observe(demand, active);
         if (history.finer != stream.history.finer || history.coarser != stream.history.coarser)
@@ -447,6 +612,7 @@ auto Manager::AdvanceMaterialMips(UploadTransaction& transaction,
         auto& record = *request.record;
         auto& stream = *request.stream;
         if (!IsCurrentSource(record, resources, assets)) {
+            diagnostics.discardedGenerationCount += stream.candidate.has_value();
             DUCT_TRY(CancelMipCandidate(record, stream));
             continue;
         }
@@ -457,9 +623,22 @@ auto Manager::AdvanceMaterialMips(UploadTransaction& transaction,
                     [&stream](rhi::GpuRetirementToken) { stream.returnToTail = true; });
                 continue;
             }
-            if (count >= kMaterialMipCandidateCount || stream.failedTarget == request.target)
+            if (count >= kMaterialMipCandidateCount) {
+                diagnostics.waiting = Wait::Candidates;
                 continue;
-            const auto budget = gpuRuntime_->GetLocalVramBudget();
+            }
+            if (stream.failedTarget == request.target) {
+                diagnostics.waiting = Wait::SourceBackoff;
+                continue;
+            }
+            if (!streamingBudget_.available) {
+                diagnostics.waiting = Wait::BudgetUnavailable;
+                continue;
+            }
+            if (stream.deniedAllocationRevision == streamingBudget_.revision) {
+                diagnostics.waiting = Wait::Headroom;
+                continue;
+            }
             auto target = request.target;
             std::uint64_t bytes = 0;
             rhi::TextureDesc desc;
@@ -484,11 +663,32 @@ auto Manager::AdvanceMaterialMips(UploadTransaction& transaction,
                     stream.failedTarget = request.target;
                 continue;
             }
-            if (bytes > kMaterialMipCandidateBudget - usedBytes ||
-                (budget.available && bytes > budget.growthHeadroomBytes))
+            if (bytes > kMaterialMipCandidateBudget - usedBytes) {
+                diagnostics.waiting = Wait::Candidates;
                 continue;
-            DUCT_TRY_ASSIGN(const auto image, gpuRuntime_->CreateTexture(desc));
-            stream.candidate = MaterialMipCandidate{.image = image,
+            }
+            const auto reserve =
+                std::max(std::uint64_t{32U << 20}, streamingBudget_.budgetBytes / 20);
+            auto created = gpuRuntime_->TryCreateBudgetedTexture(desc, streamingBudget_.revision,
+                                                                 bytes, reserve);
+            if (created.IsErr()) {
+                auto error = std::move(created).TakeError();
+                if (error.Code() != ErrorCode::OutOfGPUMemory)
+                    return Result<void>::Err(std::move(error));
+                DUCT_TRY_ASSIGN(const auto source, resources.Get(record.fileSource));
+                diagnostics.lastFailure = render::MaterialStreamingMetrics::Failure{
+                    record.frameAsset, source.get().Artifact(), target, 0, error.Code()};
+                diagnostics.waiting = Wait::Headroom;
+                stream.deniedAllocationRevision = streamingBudget_.revision;
+                DUCT_LOG_ERROR_OBJECT(kLog, error);
+                continue;
+            }
+            const auto image = created.Unwrap();
+            if (!image) {
+                diagnostics.waiting = Wait::Headroom;
+                continue;
+            }
+            stream.candidate = MaterialMipCandidate{.image = *image,
                                                     .allocationBytes = bytes,
                                                     .target = target,
                                                     .wantedTarget = request.target,
@@ -507,11 +707,15 @@ auto Manager::AdvanceMaterialMips(UploadTransaction& transaction,
             auto error = std::move(advanced).TakeError();
             if (error.Subsystem() != ErrorSubsystem::Resource)
                 return Result<void>::Err(std::move(error));
+            diagnostics.lastFailure = render::MaterialStreamingMetrics::Failure{
+                record.frameAsset, source.get().Artifact(), stream.candidate->hostMip,
+                stream.candidate->hostRow, error.Code()};
             stream.failedTarget = stream.candidate->wantedTarget;
             DUCT_LOG_ERROR_OBJECT(kLog, error);
             DUCT_TRY(CancelMipCandidate(record, stream));
         }
     }
+    CacheMaterialStreamingUsage();
     return Result<void>::Ok();
 }
 

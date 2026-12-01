@@ -761,10 +761,14 @@ auto Workbench::ViewportViewCount() const noexcept -> std::size_t {
     return impl_ && impl_->initialized ? impl_->domainSession.Viewport().ViewCount() : 0;
 }
 
+auto Workbench::ShowsProfiler() const noexcept -> bool {
+    return impl_ && impl_->productSurface &&
+           impl_->productSurface->ActivePage() == WorkspacePage::Profiler;
+}
+
 auto Workbench::SynchronizePlaySession(app::EngineContext& engine) -> Result<void> {
     auto& viewport = impl_->domainSession.Viewport();
-    const bool primaryOnly =
-        impl_->productSurface && impl_->productSurface->ActivePage() == WorkspacePage::Profiler;
+    const bool primaryOnly = ShowsProfiler();
     if (viewport.PrimaryOnly() != primaryOnly) {
         if (impl_->viewportInputRouter.IsCaptured())
             impl_->EndGameInput(engine);
@@ -1007,7 +1011,8 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
          .sceneLoading = drawContext.sceneLoading,
          .interactionEnabled = !impl_->HasPendingInteraction(),
          .viewportContextMenu = std::exchange(impl_->viewportContextMenu, std::nullopt),
-         .inputSession = &impl_->inputSession});
+         .inputSession = &impl_->inputSession,
+         .profilerStreaming = drawContext.profilerStreaming});
     if (drawResult.IsErr()) {
         return drawResult;
     }

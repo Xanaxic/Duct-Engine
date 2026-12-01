@@ -950,6 +950,14 @@ void ResourceManager::DestroyTexture(TextureHandle handle) noexcept {
     QueueRetiredObject(RetiredObjectKind::Texture, handle.index);
 }
 
+auto ResourceManager::IsTextureReleased(TextureHandle handle) const noexcept -> bool {
+    if (!handle.IsValid() || handle.index >= textures_.size())
+        return false;
+    const auto& entry = textures_[handle.index];
+    return entry.generation != handle.generation &&
+           (!entry.retiring || entry.generation != handle.generation + 1U);
+}
+
 auto ResourceManager::GetTexture(TextureHandle handle) -> Result<std::reference_wrapper<Texture>> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<std::reference_wrapper<Texture>>::Err(

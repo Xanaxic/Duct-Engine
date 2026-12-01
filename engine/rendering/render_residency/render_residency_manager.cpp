@@ -576,6 +576,7 @@ void Manager::RecomputeMetrics() noexcept {
                                      metrics_.current.materialBytes +
                                      metrics_.current.environmentBytes;
     metrics_.current.uploadBytes = metrics_.current.residentBytes;
+    CacheMaterialStreamingUsage();
 }
 
 auto Manager::Metrics() const noexcept -> const render::ResidencyMetrics& {

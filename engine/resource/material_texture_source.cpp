@@ -5,7 +5,9 @@
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 
-#include <string>
+#include <algorithm>
+#include <array>
+#include <string_view>
 #include <utility>
 
 namespace duct::resource {
@@ -22,9 +24,23 @@ namespace {
     return assets.GetRegisteredArtifact(asset);
 }
 
-[[nodiscard]] auto LeaseKey(core::AssetId asset, core::ArtifactId artifact) -> std::string {
-    return "/material-texture-source/" + core::FormatGuid(asset) + "/" + core::FormatGuid(artifact);
-}
+struct LeaseKey {
+    static constexpr std::string_view kPrefix = "/material-texture-source/";
+    static constexpr auto kArtifactOffset = kPrefix.size() + core::kGuidTextSize + 1;
+    std::array<char, kArtifactOffset + core::kGuidTextSize> text;
+
+    LeaseKey(core::AssetId asset, core::ArtifactId artifact) noexcept {
+        std::ranges::copy(kPrefix, text.begin());
+        auto key = std::span(text);
+        core::WriteGuid(asset.ToGuid(), key.subspan<kPrefix.size(), core::kGuidTextSize>());
+        text[kArtifactOffset - 1] = '/';
+        core::WriteGuid(artifact.ToGuid(), key.subspan<kArtifactOffset, core::kGuidTextSize>());
+    }
+
+    [[nodiscard]] auto View() const noexcept -> std::string_view {
+        return {text.data(), text.size()};
+    }
+};
 
 } // namespace
 
@@ -43,7 +59,7 @@ auto AcquireMaterialTexture(Registry& resources, const AssetRegistry& assets, co
         return Result<MaterialTextureLease>::Ok(full);
     }
     const auto key = LeaseKey(asset, artifact);
-    auto existing = resources.FindLoaded<MaterialTextureSource>(key);
+    auto existing = resources.FindLoaded<MaterialTextureSource>(key.View());
     if (existing.IsOk()) {
         DUCT_TRY(resources.Retain(existing.Unwrap()));
         return Result<MaterialTextureLease>::Ok(existing.Unwrap());
@@ -62,9 +78,9 @@ auto AcquireMaterialTexture(Registry& resources, const AssetRegistry& assets, co
         return Result<MaterialTextureLease>::Err(ErrorCode::InvalidData,
                                                  "Material texture has no complete DTEX header",
                                                  ErrorSubsystem::Resource);
-    DUCT_TRY_ASSIGN(
-        const auto source,
-        resources.RegisterLoaded(key, MaterialTextureSource(asset, artifact, std::move(file))));
+    DUCT_TRY_ASSIGN(const auto source,
+                    resources.RegisterLoaded(
+                        key.View(), MaterialTextureSource(asset, artifact, std::move(file))));
     return Result<MaterialTextureLease>::Ok(source);
 }
 
@@ -72,7 +88,7 @@ auto FindMaterialTexture(const Registry& resources, const AssetRegistry& assets,
                          core::AssetId asset) -> Result<MaterialTextureLease> {
     DUCT_TRY_ASSIGN(const auto artifact, TextureArtifact(assets, asset));
     if (!artifact.IsNull()) {
-        auto file = resources.FindLoaded<MaterialTextureSource>(LeaseKey(asset, artifact));
+        auto file = resources.FindLoaded<MaterialTextureSource>(LeaseKey(asset, artifact).View());
         if (file.IsOk())
             return Result<MaterialTextureLease>::Ok(file.Unwrap());
         if (file.GetError().Code() != ErrorCode::ResourceNotFound)
@@ -81,6 +97,14 @@ auto FindMaterialTexture(const Registry& resources, const AssetRegistry& assets,
     DUCT_TRY_ASSIGN(const auto uri, assets.GetPath(asset));
     DUCT_TRY_ASSIGN(const auto full, resources.FindLoaded<TextureResource>(uri));
     return Result<MaterialTextureLease>::Ok(full);
+}
+
+auto MaterialTextureLookup::Find(core::AssetId asset) -> Result<MaterialTextureLease> {
+    if (const auto found = leases_.find(asset); found != leases_.end())
+        return Result<MaterialTextureLease>::Ok(found->second);
+    DUCT_TRY_ASSIGN(const auto lease, FindMaterialTexture(resources_, assets_, asset));
+    leases_.emplace(asset, lease);
+    return Result<MaterialTextureLease>::Ok(lease);
 }
 
 } // namespace duct::resource

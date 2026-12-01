@@ -113,14 +113,21 @@ struct ResidencyHarness {
     std::unique_ptr<duct::gpu_runtime::Runtime> gpuRuntime;
     std::unique_ptr<Manager> manager;
     std::uint64_t samplerInspectionSerial = 0;
+    GpuMemoryBudgetSnapshot budgetSample{
+        .heaps = {{.domain = duct::rhi::GpuMemoryDomain::DeviceLocal,
+                   .budgetBytes = 2ULL << 30,
+                   .budgetSupported = true}}};
 
     explicit ResidencyHarness(
         std::uint64_t stagingCapacity = duct::gpu_runtime::CreateDesc{}.stagingRingCapacityBytes,
         duct::resource::MaterialTextureReader* reader = nullptr) {
         device.SetPrimaryPresentationTarget(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
         device.EnableIndexedMaterials();
-        auto runtimeResult = duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{
-            .device = &device, .stagingRingCapacityBytes = stagingCapacity});
+        duct::gpu_runtime::CreateDesc desc{.device = &device,
+                                           .stagingRingCapacityBytes = stagingCapacity};
+        if (reader)
+            desc.budgetProvider = [this] { return budgetSample; };
+        auto runtimeResult = duct::gpu_runtime::Runtime::Create(desc);
         EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
         gpuRuntime =
             std::make_unique<duct::gpu_runtime::Runtime>(std::move(runtimeResult).Unwrap());
@@ -372,6 +379,9 @@ TEST(MaterialMipDemand, UsesPerSubmeshUvSetAndConservativeProjection) {
     resource::TextureSampling tiled;
     tiled.transform.scale = {4, 4};
     const auto base = EstimateMaterialMip(centred, 1, 2, {}, 1024, 1024);
+    EXPECT_DOUBLE_EQ(EstimateMaterialMip(centred, 1, 2, {}, 1024, 512), base - 1);
+    EXPECT_DOUBLE_EQ(EstimateMaterialMip(centred, 1, 2, {}, 512, 1024), base - 1);
+    EXPECT_EQ(EstimateMaterialMip(centred, 1, 2, {}, 512, 0), -1);
     EXPECT_NEAR(EstimateMaterialMip(centred, 1, 2, tiled, 1024, 1024) - base, 2, 1e-10);
     EXPECT_NEAR(EstimateMaterialMip(centred, 2, 2, {}, 1024, 1024) - base, -1, 1e-10);
     tiled.sampler.minFilter = resource::TextureMinFilter::Linear;
@@ -581,7 +591,7 @@ TEST(RenderResidencyManager, FileTailUsesSourceMipNumbersAndReplaysAnAbortedBand
     const auto tick = [&](std::optional<double> visibleMip, bool shouldAbort,
                           bool completeSubmission = true) {
         ASSERT_TRUE(
-            h.manager->ApplyMemoryPressure(rhi::GpuMemoryPressureLevel::Normal, ++serial).IsOk());
+            h.manager->ApplyMemoryPressure(h.gpuRuntime->GetLocalVramBudget(), ++serial).IsOk());
         ASSERT_TRUE(h.manager->PublishMaterialMips(resources, assets).IsOk());
         auto transaction =
             h.manager
@@ -793,9 +803,9 @@ TEST(RenderResidencyManager, CandidateCapacityAndGpuCopyBudgetAreSharedAcrossTex
     }
     std::uint64_t serial = 0;
     std::uint64_t highestOverlap = 0;
-    const auto tick = [&](std::size_t voters, double mip) {
+    const auto tick = [&](std::size_t voters, double mip, bool retire = true) {
         ASSERT_TRUE(
-            h.manager->ApplyMemoryPressure(rhi::GpuMemoryPressureLevel::Normal, ++serial).IsOk());
+            h.manager->ApplyMemoryPressure(h.gpuRuntime->GetLocalVramBudget(), ++serial).IsOk());
         ASSERT_TRUE(h.manager->PublishMaterialMips(resources, assets).IsOk());
         auto upload = h.manager->BeginUploadTransaction(budget).Unwrap();
         for (std::size_t i = 0; i < handles.size(); ++i) {
@@ -830,8 +840,10 @@ TEST(RenderResidencyManager, CandidateCapacityAndGpuCopyBudgetAreSharedAcrossTex
                         .IsOk());
         EXPECT_LE(h.gpuRuntime->CaptureUploadSubmissionDiagnostics().frameCopyBytes - before,
                   budget);
-        h.device.MarkCompletedGpuProgressForTest(progress);
-        h.gpuRuntime->CollectRetired();
+        if (retire) {
+            h.device.MarkCompletedGpuProgressForTest(progress);
+            h.gpuRuntime->CollectRetired();
+        }
     };
     for (unsigned frame = 0; frame < 28 && !records.back(); ++frame)
         ASSERT_NO_FATAL_FAILURE(tick(0, 0));
@@ -863,6 +875,113 @@ TEST(RenderResidencyManager, CandidateCapacityAndGpuCopyBudgetAreSharedAcrossTex
     EXPECT_EQ(reader.sharpBands, sharpBands);
     EXPECT_EQ(h.gpuRuntime->CaptureUploadSubmissionDiagnostics().frameCopyBytes, host);
     EXPECT_EQ(highestOverlap, budget);
+
+    auto now = std::chrono::steady_clock::now();
+    const auto sample = [&](std::uint64_t capacity, std::uint64_t usage) {
+        h.budgetSample.heaps.clear();
+        if (capacity)
+            h.budgetSample.heaps.push_back(
+                {.usageBytes = usage, .budgetBytes = capacity, .budgetSupported = true});
+        now += std::chrono::seconds(2);
+        h.gpuRuntime->RefreshMemoryBudgetIfDue(now);
+    };
+    const auto metrics = [&] { return h.manager->Metrics().materialStreaming; };
+    constexpr auto mib = std::uint64_t{1} << 20;
+    const auto physicalCount = h.device.GetTextureCreateCount();
+    EXPECT_EQ(metrics().streamCount, 3U);
+    EXPECT_EQ(metrics().partialCount, 2U);
+    EXPECT_EQ(metrics().tailOnlyCount, 1U);
+    const auto tailBytes =
+        reader.layout.fileBytes - reader.layout.levels[reader.tailBase].fileOffset;
+    EXPECT_EQ(metrics().pinnedTailBytes, 2 * tailBytes);
+
+    sample(0, 0);
+    for (unsigned f = 0; f < 4; ++f)
+        ASSERT_NO_FATAL_FAILURE(tick(2, -1));
+    EXPECT_EQ(metrics().waiting, render::MaterialStreamingWait::BudgetUnavailable);
+    EXPECT_EQ(records[0]->streamingMipRange.residentBaseMip, 2U);
+    EXPECT_EQ(h.device.GetTextureCreateCount(), physicalCount);
+
+    // Leave a distinct submitted frontier unretired so a queued downgrade cannot count as
+    // a native release. One active image is enough for this Warning revision.
+    ASSERT_NO_FATAL_FAILURE(tick(2, 2.55, false));
+    sample(128 * mib, 103 * mib);
+    ASSERT_NO_FATAL_FAILURE(tick(2, -1, false));
+    ASSERT_EQ(metrics().pressure, GpuMemoryPressureLevel::Warning);
+    EXPECT_EQ(metrics().partialCount, 1U);
+    EXPECT_EQ(metrics().confirmedReliefBytes, 0U);
+    const auto scheduled = metrics().scheduledReliefBytes;
+    ASSERT_GT(scheduled, 0U);
+    for (unsigned f = 0; f < 4; ++f) {
+        ASSERT_NO_FATAL_FAILURE(tick(2, -1, false));
+        EXPECT_EQ(metrics().partialCount, 1U);
+        EXPECT_EQ(metrics().scheduledReliefBytes, scheduled);
+    }
+    h.device.MarkCompletedGpuProgressForTest(rhi::GpuProgressValue{serial});
+    ASSERT_NO_FATAL_FAILURE(tick(2, -1));
+    EXPECT_EQ(metrics().scheduledReliefBytes, 0U);
+    EXPECT_EQ(metrics().confirmedReliefBytes, scheduled);
+    EXPECT_EQ(metrics().partialCount, 1U);
+
+    const auto extra = resources.RegisterLoaded("/candidate/whole", MakeTexture(32, 32)).Unwrap();
+    ASSERT_TRUE(
+        h.manager->GetOrUploadTexture(extra, resources.Get(extra).Unwrap().get(), {}).IsOk());
+    const auto oldWhole = h.manager->GetTexture(extra, {})->texture;
+    serial += 350; // Whole-record eligibility; the mip path did not require this age.
+    sample(128 * mib, 124 * mib);
+    ASSERT_NO_FATAL_FAILURE(tick(2, -1));
+    EXPECT_EQ(metrics().pressure, GpuMemoryPressureLevel::Critical);
+    EXPECT_EQ(metrics().tailOnlyCount, 3U);
+    EXPECT_EQ(metrics().pinnedTailBytes, 0U);
+    EXPECT_EQ(metrics().activePayloadBytes, 3 * tailBytes);
+    EXPECT_EQ(metrics().targetPayloadBytes, metrics().activePayloadBytes);
+    EXPECT_EQ(h.device.GetTextureCreateCount(), physicalCount + 1);
+    EXPECT_FALSE(h.device.GetTextureInfo(oldWhole).IsOk());
+    EXPECT_EQ(h.gpuRuntime->CaptureUploadSubmissionDiagnostics().frameCopyBytes, host);
+
+    sample(128 * mib, 100 * mib);
+    for (unsigned f = 0; f < 6; ++f) {
+        ASSERT_NO_FATAL_FAILURE(tick(2, 2.15));
+        EXPECT_EQ(metrics().upgradeInFlight, 0U);
+        EXPECT_EQ(metrics().tailOnlyCount, 3U);
+    }
+    sample(128 * mib, 100 * mib);
+    ASSERT_NO_FATAL_FAILURE(tick(2, 2.15));
+    EXPECT_EQ(metrics().waiting, render::MaterialStreamingWait::Headroom); // 32 MiB floor
+
+    sample(2048 * mib, 0);
+    const auto revision = h.gpuRuntime->GetLocalVramBudget().revision;
+    h.gpuRuntime->AccountTransientBacking(revision, 1940 * mib); // 108 MiB left, 5% reserve
+    ASSERT_NO_FATAL_FAILURE(tick(2, 2.15));
+    EXPECT_EQ(metrics().headroomBytes, 108 * mib);
+    EXPECT_EQ(metrics().waiting, render::MaterialStreamingWait::Headroom);
+    EXPECT_EQ(metrics().upgradeInFlight, 0U);
+    sample(2048 * mib, 0);
+    ASSERT_NO_FATAL_FAILURE(tick(2, 2.15));
+    EXPECT_GT(metrics().upgradeInFlight, 0U);
+    const auto sharedRevision = h.gpuRuntime->GetLocalVramBudget().revision;
+    const auto remaining = 2048 * mib - metrics().candidateAllocationEstimate;
+    EXPECT_EQ(h.gpuRuntime->RemainingTransientGrowth(sharedRevision), remaining);
+    const rhi::TextureDesc desc{.width = 512,
+                                .height = 512,
+                                .format = rhi::Format::R8G8B8A8_UNorm,
+                                .usage = rhi::TextureUsage::Sampled};
+    const auto allocated =
+        h.device.GetPlacedTextureRequirements(desc, rhi::GpuMemoryDomain::DeviceLocal)
+            .Unwrap()
+            .requiredAllocationSize;
+    const auto image =
+        h.gpuRuntime->TryCreateBudgetedTexture(desc, sharedRevision, allocated, 0).Unwrap().value();
+    const rhi::GpuProgressValue pending{++serial};
+    h.device.MarkSubmittedGpuProgressForTest(pending);
+    ASSERT_TRUE(h.gpuRuntime->RetireTexture(image, {.progress = pending}).IsOk());
+    h.gpuRuntime->CollectRetired();
+    EXPECT_FALSE(h.device.IsTextureReleased(image));
+    EXPECT_EQ(h.gpuRuntime->RemainingTransientGrowth(sharedRevision), remaining - allocated);
+    h.device.MarkCompletedGpuProgressForTest(pending);
+    h.gpuRuntime->CollectRetired();
+    EXPECT_TRUE(h.device.IsTextureReleased(image));
+    EXPECT_EQ(h.gpuRuntime->RemainingTransientGrowth(sharedRevision), remaining);
 }
 
 TEST(RenderResidencyManager, TextureReplacementSharesFrameBudgetAndKeepsPublishedGeneration) {
