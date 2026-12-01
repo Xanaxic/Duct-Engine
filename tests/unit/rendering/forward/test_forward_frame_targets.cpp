@@ -199,7 +199,7 @@ TEST(ForwardFrameTargets, DeclaresSceneColorAndDepthAsPhysicalizedTransients) {
 
     auto physicalizationPlan = BuildPhysicalizationPlan(plan, device);
     ASSERT_TRUE(physicalizationPlan.IsOk()) << physicalizationPlan.GetError().Message();
-    EXPECT_FALSE(physicalizationPlan.Unwrap().allocations.empty())
+    EXPECT_FALSE(physicalizationPlan.Unwrap().placements.empty())
         << "Forward SceneColor/SceneDepth must create real transient allocations";
     targets.DestroyResourcesOrFatal();
 }

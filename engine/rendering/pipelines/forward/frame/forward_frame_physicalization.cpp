@@ -765,7 +765,7 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
     const bool trim = local.pressure == rhi::GpuMemoryPressureLevel::Critical ||
                       local.pressure == rhi::GpuMemoryPressureLevel::OutOfBudget;
     auto& memory = frameDiagnostics_.transientMemory.emplace();
-    if (plan.aliasGroups.empty() && plan.allocations.empty()) {
+    if (plan.blocks.empty()) {
         physicalizedTransientSlot_ = false;
         memory = {.sampleRevision = budget.sampleRevision,
                   .growthBudgetBytes = budget.localGrowthBudgetBytes};

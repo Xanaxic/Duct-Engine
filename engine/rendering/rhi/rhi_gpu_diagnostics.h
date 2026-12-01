@@ -166,6 +166,8 @@ struct LiveResourceRecord {
     std::uint32_t handleIndex = 0;
     std::uint32_t handleGeneration = 0;
     bool lateDestroy = false;
+    // Equality is meaningful only within one device snapshot. Zero means unavailable.
+    std::uintptr_t nativeBackingIdentity = 0;
 };
 
 struct ResourceLeakReport {

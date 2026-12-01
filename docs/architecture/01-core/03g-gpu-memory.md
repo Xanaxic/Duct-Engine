@@ -39,14 +39,14 @@ standards:
 | Texture memory | Vulkan texture wrapper 通过 `vulkan::GpuAllocator` 申请/释放 VMA-backed DeviceLocal allocation，并由 allocator 统一 bind。 |
 | VMA | Vulkan production buffer/texture allocation 已接入 backend-private VMA wrapper；VMA header、target 与 allocation object 不进入 public RHI、`duct_gpu_runtime` 或更高层。 |
 | D3D12MA | D3D12 backend 已拥有 backend-private `d3d12::GpuAllocator` wrapper，并在 D3D12 device setup 后初始化 D3D12MA allocator。wrapper 记录 debug name、size、domain、resource kind、creation serial、budget class、UMA/GPU upload/direct-write capability、GPU virtual-address setup capability、budget sampling 和 residency-risk diagnostics。D3D12MA headers/targets 只属于 `duct_rhi_d3d12` private implementation，不进入 public RHI、GPU Runtime、Vulkan 或更高层。 |
-| Backing/placed seam | Public RHI 已定义 backend-neutral backing block、placed buffer/texture seam 与 `GetPlacedBufferRequirements` / `GetPlacedTextureRequirements` preflight query，并保留 RHI 作为唯一 native allocator owner；上层只能请求 RHI requirements、backing block 和 placed resource，不能直接持有或分配 native allocator object。Vulkan production backend 已通过 VMA backing allocation + aliasing buffer/image 支持该 seam，并用 Vulkan buffer/image memory requirements 返回 public `PlacedResourceRequirements`；D3D12 已通过 D3D12MA allocator setup/metadata 边界接通 public backing/placed buffer/texture path，并用 D3D12 allocation info 返回 requirements。`memoryCompatibilityMask` 是 backend-specific compatibility key：Vulkan 当前等于 native `memoryTypeBits`，D3D12 使用 domain/resource-family 私有 mask；上层必须 round-trip 并精确校验，不能解释为跨 backend heap index。两端都用 explicit validation 拒绝 incompatible backing/resource kind、alignment、size 或 memory compatibility contract。 |
+| Backing/placed seam | RHI 是唯一 native allocator 所有者。置入同一块前，后端合并成员要求并返回允许的资源种类、heap class、块基址对齐和最大单成员大小；分配容量另由打包布局决定。Vulkan 由 VMA 选择全体成员 `memoryTypeBits` 与域策略的交集，异类非重叠邻居分隔在不同 `bufferImageGranularity` 页；强制 dedicated 使用实际资源独占绑定。D3D12 使用 D3D12MA 和后端私有域／heap family 键（不是位集合）；Tier 1 保持三个 family，Tier 2 允许兼容 DEFAULT family 同块。两端都按相对 backing allocation 的 offset 绑定。 |
 | GPU Runtime ledger | `duct_gpu_runtime` 已定义 runtime-only allocation domain/usage/resource-kind vocabulary、generation-safe `GpuAllocationHandle`、`GpuAllocationDesc`、deterministic `GpuRuntimeLedgerSnapshot` 和 split `GpuRuntimeLeakReport`。该 ledger 只统计 runtime-controlled records（pool allocations、descriptor allocations、bindless slots、upload/readback tickets、staging/readback occupancy、transient suballocations），不 mirror 每个 committed RHI buffer/texture（只以 `committedRhiResourceMirrorCount` 与 `committedRhiMirrorBytes` 汇总镜像数与估算字节，单独成项，不与 runtime allocation 字节相加）。读数按 live/retiring、count/capacity/bytes 分项：allocation 计数区分 live 与 retiring；staging 分开标注 CPU 元数据记录数、容器容量与这些范围的 in-flight 逻辑字节，两类口径不能相加。 |
 | Future allocation seams | Public RHI/GPU Runtime 已命名 RF-10.10 future seams：acceleration-structure 与 scratch memory domains/resource kinds、DeviceAddressable usage + buffer-device-address/GPU virtual-address capability、texture compression profile/block layout metadata、sparse/tiled binding 作为独立 allocation strategy、以及 defrag relocation record（backing block relocation + descriptor rebind required）。这些是 setup-time observable contracts；RT execution、live sparse binding、virtual texture streaming 和 live defrag execution 仍未实现。 |
 | Budget/pressure diagnostics | `Device::CaptureMemoryBudget()` publishes a backend-neutral snapshot. Application supplies it to GPU Runtime, which refreshes at most once per second on the render owner thread. Forward advances residency aging every frame, but only valid device-local heaps drive eviction. Editor samples report the same pressure, limiting heap usage/budget/headroom, sample revision and cumulative residency evictions. |
 | RHI leak diagnostics | `Device::CaptureResourceLeakReport()` 分开报告 committed buffer/texture resource ledger 与 backing block ledger；记录 owner、handle kind、debug name、bytes、handle generation 和 late-destroy 标志。GPU Runtime 的 pool/descriptor/ticket/transient ledger 与 RHI committed/backing ledger 是两个独立报告，不能互相 mirror。 |
 | Backend allocator diagnostics | Vulkan reads `VK_EXT_memory_budget` directly with `vkGetPhysicalDeviceMemoryProperties2`. If a local heap has a non-host-visible memory type, separate host-visible-only local heaps (e.g., a small PCIe BAR) remain visible in diagnostics as `DeviceLocalHostVisible` and do not limit VRAM headroom or drive eviction. If none does, host-visible local heaps provide the `DeviceLocal` budget (UMA or fully host-visible VRAM). D3D12 reads local and non-local segments separately with `IDXGIAdapter3::QueryVideoMemoryInfo`; a failed non-local query does not discard a valid local result. VMA and D3D12MA still allocate resources; their estimates are not the OS budget. Missing capability or an invalid local sample is diagnosed as unavailable. |
 | Owner/reset contract | `vulkan::GpuAllocator::Reset()` 在存在 live allocations 时返回错误并保留 release path；对 valid allocation 的 `Release()` 若 allocator 已无 device，会记录错误并触发 debug assert，不会静默丢弃 token。 |
-| Transient/aliasing | `BuildPhysicalizationPlan` queries real requirements. Forward owns the placed-backing pool and admits only fresh backing against local headroom before allocating. The GPU Runtime ledger still owns submit/abort/retirement accounting. A split frame holds the slot and backing through the joined frontier of the batches actually submitted, even if presentation Graphics was never submitted. Vulkan queue-family ownership and D3D12 state tracking are separate from aliasing; the graph proves happens-before before reusing storage across queues. |
+| Transient/aliasing | `BuildPhysicalizationPlan` 只打包剔除后仍活跃的资源。同一 backing 的空间分立成员可以并发；真实字节重叠要求已有 happens-before 和首用初始化证明。`Physicalize` 在批内与已退休帧槽复用时按重叠区间发 alias handoff。Forward 只为新 backing 计增长预算；GPU Runtime 按实际提交批次的合并前沿结算帧槽及资源，即使呈现批未提交。 |
 | Upload staging | GPU Runtime owns one lazily allocated persistent host-write ring per device generation. Logical reservations refer to disjoint spans of that one allocation. Cancellation releases only unsubmitted spans; submitted spans survive until the actual reading queue reaches the recorded point. Physical allocation bytes, occupancy, wraps, and full-ring backpressure are reported separately from staging copy bytes. |
 
 ---
@@ -117,15 +117,16 @@ GPU resource CPU-side destroy 不得立即释放仍可能被 GPU 使用的 memor
 - swapchain resize、texture reload、bindless slot recycle 都必须走相同退休规则。
 - `WaitIdle()` 可作为 shutdown 或少数 resize/debug 路径的强同步手段，不能作为常规资源生命周期策略。
 
-### 5. Frame Graph Aliasing 前置条件
+### 5. Frame Graph Transient 打包与别名
 
-RF-11.2 texture/buffer physical aliasing 已满足并启用以下基础条件：
+`PhysicalBlockPlan` 记录实际分配容量；`TransientPlacement` 记录成员的相对偏移、尺寸与对齐；
+`AliasHandoff` 只记录真实重叠区间的前任和后任。普通块最多 64 MiB，按最高已用端点对齐后分配；
+超限资源单独起块，但可以在原范围内承载满足因果与初始化证明的后继。同输入打包字节数高于
+零偏移布局时，保留零偏移布局。`L` 是单资源要求之和，`B` 是各块容量之和，`U` 是占用字节
+区间并集；`B - U` 是空洞，不以 backing 数减少代替显存节省。
 
-- transient resource lifetime analysis。
-- resource hazard/barrier model。
-- allocator 支持 alignment、heap compatibility、aliasing metadata。
-- pass 编译结果能证明 aliased resources 生命周期不重叠。
-- alias transition 产生明确 barrier，并由 sync contract 验证。
+每个区间的上一活跃对象都参与交接，不能只取最后插入的成员；跨队列借用已有提交 DAG，
+不会为打包另加等待。帧槽仅在实际提交后更新末次占用者，未提交的录制不改变下次激活依据。
 
 静态整图上限与动态增长上限独立：兼容缓存命中不花新余量，整槽替换不算复用；
 同一预算 revision 的新 backing 跨槽扣账，直到安全点真正释放才归还该 revision 的额度。

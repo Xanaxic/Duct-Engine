@@ -273,6 +273,14 @@ struct AccelerationStructureBuildDesc {
 inline constexpr std::uint32_t kAccelerationStructureInstanceBytes = 64;
 inline constexpr std::uint32_t kAccelerationStructureInstanceAlignment = 16;
 
+enum class PlacedHeapClass : std::uint8_t {
+    Unspecified,
+    Buffer,
+    NonAttachmentTexture,
+    AttachmentTexture,
+    Mixed,
+};
+
 struct BackingBlockDesc {
     std::uint64_t size = 0;
     std::uint64_t alignment = 1;
@@ -286,6 +294,7 @@ struct BackingBlockDesc {
     GpuMappingCoherency mappingCoherency = GpuMappingCoherency::NonMappable;
     GpuMemoryBudgetClass budgetClass = GpuMemoryBudgetClass::Default;
     const char* debugName = nullptr;
+    PlacedHeapClass heapClass = PlacedHeapClass::Unspecified;
 };
 
 struct PlacedResourceRequirements {
@@ -299,6 +308,10 @@ struct PlacedResourceRequirements {
     GpuMemoryDomain domain = GpuMemoryDomain::DeviceLocal;
     GpuMappingCoherency mappingCoherency = GpuMappingCoherency::NonMappable;
     GpuMemoryBudgetClass budgetClass = GpuMemoryBudgetClass::Default;
+    PlacedHeapClass heapClass = PlacedHeapClass::Unspecified;
+    bool requiresDedicatedAllocation = false;
+    bool prefersDedicatedAllocation = false;
+    bool requiresDeviceAddress = false;
 };
 
 // Result of Device::MergePlacedRequirements. Answers whether a group of placed resources can
@@ -312,16 +325,20 @@ struct PlacedResourceRequirements {
 // FrameGraph feeds into MakeBackingBlockDesc.
 struct MergedBackingRequirement {
     bool compatible = false;
-    PlacedResourceKind resourceKind = PlacedResourceKind::None;
+    PlacedResourceKind allowedKinds = PlacedResourceKind::None;
     std::uint64_t requiredAllocationSize = 0;      // max across members
     std::uint64_t requiredAllocationAlignment = 1; // max across members
-    std::uint32_t memoryCompatibilityMask = 0;     // AND (Vulkan) / exact-match (D3D12)
+    std::uint32_t memoryCompatibilityMask = 0;     // Common Vulkan memory types / D3D12 heap key
     std::uint64_t backingBlockAlignment = 1;       // max across members
     GpuMemoryDomain domain = GpuMemoryDomain::DeviceLocal;
     GpuMappingCoherency mappingCoherency = GpuMappingCoherency::NonMappable;
     GpuMemoryBudgetClass budgetClass = GpuMemoryBudgetClass::Default;
     std::size_t memberCount = 0;
     const char* rejectionReason = nullptr;
+    PlacedHeapClass heapClass = PlacedHeapClass::Unspecified;
+    // Adjacent linear and optimal resources with unordered lifetimes must not share a page.
+    std::uint64_t linearOptimalGranularity = 1;
+    bool requiresDedicatedAllocation = false;
 };
 
 [[nodiscard]] constexpr auto GpuMappingCoherencyForMemoryDomain(GpuMemoryDomain domain) noexcept
@@ -418,6 +435,7 @@ struct PlacedBufferDesc {
     ResourceState initialState = ResourceState::Undefined;
     PlacedResourceInitialization initialization = PlacedResourceInitialization::Uninitialized;
     bool physicalAliasingEnabled = false;
+    bool requiresDedicatedAllocation = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -507,6 +525,7 @@ struct PlacedTextureDesc {
     ResourceState initialState = ResourceState::Undefined;
     PlacedResourceInitialization initialization = PlacedResourceInitialization::Uninitialized;
     bool physicalAliasingEnabled = false;
+    bool requiresDedicatedAllocation = false;
 };
 
 struct TextureInfo {
@@ -794,11 +813,10 @@ struct TextureCopyRegion {
     if (!merged.compatible) {
         return Result<void>::Ok();
     }
-    if (!IsSinglePlacedResourceKind(merged.resourceKind)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "RhiMergedBackingRequirement: resource kind must be exactly Buffer or Texture",
-            duct::ErrorSubsystem::Rendering);
+    if (!IsKnownPlacedResourceKindMask(merged.allowedKinds)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiMergedBackingRequirement: invalid allowed resource kinds",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (merged.requiredAllocationSize == 0) {
         return Result<void>::Err(
@@ -836,6 +854,13 @@ struct TextureCopyRegion {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RhiMergedBackingRequirement: member count must be > 0",
                                  duct::ErrorSubsystem::Rendering);
+    }
+    if ((merged.requiresDedicatedAllocation && merged.memberCount != 1) ||
+        !IsPowerOfTwo(merged.linearOptimalGranularity) ||
+        merged.backingBlockAlignment < merged.linearOptimalGranularity) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RhiMergedBackingRequirement: invalid dedicated or page contract",
+                                 ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -901,6 +926,7 @@ struct TextureCopyRegion {
         .mappingCoherency = requirements.mappingCoherency,
         .budgetClass = requirements.budgetClass,
         .debugName = debugName,
+        .heapClass = requirements.heapClass,
     };
     auto backingValidation = Validate(desc);
     if (backingValidation.IsErr()) {
@@ -1095,7 +1121,8 @@ ValidatePlacedCommon(BackingBlockHandle backingBlock, std::uint64_t offset,
                                      ": backing block does not allow this resource kind",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if ((backingDesc.memoryTypeBits & memoryTypeBits) == 0) {
+    if (backingDesc.heapClass == PlacedHeapClass::Unspecified &&
+        (backingDesc.memoryTypeBits & memoryTypeBits) == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) +
                                      ": backing block memoryTypeBits are incompatible",

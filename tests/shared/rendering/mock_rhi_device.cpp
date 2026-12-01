@@ -1068,7 +1068,7 @@ void MockDevice::DestroyBuffer(duct::rhi::BufferHandle handle) noexcept {
 
     duct::rhi::MergedBackingRequirement merged{
         .compatible = true,
-        .resourceKind = kind,
+        .allowedKinds = kind,
         .requiredAllocationSize = mergedSize,
         .requiredAllocationAlignment = mergedAlignment,
         .memoryCompatibilityMask = mergedMask,

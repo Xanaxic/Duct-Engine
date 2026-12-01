@@ -43,6 +43,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
+#include "tests/shared/rendering/gpu_failure_evidence.h"
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 #include "tests/shared/scoped_env_var.h"
 #include "tests/shared/temp_dir.h"
@@ -67,6 +68,7 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -1224,6 +1226,7 @@ struct ForwardBudgetObservation {
     bool disableCopyQueueTimestamps = false;
     unsigned clusterLights = 0;
     bool clusterFog = false;
+    bool fullHdClusters = false;
     duct::scene::EnvironmentComponent* clusterEnvironment = nullptr;
     std::optional<duct::rhi::QueuePoint> interruptedCopy;
     duct::rhi::GpuFrontier interruptedFrontier{};
@@ -1364,7 +1367,8 @@ auto RegisterStreamingMaterial(duct::app::EngineContext& ctx,
             const bool clustered = budget->clusterLights != 0;
             if (clustered)
                 budget->clusterEnvironment = &environmentSettings;
-            const bool compact = budget->exerciseCopyPrefix || stream || clustered;
+            const bool compact =
+                budget->exerciseCopyPrefix || stream || (clustered && !budget->fullHdClusters);
             if (compact) {
                 environmentSettings.skyMode = duct::scene::SkyMode::Physical;
                 environmentSettings.environment = {};
@@ -1469,7 +1473,7 @@ auto RegisterStreamingMaterial(duct::app::EngineContext& ctx,
             auto& output = setup.outputSet.outputs.front();
             output.kind = duct::render::OutputKind::ViewportTexture;
             output.format = duct::rhi::Format::R16G16B16A16_SFloat;
-            output.extent = clustered ? duct::render::Extent2D{640, 360}
+            output.extent = clustered && !budget->fullHdClusters ? duct::render::Extent2D{640, 360}
                             : compact ? duct::render::Extent2D{320, 180}
                                       : duct::render::Extent2D{1920, 1080};
             output.extentPolicy = duct::render::ViewportExtentPolicy::Fixed;
@@ -2319,6 +2323,61 @@ TEST_P(ForwardLocalBudgetGpu, AdmitsBothFullHdTransientSlots) {
                 static_cast<unsigned long long>(allocated[1] - allocated[0]),
                 static_cast<unsigned long long>(allocated[1] - before));
     EXPECT_GT(allocated[1] - before, 250U * kMiB);
+}
+
+TEST_P(ForwardLocalBudgetGpu, PackedFullHdTransientSlotsPreserveColor) {
+    using namespace duct;
+    tests::rendering::RequiredValidationDiagnosticsGuard diagnostics;
+    ForwardBudgetObservation observation{.validation = diagnostics,
+                                         .backend = GetParam(),
+                                         .clusterLights = 64,
+                                         .clusterFog = true,
+                                         .fullHdClusters = true};
+    auto created = CreateSceneProductApplication(&observation);
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    auto app = std::move(created).Unwrap();
+    std::set<std::uint32_t> seenBlocks;
+    bool ranCompute = false;
+    for (unsigned frame = 0; frame != 6; ++frame) {
+        auto result = app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+        ASSERT_TRUE(std::holds_alternative<app::FramePresented>(result.Unwrap()));
+        const auto& gpu =
+            app.GetGpuFrameTiming().queues[rhi::QueueIndex(rhi::GpuQueueClass::Compute)];
+        ranCompute = ranCompute || gpu.batchCount != 0;
+        if (frame < 2) {
+            std::set<std::uintptr_t> heaps;
+            unsigned blocks = 0;
+            std::uint64_t bytes = 0;
+            for (const auto& record :
+                 observation.device->CaptureResourceLeakReport().backingResources) {
+                if (record.lateDestroy || record.debugName != "forward_transient" ||
+                    !seenBlocks.insert(record.handleIndex).second)
+                    continue;
+                EXPECT_NE(record.nativeBackingIdentity, 0U);
+                heaps.insert(record.nativeBackingIdentity);
+                ++blocks;
+                bytes += record.bytes;
+            }
+            EXPECT_GT(blocks, 0U);
+            std::printf("Full HD placed slot %u: backing=%u native=%zu bytes=%llu\n", frame, blocks,
+                        heaps.size(), static_cast<unsigned long long>(bytes));
+        }
+    }
+    std::printf("Full HD native Compute submitted: %d\n", ranCompute);
+    ViewportReadback pixels;
+    ASSERT_NO_FATAL_FAILURE(
+        ReadEditorViewport(*observation.device, pixels, rhi::Format::R8G8B8A8_UNorm));
+    EXPECT_EQ(pixels.info.width, 1920U);
+    EXPECT_EQ(pixels.info.height, 1080U);
+    const auto evidence = tests::rendering::detail::CurrentGpuGateEvidenceRoot();
+    ASSERT_TRUE(evidence.IsOk()) << FormatError(evidence.GetError());
+    if (const auto& output = evidence.Unwrap(); output) {
+        std::ofstream file(*output / "viewport.rgba8", std::ios::binary);
+        file.write(reinterpret_cast<const char*>(pixels.pixels.data()),
+                   static_cast<std::streamsize>(pixels.pixels.size()));
+        ASSERT_TRUE(file.good());
+    }
 }
 
 constexpr duct::rhi::Backend kForwardBudgetBackends[] = {

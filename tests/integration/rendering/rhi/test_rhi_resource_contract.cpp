@@ -1495,6 +1495,176 @@ TEST_F(RhiResourceContract, BufferRegionCopiesKeepDisjointSelfCopiesAndRejectInv
     }));
 }
 
+TEST_F(RhiResourceContract, AliasedAttachmentClearOverridesThePriorOccupant) {
+    constexpr std::uint32_t size = 32;
+    constexpr std::array colors{ClearColor{1, 0, 0, 1}, ClearColor{0, 1, 0, 1}};
+    const TextureDesc desc{.width = size,
+                           .height = size,
+                           .format = Format::R8G8B8A8_UNorm,
+                           .usage = TextureUsage::ColorAttachment | TextureUsage::TransferSrc,
+                           .optimizedClearValue = TextureOptimizedClearValue{.color = colors[0]}};
+    auto queried = device_->GetPlacedTextureRequirements(desc, GpuMemoryDomain::TransientFrame);
+    ASSERT_TRUE(queried.IsOk()) << queried.GetError().Message();
+    const auto req = queried.Unwrap();
+    ASSERT_FALSE(req.requiresDedicatedAllocation);
+    const auto offset = req.requiredAllocationAlignment;
+    auto blockDesc = MakeBackingBlockDesc(req, offset + req.requiredAllocationSize, "color alias");
+    ASSERT_TRUE(blockDesc.IsOk()) << blockDesc.GetError().Message();
+    auto block = device_->AllocateBackingBlock(blockDesc.Unwrap());
+    ASSERT_TRUE(block.IsOk()) << block.GetError().Message();
+    std::array<TextureHandle, 2> images;
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        auto attachment = desc;
+        attachment.optimizedClearValue->color = colors[i];
+        auto placed = device_->CreatePlacedTexture(
+            {.backingBlock = block.Unwrap(),
+             .offset = offset,
+             .requiredAllocationSize = req.requiredAllocationSize,
+             .requiredAllocationAlignment = req.requiredAllocationAlignment,
+             .memoryTypeBits = req.memoryCompatibilityMask,
+             .texture = attachment,
+             .initialization = PlacedResourceInitialization::Clear,
+             .physicalAliasingEnabled = true});
+        if (placed.IsErr())
+            device_->ReleaseBackingBlock(block.Unwrap());
+        ASSERT_TRUE(placed.IsOk()) << placed.GetError().Message();
+        images[i] = placed.Unwrap();
+        textures_.push_back(images[i]);
+    }
+    device_->ReleaseBackingBlock(block.Unwrap());
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    RenderingInfo rendering{.renderWidth = size, .renderHeight = size};
+    rendering.colorAttachment = {
+        .target = {.kind = RenderingAttachmentTargetKind::Texture, .texture = images[0]},
+        .format = desc.format,
+        .clearColor = colors[0],
+        .loadOp = LoadOp::Clear,
+        .storeOp = StoreOp::Store,
+        .finalState = ResourceState::ColorAttachment};
+    ASSERT_TRUE(commands->BeginRendering(rendering).IsOk());
+    ASSERT_TRUE(commands->EndRendering().IsOk());
+    const ResourceBarrierDesc handoff{
+        .kind = ResourceBarrierKind::Aliasing,
+        .aliasing = {.backingBlock = block.Unwrap(),
+                     .offset = offset,
+                     .size = req.requiredAllocationSize,
+                     .before = {.kind = AliasedResourceKind::Texture, .texture = images[0]},
+                     .after = {.kind = AliasedResourceKind::Texture, .texture = images[1]}}};
+    ASSERT_TRUE(commands->TransitionResources(std::span{&handoff, 1}).IsOk());
+    rendering.colorAttachment.target.texture = images[1];
+    rendering.colorAttachment.clearColor = colors[1];
+    rendering.colorAttachment.finalState = ResourceState::CopySrc;
+    ASSERT_TRUE(commands->BeginRendering(rendering).IsOk());
+    ASSERT_TRUE(commands->EndRendering().IsOk());
+    ASSERT_TRUE(SubmitAndWait(*commands));
+
+    const auto pitch = (std::max)(std::uint64_t{size * 4},
+                                  device_->GetFeatureProfile().limits.bufferCopyRowPitchAlignment);
+    const auto readback = Buffer({.size = pitch * size,
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    ASSERT_TRUE(device_
+                    ->CopyTextureToBuffer(images[1], readback,
+                                          {.bufferRowLength = static_cast<std::uint32_t>(pitch / 4),
+                                           .width = size,
+                                           .height = size})
+                    .IsOk());
+    auto completed = device_->IssueCompletedRetirementToken(GpuQueueClass::Graphics, "alias color");
+    ASSERT_TRUE(completed.IsOk());
+    std::vector<std::byte> bytes(pitch * size);
+    ASSERT_TRUE(device_->ReadCompletedBuffer(readback, 0, bytes, completed.Unwrap()).IsOk());
+    constexpr std::array green{std::byte{0}, std::byte{255}, std::byte{0}, std::byte{255}};
+    for (std::uint32_t y = 0; y < size; ++y)
+        for (std::uint32_t x = 0; x < size; ++x)
+            ASSERT_TRUE(std::ranges::equal(green, std::span(bytes).subspan(y * pitch + x * 4, 4)));
+}
+
+#if !defined(DUCT_RESOURCE_TEST_D3D12)
+TEST_F(RhiResourceContract, VulkanPackedLinearAndOptimalNeighborsUseSeparatePages) {
+    namespace fg = duct::frame_graph;
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    constexpr std::uint64_t bytes = 257;
+    const auto buffer =
+        builder.CreateBuffer({.sizeBytes = bytes, .usage = BufferUsage::Storage}).Unwrap();
+    const auto texture = builder
+                             .CreateTexture({.width = 32,
+                                             .height = 32,
+                                             .usage = TextureUsage::ColorAttachment,
+                                             .format = Format::R8G8B8A8_UNorm})
+                             .Unwrap();
+    const auto noop = [](fg::ExecuteContext&) { return duct::Result<void>::Ok(); };
+    ASSERT_TRUE(
+        builder.BeginPass("buffer", fg::PassType::Compute, noop, {.hasSideEffects = true}).IsOk());
+    ASSERT_TRUE(builder
+                    .Write(buffer, ResourceState::ShaderWrite, fg::FrameAccessStage::ComputeShader,
+                           fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(builder.BeginPass("texture", fg::PassType::Graphics, noop, {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder.SetColorAttachment(texture, LoadOp::Clear, StoreOp::Store).IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto plan = fg::BuildPhysicalizationPlan(graph.GetCompilePlan().Unwrap().get(), *device_, {});
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
+    ASSERT_EQ(plan.Unwrap().blocks.size(), 1U);
+    ASSERT_EQ(plan.Unwrap().placements.size(), 2U);
+    const auto& block = plan.Unwrap().blocks[0];
+    const auto& first = plan.Unwrap().placements[0];
+    const auto& second = plan.Unwrap().placements[1];
+    const auto granularity = block.requirements.linearOptimalGranularity;
+    ASSERT_GT(granularity, 0U);
+    EXPECT_EQ(block.requirements.allowedKinds,
+              PlacedResourceKind::Buffer | PlacedResourceKind::Texture);
+    EXPECT_EQ(block.requirements.backingBlockAlignment % granularity, 0U);
+    EXPECT_LT((first.offset + first.requiredSize - 1) / granularity, second.offset / granularity);
+    EXPECT_TRUE(plan.Unwrap().handoffs.empty());
+}
+
+TEST_F(RhiResourceContract, VulkanPackedRequirementsRejectEmptyIntersectionAndBindDedicatedImage) {
+    const TextureDesc texture{.width = 32,
+                              .height = 32,
+                              .format = Format::R8G8B8A8_UNorm,
+                              .usage = TextureUsage::ColorAttachment | TextureUsage::Sampled};
+    auto queried = device_->GetPlacedTextureRequirements(texture, GpuMemoryDomain::TransientFrame);
+    ASSERT_TRUE(queried.IsOk()) << queried.GetError().Message();
+    const auto req = queried.Unwrap();
+    std::array<PlacedResourceRequirements, 3> members{req, req, req};
+    members[0].memoryCompatibilityMask = 0b011;
+    members[1].memoryCompatibilityMask = 0b110;
+    members[2].memoryCompatibilityMask = 0b101;
+    auto merged = device_->MergePlacedRequirements(members);
+    ASSERT_TRUE(merged.IsOk()) << merged.GetError().Message();
+    EXPECT_FALSE(merged.Unwrap().compatible);
+    members[1].memoryCompatibilityMask = 0;
+    auto malformed = device_->MergePlacedRequirements(members);
+    ASSERT_TRUE(malformed.IsErr());
+    EXPECT_EQ(malformed.GetError().Code(), ErrorCode::InvalidData);
+
+    auto dedicated = req;
+    dedicated.requiresDedicatedAllocation = true;
+    const std::array mustSplit{dedicated, req};
+    auto split = device_->MergePlacedRequirements(mustSplit);
+    ASSERT_TRUE(split.IsOk());
+    EXPECT_FALSE(split.Unwrap().compatible);
+    auto alone = device_->MergePlacedRequirements(std::span{&dedicated, 1U});
+    ASSERT_TRUE(alone.IsOk());
+    EXPECT_TRUE(alone.Unwrap().requiresDedicatedAllocation);
+
+    const auto blocks = device_->CaptureResourceLeakReport().backingResources.size();
+    auto image = device_->CreatePlacedTexture(
+        {.requiredAllocationSize = req.requiredAllocationSize,
+         .requiredAllocationAlignment = req.requiredAllocationAlignment,
+         .memoryTypeBits = req.memoryCompatibilityMask,
+         .texture = texture,
+         .requiresDedicatedAllocation = true});
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    textures_.push_back(image.Unwrap());
+    EXPECT_EQ(device_->CaptureResourceLeakReport().backingResources.size(), blocks);
+    EXPECT_TRUE(device_->GetTextureInfo(image.Unwrap()).IsOk());
+}
+#endif
+
 TEST_F(RhiResourceContract, NativeComputeTimestampsRetireOnTheirOwnQueue) {
     using namespace duct;
     constexpr auto queue = GpuQueueClass::Compute;

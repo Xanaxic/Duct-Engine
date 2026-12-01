@@ -638,6 +638,7 @@ auto Device::CaptureResourceLeakReport() const -> ResourceLeakReport {
                 .handleIndex = index,
                 .handleGeneration = record.generation,
                 .lateDestroy = record.releaseRequested,
+                .nativeBackingIdentity = record.allocation.NativeHeapIdentity(),
             });
         });
     return report;

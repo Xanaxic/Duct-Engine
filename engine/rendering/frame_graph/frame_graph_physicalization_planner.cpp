@@ -1,11 +1,14 @@
 #include "frame_graph_physicalization_planner.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace duct::frame_graph {
@@ -128,14 +131,6 @@ struct PlannableResource {
     TransientInitializationPolicy initPolicy = TransientInitializationPolicy::Uninitialized;
 };
 
-[[nodiscard]] auto IntervalsOverlap(const ResourceLifetimeInterval& a,
-                                    const ResourceLifetimeInterval& b) noexcept -> bool {
-    if (a.firstUsePassIndex == kInvalidPassIndex || b.firstUsePassIndex == kInvalidPassIndex) {
-        return false;
-    }
-    return !(a.lastUsePassIndex < b.firstUsePassIndex || b.lastUsePassIndex < a.firstUsePassIndex);
-}
-
 [[nodiscard]] auto LifetimePrecedes(const QueuePlan& plan, ResourceHandle a, ResourceHandle b)
     -> bool {
     const auto lookup = [&](auto handle) -> const QueueResourceUse& {
@@ -153,56 +148,254 @@ struct PlannableResource {
     return true;
 }
 
-[[nodiscard]] auto CanAliasBackingRange(const PlannableResource& resource) noexcept -> bool {
-    return resource.initPolicy != TransientInitializationPolicy::Uninitialized;
+constexpr std::uint64_t kPackedBlockLimit = 64ULL * 1024 * 1024;
+
+[[nodiscard]] auto CheckedAdd(std::uint64_t a, std::uint64_t b) -> std::optional<std::uint64_t> {
+    if (b > (std::numeric_limits<std::uint64_t>::max)() - a)
+        return std::nullopt;
+    return a + b;
 }
 
-struct MergeAttempt {
-    std::optional<rhi::MergedBackingRequirement> merged = std::nullopt;
-    // Non-empty only when the RHI rejected the union. Lifetime overlap and unprovable
-    // initialization are ordinary "not this group" outcomes and leave this empty.
-    std::string rhiRejectionReason{};
+[[nodiscard]] auto Align(std::uint64_t n, std::uint64_t alignment) -> std::optional<std::uint64_t> {
+    return CheckedAdd(n, (alignment - n % alignment) % alignment);
+}
+
+[[nodiscard]] auto Overflow() -> Error {
+    return Error(ErrorCode::InvalidData, "Transient placement byte arithmetic overflow",
+                 ErrorSubsystem::Rendering);
+}
+
+struct PlacedMember {
+    std::size_t index = 0;
+    std::uint64_t begin = 0;
+    std::uint64_t end = 0;
 };
 
-// Check whether a candidate can join an existing alias group: intervals must not overlap with any
-// current member, and the RHI must accept the merged requirements. An RHI rejection carries the
-// device's reason so the sole-occupant group created for the candidate can explain why.
-[[nodiscard]] auto TryMergeIntoGroup(rhi::Device& device,
-                                     const std::vector<PlannableResource>& groupMembers,
-                                     const PlannableResource& candidate, const QueuePlan& schedule)
-    -> MergeAttempt {
-    if (!CanAliasBackingRange(candidate)) {
-        return {};
-    }
-    for (const auto& member : groupMembers) {
-        if (!CanAliasBackingRange(member)) {
-            return {};
+struct WorkingBlock {
+    rhi::MergedBackingRequirement requirements;
+    std::uint64_t capacity = 0;
+    std::uint64_t highWater = 0;
+    std::vector<PlacedMember> members;
+    const char* rejectionReason = nullptr;
+};
+
+[[nodiscard]] bool Precedes(const QueuePlan& queues, const PlannableResource& a,
+                            const PlannableResource& b) {
+    return queues.batches.empty() ? a.interval.lastUsePassIndex < b.interval.firstUsePassIndex
+                                  : LifetimePrecedes(queues, a.handle, b.handle);
+}
+
+[[nodiscard]] bool CanReuse(const QueuePlan& queues, const PlannableResource& a,
+                            const PlannableResource& b) {
+    return a.initPolicy != TransientInitializationPolicy::Uninitialized &&
+           b.initPolicy != TransientInitializationPolicy::Uninitialized &&
+           (Precedes(queues, a, b) || Precedes(queues, b, a));
+}
+
+[[nodiscard]] auto Merge(rhi::Device& device, const WorkingBlock& block,
+                         std::span<const PlannableResource> resources, std::size_t index)
+    -> Result<rhi::MergedBackingRequirement> {
+    std::vector<rhi::PlacedResourceRequirements> members;
+    members.reserve(block.members.size() + 1);
+    for (const auto& placed : block.members)
+        members.push_back(resources[placed.index].requirements);
+    members.push_back(resources[index].requirements);
+    auto merged = device.MergePlacedRequirements(members);
+    if (merged.IsErr())
+        return duct::PropagateError(std::move(merged).TakeError(),
+                                    "Transient backing compatibility for " +
+                                        resources[index].debugName);
+    DUCT_TRY(rhi::Validate(merged.Unwrap()));
+    return merged;
+}
+
+[[nodiscard]] auto Pack(std::span<const PlannableResource> resources, const QueuePlan& queues,
+                        rhi::Device& device, bool allowReuse, bool packOffsets)
+    -> Result<std::vector<WorkingBlock>> {
+    std::vector<WorkingBlock> blocks;
+    const WorkingBlock empty;
+    for (std::size_t i = 0; i < resources.size(); ++i) {
+        const auto& candidate = resources[i];
+        const auto size = candidate.requirements.requiredAllocationSize;
+        DUCT_TRY_ASSIGN(auto single, Merge(device, empty, resources, i));
+        if (!single.compatible)
+            return Result<std::vector<WorkingBlock>>::Err(
+                ErrorCode::InvalidData, "Transient resource has no compatible backing",
+                ErrorSubsystem::Rendering);
+        // Start with its own size. Large blocks may host successors but must not grow.
+        const auto singleton =
+            Align(size, single.requiresDedicatedAllocation ? 1 : single.backingBlockAlignment);
+        if (!singleton || !CheckedAdd(*singleton, single.backingBlockAlignment))
+            return Result<std::vector<WorkingBlock>>::Err(Overflow());
+        auto selected = std::tuple{*singleton, *singleton - size, blocks.size(), std::uint64_t{0}};
+        auto selectedCapacity = *singleton;
+        auto selectedRequirements = single;
+        const char* rejectionReason = nullptr;
+        if (allowReuse && !single.requiresDedicatedAllocation) {
+            for (std::size_t b = 0; b < blocks.size(); ++b) {
+                const auto& block = blocks[b];
+                if (block.requirements.requiresDedicatedAllocation)
+                    continue;
+                if (!packOffsets && std::ranges::any_of(block.members, [&](const auto& other) {
+                        const auto& member = resources[other.index];
+                        return candidate.requirements.resourceKind !=
+                                   member.requirements.resourceKind ||
+                               !CanReuse(queues, candidate, member);
+                    }))
+                    continue;
+                DUCT_TRY_ASSIGN(auto merged, Merge(device, block, resources, i));
+                if (!merged.compatible) {
+                    rejectionReason = merged.rejectionReason;
+                    continue;
+                }
+                std::vector<std::uint64_t> offsets{0};
+                if (packOffsets) {
+                    for (const auto& other : block.members) {
+                        for (const auto alignment :
+                             {candidate.requirements.requiredAllocationAlignment,
+                              (std::max)(merged.linearOptimalGranularity,
+                                         candidate.requirements.requiredAllocationAlignment)}) {
+                            if (const auto offset = Align(other.end, alignment))
+                                offsets.push_back(*offset);
+                        }
+                    }
+                }
+                std::ranges::sort(offsets);
+                offsets.erase(std::unique(offsets.begin(), offsets.end()), offsets.end());
+                for (const auto offset : offsets) {
+                    const auto end = CheckedAdd(offset, size);
+                    if (!end)
+                        continue;
+                    const auto highWater = (std::max)(block.highWater, *end);
+                    const auto capacity = Align(highWater, merged.backingBlockAlignment);
+                    const auto maxCapacity = (std::max)(kPackedBlockLimit, block.capacity);
+                    if (!capacity || !CheckedAdd(*capacity, merged.backingBlockAlignment) ||
+                        (packOffsets && *capacity > maxCapacity))
+                        continue;
+                    const auto granularity = merged.linearOptimalGranularity;
+                    const bool conflicts =
+                        std::ranges::any_of(block.members, [&](const auto& other) {
+                            const auto& member = resources[other.index];
+                            if (offset < other.end && other.begin < *end)
+                                return !CanReuse(queues, candidate, member);
+                            // Always separate unlike neighbors at page boundaries. This also
+                            // keeps byte-disjoint placements free of hidden Vulkan page aliasing.
+                            return granularity > 1 &&
+                                   candidate.requirements.resourceKind !=
+                                       member.requirements.resourceKind &&
+                                   offset / granularity <= (other.end - 1) / granularity &&
+                                   other.begin / granularity <= (*end - 1) / granularity;
+                        });
+                    if (conflicts)
+                        continue;
+                    const auto score =
+                        std::tuple{*capacity - block.capacity, *capacity - highWater, b, offset};
+                    if (!packOffsets || score < selected) {
+                        selected = score;
+                        selectedCapacity = *capacity;
+                        selectedRequirements = merged;
+                    }
+                }
+                if (!packOffsets && std::get<2>(selected) != blocks.size())
+                    break;
+            }
         }
-        if (schedule.batches.empty()
-                ? IntervalsOverlap(member.interval, candidate.interval)
-                : !LifetimePrecedes(schedule, member.handle, candidate.handle)) {
-            return {};
+        const auto blockIndex = std::get<2>(selected);
+        const auto offset = std::get<3>(selected);
+        if (blockIndex == blocks.size())
+            blocks.emplace_back().rejectionReason = rejectionReason;
+        auto& block = blocks[blockIndex];
+        block.requirements = selectedRequirements;
+        block.capacity = selectedCapacity;
+        // Every candidate, including a new block at zero, was range-checked above.
+        const auto end = offset + size;
+        block.highWater = (std::max)(block.highWater, end);
+        block.members.push_back({i, offset, end});
+    }
+    return Result<std::vector<WorkingBlock>>::Ok(std::move(blocks));
+}
+
+[[nodiscard]] auto TotalBytes(const std::vector<WorkingBlock>& blocks) -> Result<std::uint64_t> {
+    std::uint64_t total = 0;
+    for (const auto& block : blocks) {
+        auto next = CheckedAdd(total, block.capacity);
+        if (!next)
+            return Result<std::uint64_t>::Err(Overflow());
+        total = *next;
+    }
+    return Result<std::uint64_t>::Ok(total);
+}
+
+void AppendOwner(std::vector<TransientRangeOwner>& owners, ResourceHandle resource,
+                 std::uint64_t offset, std::uint64_t size) {
+    if (!owners.empty() && owners.back().resource == resource &&
+        owners.back().offset + owners.back().size == offset) {
+        owners.back().size += size;
+        return;
+    }
+    owners.push_back({resource, offset, size});
+}
+
+void DescribeBlock(PhysicalizationPlan& plan, const WorkingBlock& packed,
+                   std::span<const PlannableResource> resources, const QueuePlan& queues) {
+    const auto blockIndex = static_cast<std::uint32_t>(plan.blocks.size());
+    auto& block = plan.blocks.emplace_back(PhysicalBlockPlan{
+        .blockIndex = blockIndex,
+        .capacity = packed.capacity,
+        .requirements = packed.requirements,
+        .rejectionReason = packed.rejectionReason,
+    });
+    std::vector<std::uint64_t> endpoints;
+    for (const auto& member : packed.members) {
+        const auto& req = resources[member.index];
+        block.members.push_back(req.handle);
+        const bool alias = std::ranges::any_of(packed.members, [&](const auto& other) {
+            return member.index != other.index && member.begin < other.end &&
+                   other.begin < member.end;
+        });
+        plan.placements.push_back(
+            {req.handle, blockIndex, member.begin, req.requirements.requiredAllocationSize,
+             req.requirements.requiredAllocationAlignment, req.initPolicy, alias});
+        endpoints.push_back(member.begin);
+        endpoints.push_back(member.end);
+    }
+    std::ranges::sort(endpoints);
+    endpoints.erase(std::unique(endpoints.begin(), endpoints.end()), endpoints.end());
+    std::vector<const PlannableResource*> users;
+    for (std::size_t i = 1; i < endpoints.size(); ++i) {
+        const auto begin = endpoints[i - 1];
+        const auto end = endpoints[i];
+        users.clear();
+        for (const auto& member : packed.members)
+            if (member.begin <= begin && end <= member.end)
+                users.push_back(&resources[member.index]);
+        if (users.empty())
+            continue;
+        plan.occupiedBytes += end - begin;
+        // All users of this byte segment are strictly ordered by the placement proof.
+        std::ranges::sort(users,
+                          [&](const auto* a, const auto* b) { return Precedes(queues, *a, *b); });
+        AppendOwner(block.firstOwners, users.front()->handle, begin, end - begin);
+        AppendOwner(block.lastOwners, users.back()->handle, begin, end - begin);
+        for (std::size_t u = 1; u < users.size(); ++u) {
+            const auto before = users[u - 1]->handle;
+            const auto after = users[u]->handle;
+            auto previous = std::ranges::find_if(plan.handoffs, [&](const auto& h) {
+                return h.blockIndex == blockIndex && h.afterResource == after &&
+                       h.beforeResources.front() == before &&
+                       h.overlapOffset + h.overlapSize == begin;
+            });
+            if (previous != plan.handoffs.end())
+                previous->overlapSize += end - begin;
+            else
+                plan.handoffs.push_back({{before},
+                                         after,
+                                         blockIndex,
+                                         begin,
+                                         end - begin,
+                                         users[u]->interval.firstUsePassIndex});
         }
     }
-    std::vector<rhi::PlacedResourceRequirements> unionReqs;
-    unionReqs.reserve(groupMembers.size() + 1);
-    for (const auto& member : groupMembers) {
-        unionReqs.push_back(member.requirements);
-    }
-    unionReqs.push_back(candidate.requirements);
-    auto mergeResult = device.MergePlacedRequirements(unionReqs);
-    if (mergeResult.IsErr()) {
-        return MergeAttempt{.rhiRejectionReason = std::string(mergeResult.GetError().Message())};
-    }
-    auto merged = std::move(mergeResult).Unwrap();
-    if (!merged.compatible) {
-        return MergeAttempt{
-            .rhiRejectionReason = merged.rejectionReason != nullptr
-                                      ? std::string(merged.rejectionReason)
-                                      : "RHI rejected the merged backing requirement",
-        };
-    }
-    return MergeAttempt{.merged = std::move(merged)};
 }
 
 } // namespace
@@ -276,163 +469,44 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
                   return a.handle < b.handle;
               });
 
-    // Greedy linear-scan placement. Each alias group holds non-overlapping resources whose merged
-    // requirements the RHI accepts. A resource whose first-use initialization is Uninitialized
-    // cannot join an alias group (its content would be undefined after aliasing).
-    std::vector<std::vector<PlannableResource>> groupMembers;
-    std::uint32_t nextGroupIndex = 0;
-
-    for (const auto& candidate : plannable) {
-        const bool canAlias = budgetInput.enableAliasing && CanAliasBackingRange(candidate);
-
-        std::uint32_t joinedGroupIndex = kInvalidResourceIndex;
-        rhi::MergedBackingRequirement merged{};
-        std::string rhiRejectionReason;
-
-        if (canAlias) {
-            for (std::size_t gi = 0; gi < groupMembers.size(); ++gi) {
-                if (groupMembers[gi].empty()) {
-                    continue;
-                }
-                const auto& firstMember = groupMembers[gi].front();
-                if (firstMember.requirements.resourceKind != candidate.requirements.resourceKind) {
-                    continue;
-                }
-                auto attempt =
-                    TryMergeIntoGroup(device, groupMembers[gi], candidate, plan.queuePlan);
-                if (attempt.merged.has_value()) {
-                    joinedGroupIndex = static_cast<std::uint32_t>(gi);
-                    merged = std::move(attempt.merged).value();
-                    break;
-                }
-                if (!attempt.rhiRejectionReason.empty()) {
-                    rhiRejectionReason = std::move(attempt.rhiRejectionReason);
-                }
-            }
-        }
-
-        if (joinedGroupIndex == kInvalidResourceIndex) {
-            AliasGroup newGroup{
-                .groupIndex = nextGroupIndex++,
-                .members = {candidate.handle},
-                .mergedBackingSize = candidate.requirements.requiredAllocationSize,
-                .mergedBackingAlignment = candidate.requirements.backingBlockAlignment,
-                .mergedCompatibilityKey = candidate.requirements.memoryCompatibilityMask,
-                .budgetClass = rhi::GpuMemoryBudgetClass::Transient,
-                .rejectionReason = std::move(rhiRejectionReason),
-            };
-            result.aliasGroups.push_back(newGroup);
-            groupMembers.push_back({candidate});
-        } else {
-            auto& group = result.aliasGroups[joinedGroupIndex];
-            group.members.push_back(candidate.handle);
-            group.mergedBackingSize = merged.requiredAllocationSize;
-            group.mergedBackingAlignment = merged.backingBlockAlignment;
-            group.mergedCompatibilityKey = merged.memoryCompatibilityMask;
-            groupMembers[joinedGroupIndex].push_back(candidate);
-        }
+    for (const auto& item : plannable) {
+        DUCT_TRY(rhi::Validate(item.requirements));
+        auto sum = CheckedAdd(result.logicalBytes, item.requirements.requiredAllocationSize);
+        if (!sum)
+            return Result<PhysicalizationPlan>::Err(Overflow());
+        result.logicalBytes = *sum;
+        result.placedResourceRequirements.push_back(
+            {item.handle, plan.resources[item.resourceIndex].kind, item.requirements, item.interval,
+             item.initPolicy, item.textureDesc, item.bufferDesc, item.debugName});
     }
-
-    // Build per-resource allocations from the alias groups.
-    std::uint32_t allocIndex = 0;
-    std::uint64_t totalBytes = 0;
-    for (std::size_t gi = 0; gi < result.aliasGroups.size(); ++gi) {
-        const auto& group = result.aliasGroups[gi];
-        totalBytes += group.mergedBackingSize;
-        std::uint64_t offset = 0;
-        for (const auto memberHandle : group.members) {
-            const auto* resource = FindResourceRecord(plan, memberHandle);
-            if (resource == nullptr) {
-                continue;
-            }
-            // Find this member's requirements for the offset/alignment.
-            const PlannableResource* member = nullptr;
-            for (const auto& p : plannable) {
-                if (p.handle == memberHandle) {
-                    member = &p;
-                    break;
-                }
-            }
-            if (member == nullptr) {
-                return Result<PhysicalizationPlan>::Err(
-                    ErrorCode::InvalidData,
-                    "BuildPhysicalizationPlan: group " + std::to_string(group.groupIndex) +
-                        " member " + std::to_string(memberHandle) +
-                        " has no placed requirement record",
-                    duct::ErrorSubsystem::Rendering);
-            }
-            const bool aliases = group.members.size() > 1;
-            if (aliases) {
-                // Aliasing: all members share the same backing range starting at offset 0.
-                // They do NOT sub-allocate sequential offsets — the whole point of aliasing is
-                // that their lifetimes don't overlap, so they reuse the same physical bytes.
-                offset = 0;
-            } else {
-                // Sole-occupant: align and advance for any future sole-occupant member (though
-                // a sole-occupant group has only one member, this keeps the loop generic).
-                const auto memberAlignment = member->requirements.requiredAllocationAlignment;
-                offset = (offset + memberAlignment - 1) & ~(memberAlignment - 1);
-            }
-            TransientAllocation allocation{
-                .resource = memberHandle,
-                .allocationIndex = allocIndex++,
-                .lifetimeInterval = resource->lifetimeInterval,
-                .aliasesPhysicalMemory = aliases,
-                .aliasGroupIndex = static_cast<std::uint32_t>(gi),
-                .backingBlockSize = group.mergedBackingSize,
-                .backingBlockAlignment = group.mergedBackingAlignment,
-                .backingBlockOffset = offset,
-                .placedResourceKind = resource->kind,
-                .budgetClass = rhi::GpuMemoryBudgetClass::Transient,
-                .initializationPolicy = member->initPolicy,
-                .compatibilityKey = member->requirements.memoryCompatibilityMask,
-            };
-            result.allocations.push_back(allocation);
-            result.placedResourceRequirements.push_back(PlacedResourceRequirement{
-                .resource = memberHandle,
-                .kind = resource->kind,
-                .requirements = member->requirements,
-                .lifetimeInterval = member->interval,
-                .initializationPolicy = member->initPolicy,
-                .textureDesc = member->textureDesc,
-                .bufferDesc = member->bufferDesc,
-                .debugName = member->debugName,
-            });
-            if (!aliases) {
-                offset += member->requirements.requiredAllocationSize;
-            }
-        }
+    DUCT_TRY_ASSIGN(auto reference,
+                    Pack(plannable, plan.queuePlan, device, budgetInput.enableAliasing, false));
+    DUCT_TRY_ASSIGN(result.zeroOffsetReferenceBytes, TotalBytes(reference));
+    if (budgetInput.enableAliasing && budgetInput.packOffsets) {
+        DUCT_TRY_ASSIGN(auto packed, Pack(plannable, plan.queuePlan, device, true, true));
+        DUCT_TRY_ASSIGN(const auto bytes, TotalBytes(packed));
+        if (bytes <= result.zeroOffsetReferenceBytes)
+            reference = std::move(packed);
     }
+    DUCT_TRY_ASSIGN(result.backingBytes, TotalBytes(reference));
+    for (const auto& block : reference)
+        DescribeBlock(result, block, plannable, plan.queuePlan);
 
     // Zero leaves the dedicated ceiling unconfigured. Real RHI allocation can still fail after
     // this admission check succeeds.
-    if (budgetInput.transientBudgetBytes > 0 && totalBytes > budgetInput.transientBudgetBytes) {
+    if (budgetInput.transientBudgetBytes > 0 &&
+        result.backingBytes > budgetInput.transientBudgetBytes) {
         std::ostringstream oss;
-        oss << "transient budget exceeded: required=" << totalBytes
+        oss << "transient budget exceeded: required=" << result.backingBytes
             << " budget=" << budgetInput.transientBudgetBytes << " bytes";
         return Result<PhysicalizationPlan>::Err(ErrorCode::InvalidData, oss.str(),
                                                 duct::ErrorSubsystem::Rendering);
     }
 
-    // Set the policy based on whether aliasing was attempted.
-    bool anyAliased = false;
-    for (const auto& group : result.aliasGroups) {
-        if (group.members.size() > 1) {
-            anyAliased = true;
-            break;
-        }
-    }
-    if (budgetInput.enableAliasing && anyAliased) {
-        result.policy = AliasPolicy::PhysicalAliasingEnabled;
-        result.policyReason = "alias groups formed from non-overlapping lifetimes";
-    } else if (budgetInput.enableAliasing) {
-        result.policy = AliasPolicy::PhysicalAliasingEnabled;
-        result.policyReason = "aliasing enabled but no non-overlapping candidates found";
-    } else {
-        result.policy = AliasPolicy::ConservativeNoReuse;
-        result.policyReason = "aliasing disabled by policy";
-    }
-
+    result.policy = budgetInput.enableAliasing ? AliasPolicy::PhysicalAliasingEnabled
+                                               : AliasPolicy::ConservativeNoReuse;
+    result.policyReason = budgetInput.enableAliasing ? "lifetime and byte-range placement"
+                                                     : "aliasing disabled by policy";
     return Result<PhysicalizationPlan>::Ok(std::move(result));
 }
 

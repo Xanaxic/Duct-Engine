@@ -29,7 +29,9 @@ struct TransientPlanKey {
     // but different group indices still match — group index is per-plan bookkeeping, not a
     // physical property.
     std::vector<frame_graph::ResourceHandle> aliasGroupMembers;
-    // Merged backing requirement signature.
+    // Backing compatibility signature.
+    rhi::PlacedHeapClass heapClass = rhi::PlacedHeapClass::Unspecified;
+    bool dedicated = false;
     std::uint64_t mergedBackingSize = 0;
     std::uint64_t mergedBackingAlignment = 1;
     std::uint32_t mergedCompatibilityKey = 0;
@@ -107,6 +109,8 @@ struct TransientSlotEntry {
     TransientBackingCharge backingCharge{};
     std::vector<TransientPlacedResource> placedResources;
     std::vector<TransientLedgerRecord> activeLedgerRecords;
+    std::vector<frame_graph::TransientRangeOwner> committedOwners;
+    std::vector<frame_graph::TransientRangeOwner> pendingOwners;
     rhi::GpuFrontier auxiliaryUses;
     bool graphicsRetirementObserved = false;
 };
@@ -171,13 +175,16 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
                              rhi::BackingBlockHandle backingBlock,
                              std::vector<TransientPlacedResource> placedResources,
                              std::vector<TransientLedgerRecord> ledgerRecords,
-                             TransientBackingCharge backingCharge = {}) -> Result<void>;
+                             TransientBackingCharge backingCharge = {},
+                             std::vector<frame_graph::TransientRangeOwner> finalOwners = {})
+        -> Result<void>;
 
     // Mark that a physicalize reused an existing entry without allocating anything new. Cached
     // resources stay owned by the slot; only the current frame ledger records are new.
     [[nodiscard]] auto MarkReused(render::FrameSlot slot, TransientPlanKey key,
                                   std::vector<TransientLedgerRecord>&& ledgerRecords,
-                                  std::vector<TransientResourceFinalState> finalStates)
+                                  std::vector<TransientResourceFinalState> finalStates,
+                                  std::vector<frame_graph::TransientRangeOwner> finalOwners = {})
         -> Result<void>;
 
     [[nodiscard]] auto Submit(render::FrameSlot slot, ITransientLedgerSink& sink,

@@ -36,7 +36,7 @@ namespace duct::rhi::vulkan {
     return flags;
 }
 
-auto MakeImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateInfo> {
+auto MakeImageCreateInfo(const TextureDesc& desc, bool aliasCapable) -> Result<VkImageCreateInfo> {
     DUCT_TRY(rhi::Validate(desc));
     if (desc.dimension != TextureDimension::Texture2D &&
         desc.dimension != TextureDimension::Texture3D &&
@@ -88,6 +88,8 @@ auto MakeImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateInfo> {
     imageInfo.usage = vkUsage;
     imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (aliasCapable)
+        imageInfo.flags |= VK_IMAGE_CREATE_ALIAS_BIT;
     if (desc.dimension == TextureDimension::TextureCube) {
         imageInfo.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
     }
@@ -227,9 +229,9 @@ auto Texture::CreateStorageViews() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto Texture::Create(GpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
-    -> Result<Texture> {
-    auto imageInfoResult = MakeImageCreateInfo(desc);
+auto Texture::Create(GpuAllocator& allocator, VkDevice device, const TextureDesc& desc,
+                     bool dedicated) -> Result<Texture> {
+    auto imageInfoResult = MakeImageCreateInfo(desc, dedicated);
     if (imageInfoResult.IsErr()) {
         return Result<Texture>::Err(std::move(imageInfoResult).TakeError());
     }
@@ -241,13 +243,16 @@ auto Texture::Create(GpuAllocator& allocator, VkDevice device, const TextureDesc
 
     // 7. Allocate and bind memory through the backend allocator boundary.
     auto allocationResult =
-        allocator.AllocateForImage(image, {
-                                              .size = 0,
-                                              .domain = GpuAllocationDomain::DeviceLocal,
-                                              .resourceKind = GpuAllocationResourceKind::Texture,
-                                              .debugName = desc.debugName,
-                                              .budgetClass = GpuMemoryBudgetClass::Default,
-                                          });
+        allocator.AllocateForImage(image,
+                                   {
+                                       .size = 0,
+                                       .domain = GpuAllocationDomain::DeviceLocal,
+                                       .resourceKind = GpuAllocationResourceKind::Texture,
+                                       .debugName = desc.debugName,
+                                       .budgetClass = dedicated ? GpuMemoryBudgetClass::Transient
+                                                                : GpuMemoryBudgetClass::Default,
+                                   },
+                                   dedicated);
     if (allocationResult.IsErr()) {
         vkDestroyImage(device, image, nullptr);
         return Result<Texture>::Err(std::move(allocationResult).TakeError());
@@ -293,7 +298,7 @@ auto Texture::Create(GpuAllocator& allocator, VkDevice device, const TextureDesc
 auto Texture::CreatePlaced(GpuAllocator& allocator, VkDevice device,
                            GpuAllocation& backingAllocation, VkDeviceSize offset,
                            const TextureDesc& desc) -> Result<Texture> {
-    auto imageInfoResult = MakeImageCreateInfo(desc);
+    auto imageInfoResult = MakeImageCreateInfo(desc, true);
     if (imageInfoResult.IsErr()) {
         return Result<Texture>::Err(std::move(imageInfoResult).TakeError());
     }

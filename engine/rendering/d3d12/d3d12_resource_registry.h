@@ -60,6 +60,7 @@ struct BackendCapabilitySnapshot {
     std::uint64_t placedBufferAlignment = kPlacedResourceAlignment;
     std::uint64_t placedTextureAlignment = kPlacedResourceAlignment;
     std::uint64_t backingBlockAlignment = kPlacedResourceAlignment;
+    D3D12_RESOURCE_HEAP_TIER resourceHeapTier = D3D12_RESOURCE_HEAP_TIER_1;
     D3D_SHADER_MODEL shaderModel = D3D_SHADER_MODEL_5_1;
 };
 

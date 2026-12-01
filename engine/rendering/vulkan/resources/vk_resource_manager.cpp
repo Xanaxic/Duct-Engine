@@ -307,6 +307,7 @@ auto ResourceManager::CaptureResourceLeakReport() const -> ResourceLeakReport {
             .handleIndex = index,
             .handleGeneration = entry.generation,
             .lateDestroy = entry.releaseRequested,
+            .nativeBackingIdentity = reinterpret_cast<std::uintptr_t>(entry.allocation.GetMemory()),
         });
     }
     return report;
@@ -316,7 +317,7 @@ auto ResourceManager::CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot {
     return gpuAllocator_.CaptureMemoryBudget();
 }
 
-auto ResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
+auto ResourceManager::CreateBuffer(const BufferDesc& desc, bool dedicated) -> Result<BufferHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                          duct::ErrorSubsystem::Rendering);
@@ -330,7 +331,8 @@ auto ResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandl
     if (desc.persistentHostWrite && desc.usage == BufferUsage::TransferSrc &&
         stagingQueueFamilies_[0] != stagingQueueFamilies_[1])
         shared = stagingQueueFamilies_;
-    DUCT_TRY_ASSIGN(auto buffer, Buffer::Create(gpuAllocator_, device_, desc, 0, shared));
+    DUCT_TRY_ASSIGN(auto buffer,
+                    Buffer::Create(gpuAllocator_, device_, desc, 0, shared, dedicated));
     const std::string debugName = desc.debugName != nullptr ? desc.debugName : "";
 
     std::uint32_t index = 0;
@@ -410,8 +412,14 @@ auto ResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
         return Result<PlacedResourceRequirements>::Err(MakeVkError("vkCreateBuffer", createResult));
     }
 
-    VkMemoryRequirements nativeRequirements{};
-    vkGetBufferMemoryRequirements(device_, buffer, &nativeRequirements);
+    VkMemoryDedicatedRequirements dedicated{.sType =
+                                                VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
+    VkMemoryRequirements2 queried{.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2,
+                                  .pNext = &dedicated};
+    const VkBufferMemoryRequirementsInfo2 info{
+        .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_REQUIREMENTS_INFO_2, .buffer = buffer};
+    vkGetBufferMemoryRequirements2(device_, &info, &queried);
+    const auto& nativeRequirements = queried.memoryRequirements;
     vkDestroyBuffer(device_, buffer, nullptr);
 
     auto coherency =
@@ -431,6 +439,9 @@ auto ResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
         .domain = domain,
         .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
+        .requiresDedicatedAllocation = dedicated.requiresDedicatedAllocation == VK_TRUE,
+        .prefersDedicatedAllocation = dedicated.prefersDedicatedAllocation == VK_TRUE,
+        .requiresDeviceAddress = HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable),
     };
     DUCT_TRY(Validate(requirements));
     CachePlacedBufferRequirements(desc, domain, requirements);
@@ -450,7 +461,7 @@ auto ResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc,
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto createInfo = MakeImageCreateInfo(desc);
+    auto createInfo = MakeImageCreateInfo(desc, true);
     if (createInfo.IsErr()) {
         return Result<PlacedResourceRequirements>::Err(std::move(createInfo).TakeError());
     }
@@ -464,8 +475,14 @@ auto ResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc,
         return Result<PlacedResourceRequirements>::Err(MakeVkError("vkCreateImage", createResult));
     }
 
-    VkMemoryRequirements nativeRequirements{};
-    vkGetImageMemoryRequirements(device_, image, &nativeRequirements);
+    VkMemoryDedicatedRequirements dedicated{.sType =
+                                                VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
+    VkMemoryRequirements2 queried{.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2,
+                                  .pNext = &dedicated};
+    const VkImageMemoryRequirementsInfo2 info{
+        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2, .image = image};
+    vkGetImageMemoryRequirements2(device_, &info, &queried);
+    const auto& nativeRequirements = queried.memoryRequirements;
     vkDestroyImage(device_, image, nullptr);
 
     auto coherency =
@@ -485,6 +502,8 @@ auto ResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc,
         .domain = domain,
         .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
+        .requiresDedicatedAllocation = dedicated.requiresDedicatedAllocation == VK_TRUE,
+        .prefersDedicatedAllocation = dedicated.prefersDedicatedAllocation == VK_TRUE,
     };
     DUCT_TRY(Validate(requirements));
     CachePlacedTextureRequirements(desc, domain, requirements);
@@ -509,77 +528,50 @@ auto ResourceManager::MergePlacedRequirements(
             duct::ErrorSubsystem::Rendering);
     }
 
-    // Common-field compatibility: every member must share resource kind, domain, coherency and
-    // budget class. Cross-kind aliasing is out of scope (D3D12 Tier-1 forbids it; Vulkan allows
-    // it via mask AND but FrameGraph forms single-kind groups).
+    for (const auto& member : requirements)
+        DUCT_TRY(Validate(member));
     const auto& first = requirements.front();
-    auto firstValidation = Validate(first);
-    if (firstValidation.IsErr()) {
-        return duct::PropagateError(std::move(firstValidation).TakeError(),
-                                    "MergePlacedRequirements: member[0] is invalid");
-    }
-    const PlacedResourceKind kind = first.resourceKind;
-    const GpuMemoryDomain domain = first.domain;
-    const GpuMappingCoherency coherency = first.mappingCoherency;
-    const GpuMemoryBudgetClass budgetClass = first.budgetClass;
-
-    // Vulkan mask intersection: AND of all hardware memoryTypeBits. Empty intersection rejects
-    // the group — per-resource `mask & mask != 0` is insufficient (the selected memory type may
-    // be excluded by the intersection even when pairwise intersections are non-empty).
-    std::uint32_t mergedMask = first.memoryCompatibilityMask;
-    std::uint64_t mergedSize = first.requiredAllocationSize;
-    std::uint64_t mergedAlignment = first.requiredAllocationAlignment;
-    std::uint64_t mergedBackingAlignment = first.backingBlockAlignment;
-
-    for (std::size_t i = 1; i < requirements.size(); ++i) {
-        const auto& member = requirements[i];
-        auto memberValidation = Validate(member);
-        if (memberValidation.IsErr()) {
-            return duct::PropagateError(std::move(memberValidation).TakeError(),
-                                        "MergePlacedRequirements: member[" + std::to_string(i) +
-                                            "] is invalid");
-        }
-        if (member.resourceKind != kind) {
-            return Result<MergedBackingRequirement>::Ok(MergedBackingRequirement{
-                .compatible = false,
-                .rejectionReason = "MergePlacedRequirements: mixed resource kinds cannot share a "
-                                   "backing block",
-            });
-        }
-        if (member.domain != domain || member.mappingCoherency != coherency ||
-            member.budgetClass != budgetClass) {
-            return Result<MergedBackingRequirement>::Ok(MergedBackingRequirement{
-                .compatible = false,
-                .rejectionReason = "MergePlacedRequirements: domain/coherency/budget class "
-                                   "mismatch",
-            });
-        }
-        mergedMask &= member.memoryCompatibilityMask;
-        mergedSize = (std::max)(mergedSize, member.requiredAllocationSize);
-        mergedAlignment = (std::max)(mergedAlignment, member.requiredAllocationAlignment);
-        mergedBackingAlignment = (std::max)(mergedBackingAlignment, member.backingBlockAlignment);
-    }
-
-    if (mergedMask == 0) {
-        return Result<MergedBackingRequirement>::Ok(MergedBackingRequirement{
-            .compatible = false,
-            .rejectionReason = "MergePlacedRequirements: Vulkan memoryTypeBits intersection is "
-                               "empty",
-        });
-    }
-
     MergedBackingRequirement merged{
         .compatible = true,
-        .resourceKind = kind,
-        .requiredAllocationSize = mergedSize,
-        .requiredAllocationAlignment = mergedAlignment,
-        .memoryCompatibilityMask = mergedMask,
-        .backingBlockAlignment = mergedBackingAlignment,
-        .domain = domain,
-        .mappingCoherency = coherency,
-        .budgetClass = budgetClass,
+        .allowedKinds = first.resourceKind,
+        .requiredAllocationSize = first.requiredAllocationSize,
+        .requiredAllocationAlignment = first.requiredAllocationAlignment,
+        .memoryCompatibilityMask = first.memoryCompatibilityMask,
+        .backingBlockAlignment = first.backingBlockAlignment,
+        .domain = first.domain,
+        .mappingCoherency = first.mappingCoherency,
+        .budgetClass = first.budgetClass,
         .memberCount = requirements.size(),
+        .requiresDedicatedAllocation = first.requiresDedicatedAllocation,
     };
+    const auto rejected = [](const char* reason) {
+        return Result<MergedBackingRequirement>::Ok({.rejectionReason = reason});
+    };
+    for (const auto& member : requirements.subspan(1)) {
+        if (merged.requiresDedicatedAllocation || member.requiresDedicatedAllocation)
+            return rejected("Vulkan resource requires a dedicated native allocation");
+        if (member.domain != first.domain || member.mappingCoherency != first.mappingCoherency ||
+            member.budgetClass != first.budgetClass ||
+            member.requiresDeviceAddress != first.requiresDeviceAddress)
+            return rejected("Vulkan memory domain, mapping, budget or device address mismatch");
+        merged.allowedKinds = merged.allowedKinds | member.resourceKind;
+        merged.memoryCompatibilityMask &= member.memoryCompatibilityMask;
+        merged.requiredAllocationSize =
+            (std::max)(merged.requiredAllocationSize, member.requiredAllocationSize);
+        merged.requiredAllocationAlignment =
+            (std::max)(merged.requiredAllocationAlignment, member.requiredAllocationAlignment);
+        merged.backingBlockAlignment =
+            (std::max)(merged.backingBlockAlignment, member.backingBlockAlignment);
+    }
+    merged.memoryCompatibilityMask =
+        gpuAllocator_.GetCompatibleMemoryTypes(merged.memoryCompatibilityMask, first.domain);
+    if (!merged.memoryCompatibilityMask)
+        return rejected("Vulkan memoryTypeBits intersection has no type for the allocation domain");
+    if (merged.allowedKinds == (PlacedResourceKind::Buffer | PlacedResourceKind::Texture)) {
+        merged.linearOptimalGranularity = backingBlockAlignment_;
+        merged.backingBlockAlignment =
+            (std::max)(merged.backingBlockAlignment, backingBlockAlignment_);
+    }
     DUCT_TRY(Validate(merged));
     return Result<MergedBackingRequirement>::Ok(merged);
 }
@@ -653,6 +645,18 @@ auto ResourceManager::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result
                                          DeviceLostMessage("CreatePlacedBuffer"),
                                          duct::ErrorSubsystem::Rendering);
     }
+    if (desc.requiresDedicatedAllocation) {
+        if (desc.backingBlock.IsValid() || desc.offset != 0 || desc.physicalAliasingEnabled)
+            return Result<BufferHandle>::Err(ErrorCode::InvalidData,
+                                             "Dedicated Vulkan buffer cannot alias a backing block",
+                                             ErrorSubsystem::Rendering);
+        DUCT_TRY_ASSIGN(const auto requirements,
+                        GetPlacedBufferRequirements(desc.buffer, GpuMemoryDomain::TransientFrame));
+        DUCT_TRY(ValidatePlacedAllocationRequirements(
+            desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
+            requirements, PlacedResourceKind::Buffer, "CreatePlacedBuffer dedicated allocation"));
+        return CreateBuffer(desc.buffer, true);
+    }
     if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= backingBlocks_.size()) {
         return Result<BufferHandle>::Err(ErrorCode::InvalidData,
                                          "CreatePlacedBuffer: backing block handle is invalid",
@@ -670,6 +674,13 @@ auto ResourceManager::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result
     if (requirements.IsErr()) {
         return Result<BufferHandle>::Err(std::move(requirements).TakeError());
     }
+    if (requirements.Unwrap().requiresDedicatedAllocation ||
+        (requirements.Unwrap().memoryCompatibilityMask &
+         (1u << backing.allocation.GetMemoryTypeIndex())) == 0)
+        return Result<BufferHandle>::Err(
+            ErrorCode::InvalidData,
+            "Vulkan placed object requires dedicated memory or rejects this memory type",
+            ErrorSubsystem::Rendering);
     auto requirementValidation = ValidatePlacedAllocationRequirements(
         desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
         requirements.Unwrap(), PlacedResourceKind::Buffer, "CreatePlacedBuffer");
@@ -716,6 +727,19 @@ auto ResourceManager::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Resu
                                           DeviceLostMessage("CreatePlacedTexture"),
                                           duct::ErrorSubsystem::Rendering);
     }
+    if (desc.requiresDedicatedAllocation) {
+        if (desc.backingBlock.IsValid() || desc.offset != 0 || desc.physicalAliasingEnabled)
+            return Result<TextureHandle>::Err(
+                ErrorCode::InvalidData, "Dedicated Vulkan texture cannot alias a backing block",
+                ErrorSubsystem::Rendering);
+        DUCT_TRY_ASSIGN(
+            const auto requirements,
+            GetPlacedTextureRequirements(desc.texture, GpuMemoryDomain::TransientFrame));
+        DUCT_TRY(ValidatePlacedAllocationRequirements(
+            desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
+            requirements, PlacedResourceKind::Texture, "CreatePlacedTexture dedicated allocation"));
+        return CreateTexture(desc.texture, true);
+    }
     if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= backingBlocks_.size()) {
         return Result<TextureHandle>::Err(ErrorCode::InvalidData,
                                           "CreatePlacedTexture: backing block handle is invalid",
@@ -733,6 +757,13 @@ auto ResourceManager::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Resu
     if (requirements.IsErr()) {
         return Result<TextureHandle>::Err(std::move(requirements).TakeError());
     }
+    if (requirements.Unwrap().requiresDedicatedAllocation ||
+        (requirements.Unwrap().memoryCompatibilityMask &
+         (1u << backing.allocation.GetMemoryTypeIndex())) == 0)
+        return Result<TextureHandle>::Err(
+            ErrorCode::InvalidData,
+            "Vulkan placed object requires dedicated memory or rejects this memory type",
+            ErrorSubsystem::Rendering);
     auto requirementValidation = ValidatePlacedAllocationRequirements(
         desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
         requirements.Unwrap(), PlacedResourceKind::Texture, "CreatePlacedTexture");
@@ -894,7 +925,8 @@ auto ResourceManager::WriteBuffer(BufferHandle handle, std::uint64_t offset,
     return Result<void>::Ok();
 }
 
-auto ResourceManager::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
+auto ResourceManager::CreateTexture(const TextureDesc& desc, bool dedicated)
+    -> Result<TextureHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                           duct::ErrorSubsystem::Rendering);
@@ -904,7 +936,7 @@ auto ResourceManager::CreateTexture(const TextureDesc& desc) -> Result<TextureHa
                                           duct::ErrorSubsystem::Rendering);
     }
 
-    DUCT_TRY_ASSIGN(auto texture, Texture::Create(gpuAllocator_, device_, desc));
+    DUCT_TRY_ASSIGN(auto texture, Texture::Create(gpuAllocator_, device_, desc, dedicated));
 
     TextureDesc storedDesc = desc;
     storedDesc.debugName = nullptr;

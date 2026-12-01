@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -64,10 +65,16 @@ struct GpuAllocationCreateInfo {
 [[nodiscard]] auto MakeTextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOURCE_DESC>;
 [[nodiscard]] auto MakeOptimizedClearValue(const TextureDesc& desc)
     -> Result<std::optional<D3D12_CLEAR_VALUE>>;
+[[nodiscard]] auto
+MergeD3D12PlacedRequirements(std::span<const PlacedResourceRequirements> requirements,
+                             D3D12_RESOURCE_HEAP_TIER tier) -> Result<MergedBackingRequirement>;
+
 [[nodiscard]] auto PlacedResourceCompatibilityMask(PlacedResourceKind resourceKind,
                                                    GpuMemoryDomain domain,
                                                    const D3D12_RESOURCE_DESC& resourceDesc)
     -> Result<std::uint32_t>;
+[[nodiscard]] auto PlacedHeapClassFromKey(std::uint32_t key) noexcept -> PlacedHeapClass;
+inline constexpr std::uint32_t kMixedDefaultHeapKey = UINT32_MAX;
 
 struct GpuAllocatorStats {
     std::uint32_t liveAllocationCount = 0;
@@ -140,6 +147,7 @@ class GpuAllocation {
         return budgetClass_;
     }
     [[nodiscard]] auto IsCpuVisible() const noexcept { return cpuVisible_; }
+    [[nodiscard]] auto NativeHeapIdentity() const noexcept -> std::uintptr_t;
     [[nodiscard]] auto IsCommittedResourceHeap() const noexcept { return committedResourceHeap_; }
     [[nodiscard]] auto GetDebugName() const noexcept -> const std::string& { return debugName_; }
 

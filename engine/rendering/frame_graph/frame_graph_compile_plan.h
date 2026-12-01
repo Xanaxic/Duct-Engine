@@ -416,16 +416,39 @@ struct PlacedResourceRequirement {
     std::string debugName;
 };
 
-struct AliasGroup {
-    std::uint32_t groupIndex = 0;
+struct TransientPlacement {
+    ResourceHandle resource = kInvalidResourceHandle;
+    std::uint32_t blockIndex = kInvalidResourceIndex;
+    std::uint64_t offset = 0;
+    std::uint64_t requiredSize = 0;
+    std::uint64_t requiredAlignment = 1;
+    TransientInitializationPolicy initPolicy = TransientInitializationPolicy::Uninitialized;
+    bool aliasesPhysicalMemory = false;
+};
+
+struct TransientRangeOwner {
+    ResourceHandle resource = kInvalidResourceHandle;
+    std::uint64_t offset = 0;
+    std::uint64_t size = 0;
+};
+
+struct PhysicalBlockPlan {
+    std::uint32_t blockIndex = 0;
+    std::uint64_t capacity = 0;
+    rhi::MergedBackingRequirement requirements;
     std::vector<ResourceHandle> members;
-    std::uint64_t mergedBackingSize = 0;
-    std::uint64_t mergedBackingAlignment = 0;
-    std::uint32_t mergedCompatibilityKey = 0;
-    rhi::GpuMemoryBudgetClass budgetClass = rhi::GpuMemoryBudgetClass::Transient;
-    // Non-empty when the group could not be merged (RHI rejected the union). The planner splits
-    // such candidates into sole-occupant groups and records the reason here for diagnostics.
-    std::string rejectionReason{};
+    std::vector<TransientRangeOwner> firstOwners;
+    std::vector<TransientRangeOwner> lastOwners;
+    const char* rejectionReason = nullptr;
+};
+
+struct AliasHandoff {
+    std::vector<ResourceHandle> beforeResources;
+    ResourceHandle afterResource = kInvalidResourceHandle;
+    std::uint32_t blockIndex = kInvalidResourceIndex;
+    std::uint64_t overlapOffset = 0;
+    std::uint64_t overlapSize = 0;
+    std::uint32_t activationPass = kInvalidPassIndex;
 };
 
 enum class AliasPolicy : std::uint8_t {
@@ -446,7 +469,6 @@ struct AliasPlan {
     AliasPolicy policy = AliasPolicy::ConservativeNoReuse;
     std::string policyReason;
     std::vector<TransientAllocation> allocations;
-    std::vector<AliasGroup> aliasGroups;
 };
 
 struct AccelerationStructureBarrier {
@@ -516,6 +538,7 @@ struct TransientBudgetInput {
     // OS headroom admits growth, not the whole plan. An engaged zero still permits reuse.
     std::optional<std::uint64_t> localGrowthBudgetBytes = std::nullopt;
     std::uint64_t sampleRevision = 0;
+    bool packOffsets = true;
 };
 
 struct TransientMemoryDiagnostics {
@@ -534,8 +557,13 @@ struct TransientMemoryDiagnostics {
 struct PhysicalizationPlan {
     AliasPolicy policy = AliasPolicy::ConservativeNoReuse;
     std::string policyReason;
-    std::vector<AliasGroup> aliasGroups;
-    std::vector<TransientAllocation> allocations;
+    std::vector<PhysicalBlockPlan> blocks;
+    std::vector<TransientPlacement> placements;
+    std::vector<AliasHandoff> handoffs;
+    std::uint64_t logicalBytes = 0;
+    std::uint64_t backingBytes = 0;
+    std::uint64_t occupiedBytes = 0;
+    std::uint64_t zeroOffsetReferenceBytes = 0;
     std::vector<PlacedResourceRequirement> placedResourceRequirements;
     std::optional<std::uint64_t> localGrowthBudgetBytes = std::nullopt;
     std::uint64_t sampleRevision = 0;

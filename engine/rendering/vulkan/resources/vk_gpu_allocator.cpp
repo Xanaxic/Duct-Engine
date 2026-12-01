@@ -387,7 +387,8 @@ auto GpuAllocator::Reset() -> Result<void> {
 }
 
 auto GpuAllocator::Allocate(const VkMemoryRequirements& requirements,
-                            const GpuAllocationCreateInfo& createInfo) -> Result<GpuAllocation> {
+                            const GpuAllocationCreateInfo& createInfo, VkBuffer dedicatedBuffer,
+                            VkImage dedicatedImage) -> Result<GpuAllocation> {
     if (allocator_ == nullptr) {
         return Result<GpuAllocation>::Err(ErrorCode::NotInitialized,
                                           "VulkanGpuAllocator: allocator not initialized",
@@ -415,8 +416,19 @@ auto GpuAllocator::Allocate(const VkMemoryRequirements& requirements,
 
     VmaAllocation allocation = nullptr;
     VmaAllocationInfo allocationInfo{};
-    const VkResult result =
-        vmaAllocateMemory(allocator_, &requirements, &allocInfo, &allocation, &allocationInfo);
+    VkResult result;
+    if (dedicatedBuffer != VK_NULL_HANDLE) {
+        allocInfo.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+        result = vmaAllocateMemoryForBuffer(allocator_, dedicatedBuffer, &allocInfo, &allocation,
+                                            &allocationInfo);
+    } else if (dedicatedImage != VK_NULL_HANDLE) {
+        allocInfo.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+        result = vmaAllocateMemoryForImage(allocator_, dedicatedImage, &allocInfo, &allocation,
+                                           &allocationInfo);
+    } else {
+        result =
+            vmaAllocateMemory(allocator_, &requirements, &allocInfo, &allocation, &allocationInfo);
+    }
     if (result != VK_SUCCESS) {
         return Result<GpuAllocation>::Err(
             VkResultToErrorCode(result),
@@ -454,6 +466,18 @@ auto GpuAllocator::Allocate(const VkMemoryRequirements& requirements,
                       creationSerial, resolvedInfo.budgetClass, mappable));
 }
 
+auto GpuAllocator::GetCompatibleMemoryTypes(std::uint32_t memoryTypeBits,
+                                            GpuMemoryDomain domain) const noexcept
+    -> std::uint32_t {
+    const auto required = BuildGpuAllocationPolicy(DomainForGpuMemoryDomain(domain)).requiredFlags;
+    std::uint32_t compatible = 0;
+    for (std::uint32_t i = 0; i < memoryProperties_.memoryTypeCount; ++i) {
+        if ((memoryProperties_.memoryTypes[i].propertyFlags & required) == required)
+            compatible |= 1u << i;
+    }
+    return memoryTypeBits & compatible;
+}
+
 auto GpuAllocator::GetMappingCoherencyForRequirements(std::uint32_t memoryTypeBits,
                                                       GpuMemoryDomain domain) const
     -> Result<GpuMappingCoherency> {
@@ -486,14 +510,12 @@ auto GpuAllocator::GetMappingCoherencyForRequirements(std::uint32_t memoryTypeBi
 
     bool foundCompatibleType = false;
     bool mayUseNonCoherentMemory = false;
+    memoryTypeBits = GetCompatibleMemoryTypes(memoryTypeBits, domain);
     for (std::uint32_t i = 0; i < memoryProperties_.memoryTypeCount; ++i) {
         if ((memoryTypeBits & (1u << i)) == 0) {
             continue;
         }
         const VkMemoryPropertyFlags properties = memoryProperties_.memoryTypes[i].propertyFlags;
-        if ((properties & policy.requiredFlags) != policy.requiredFlags) {
-            continue;
-        }
         foundCompatibleType = true;
         if ((properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0) {
             mayUseNonCoherentMemory = true;
@@ -513,18 +535,18 @@ auto GpuAllocator::GetMappingCoherencyForRequirements(std::uint32_t memoryTypeBi
         MappingCoherencyForMemoryProperties(representativeProperties, domain));
 }
 
-auto GpuAllocator::AllocateForBuffer(VkBuffer buffer, const GpuAllocationCreateInfo& createInfo)
-    -> Result<GpuAllocation> {
+auto GpuAllocator::AllocateForBuffer(VkBuffer buffer, const GpuAllocationCreateInfo& createInfo,
+                                     bool dedicated) -> Result<GpuAllocation> {
     VkMemoryRequirements requirements{};
     vkGetBufferMemoryRequirements(device_, buffer, &requirements);
-    return Allocate(requirements, createInfo);
+    return Allocate(requirements, createInfo, dedicated ? buffer : VK_NULL_HANDLE, VK_NULL_HANDLE);
 }
 
-auto GpuAllocator::AllocateForImage(VkImage image, const GpuAllocationCreateInfo& createInfo)
-    -> Result<GpuAllocation> {
+auto GpuAllocator::AllocateForImage(VkImage image, const GpuAllocationCreateInfo& createInfo,
+                                    bool dedicated) -> Result<GpuAllocation> {
     VkMemoryRequirements requirements{};
     vkGetImageMemoryRequirements(device_, image, &requirements);
-    return Allocate(requirements, createInfo);
+    return Allocate(requirements, createInfo, VK_NULL_HANDLE, dedicated ? image : VK_NULL_HANDLE);
 }
 
 auto GpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<GpuAllocation> {

@@ -156,10 +156,10 @@ class GpuAllocator {
     [[nodiscard]] auto Init(const GpuAllocatorInitInfo& initInfo) noexcept -> Result<void>;
     [[nodiscard]] auto Reset() -> Result<void>;
 
-    [[nodiscard]] auto AllocateForBuffer(VkBuffer buffer, const GpuAllocationCreateInfo& createInfo)
-        -> Result<GpuAllocation>;
-    [[nodiscard]] auto AllocateForImage(VkImage image, const GpuAllocationCreateInfo& createInfo)
-        -> Result<GpuAllocation>;
+    [[nodiscard]] auto AllocateForBuffer(VkBuffer buffer, const GpuAllocationCreateInfo& createInfo,
+                                         bool dedicated = false) -> Result<GpuAllocation>;
+    [[nodiscard]] auto AllocateForImage(VkImage image, const GpuAllocationCreateInfo& createInfo,
+                                        bool dedicated = false) -> Result<GpuAllocation>;
     [[nodiscard]] auto AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<GpuAllocation>;
     void Release(GpuAllocation& allocation) noexcept;
     [[nodiscard]] auto BindBufferMemory(GpuAllocation& allocation, VkBuffer buffer) -> Result<void>;
@@ -189,10 +189,15 @@ class GpuAllocator {
     [[nodiscard]] auto GetMappingCoherencyForRequirements(std::uint32_t memoryTypeBits,
                                                           GpuMemoryDomain domain) const
         -> Result<GpuMappingCoherency>;
+    [[nodiscard]] auto GetCompatibleMemoryTypes(std::uint32_t memoryTypeBits,
+                                                GpuMemoryDomain domain) const noexcept
+        -> std::uint32_t;
 
   private:
     [[nodiscard]] auto Allocate(const VkMemoryRequirements& requirements,
-                                const GpuAllocationCreateInfo& createInfo) -> Result<GpuAllocation>;
+                                const GpuAllocationCreateInfo& createInfo,
+                                VkBuffer dedicatedBuffer = VK_NULL_HANDLE,
+                                VkImage dedicatedImage = VK_NULL_HANDLE) -> Result<GpuAllocation>;
 
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
     VkDevice device_ = VK_NULL_HANDLE;

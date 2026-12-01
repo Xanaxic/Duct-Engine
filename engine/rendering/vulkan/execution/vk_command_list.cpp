@@ -521,6 +521,7 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
     // Prepare the whole batch before recording or publishing pending layouts. A stale handle
     // or unsupported barrier later in the batch must leave the command list unchanged.
     std::vector<NativeBarrier> prepared;
+    std::vector<std::size_t> aliasImageTransitions;
     prepared.reserve(barriers.size());
     decltype(pendingTextureLayouts_) textureLayouts;
     decltype(pendingPresentationLayouts_) presentationLayouts;
@@ -578,10 +579,18 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
         };
         if (barrier.kind == ResourceBarrierKind::Aliasing) {
             DUCT_TRY_ASSIGN(auto native, PrepareAliasingBarrier(barrier.aliasing));
-            prepared.push_back(std::move(native));
             if (barrier.aliasing.after.kind == AliasedResourceKind::Texture) {
+                // An image barrier scopes accesses to the new image, not to another
+                // object bound to those bytes. Publish old writes before changing its layout.
+                prepared.emplace_back(VkMemoryBarrier2{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+                                                       .srcStageMask = kAliasingSrcStage,
+                                                       .srcAccessMask = kAliasingSrcAccess,
+                                                       .dstStageMask = kAliasingDstStage,
+                                                       .dstAccessMask = kAliasingDstAccess});
+                aliasImageTransitions.push_back(prepared.size());
                 textureLayouts.push_back({barrier.aliasing.after.texture, VK_IMAGE_LAYOUT_GENERAL});
             }
+            prepared.push_back(std::move(native));
             continue;
         }
 
@@ -767,7 +776,16 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
     // still precedes that resource's later transition. Distinct handles share one call.
     std::vector<BarrierBatchKey> batchKeys;
     batchKeys.reserve(prepared.size());
-    for (const auto& native : prepared) {
+    for (std::size_t i = 0; i < prepared.size(); ++i) {
+        if (std::ranges::binary_search(aliasImageTransitions, i + 1)) {
+            // Give the availability barrier and its image transition the same batching
+            // key, forcing a dependency chain across vkCmdPipelineBarrier2 calls.
+            const auto& image = std::get<VkImageMemoryBarrier2>(prepared[i + 1]);
+            batchKeys.push_back(
+                {.kind = BarrierBatchKind::Image, .handle = NativeHandleValue(image.image)});
+            continue;
+        }
+        const auto& native = prepared[i];
         std::visit(
             [&](const auto& barrier) {
                 using Barrier = std::decay_t<decltype(barrier)>;
@@ -1168,20 +1186,12 @@ auto CommandList::PrepareAliasingBarrier(const ResourceAliasingBarrierDesc& desc
             return duct::PropagateError(std::move(bufferResult).TakeError(),
                                         "TransitionResources aliasing");
         }
-        auto& buffer = bufferResult.Unwrap().get();
-        VkBufferMemoryBarrier2 barrier{};
-        barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
-        barrier.srcStageMask = kAliasingSrcStage;
-        barrier.srcAccessMask = kAliasingSrcAccess;
-        barrier.dstStageMask = kAliasingDstStage;
-        barrier.dstAccessMask = kAliasingDstAccess;
-        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.buffer = buffer.GetVkBuffer();
-        // Native barriers use buffer-relative coordinates, not the backing allocation offset.
-        barrier.offset = 0;
-        barrier.size = VK_WHOLE_SIZE;
-        return Result<NativeBarrier>::Ok(barrier);
+        return Result<NativeBarrier>::Ok(
+            VkMemoryBarrier2{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+                             .srcStageMask = kAliasingSrcStage,
+                             .srcAccessMask = kAliasingSrcAccess,
+                             .dstStageMask = kAliasingDstStage,
+                             .dstAccessMask = kAliasingDstAccess});
     }
 
     return Result<NativeBarrier>::Err(

@@ -57,7 +57,8 @@ class ResourceManager {
     [[nodiscard]] auto CaptureResourceLeakReport() const -> ResourceLeakReport;
     [[nodiscard]] auto CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot;
 
-    [[nodiscard]] auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle>;
+    [[nodiscard]] auto CreateBuffer(const BufferDesc& desc, bool dedicated = false)
+        -> Result<BufferHandle>;
     void DestroyBuffer(BufferHandle handle) noexcept;
     [[nodiscard]] auto GetPlacedBufferRequirements(const BufferDesc& desc,
                                                    GpuMemoryDomain domain) const
@@ -88,7 +89,8 @@ class ResourceManager {
     [[nodiscard]] auto WriteBuffer(BufferHandle handle, std::uint64_t offset,
                                    std::span<const std::byte> data) -> Result<void>;
 
-    [[nodiscard]] auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle>;
+    [[nodiscard]] auto CreateTexture(const TextureDesc& desc, bool dedicated = false)
+        -> Result<TextureHandle>;
     void DestroyTexture(TextureHandle handle) noexcept;
     [[nodiscard]] auto IsTextureReleased(TextureHandle handle) const noexcept -> bool;
     [[nodiscard]] auto GetTexture(TextureHandle handle) -> Result<std::reference_wrapper<Texture>>;

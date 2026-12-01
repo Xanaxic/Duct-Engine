@@ -8,8 +8,8 @@ namespace duct::frame_graph {
 
 // Device-read-only CPU planner. Consumes an immutable compile plan plus an RHI device (for
 // GetPlaced*Requirements + MergePlacedRequirements) and an advisory budget input, and produces a
-// PhysicalizationPlan describing alias groups, per-resource backing layout and
-// aliasing-barrier hazards. Does NOT create any GPU resource — physical Texture/Buffer handles are
+// PhysicalizationPlan describing backing blocks, byte-range placements and true overlap handoffs.
+// Does NOT create any GPU resource — physical Texture/Buffer handles are
 // materialized later by the pool-backed Physicalize step.
 //
 // Compile() must have succeeded before calling this. The plan's lifetime intervals must be

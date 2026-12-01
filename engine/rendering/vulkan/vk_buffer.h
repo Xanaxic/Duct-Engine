@@ -30,7 +30,8 @@ class Buffer {
     // Create buffer from RHI descriptor.
     static auto Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& desc,
                        VkBufferUsageFlags nativeUsage = 0,
-                       std::span<const std::uint32_t> sharedFamilies = {}) -> Result<Buffer>;
+                       std::span<const std::uint32_t> sharedFamilies = {}, bool dedicated = false)
+        -> Result<Buffer>;
     static auto CreatePlaced(GpuAllocator& allocator, VkDevice device,
                              GpuAllocation& backingAllocation, VkDeviceSize offset,
                              const BufferDesc& desc) -> Result<Buffer>;

@@ -311,8 +311,8 @@ TEST(FrameGraph, CulledOnlyTransientGraphDoesNotRequirePhysicalization) {
     budget.enableAliasing = true;
     auto physPlan = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(physPlan.IsOk()) << physPlan.GetError().Message();
-    EXPECT_TRUE(physPlan.Unwrap().aliasGroups.empty());
-    EXPECT_TRUE(physPlan.Unwrap().allocations.empty());
+    EXPECT_TRUE(physPlan.Unwrap().blocks.empty());
+    EXPECT_TRUE(physPlan.Unwrap().placements.empty());
 }
 
 TEST(FrameGraph, GetCompilePlanBeforeCompileFails) {
@@ -2574,13 +2574,13 @@ TEST(Physicalization, NonOverlappingTexturesShareAliasGroup) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
     EXPECT_EQ(physPlan.policy, duct::frame_graph::AliasPolicy::PhysicalAliasingEnabled);
-    ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
-    EXPECT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
-    ASSERT_EQ(physPlan.allocations.size(), 2U);
-    EXPECT_EQ(physPlan.allocations[0].aliasGroupIndex, 0U);
-    EXPECT_EQ(physPlan.allocations[1].aliasGroupIndex, 0U);
-    EXPECT_TRUE(physPlan.allocations[0].aliasesPhysicalMemory);
-    EXPECT_TRUE(physPlan.allocations[1].aliasesPhysicalMemory);
+    ASSERT_EQ(physPlan.blocks.size(), 1U);
+    EXPECT_EQ(physPlan.blocks[0].members.size(), 2U);
+    ASSERT_EQ(physPlan.placements.size(), 2U);
+    EXPECT_EQ(physPlan.placements[0].blockIndex, 0U);
+    EXPECT_EQ(physPlan.placements[1].blockIndex, 0U);
+    EXPECT_TRUE(physPlan.placements[0].aliasesPhysicalMemory);
+    EXPECT_TRUE(physPlan.placements[1].aliasesPhysicalMemory);
 }
 
 TEST(Physicalization, OverlappingTexturesDoNotShareAliasGroup) {
@@ -2622,13 +2622,83 @@ TEST(Physicalization, OverlappingTexturesDoNotShareAliasGroup) {
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
-    // Overlapping lifetimes → each resource gets its own sole-occupant group.
-    EXPECT_GE(physPlan.aliasGroups.size(), 2U);
-    for (const auto& group : physPlan.aliasGroups) {
-        EXPECT_EQ(group.members.size(), 1U);
-    }
-    for (const auto& alloc : physPlan.allocations) {
+    // Overlapping lifetimes may pack into one block at separate offsets.
+    ASSERT_EQ(physPlan.placements.size(), 2U);
+    EXPECT_TRUE(physPlan.handoffs.empty());
+    EXPECT_NE(physPlan.placements[0].offset, physPlan.placements[1].offset);
+    for (const auto& alloc : physPlan.placements) {
         EXPECT_FALSE(alloc.aliasesPhysicalMemory);
+    }
+}
+
+TEST(Physicalization, IndependentComputeReaderPreventsOverlappingPlacementUntilGraphicsJoinsIt) {
+    namespace fg = duct::frame_graph;
+    using namespace duct::rhi;
+    using Stage = fg::FrameAccessStage;
+    using Queue = fg::FrameQueueIntent;
+
+    QueueTopology topology;
+    topology.actual[QueueIndex(GpuQueueClass::Compute)] = GpuQueueClass::Compute;
+    topology.channels[QueueIndex(GpuQueueClass::Compute)].compute = true;
+
+    for (const bool joinCompute : {false, true}) {
+        SCOPED_TRACE(joinCompute);
+        fg::Graph graph;
+        auto& builder = graph.GetBuilder();
+        auto sampledAttachment = MakeTextureDesc();
+        sampledAttachment.usage = sampledAttachment.usage | TextureUsage::Sampled;
+        const auto first = builder.CreateTexture(sampledAttachment).Unwrap();
+        const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+        const auto completion =
+            builder.ImportBuffer("compute results", BufferHandle{13, 1},
+                                 {.sizeBytes = 256,
+                                  .usage = BufferUsage::Storage,
+                                  .initialState = ResourceState::ShaderRead,
+                                  .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                                  .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+
+        ASSERT_TRUE(builder.BeginPass("clear first", fg::PassType::Graphics, OkCallback()).IsOk());
+        ASSERT_TRUE(builder.SetColorAttachment(first, LoadOp::Clear, StoreOp::Store).IsOk());
+        ASSERT_TRUE(
+            builder
+                .BeginPass("consume first", fg::PassType::Compute, OkCallback(),
+                           {.hasSideEffects = true, .preferredQueue = GpuQueueClass::Compute})
+                .IsOk());
+        ASSERT_TRUE(
+            builder.Read(first, ResourceState::ShaderRead, Stage::ComputeShader, Queue::Compute)
+                .IsOk());
+        ASSERT_TRUE(
+            builder
+                .Write(completion, ResourceState::ShaderWrite, Stage::ComputeShader, Queue::Compute)
+                .IsOk());
+        ASSERT_TRUE(builder
+                        .BeginPass("clear second", fg::PassType::Graphics, OkCallback(),
+                                   {.hasSideEffects = true})
+                        .IsOk());
+        if (joinCompute)
+            ASSERT_TRUE(builder
+                            .Read(completion, ResourceState::ShaderRead, Stage::FragmentShader,
+                                  Queue::Graphics)
+                            .IsOk());
+        ASSERT_TRUE(builder.SetColorAttachment(second, LoadOp::Clear, StoreOp::Store).IsOk());
+        ASSERT_TRUE(graph.Compile(topology).IsOk());
+        const auto& compile = graph.GetCompilePlan().Unwrap().get();
+        ASSERT_FALSE(compile.queuePlan.batches.empty());
+        EXPECT_EQ(fg::HappensBefore(compile.queuePlan, 1, 2), joinCompute);
+
+        MockDevice device;
+        auto result = fg::BuildPhysicalizationPlan(compile, device, {});
+        ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+        const auto& placed = result.Unwrap();
+        ASSERT_EQ(placed.blocks.size(), 1U);
+        ASSERT_EQ(placed.placements.size(), 2U);
+        EXPECT_EQ(placed.placements[0].offset == placed.placements[1].offset, joinCompute);
+        ASSERT_EQ(placed.handoffs.size(), joinCompute ? 1U : 0U);
+        if (joinCompute) {
+            EXPECT_EQ(placed.handoffs[0].beforeResources, std::vector{first});
+            EXPECT_EQ(placed.handoffs[0].afterResource, second);
+            EXPECT_EQ(placed.handoffs[0].activationPass, 2U);
+        }
     }
 }
 
@@ -2673,11 +2743,12 @@ TEST(Physicalization, RhiMergeRejectionSplitsAliasGroup) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
     // RHI merge rejected → two sole-occupant groups instead of one shared group.
-    EXPECT_GE(physPlan.aliasGroups.size(), 2U);
+    EXPECT_GE(physPlan.blocks.size(), 2U);
     bool sawRhiRejectionReason = false;
-    for (const auto& group : physPlan.aliasGroups) {
+    for (const auto& group : physPlan.blocks) {
         EXPECT_EQ(group.members.size(), 1U);
-        if (group.rejectionReason.find("memoryTypeBits") != std::string::npos) {
+        if (std::string_view(group.rejectionReason ? group.rejectionReason : "")
+                .find("memoryTypeBits") != std::string::npos) {
             sawRhiRejectionReason = true;
         }
     }
@@ -2718,7 +2789,7 @@ TEST(Physicalization, BudgetExceededFailsWithDiagnostic) {
     budget.sampleRevision = 12;
     auto dynamic = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(dynamic.IsOk()) << dynamic.GetError().Message();
-    ASSERT_FALSE(dynamic.Unwrap().aliasGroups.empty());
+    ASSERT_FALSE(dynamic.Unwrap().blocks.empty());
     EXPECT_EQ(dynamic.Unwrap().localGrowthBudgetBytes, 0U);
     EXPECT_EQ(dynamic.Unwrap().sampleRevision, 12U);
 }
@@ -2755,10 +2826,10 @@ TEST(Physicalization, AliasingDisabledProducesSoleOccupantGroups) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
     EXPECT_EQ(physPlan.policy, duct::frame_graph::AliasPolicy::ConservativeNoReuse);
-    for (const auto& group : physPlan.aliasGroups) {
+    for (const auto& group : physPlan.blocks) {
         EXPECT_EQ(group.members.size(), 1U);
     }
-    for (const auto& alloc : physPlan.allocations) {
+    for (const auto& alloc : physPlan.placements) {
         EXPECT_FALSE(alloc.aliasesPhysicalMemory);
     }
 }
@@ -2811,7 +2882,7 @@ TEST(Physicalization, CulledPassDoesNotExtendAliasGrouping) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     // culledTex should have no lifetime interval (no live use) and thus not appear in the plan.
     const auto& physPlan = result.Unwrap();
-    for (const auto& alloc : physPlan.allocations) {
+    for (const auto& alloc : physPlan.placements) {
         EXPECT_NE(alloc.resource, culledTex);
     }
 }
@@ -2851,9 +2922,9 @@ TEST(Physicalization, ClearLoadOpAllowsAliasing) {
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
-    ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
-    EXPECT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
-    for (const auto& alloc : physPlan.allocations) {
+    ASSERT_EQ(physPlan.blocks.size(), 1U);
+    EXPECT_EQ(physPlan.blocks[0].members.size(), 2U);
+    for (const auto& alloc : physPlan.placements) {
         EXPECT_TRUE(alloc.aliasesPhysicalMemory);
     }
 }
@@ -2892,13 +2963,11 @@ TEST(Physicalization, LoadLoadOpRejectsAliasing) {
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
-    // second has LoadOp::Load → Uninitialized init policy → cannot alias.
-    // Each resource gets its own sole-occupant group.
-    EXPECT_GE(physPlan.aliasGroups.size(), 2U);
-    for (const auto& group : physPlan.aliasGroups) {
-        EXPECT_EQ(group.members.size(), 1U);
-    }
-    for (const auto& alloc : physPlan.allocations) {
+    // Load preserves its own bytes and can only share the block at a separate offset.
+    ASSERT_EQ(physPlan.placements.size(), 2U);
+    EXPECT_TRUE(physPlan.handoffs.empty());
+    EXPECT_NE(physPlan.placements[0].offset, physPlan.placements[1].offset);
+    for (const auto& alloc : physPlan.placements) {
         EXPECT_FALSE(alloc.aliasesPhysicalMemory);
     }
 }
@@ -2939,12 +3008,10 @@ TEST(Physicalization, LoadFirstThenClearSecondDoesNotAlias) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
 
-    EXPECT_GE(physPlan.aliasGroups.size(), 2U);
-    for (const auto& group : physPlan.aliasGroups) {
-        EXPECT_EQ(group.members.size(), 1U)
-            << "LoadOp::Load first-use member must not be pulled into an alias group";
-    }
-    for (const auto& alloc : physPlan.allocations) {
+    ASSERT_EQ(physPlan.placements.size(), 2U);
+    EXPECT_TRUE(physPlan.handoffs.empty());
+    EXPECT_NE(physPlan.placements[0].offset, physPlan.placements[1].offset);
+    for (const auto& alloc : physPlan.placements) {
         EXPECT_FALSE(alloc.aliasesPhysicalMemory);
     }
 }
@@ -2990,9 +3057,11 @@ TEST(Physicalization, GenericWriteDoesNotProveFullOverwrite) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
     // second's first use is a generic Write → Uninitialized → cannot alias.
-    // first's first use is Clear → can alias, but second cannot join.
-    EXPECT_GE(physPlan.aliasGroups.size(), 2U);
-    for (const auto& alloc : physPlan.allocations) {
+    // Space can still be shared by a non-overlapping placement.
+    ASSERT_EQ(physPlan.placements.size(), 2U);
+    EXPECT_TRUE(physPlan.handoffs.empty());
+    EXPECT_NE(physPlan.placements[0].offset, physPlan.placements[1].offset);
+    for (const auto& alloc : physPlan.placements) {
         EXPECT_FALSE(alloc.aliasesPhysicalMemory);
     }
 }
@@ -3029,9 +3098,9 @@ TEST(Physicalization, DontCareLoadOpAllowsAliasing) {
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
-    ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
-    EXPECT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
-    for (const auto& alloc : physPlan.allocations) {
+    ASSERT_EQ(physPlan.blocks.size(), 1U);
+    EXPECT_EQ(physPlan.blocks[0].members.size(), 2U);
+    for (const auto& alloc : physPlan.placements) {
         EXPECT_TRUE(alloc.aliasesPhysicalMemory);
     }
 }
@@ -3273,4 +3342,32 @@ TEST(FrameGraph, ConsecutiveCopyWritesNeedAMemoryDependencyWithoutALayoutChange)
                                         }))
             << "resource kind=" << (buffer ? "buffer" : "texture");
     }
+}
+
+TEST(Physicalization, RejectsOverflowInTotalLogicalBytes) {
+    namespace fg = duct::frame_graph;
+    namespace rhi = duct::rhi;
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    auto first = builder.CreateBuffer(
+        {.sizeBytes = std::uint64_t{1} << 63, .usage = rhi::BufferUsage::Storage});
+    auto second = builder.CreateBuffer(
+        {.sizeBytes = std::uint64_t{1} << 63, .usage = rhi::BufferUsage::Storage});
+    ASSERT_TRUE(first.IsOk());
+    ASSERT_TRUE(second.IsOk());
+    ASSERT_TRUE(
+        builder
+            .BeginPass("write both", fg::PassType::Compute, OkCallback(), {.hasSideEffects = true})
+            .IsOk());
+    for (const auto resource : {first.Unwrap(), second.Unwrap()})
+        ASSERT_TRUE(builder
+                        .Write(resource, rhi::ResourceState::ShaderWrite,
+                               fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics)
+                        .IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    MockDevice device;
+    auto result = fg::BuildPhysicalizationPlan(graph.GetCompilePlan().Unwrap().get(), device, {});
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("overflow"), std::string_view::npos);
 }

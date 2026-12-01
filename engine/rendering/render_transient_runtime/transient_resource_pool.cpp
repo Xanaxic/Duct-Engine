@@ -33,7 +33,8 @@ auto TransientPlanKey::operator==(const TransientPlanKey& other) const noexcept 
     if (mergedBackingSize != other.mergedBackingSize ||
         mergedBackingAlignment != other.mergedBackingAlignment ||
         mergedCompatibilityKey != other.mergedCompatibilityKey ||
-        budgetClass != other.budgetClass || domain != other.domain) {
+        budgetClass != other.budgetClass || domain != other.domain ||
+        heapClass != other.heapClass || dedicated != other.dedicated) {
         return false;
     }
     if (aliasGroupMembers.size() != other.aliasGroupMembers.size()) {
@@ -202,7 +203,9 @@ auto TransientResourcePool::Store(render::FrameSlot slot, TransientPlanKey key,
                                   rhi::BackingBlockHandle backingBlock,
                                   std::vector<TransientPlacedResource> placedResources,
                                   std::vector<TransientLedgerRecord> ledgerRecords,
-                                  TransientBackingCharge backingCharge) -> Result<void> {
+                                  TransientBackingCharge backingCharge,
+                                  std::vector<frame_graph::TransientRangeOwner> finalOwners)
+    -> Result<void> {
     if (!ValidateSlot(slot)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: slot " + std::to_string(slot.value) +
@@ -231,13 +234,15 @@ auto TransientResourcePool::Store(render::FrameSlot slot, TransientPlanKey key,
     entry.backingCharge = backingCharge;
     entry.placedResources = std::move(placedResources);
     entry.activeLedgerRecords = std::move(ledgerRecords);
+    entry.pendingOwners = std::move(finalOwners);
     slots_[slot.value].entries.push_back(std::move(entry));
     return Result<void>::Ok();
 }
 
 auto TransientResourcePool::MarkReused(render::FrameSlot slot, TransientPlanKey key,
                                        std::vector<TransientLedgerRecord>&& ledgerRecords,
-                                       std::vector<TransientResourceFinalState> finalStates)
+                                       std::vector<TransientResourceFinalState> finalStates,
+                                       std::vector<frame_graph::TransientRangeOwner> finalOwners)
     -> Result<void> {
     if (!ValidateSlot(slot)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -283,6 +288,7 @@ auto TransientResourcePool::MarkReused(render::FrameSlot slot, TransientPlanKey 
     entry->activeLedgerRecords.insert(entry->activeLedgerRecords.end(),
                                       std::make_move_iterator(ledgerRecords.begin()),
                                       std::make_move_iterator(ledgerRecords.end()));
+    entry->pendingOwners = std::move(finalOwners);
     entry->state = TransientSlotState::ActiveReused;
     return Result<void>::Ok();
 }
@@ -339,6 +345,7 @@ auto TransientResourcePool::Submit(render::FrameSlot slot, ITransientLedgerSink&
             }
             // FrameLifecycle supplies the Graphics proof for this slot. Independent work
             // still needs its own queue completion, even after Graphics has retired.
+            entry.committedOwners = std::move(entry.pendingOwners);
             entry.auxiliaryUses = token.frontier;
             entry.auxiliaryUses.values[rhi::QueueIndex(rhi::GpuQueueClass::Graphics)] = 0;
             entry.graphicsRetirementObserved = false;
@@ -379,6 +386,8 @@ auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi
         entry.backingCharge = {};
     }
     entry.key.reset();
+    entry.committedOwners.clear();
+    entry.pendingOwners.clear();
     entry.state = TransientSlotState::Empty;
     return release;
 }
@@ -634,7 +643,7 @@ auto TransientResourcePool::SlotState(render::FrameSlot slot) const
     bool anyAllocated = false;
     for (const auto& entry : slots_[slot.value].entries) {
         anyActive = anyActive || IsActiveState(entry.state);
-        anyAllocated = anyAllocated || entry.backingBlock.IsValid();
+        anyAllocated = anyAllocated || !entry.placedResources.empty();
     }
     return Result<std::pair<bool, bool>>::Ok({anyActive, anyAllocated});
 }

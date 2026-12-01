@@ -296,6 +296,23 @@ void Device::Impl::DestroyBuffer(BufferHandle handle) noexcept {
     registries_.buffers.Destroy(handle);
 }
 
+namespace {
+[[nodiscard]] bool IsMixedDefaultDomain(GpuMemoryDomain domain) noexcept {
+    return domain == GpuMemoryDomain::DeviceLocal || domain == GpuMemoryDomain::TransientFrame;
+}
+
+[[nodiscard]] auto ValidatePlacedHeap(const BackingBlockDesc& backing,
+                                      const PlacedResourceRequirements& member) -> Result<void> {
+    if ((backing.heapClass == PlacedHeapClass::Mixed && IsMixedDefaultDomain(member.domain)) ||
+        (backing.heapClass == member.heapClass &&
+         backing.memoryTypeBits == member.memoryCompatibilityMask))
+        return Result<void>::Ok();
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "D3D12 placed resource is incompatible with the backing heap class",
+                             ErrorSubsystem::Rendering);
+}
+} // namespace
+
 auto Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain) const
     -> Result<PlacedResourceRequirements> {
     if (!impl_ || !impl_->device_) {
@@ -332,8 +349,13 @@ auto Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain
     }
     return PlacedResourceCompatibilityMask(PlacedResourceKind::Buffer, domain, nativeDesc)
         .AndThen([&](auto mask) {
-            return MakePlacedRequirements(allocationInfo, PlacedResourceKind::Buffer, domain, mask,
-                                          impl_->featureProfile_.limits.backingBlockAlignment);
+            auto result = MakePlacedRequirements(
+                allocationInfo, PlacedResourceKind::Buffer, domain, mask,
+                (std::max)(std::uint64_t{D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT},
+                           static_cast<std::uint64_t>(allocationInfo.Alignment)));
+            if (result.IsOk())
+                result.Unwrap().heapClass = PlacedHeapClassFromKey(mask);
+            return result;
         });
 }
 
@@ -373,8 +395,13 @@ auto Device::GetPlacedTextureRequirements(const TextureDesc& desc, GpuMemoryDoma
     }
     return PlacedResourceCompatibilityMask(PlacedResourceKind::Texture, domain, nativeDesc)
         .AndThen([&](auto mask) {
-            return MakePlacedRequirements(allocationInfo, PlacedResourceKind::Texture, domain, mask,
-                                          impl_->featureProfile_.limits.backingBlockAlignment);
+            auto result = MakePlacedRequirements(
+                allocationInfo, PlacedResourceKind::Texture, domain, mask,
+                (std::max)(std::uint64_t{D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT},
+                           static_cast<std::uint64_t>(allocationInfo.Alignment)));
+            if (result.IsOk())
+                result.Unwrap().heapClass = PlacedHeapClassFromKey(mask);
+            return result;
         });
 }
 
@@ -391,81 +418,62 @@ auto Device::MergePlacedRequirements(std::span<const PlacedResourceRequirements>
             ErrorCode::DeviceLost, impl_->DeviceLostMessage("MergePlacedRequirements"),
             duct::ErrorSubsystem::Rendering);
     }
+    return MergeD3D12PlacedRequirements(requirements, impl_->capabilities_.resourceHeapTier);
+}
+
+auto MergeD3D12PlacedRequirements(std::span<const PlacedResourceRequirements> requirements,
+                                  D3D12_RESOURCE_HEAP_TIER tier)
+    -> Result<MergedBackingRequirement> {
     if (requirements.empty()) {
         return Result<MergedBackingRequirement>::Err(
             ErrorCode::InvalidData, "MergePlacedRequirements: requirements must not be empty",
             duct::ErrorSubsystem::Rendering);
     }
 
-    // Common-field compatibility: every member must share resource kind, domain, coherency and
-    // budget class.
     const auto& first = requirements.front();
-    auto firstValidation = Validate(first);
-    if (firstValidation.IsErr()) {
-        return duct::PropagateError(std::move(firstValidation).TakeError(),
-                                    "MergePlacedRequirements: member[0] is invalid");
+    for (const auto& member : requirements) {
+        DUCT_TRY(Validate(member));
+        if (member.heapClass == PlacedHeapClass::Unspecified ||
+            member.heapClass == PlacedHeapClass::Mixed ||
+            member.heapClass != PlacedHeapClassFromKey(member.memoryCompatibilityMask))
+            return Result<MergedBackingRequirement>::Err(ErrorCode::InvalidData,
+                                                         "Invalid D3D12 placed heap family",
+                                                         ErrorSubsystem::Rendering);
     }
-    const PlacedResourceKind kind = first.resourceKind;
-    const GpuMemoryDomain domain = first.domain;
-    const GpuMappingCoherency coherency = first.mappingCoherency;
-    const GpuMemoryBudgetClass budgetClass = first.budgetClass;
-
-    // D3D12 mask is a synthetic single-bit domain/family key
-    // (1u << (domain * kPlacedResourceFamilyCount + family)). All members must report the
-    // exact same key — a pairwise `& != 0` check is meaningless for single-bit keys and must not
-    // be used. Mismatched keys means different domain or family (Tier-1 forbids cross-family
-    // heap sharing), so the group is rejected and the planner must split it.
-    const std::uint32_t mergedMask = first.memoryCompatibilityMask;
-    std::uint64_t mergedSize = first.requiredAllocationSize;
-    std::uint64_t mergedAlignment = first.requiredAllocationAlignment;
-    std::uint64_t mergedBackingAlignment = first.backingBlockAlignment;
-
-    for (std::size_t i = 1; i < requirements.size(); ++i) {
-        const auto& member = requirements[i];
-        auto memberValidation = Validate(member);
-        if (memberValidation.IsErr()) {
-            return duct::PropagateError(std::move(memberValidation).TakeError(),
-                                        "MergePlacedRequirements: member[" + std::to_string(i) +
-                                            "] is invalid");
-        }
-        if (member.resourceKind != kind) {
-            return Result<MergedBackingRequirement>::Ok(MergedBackingRequirement{
-                .compatible = false,
-                .rejectionReason = "MergePlacedRequirements: mixed resource kinds cannot share a "
-                                   "backing block",
-            });
-        }
-        if (member.domain != domain || member.mappingCoherency != coherency ||
-            member.budgetClass != budgetClass) {
-            return Result<MergedBackingRequirement>::Ok(MergedBackingRequirement{
-                .compatible = false,
-                .rejectionReason = "MergePlacedRequirements: domain/coherency/budget class "
-                                   "mismatch",
-            });
-        }
-        if (member.memoryCompatibilityMask != mergedMask) {
-            return Result<MergedBackingRequirement>::Ok(MergedBackingRequirement{
-                .compatible = false,
-                .rejectionReason = "MergePlacedRequirements: D3D12 domain/family key mismatch",
-            });
-        }
-        mergedSize = (std::max)(mergedSize, member.requiredAllocationSize);
-        mergedAlignment = (std::max)(mergedAlignment, member.requiredAllocationAlignment);
-        mergedBackingAlignment = (std::max)(mergedBackingAlignment, member.backingBlockAlignment);
-    }
-
     MergedBackingRequirement merged{
         .compatible = true,
-        .resourceKind = kind,
-        .requiredAllocationSize = mergedSize,
-        .requiredAllocationAlignment = mergedAlignment,
-        .memoryCompatibilityMask = mergedMask,
-        .backingBlockAlignment = mergedBackingAlignment,
-        .domain = domain,
-        .mappingCoherency = coherency,
-        .budgetClass = budgetClass,
+        .allowedKinds = first.resourceKind,
+        .requiredAllocationSize = first.requiredAllocationSize,
+        .requiredAllocationAlignment = first.requiredAllocationAlignment,
+        .memoryCompatibilityMask = first.memoryCompatibilityMask,
+        .backingBlockAlignment = first.backingBlockAlignment,
+        .domain = first.domain,
+        .mappingCoherency = first.mappingCoherency,
+        .budgetClass = first.budgetClass,
         .memberCount = requirements.size(),
+        .heapClass = first.heapClass,
     };
+    const auto rejected = [](const char* reason) {
+        return Result<MergedBackingRequirement>::Ok({.rejectionReason = reason});
+    };
+    for (const auto& member : requirements.subspan(1)) {
+        if (member.domain != first.domain || member.mappingCoherency != first.mappingCoherency ||
+            member.budgetClass != first.budgetClass)
+            return rejected("D3D12 heap domain, mapping or budget class mismatch");
+        if (member.memoryCompatibilityMask != first.memoryCompatibilityMask) {
+            if (tier < D3D12_RESOURCE_HEAP_TIER_2 || !IsMixedDefaultDomain(first.domain))
+                return rejected("D3D12 placed resource heap families cannot mix");
+            merged.heapClass = PlacedHeapClass::Mixed;
+            merged.memoryCompatibilityMask = kMixedDefaultHeapKey;
+        }
+        merged.allowedKinds = merged.allowedKinds | member.resourceKind;
+        merged.requiredAllocationSize =
+            (std::max)(merged.requiredAllocationSize, member.requiredAllocationSize);
+        merged.requiredAllocationAlignment =
+            (std::max)(merged.requiredAllocationAlignment, member.requiredAllocationAlignment);
+        merged.backingBlockAlignment =
+            (std::max)(merged.backingBlockAlignment, member.backingBlockAlignment);
+    }
     DUCT_TRY(Validate(merged));
     return Result<MergedBackingRequirement>::Ok(merged);
 }
@@ -483,7 +491,19 @@ auto Device::AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<Backin
                                                impl_->DeviceLostMessage("AllocateBackingBlock"),
                                                duct::ErrorSubsystem::Rendering);
     }
-    auto allocation = impl_->gpuAllocator_.AllocateBackingBlock(desc);
+    auto nativeBlock = desc;
+    const auto keyClass = PlacedHeapClassFromKey(desc.memoryTypeBits);
+    if (nativeBlock.heapClass == PlacedHeapClass::Unspecified)
+        nativeBlock.heapClass = keyClass;
+    if (nativeBlock.heapClass == PlacedHeapClass::Unspecified ||
+        nativeBlock.heapClass != keyClass ||
+        (keyClass == PlacedHeapClass::Mixed &&
+         (impl_->capabilities_.resourceHeapTier < D3D12_RESOURCE_HEAP_TIER_2 ||
+          !IsMixedDefaultDomain(desc.domain))))
+        return Result<BackingBlockHandle>::Err(ErrorCode::InvalidData,
+                                               "Invalid D3D12 backing heap class or tier",
+                                               ErrorSubsystem::Rendering);
+    auto allocation = impl_->gpuAllocator_.AllocateBackingBlock(nativeBlock);
     if (allocation.IsErr()) {
         return Result<BackingBlockHandle>::Err(std::move(allocation).TakeError());
     }
@@ -498,7 +518,7 @@ auto Device::AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<Backin
     }
     BackingBlockRecord& record = recordResult.Unwrap().get();
     record.allocation = std::move(backingAllocation);
-    record.desc = desc;
+    record.desc = nativeBlock;
     record.debugName = DebugName(desc.debugName);
     record.releaseRequested = false;
     return Result<BackingBlockHandle>::Ok(handle);
@@ -559,6 +579,7 @@ auto Device::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHa
     if (requirementValidation.IsErr()) {
         return Result<BufferHandle>::Err(std::move(requirementValidation).TakeError());
     }
+    DUCT_TRY(ValidatePlacedHeap(backing.desc, requirements.Unwrap()));
     auto resourceDesc = MakeBufferResourceDesc(desc.buffer);
     if (resourceDesc.IsErr()) {
         return Result<BufferHandle>::Err(std::move(resourceDesc).TakeError());
@@ -631,6 +652,7 @@ auto Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<Textur
     if (requirementValidation.IsErr()) {
         return Result<TextureHandle>::Err(std::move(requirementValidation).TakeError());
     }
+    DUCT_TRY(ValidatePlacedHeap(backing.desc, requirements.Unwrap()));
     auto resourceDesc = MakeTextureResourceDesc(desc.texture);
     if (resourceDesc.IsErr()) {
         return Result<TextureHandle>::Err(std::move(resourceDesc).TakeError());

@@ -13,7 +13,8 @@
 
 namespace duct::rhi::vulkan {
 
-[[nodiscard]] auto MakeImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateInfo>;
+[[nodiscard]] auto MakeImageCreateInfo(const TextureDesc& desc, bool aliasCapable = false)
+    -> Result<VkImageCreateInfo>;
 [[nodiscard]] auto MakeImageViewCreateInfo(VkImage image, const TextureDesc& desc,
                                            VkFormat vkFormat) -> Result<VkImageViewCreateInfo>;
 
@@ -30,8 +31,8 @@ class Texture {
     auto operator=(Texture&& other) noexcept -> Texture&;
 
     // Create texture from RHI descriptor.
-    static auto Create(GpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
-        -> Result<Texture>;
+    static auto Create(GpuAllocator& allocator, VkDevice device, const TextureDesc& desc,
+                       bool dedicated = false) -> Result<Texture>;
     static auto CreatePlaced(GpuAllocator& allocator, VkDevice device,
                              GpuAllocation& backingAllocation, VkDeviceSize offset,
                              const TextureDesc& desc) -> Result<Texture>;

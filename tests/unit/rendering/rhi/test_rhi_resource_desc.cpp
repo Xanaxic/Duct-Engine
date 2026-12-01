@@ -734,7 +734,7 @@ TEST(RhiResourceDesc, AliasingBarrierRejectsAfterBufferWithTextureHandle) {
 TEST(RhiResourceDesc, MergedBackingRequirementValidatesCompatibleResult) {
     duct::rhi::MergedBackingRequirement merged{};
     merged.compatible = true;
-    merged.resourceKind = duct::rhi::PlacedResourceKind::Buffer;
+    merged.allowedKinds = duct::rhi::PlacedResourceKind::Buffer;
     merged.requiredAllocationSize = 4096;
     merged.requiredAllocationAlignment = 256;
     merged.memoryCompatibilityMask = 0x3;

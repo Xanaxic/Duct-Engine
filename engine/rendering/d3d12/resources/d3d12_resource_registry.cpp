@@ -52,6 +52,7 @@ auto QueryBackendCapabilities(ID3D12Device& device, const GpuAllocator& gpuAlloc
     if (SUCCEEDED(
             device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options)))) {
         snapshot.resourceBindingTier = static_cast<std::uint32_t>(options.ResourceBindingTier);
+        snapshot.resourceHeapTier = options.ResourceHeapTier;
     }
 
     D3D12_FEATURE_DATA_ROOT_SIGNATURE rootSignature{};

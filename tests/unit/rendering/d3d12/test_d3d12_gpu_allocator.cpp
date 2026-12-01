@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <span>
 #include <string>
 
@@ -428,4 +429,61 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsCreateBindGroupLayout) {
     EXPECT_EQ(result.GetError().Subsystem(), duct::ErrorSubsystem::Rendering);
     EXPECT_NE(std::string(result.GetError().Message()).find("requires an initialized device"),
               std::string::npos);
+}
+
+TEST(D3D12GpuAllocator, PackedHeapCompatibilityMatchesTierAndPreservesMaximumMemberSize) {
+    using namespace duct::rhi;
+    using namespace duct::rhi::d3d12;
+    constexpr std::uint64_t KiB = 1024;
+    constexpr auto domain = GpuMemoryDomain::TransientFrame;
+    const auto member = [](PlacedResourceKind kind, PlacedHeapClass cls, std::uint32_t key,
+                           std::uint64_t size, std::uint64_t alignment) {
+        return PlacedResourceRequirements{.resourceKind = kind,
+                                          .requiredAllocationSize = size,
+                                          .requiredAllocationAlignment = alignment,
+                                          .memoryCompatibilityMask = key,
+                                          .backingBlockAlignment = alignment,
+                                          .domain = domain,
+                                          .heapClass = cls};
+    };
+    const auto bufferKey = PlacedResourceCompatibilityMask(
+        PlacedResourceKind::Buffer, domain, {.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER});
+    const auto textureKey = PlacedResourceCompatibilityMask(
+        PlacedResourceKind::Texture, domain, {.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D});
+    const auto rtKey =
+        PlacedResourceCompatibilityMask(PlacedResourceKind::Texture, domain,
+                                        {.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                                         .Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET});
+    ASSERT_TRUE(bufferKey.IsOk());
+    ASSERT_TRUE(textureKey.IsOk());
+    ASSERT_TRUE(rtKey.IsOk());
+    const std::array req{
+        member(PlacedResourceKind::Buffer, PlacedHeapClass::Buffer, bufferKey.Unwrap(), 64 * KiB,
+               64 * KiB),
+        member(PlacedResourceKind::Texture, PlacedHeapClass::NonAttachmentTexture,
+               textureKey.Unwrap(), 64 * KiB, 64 * KiB),
+        member(PlacedResourceKind::Texture, PlacedHeapClass::AttachmentTexture, rtKey.Unwrap(),
+               4096 * KiB, 4096 * KiB),
+    };
+    for (std::size_t i = 0; i < req.size(); ++i) {
+        auto singleton =
+            MergeD3D12PlacedRequirements(std::span(&req[i], 1), D3D12_RESOURCE_HEAP_TIER_1);
+        ASSERT_TRUE(singleton.IsOk());
+        EXPECT_TRUE(singleton.Unwrap().compatible);
+        EXPECT_EQ(singleton.Unwrap().heapClass, req[i].heapClass);
+        for (std::size_t j = i + 1; j < req.size(); ++j) {
+            const std::array pair{req[i], req[j]};
+            auto split = MergeD3D12PlacedRequirements(pair, D3D12_RESOURCE_HEAP_TIER_1);
+            ASSERT_TRUE(split.IsOk());
+            EXPECT_FALSE(split.Unwrap().compatible);
+        }
+    }
+    auto merged = MergeD3D12PlacedRequirements(req, D3D12_RESOURCE_HEAP_TIER_2);
+    ASSERT_TRUE(merged.IsOk());
+    EXPECT_TRUE(merged.Unwrap().compatible);
+    EXPECT_EQ(merged.Unwrap().heapClass, PlacedHeapClass::Mixed);
+    EXPECT_EQ(merged.Unwrap().allowedKinds,
+              PlacedResourceKind::Buffer | PlacedResourceKind::Texture);
+    EXPECT_EQ(merged.Unwrap().requiredAllocationSize, 4096 * KiB);
+    EXPECT_EQ(merged.Unwrap().backingBlockAlignment, 4096 * KiB);
 }

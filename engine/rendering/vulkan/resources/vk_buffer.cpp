@@ -100,8 +100,8 @@ auto Buffer::operator=(Buffer&& other) noexcept -> Buffer& {
 // ── Create ───────────────────────────────────────────────────────
 
 auto Buffer::Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& desc,
-                    VkBufferUsageFlags nativeUsage, std::span<const std::uint32_t> sharedFamilies)
-    -> Result<Buffer> {
+                    VkBufferUsageFlags nativeUsage, std::span<const std::uint32_t> sharedFamilies,
+                    bool dedicated) -> Result<Buffer> {
     if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
         !allocator.SupportsBufferDeviceAddress()) {
         return Result<Buffer>::Err(
@@ -127,13 +127,16 @@ auto Buffer::Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& 
 
     // 3. Allocate and bind memory through the backend allocator boundary.
     auto allocationResult =
-        allocator.AllocateForBuffer(buffer, {
-                                                .size = static_cast<VkDeviceSize>(desc.size),
-                                                .domain = DomainForMemoryUsage(desc.memoryUsage),
-                                                .resourceKind = GpuAllocationResourceKind::Buffer,
-                                                .debugName = desc.debugName,
-                                                .budgetClass = GpuMemoryBudgetClass::Default,
-                                            });
+        allocator.AllocateForBuffer(buffer,
+                                    {
+                                        .size = static_cast<VkDeviceSize>(desc.size),
+                                        .domain = DomainForMemoryUsage(desc.memoryUsage),
+                                        .resourceKind = GpuAllocationResourceKind::Buffer,
+                                        .debugName = desc.debugName,
+                                        .budgetClass = dedicated ? GpuMemoryBudgetClass::Transient
+                                                                 : GpuMemoryBudgetClass::Default,
+                                    },
+                                    dedicated);
     if (allocationResult.IsErr()) {
         vkDestroyBuffer(device, buffer, nullptr);
         return Result<Buffer>::Err(std::move(allocationResult).TakeError());

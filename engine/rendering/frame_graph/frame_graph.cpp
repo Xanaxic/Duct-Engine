@@ -1538,6 +1538,17 @@ auto Graph::RecordPasses(rhi::Device& device, rhi::CommandList& commandList,
                             .TakeError()
                             .WithContext("FrameGraph::Execute aliasing barrier validation failed"));
                 }
+                // Vulkan availability is memory-scoped and the destination layout
+                // activates once. D3D12 still receives a native barrier for each predecessor.
+                if (device.GetBackend() == rhi::Backend::Vulkan &&
+                    std::ranges::any_of(aliasBarriers, [&](const auto& emitted) {
+                        const auto& other = emitted.aliasing.after;
+                        return other.kind == alias.after.kind &&
+                               (other.kind == rhi::AliasedResourceKind::Texture
+                                    ? other.texture == alias.after.texture
+                                    : other.buffer == alias.after.buffer);
+                    }))
+                    continue;
                 aliasBarriers.push_back(desc);
             }
             if (!aliasBarriers.empty()) {

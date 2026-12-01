@@ -16,6 +16,7 @@
 #endif
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <limits>
 #include <string>
@@ -108,10 +109,21 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
     return flags;
 }
 
-[[nodiscard]] auto BackingHeapFlags(PlacedResourceKind allowedResourceKinds) noexcept
-    -> D3D12_HEAP_FLAGS {
-    const bool allowsBuffer = HasAnyFlag(allowedResourceKinds, PlacedResourceKind::Buffer);
-    const bool allowsTexture = HasAnyFlag(allowedResourceKinds, PlacedResourceKind::Texture);
+[[nodiscard]] auto BackingHeapFlags(const BackingBlockDesc& desc) noexcept -> D3D12_HEAP_FLAGS {
+    switch (desc.heapClass) {
+    case PlacedHeapClass::Buffer:
+        return D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+    case PlacedHeapClass::NonAttachmentTexture:
+        return D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES;
+    case PlacedHeapClass::AttachmentTexture:
+        return D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES;
+    case PlacedHeapClass::Mixed:
+        return D3D12_HEAP_FLAG_NONE;
+    case PlacedHeapClass::Unspecified:
+        break;
+    }
+    const bool allowsBuffer = HasAnyFlag(desc.allowedResourceKinds, PlacedResourceKind::Buffer);
+    const bool allowsTexture = HasAnyFlag(desc.allowedResourceKinds, PlacedResourceKind::Texture);
     if (allowsBuffer && !allowsTexture) {
         return D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
     }
@@ -225,7 +237,7 @@ auto MakeBackingAllocationCreateInfo(const BackingBlockDesc& desc)
         .resourceKind = GpuAllocationResourceKind::BackendPrivate,
         .debugName = desc.debugName,
         .budgetClass = desc.budgetClass,
-        .heapFlags = BackingHeapFlags(desc.allowedResourceKinds),
+        .heapFlags = BackingHeapFlags(desc),
     });
 }
 
@@ -342,6 +354,26 @@ auto PlacedResourceCompatibilityMask(PlacedResourceKind resourceKind, GpuMemoryD
             duct::ErrorSubsystem::Rendering);
     }
     return Result<std::uint32_t>::Ok(1u << bit);
+}
+
+auto PlacedHeapClassFromKey(std::uint32_t key) noexcept -> PlacedHeapClass {
+    if (key == kMixedDefaultHeapKey)
+        return PlacedHeapClass::Mixed;
+    if (!std::has_single_bit(key))
+        return PlacedHeapClass::Unspecified;
+    const auto bit = static_cast<std::uint32_t>(std::countr_zero(key));
+    if (bit / kPlacedResourceFamilyCount >= static_cast<std::uint32_t>(GpuAllocationDomain::Count))
+        return PlacedHeapClass::Unspecified;
+    switch (bit % kPlacedResourceFamilyCount) {
+    case 0:
+        return PlacedHeapClass::Buffer;
+    case 1:
+        return PlacedHeapClass::NonAttachmentTexture;
+    case 2:
+        return PlacedHeapClass::AttachmentTexture;
+    default:
+        return PlacedHeapClass::Unspecified;
+    }
 }
 
 void GpuAllocatorStats::RecordAllocation(GpuAllocationDomain domain, std::uint64_t size) noexcept {
@@ -603,6 +635,10 @@ auto GpuAllocator::Reset() -> Result<void> {
     nextCreationSerial_ = 1;
     enableDebugLabels_ = false;
     return Result<void>::Ok();
+}
+
+auto GpuAllocation::NativeHeapIdentity() const noexcept -> std::uintptr_t {
+    return allocation_ ? reinterpret_cast<std::uintptr_t>(allocation_->GetHeap()) : 0;
 }
 
 auto GpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<GpuAllocation> {

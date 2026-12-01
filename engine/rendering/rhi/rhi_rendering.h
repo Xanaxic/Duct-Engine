@@ -85,10 +85,9 @@ struct AliasedResourceRef {
 // Descriptor for ResourceBarrierKind::Aliasing. Identifies a backing block range plus the
 // resource exiting that range ("before", invalid-allowed for a fresh slot) and the resource
 // taking it over ("after"). Handles are placed Texture/Buffer identifiers. The backend emits a
-// real aliasing barrier (D3D12_RESOURCE_BARRIER_TYPE_ALIASING / VkImageMemoryBarrier2 with
-// oldLayout=UNDEFINED, conservative src/dst scopes). Queue-family ownership transfer remains
-// unsupported; cross-queue alias pairs must be rejected by the planner before reaching the
-// barrier emission path.
+// native aliasing barrier (D3D12) or a memory dependency and new image layout (Vulkan).
+// Across queues the graph must already order the accesses through the submission DAG; this
+// barrier activates the new resource and does not transfer ownership of the preceding resource.
 struct ResourceAliasingBarrierDesc {
     BackingBlockHandle backingBlock{};
     std::uint64_t offset = 0;

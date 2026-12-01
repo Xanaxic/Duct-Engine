@@ -347,13 +347,15 @@ TEST(Physicalize, AliasNeedsCausalOrderNotJustDisjointPassIndices) {
     auto concurrent = fg::BuildPhysicalizationPlan(independentGraph.GetCompilePlan().Unwrap().get(),
                                                    device, {.enableAliasing = true});
     ASSERT_TRUE(concurrent.IsOk()) << duct::FormatError(concurrent.GetError());
-    EXPECT_EQ(concurrent.Unwrap().aliasGroups.size(), 2U);
+    ASSERT_EQ(concurrent.Unwrap().placements.size(), 2U);
+    EXPECT_NE(concurrent.Unwrap().placements[0].offset, concurrent.Unwrap().placements[1].offset);
+    EXPECT_TRUE(concurrent.Unwrap().handoffs.empty());
     auto graph = build(true);
     const auto& compiled = graph.GetCompilePlan().Unwrap().get();
     auto ordered = fg::BuildPhysicalizationPlan(compiled, device, {.enableAliasing = true});
     ASSERT_TRUE(ordered.IsOk()) << duct::FormatError(ordered.GetError());
-    ASSERT_EQ(ordered.Unwrap().aliasGroups.size(), 1U);
-    EXPECT_EQ(ordered.Unwrap().aliasGroups[0].members.size(), 2U);
+    ASSERT_EQ(ordered.Unwrap().blocks.size(), 1U);
+    EXPECT_EQ(ordered.Unwrap().blocks[0].members.size(), 2U);
     auto pool = MakePool(2);
     FakeLedgerSink sink;
     auto placement = Physicalize(compiled, ordered.Unwrap(), *pool, device, sink, FrameSlot{0},
@@ -511,7 +513,7 @@ TEST(Physicalize, FirstFrameAllocatesFreshBackingBlockAndPlacedResources) {
     auto pool = MakePool(2);
 
     auto built = BuildSingleTransientTexturePhysPlan(*device, 64, 64);
-    ASSERT_FALSE(built.physPlan.aliasGroups.empty());
+    ASSERT_FALSE(built.physPlan.blocks.empty());
 
     PhysicalizePolicy policy;
     auto result = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink, FrameSlot{0},
@@ -573,8 +575,8 @@ TEST(Physicalize, DeferredBackingReleaseRestoresSameSampleGrowthAcrossSlots) {
     auto original = BuildSingleTransientTexturePhysPlan(device, 64, 64);
     auto replacement =
         BuildSingleTransientTexturePhysPlan(device, 64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
-    const auto bytes = original.physPlan.aliasGroups[0].mergedBackingSize;
-    ASSERT_EQ(replacement.physPlan.aliasGroups[0].mergedBackingSize, bytes);
+    const auto bytes = original.physPlan.blocks[0].capacity;
+    ASSERT_EQ(replacement.physPlan.blocks[0].capacity, bytes);
     auto runtime =
         duct::gpu_runtime::Runtime::Create(
             {.device = &device,
@@ -749,7 +751,7 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
     auto pool = MakePool(2);
 
     auto built = BuildSingleTransientTexturePhysPlan(*device, 64, 64);
-    ASSERT_FALSE(built.physPlan.aliasGroups.empty());
+    ASSERT_FALSE(built.physPlan.blocks.empty());
 
     PhysicalizePolicy policy;
     auto first = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink, FrameSlot{0},
@@ -937,8 +939,8 @@ TEST(Physicalization, PoolHitStillEmitsAliasingBarrier) {
     auto physPlanResult = duct::frame_graph::BuildPhysicalizationPlan(compilePlan, device, budget);
     ASSERT_TRUE(physPlanResult.IsOk()) << physPlanResult.GetError().Message();
     auto physPlan = std::move(physPlanResult).Unwrap();
-    ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
-    ASSERT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
+    ASSERT_EQ(physPlan.blocks.size(), 1U);
+    ASSERT_EQ(physPlan.blocks[0].members.size(), 2U);
 
     auto pool = MakePool(2);
     FakeLedgerSink sink;
@@ -1140,8 +1142,8 @@ TEST(Physicalization, GroupMembersKeepExactPlacedRequirements) {
     auto physPlanResult = duct::frame_graph::BuildPhysicalizationPlan(compilePlan, device, budget);
     ASSERT_TRUE(physPlanResult.IsOk()) << physPlanResult.GetError().Message();
     auto physPlan = std::move(physPlanResult).Unwrap();
-    ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
-    ASSERT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
+    ASSERT_EQ(physPlan.blocks.size(), 1U);
+    ASSERT_EQ(physPlan.blocks[0].members.size(), 2U);
 
     auto pool = MakePool(2);
     FakeLedgerSink sink;
@@ -1170,7 +1172,7 @@ TEST(Physicalize, ResizeForcesReallocation) {
     auto pool = MakePool(2);
 
     auto built1 = BuildSingleTransientTexturePhysPlan(*device, 64, 64);
-    ASSERT_FALSE(built1.physPlan.aliasGroups.empty());
+    ASSERT_FALSE(built1.physPlan.blocks.empty());
 
     PhysicalizePolicy policy;
     auto first = Physicalize(built1.compilePlan, built1.physPlan, *pool, *device, sink,
@@ -1255,7 +1257,7 @@ TEST(Physicalize, DynamicGraphPolicyDefersRetiredSlotReleaseUntilSafeBoundary) {
 
     auto resized = BuildSingleTransientTexturePhysPlan(*device, 256, 256);
     resized.physPlan.sampleRevision = 8;
-    resized.physPlan.localGrowthBudgetBytes = resized.physPlan.aliasGroups[0].mergedBackingSize - 1;
+    resized.physPlan.localGrowthBudgetBytes = resized.physPlan.blocks[0].capacity - 1;
     const PhysicalizePolicy replace{.replaceIncompatibleCachedSlot = true,
                                     .deferRhiResourceRelease = true};
     duct::frame_graph::TransientMemoryDiagnostics memory;
@@ -1300,7 +1302,7 @@ TEST(Physicalize, FailedCreatePlacedTextureRollsBackWithoutLeak) {
     auto pool = MakePool(2);
 
     auto built = BuildSingleTransientTexturePhysPlan(*device, 64, 64);
-    ASSERT_FALSE(built.physPlan.aliasGroups.empty());
+    ASSERT_FALSE(built.physPlan.blocks.empty());
 
     PhysicalizePolicy policy;
     auto result = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink, FrameSlot{0},
@@ -1376,24 +1378,24 @@ TEST(TransientResourcePool, ReusedGroupFailureDoesNotDestroyCachedResources) {
     auto fullPlanResult = duct::frame_graph::BuildPhysicalizationPlan(compilePlan, device, budget);
     ASSERT_TRUE(fullPlanResult.IsOk()) << fullPlanResult.GetError().Message();
     auto fullPlan = std::move(fullPlanResult).Unwrap();
-    ASSERT_GE(fullPlan.aliasGroups.size(), 2U);
+    ASSERT_GE(fullPlan.blocks.size(), 2U);
 
     PhysicalizationPlan cachedOnly;
     cachedOnly.policy = fullPlan.policy;
     cachedOnly.policyReason = fullPlan.policyReason;
-    cachedOnly.aliasGroups.push_back(fullPlan.aliasGroups[0]);
-    for (const auto& alloc : fullPlan.allocations) {
-        if (alloc.aliasGroupIndex == fullPlan.aliasGroups[0].groupIndex) {
-            cachedOnly.allocations.push_back(alloc);
+    cachedOnly.blocks.push_back(fullPlan.blocks[0]);
+    for (const auto& alloc : fullPlan.placements) {
+        if (alloc.blockIndex == fullPlan.blocks[0].blockIndex) {
+            cachedOnly.placements.push_back(alloc);
         }
     }
     for (const auto& requirement : fullPlan.placedResourceRequirements) {
-        if (requirement.resource == fullPlan.aliasGroups[0].members[0]) {
+        if (requirement.resource == fullPlan.blocks[0].members[0]) {
             cachedOnly.placedResourceRequirements.push_back(requirement);
         }
     }
-    ASSERT_EQ(cachedOnly.aliasGroups[0].members[0], cached);
-    ASSERT_EQ(cachedOnly.allocations.size(), 1U);
+    ASSERT_EQ(cachedOnly.blocks[0].members[0], cached);
+    ASSERT_EQ(cachedOnly.placements.size(), 1U);
     ASSERT_EQ(cachedOnly.placedResourceRequirements.size(), 1U);
 
     auto pool = MakePool(2);
@@ -1558,8 +1560,8 @@ TEST(PhysicalizeAliasingBarrier, ExecuteEmitsAliasingBarrierBeforeAfterResourceF
     auto& physPlan = physPlanResult.Unwrap();
 
     // Verify the plan actually formed a shared alias group.
-    ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
-    ASSERT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
+    ASSERT_EQ(physPlan.blocks.size(), 1U);
+    ASSERT_EQ(physPlan.blocks[0].members.size(), 2U);
 
     auto pool = MakePool(2);
     FakeLedgerSink sink;
@@ -1587,8 +1589,8 @@ TEST(PhysicalizeAliasingBarrier, ExecuteEmitsAliasingBarrierBeforeAfterResourceF
     EXPECT_EQ(alias.before.texture, physicalization.textureHandles.at(first));
     EXPECT_EQ(alias.after.texture, physicalization.textureHandles.at(second));
     EXPECT_EQ(alias.offset, 0U);
-    EXPECT_EQ(alias.size, physPlan.aliasGroups[0].mergedBackingSize);
-    EXPECT_EQ(alias.aliasGroupIndex, physPlan.aliasGroups[0].groupIndex);
+    EXPECT_EQ(alias.size, physPlan.handoffs[0].overlapSize);
+    EXPECT_EQ(alias.aliasGroupIndex, physPlan.blocks[0].blockIndex);
     EXPECT_NE(alias.afterPassIndex, duct::frame_graph::kInvalidPassIndex);
 
     // Execute the graph with the physicalization. The MockCommandList records every barrier.
@@ -1608,4 +1610,93 @@ TEST(PhysicalizeAliasingBarrier, ExecuteEmitsAliasingBarrierBeforeAfterResourceF
         << "Execute must emit a real Aliasing barrier before the after-resource's first use";
 
     (void)pool->Destroy(device, sink, CompletedToken());
+}
+
+TEST(FrameGraphPhysicalize, PacksTwoConcurrentHalvesBetweenFullBlockOwners) {
+    namespace fg = duct::frame_graph;
+    namespace rhi = duct::rhi;
+    constexpr std::uint64_t MiB = 1024ULL * 1024;
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto create = [&](std::uint32_t width, const char* name) {
+        return builder
+            .CreateTexture(
+                {.width = width,
+                 .height = 4096,
+                 .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled,
+                 .format = rhi::Format::R8G8B8A8_UNorm,
+                 .debugName = name})
+            .Unwrap();
+    };
+    const auto first = create(6144, "whole first");
+    const auto left = create(3072, "left");
+    const auto right = create(3072, "right");
+    const auto last = create(6144, "whole last");
+    const auto pass = [&](const char* name, fg::ResourceHandle color,
+                          fg::ResourceHandle read = fg::kInvalidResourceHandle) {
+        ASSERT_TRUE(builder
+                        .BeginPass(name, fg::PassType::Graphics,
+                                   [](fg::ExecuteContext&) { return duct::Result<void>::Ok(); },
+                                   {.hasSideEffects = true})
+                        .IsOk());
+        if (read != fg::kInvalidResourceHandle)
+            ASSERT_TRUE(builder
+                            .Read(read, rhi::ResourceState::ShaderRead,
+                                  fg::FrameAccessStage::FragmentShader,
+                                  fg::FrameQueueIntent::Graphics)
+                            .IsOk());
+        ASSERT_TRUE(
+            builder.SetColorAttachment(color, rhi::LoadOp::Clear, rhi::StoreOp::Store).IsOk());
+    };
+    ASSERT_NO_FATAL_FAILURE(pass("first", first));
+    ASSERT_NO_FATAL_FAILURE(pass("split left", left));
+    ASSERT_NO_FATAL_FAILURE(pass("split right", right, left));
+    ASSERT_NO_FATAL_FAILURE(pass("last", last));
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& compile = graph.GetCompilePlan().Unwrap().get();
+    MockDevice device;
+    auto planned = fg::BuildPhysicalizationPlan(compile, device, {});
+    ASSERT_TRUE(planned.IsOk()) << planned.GetError().Message();
+    const auto& plan = planned.Unwrap();
+    EXPECT_EQ(plan.zeroOffsetReferenceBytes, 144 * MiB);
+    EXPECT_EQ(plan.backingBytes, 96 * MiB);
+    EXPECT_EQ(plan.occupiedBytes, 96 * MiB);
+    ASSERT_EQ(plan.blocks.size(), 1U);
+    ASSERT_EQ(plan.placements.size(), 4U);
+    EXPECT_EQ(plan.placements[1].offset, 0U);
+    EXPECT_EQ(plan.placements[2].offset, 48 * MiB);
+    ASSERT_EQ(plan.handoffs.size(), 4U);
+    std::vector<fg::ResourceHandle> lastPredecessors;
+    for (const auto& handoff : plan.handoffs) {
+        if (handoff.afterResource == last) {
+            EXPECT_EQ(handoff.overlapSize, 48 * MiB);
+            EXPECT_EQ(handoff.activationPass, 3U);
+            lastPredecessors.insert(lastPredecessors.end(), handoff.beforeResources.begin(),
+                                    handoff.beforeResources.end());
+        }
+    }
+    EXPECT_EQ(lastPredecessors, (std::vector{left, right}));
+
+    auto pool = MakePool(1);
+    FakeLedgerSink sink;
+    const PhysicalizePolicy policy{.enablePhysicalAliasing = true};
+    auto fresh =
+        Physicalize(compile, plan, *pool, device, sink, FrameSlot{0}, CompletedToken(), policy);
+    ASSERT_TRUE(fresh.IsOk()) << fresh.GetError().Message();
+    EXPECT_EQ(fresh.Unwrap().physicalization.aliasBarriers.size(), 4U);
+    RetirePoolSlot(*pool, FrameSlot{0}, sink);
+    auto reused =
+        Physicalize(compile, plan, *pool, device, sink, FrameSlot{0}, CompletedToken(), policy);
+    ASSERT_TRUE(reused.IsOk()) << reused.GetError().Message();
+    EXPECT_TRUE(reused.Unwrap().reusedAllFromPool);
+    const auto& bound = reused.Unwrap().physicalization;
+    ASSERT_EQ(bound.aliasBarriers.size(), 5U);
+    const auto wrap = std::ranges::find_if(
+        bound.aliasBarriers, [](const auto& barrier) { return barrier.afterPassIndex == 0; });
+    ASSERT_NE(wrap, bound.aliasBarriers.end());
+    EXPECT_EQ(wrap->before.texture, bound.textureHandles.at(last));
+    EXPECT_EQ(wrap->after.texture, bound.textureHandles.at(first));
+    EXPECT_EQ(wrap->size, 96 * MiB);
+    pool->Destroy(device, sink, CompletedToken());
+    EXPECT_TRUE(sink.AllReleased());
 }

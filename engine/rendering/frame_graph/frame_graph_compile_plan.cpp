@@ -1114,7 +1114,6 @@ void AnalyzeAliasPlan(CompilePlan& plan) {
     plan.aliasPlan.policy = AliasPolicy::ConservativeNoReuse;
     plan.aliasPlan.policyReason =
         "Compile is device-free; physical aliasing is decided by the physicalization planner";
-    plan.aliasPlan.aliasGroups.clear();
     plan.aliasPlan.allocations.clear();
     for (const auto& resource : plan.resources) {
         if (!IsTransientAllocatableResource(resource)) {
@@ -1274,10 +1273,6 @@ auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason,
     const auto policy = physicalization ? physicalization->policy : plan.aliasPlan.policy;
     const auto& policyReason =
         physicalization ? physicalization->policyReason : plan.aliasPlan.policyReason;
-    const auto& allocations =
-        physicalization ? physicalization->allocations : plan.aliasPlan.allocations;
-    const auto& groups =
-        physicalization ? physicalization->aliasGroups : plan.aliasPlan.aliasGroups;
     switch (policy) {
     case AliasPolicy::ConservativeNoReuse:
         policyName = "conservative-no-reuse";
@@ -1294,23 +1289,32 @@ auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason,
         out << " (" << policyReason << ")";
     }
     out << "\n";
-    for (const auto& allocation : allocations) {
-        out << "  allocation=" << allocation.allocationIndex << " resource=" << allocation.resource
-            << " aliases=" << (allocation.aliasesPhysicalMemory ? "true" : "false");
-        if (allocation.aliasGroupIndex != kInvalidResourceIndex) {
-            out << " group=" << allocation.aliasGroupIndex
-                << " offset=" << allocation.backingBlockOffset
-                << " size=" << allocation.backingBlockSize;
+    if (physicalization) {
+        out << "  logical=" << physicalization->logicalBytes
+            << " backing=" << physicalization->backingBytes
+            << " occupied=" << physicalization->occupiedBytes
+            << " zero-offset-reference=" << physicalization->zeroOffsetReferenceBytes << "\n";
+        for (const auto& block : physicalization->blocks) {
+            out << "  block=" << block.blockIndex << " members=" << block.members.size()
+                << " size=" << block.capacity
+                << " alignment=" << block.requirements.backingBlockAlignment
+                << " heap-class=" << static_cast<unsigned>(block.requirements.heapClass)
+                << " dedicated=" << block.requirements.requiresDedicatedAllocation;
+            if (block.rejectionReason)
+                out << " rejected: " << block.rejectionReason;
+            out << "\n";
         }
-        out << "\n";
-    }
-    for (const auto& group : groups) {
-        out << "  alias-group=" << group.groupIndex << " members=" << group.members.size()
-            << " size=" << group.mergedBackingSize;
-        if (!group.rejectionReason.empty()) {
-            out << " rejected: " << group.rejectionReason;
-        }
-        out << "\n";
+        for (const auto& placement : physicalization->placements)
+            out << "  resource=" << placement.resource << " block=" << placement.blockIndex
+                << " offset=" << placement.offset << " size=" << placement.requiredSize
+                << " alignment=" << placement.requiredAlignment << "\n";
+        for (const auto& resource : physicalization->placedResourceRequirements)
+            if (resource.requirements.prefersDedicatedAllocation)
+                out << "  resource=" << resource.resource << " prefers-dedicated=1\n";
+    } else {
+        for (const auto& allocation : plan.aliasPlan.allocations)
+            out << "  allocation=" << allocation.allocationIndex
+                << " resource=" << allocation.resource << " aliases=false\n";
     }
     return DebugDump{.text = out.str()};
 }
