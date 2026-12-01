@@ -602,7 +602,17 @@ auto Runtime::MeasureUploadBatch(const UploadBatch& batch) const -> Result<std::
     return Result<std::uint64_t>::Ok(bytes);
 }
 
+auto Runtime::StagingRingCapacityBytes() const noexcept -> std::uint64_t {
+    assert(state_);
+    return state_->stagingRingCapacityBytes;
+}
+
 auto Runtime::AvailableFrameUploadBytes() -> std::uint64_t {
+    {
+        std::lock_guard lock(state_->mutex);
+        if (state_->stagingRingRecords.empty())
+            return state_->stagingRingCapacityBytes;
+    }
     CollectRetired();
     std::lock_guard lock(state_->mutex);
     if (state_->stagingRingRecords.empty())

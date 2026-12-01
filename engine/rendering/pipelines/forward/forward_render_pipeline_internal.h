@@ -151,6 +151,9 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
     [[nodiscard]] auto PrepareGpuFrame(render::FrameSerial serial) -> Result<void>;
     [[nodiscard]] auto AppendFrameUploads(frame_graph::Builder& builder) -> Result<void>;
+    [[nodiscard]] auto HasFrameUploads() const noexcept -> bool {
+        return !uploadedBuffers_.empty() || !uploadedTextures_.empty();
+    }
     [[nodiscard]] auto CancelPreparedUploads() -> Result<void>;
     struct ViewState;
     [[nodiscard]] auto FindFrameUpload(rhi::TextureHandle texture) const noexcept

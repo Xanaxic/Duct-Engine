@@ -282,7 +282,7 @@ auto Manager::PrepareFrameUploadTransaction(UploadTransaction& transaction,
                                             bool firstSceneActivation)
     -> Result<gpu_runtime::FrameUploadPreparation> {
     DUCT_TRY(ValidateUploadTransaction(&transaction));
-    const auto capacity = gpuRuntime_->CaptureLedgerSnapshot().stagingRingCapacityBytes;
+    const auto capacity = gpuRuntime_->StagingRingCapacityBytes();
     if (firstSceneActivation) {
         DUCT_TRY_ASSIGN(const auto footprint,
                         gpuRuntime_->MeasureUploadBatch(transaction.impl_->batch));
@@ -324,12 +324,14 @@ auto Manager::SubmitFrameUploadTransaction(UploadTransaction& transaction,
     auto& job = *transaction.impl_;
     if (!job.framePlan.Copies().empty())
         DUCT_TRY(gpuRuntime_->SubmitFrameUploads(std::move(job.framePlan), token));
-    for (auto& action : job.commitActions)
-        action();
-    job.commitActions.clear();
+    if (!job.commitActions.empty()) {
+        for (auto& action : job.commitActions)
+            action();
+        job.commitActions.clear();
+        RecomputeMetrics();
+    }
     job.rollbackActions.clear();
     job.state = UploadTransactionState::Submitted;
-    RecomputeMetrics();
     return Result<void>::Ok();
 }
 

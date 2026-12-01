@@ -187,13 +187,17 @@ auto PipelineInstance::ReadFrameUpload(frame_graph::Builder& builder, rhi::Textu
 
 auto PipelineInstance::ReadDrawUploads(frame_graph::Builder& builder, const DrawCommand& draw,
                                        bool maskOnly) -> Result<void> {
+    if (!HasFrameUploads())
+        return Result<void>::Ok();
     using enum frame_graph::FrameAccessStage;
-    DUCT_TRY(ReadFrameUpload(builder, draw.vertexBuffer, rhi::ResourceState::VertexBuffer,
-                             VertexShader));
-    DUCT_TRY(
-        ReadFrameUpload(builder, draw.indexBuffer, rhi::ResourceState::IndexBuffer, VertexShader));
-    const auto images = std::span(draw.materialImages);
-    if (!maskOnly || draw.alphaMasked) {
+    if (!uploadedBuffers_.empty()) {
+        DUCT_TRY(ReadFrameUpload(builder, draw.vertexBuffer, rhi::ResourceState::VertexBuffer,
+                                 VertexShader));
+        DUCT_TRY(ReadFrameUpload(builder, draw.indexBuffer, rhi::ResourceState::IndexBuffer,
+                                 VertexShader));
+    }
+    if (!uploadedTextures_.empty() && (!maskOnly || draw.alphaMasked)) {
+        const auto images = std::span(draw.materialImages);
         for (const auto image : maskOnly ? images.first(1) : images) {
             DUCT_TRY(ReadFrameUpload(builder, image, FragmentShader));
         }
@@ -203,24 +207,30 @@ auto PipelineInstance::ReadDrawUploads(frame_graph::Builder& builder, const Draw
 
 auto PipelineInstance::ReadShadedUploads(frame_graph::Builder& builder, const ViewState& view)
     -> Result<void> {
+    if (!HasFrameUploads())
+        return Result<void>::Ok();
     using enum frame_graph::FrameAccessStage;
-    for (const auto image : view.environment.globalImages) {
-        DUCT_TRY(ReadFrameUpload(builder, image, FragmentShader));
-    }
-    if (view.environment.local) {
-        for (const auto& image : view.environment.local->globalTextures) {
-            DUCT_TRY(ReadFrameUpload(builder, image.texture, FragmentShader));
+    if (!uploadedTextures_.empty()) {
+        for (const auto image : view.environment.globalImages) {
+            DUCT_TRY(ReadFrameUpload(builder, image, FragmentShader));
         }
-        for (const auto& image : view.environment.local->localTextures) {
-            DUCT_TRY(ReadFrameUpload(builder, image.texture, FragmentShader));
+        if (view.environment.local) {
+            for (const auto& image : view.environment.local->globalTextures) {
+                DUCT_TRY(ReadFrameUpload(builder, image.texture, FragmentShader));
+            }
+            for (const auto& image : view.environment.local->localTextures) {
+                DUCT_TRY(ReadFrameUpload(builder, image.texture, FragmentShader));
+            }
+        }
+        for (const auto texture :
+             {view.draws.lightmap.image.texture, view.gtaoFallback, view.sceneViewNormalFallback}) {
+            DUCT_TRY(ReadFrameUpload(builder, texture, FragmentShader));
         }
     }
-    for (const auto texture :
-         {view.draws.lightmap.image.texture, view.gtaoFallback, view.sceneViewNormalFallback}) {
-        DUCT_TRY(ReadFrameUpload(builder, texture, FragmentShader));
-    }
-    return ReadFrameUpload(builder, view.draws.lightmap.rectangles,
-                           rhi::ResourceState::VertexBuffer, VertexShader);
+    if (!uploadedBuffers_.empty())
+        return ReadFrameUpload(builder, view.draws.lightmap.rectangles,
+                               rhi::ResourceState::VertexBuffer, VertexShader);
+    return Result<void>::Ok();
 }
 
 auto PipelineInstance::PrepareLocalShadowPlanes(rhi::FrameResourceContext frame) -> Result<void> {

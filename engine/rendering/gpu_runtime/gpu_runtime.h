@@ -726,6 +726,7 @@ class Runtime {
     [[nodiscard]] auto ConsumeUploadBatch(UploadBatch& batch) -> Result<void>;
     [[nodiscard]] auto AbortUploadBatch(UploadBatch& batch) -> Result<void>;
     [[nodiscard]] auto MeasureUploadBatch(const UploadBatch& batch) const -> Result<std::uint64_t>;
+    [[nodiscard]] auto StagingRingCapacityBytes() const noexcept -> std::uint64_t;
     [[nodiscard]] auto AvailableFrameUploadBytes() -> std::uint64_t;
     // Queues bounded work without consuming the source. The owner commits the returned cursor
     // only after the frame is actually submitted.
