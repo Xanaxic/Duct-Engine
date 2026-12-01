@@ -77,8 +77,9 @@ auto PipelineInstance::AppendFrameUploads(frame_graph::Builder& builder) -> Resu
                      .importedOwnership = imported,
                      .lifetime = lifetime,
                      .finalState =
-                         rhi::HasAnyFlag(info.usage,
-                                         rhi::BufferUsage::AccelerationStructureBuildInput)
+                         (rhi::HasAnyFlag(info.usage,
+                                          rhi::BufferUsage::AccelerationStructureBuildInput) ||
+                          residency_->RequiresUploadBufferRestore(buffer->dst))
                              ? rhi::ResourceState::Common
                              : rhi::ResourceState::Undefined});
                 uploadedBuffers_.emplace_back(buffer->dst, resource);
@@ -99,11 +100,14 @@ auto PipelineInstance::AppendFrameUploads(frame_graph::Builder& builder) -> Resu
                                        .usage = info.usage,
                                        .samples = info.samples,
                                        .format = info.format,
-                                       .initialState = rhi::ResourceState::Common,
+                                       .initialState = residency_->HasSubmittedUploadImage(texture)
+                                                           ? rhi::ResourceState::ShaderRead
+                                                           : rhi::ResourceState::Common,
                                        .importedOwnership = imported,
                                        .lifetime = lifetime,
                                        .outputKind = FrameOutputKind::Offscreen,
                                        .outputPolicy = FrameOutputPolicy::SameFrame,
+                                       .initialShaderReadStages = shaderReaders,
                                        .finalShaderReadStages = shaderReaders});
             uploadedTextures_.emplace_back(texture, resource);
         }

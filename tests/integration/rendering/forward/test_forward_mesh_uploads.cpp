@@ -841,6 +841,109 @@ TEST_F(ForwardChunkedUploads, PublishedSponzaAndBistroRenderWithDefaultStagingBu
     }
 }
 
+TEST_F(ForwardChunkedUploads, HotTextureReimportShowsOnlyCompleteGenerations) {
+    using namespace duct;
+    tests::rendering::ForwardGpuScene scene;
+    auto& ctx = setup_->context;
+    constexpr AssetId meshId{0x7104, 1}, materialId{0x7104, 2};
+    const auto old = scene.resources.RegisterLoaded(
+        "/upload/old.dtex", resource::TextureResource(1, 1, resource::TextureFormat::R8G8B8A8_SRGB,
+                                                      {std::byte{255}, {}, {}, std::byte{255}}));
+    ASSERT_TRUE(old.IsOk()) << FormatError(old.GetError());
+    const auto textureType = resource::Traits<resource::TextureResource>::GetTypeHash();
+    ASSERT_TRUE(scene.assets.RegisterAsset(kTextureId, "/upload/old.dtex", textureType).IsOk());
+    resource::MaterialTextureSlots maps;
+    maps.emissiveMap.texture.assetId = kTextureId;
+    ASSERT_TRUE(scene.resources
+                    .RegisterLoaded("/upload/surface.mat",
+                                    MaterialResource({0, 0, 0, 1}, 0, 1, 0, {1, 1, 1}, maps))
+                    .IsOk());
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(materialId, "/upload/surface.mat",
+                                   resource::Traits<MaterialResource>::GetTypeHash())
+                    .IsOk());
+    ASSERT_TRUE(
+        scene.resources.RegisterLoaded("/upload/quad.ductmesh", MakeQuadMesh(-.8F, .8F, -.8F, .8F))
+            .IsOk());
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(meshId, "/upload/quad.ductmesh",
+                                   resource::Traits<MeshResource>::GetTypeHash())
+                    .IsOk());
+    const auto entity = scene.scene.CreateEntity().Unwrap();
+    auto renderer = scene.world.AddComponent<scene::MeshRenderer>(entity).Unwrap();
+    renderer.get().meshRef.assetId = meshId;
+    renderer.get().materials = {{materialId}};
+    AddAmbientOnlyLight(scene.scene, scene.world);
+    const auto started =
+        scene.Start(ctx, DUCT_SHADER_DIR,
+                    {.output = render_runtime::ViewportOutput::ViewportTexture,
+                     .environmentPolicy = render_runtime::EnvironmentPolicy::AllowNoEnvironment},
+                    kRenderOwner);
+    ASSERT_TRUE(started.IsOk()) << FormatError(started.GetError());
+    const auto camera = MakeExternalCameraView().Unwrap();
+    const render::OutputId outputId{"upload.reimport"};
+    const auto draw = [&](bool cancel = false) {
+        return RenderAndReadViewport(
+            *ctx.platform, *ctx.device, ctx.primaryPresentationTarget, *scene.runtime,
+            *scene.lifecycle, camera, {},
+            {{.outputId = outputId,
+              .camera = render_runtime::ViewExternalCamera{camera},
+              .extent = {128, 128},
+              .clearColor = {0, 0, 0, 1}}},
+            nullptr, {}, nullptr, {}, [&](frame_graph::Graph&) -> Result<void> {
+                if (cancel)
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Cancel after preparing the replacement upload",
+                                             ErrorSubsystem::Rendering);
+                return Result<void>::Ok();
+            });
+    };
+    const auto first = draw();
+    ASSERT_TRUE(first.IsOk()) << FormatError(first.GetError());
+    const auto red = ReadPixel(first.Unwrap(), 64, 64);
+    ASSERT_GT(red.r, red.g + 100);
+    constexpr std::uint64_t width = 4096, height = 768;
+    std::vector<std::byte> pixels(width * height * 4);
+    for (std::size_t i = 0; i < pixels.size(); i += 4)
+        pixels[i + 1] = pixels[i + 3] = std::byte{255};
+    ASSERT_TRUE(scene.resources
+                    .RegisterLoaded("/upload/new.dtex",
+                                    resource::TextureResource(
+                                        width, height, resource::TextureFormat::R8G8B8A8_SRGB,
+                                        std::move(pixels)))
+                    .IsOk());
+    ASSERT_TRUE(scene.assets.Unregister(kTextureId).IsOk());
+    ASSERT_TRUE(scene.assets.RegisterAsset(kTextureId, "/upload/new.dtex", textureType).IsOk());
+    ASSERT_TRUE(scene.resources.Unload(old.Unwrap()).IsOk());
+    auto& gpu = *ctx.gpuRuntime;
+    const auto before = gpu.CaptureUploadSubmissionDiagnostics();
+    const auto partial = draw();
+    ASSERT_TRUE(partial.IsOk()) << FormatError(partial.GetError());
+    EXPECT_EQ(ReadPixel(partial.Unwrap(), 64, 64).r, red.r);
+    const auto during = gpu.CaptureUploadSubmissionDiagnostics();
+    constexpr auto budget = 8ULL * 1024 * 1024;
+    EXPECT_EQ(during.frameCopyBytes - before.frameCopyBytes, budget);
+    const auto canceled = draw(true);
+    ASSERT_TRUE(canceled.IsErr());
+    EXPECT_EQ(canceled.GetError().Message(), "Cancel after preparing the replacement upload");
+    const auto afterCancel = gpu.CaptureUploadSubmissionDiagnostics();
+    EXPECT_EQ(afterCancel.frameCopyBytes, during.frameCopyBytes);
+    EXPECT_EQ(afterCancel.frameUploadSubmissionCount, during.frameUploadSubmissionCount);
+    const auto previous = ReadViewportColor(*ctx.device, *scene.runtime, outputId);
+    ASSERT_TRUE(previous.IsOk()) << FormatError(previous.GetError());
+    EXPECT_EQ(ReadPixel(previous.Unwrap(), 64, 64).r, red.r);
+    const auto complete = draw();
+    ASSERT_TRUE(complete.IsOk()) << FormatError(complete.GetError());
+    const auto green = ReadPixel(complete.Unwrap(), 64, 64);
+    EXPECT_GT(green.g, green.r + 100);
+    const auto after = gpu.CaptureUploadSubmissionDiagnostics();
+    EXPECT_EQ(after.frameCopyBytes - before.frameCopyBytes, width * height * 4);
+    EXPECT_EQ(after.frameUploadSubmissionCount - before.frameUploadSubmissionCount, 2U);
+    EXPECT_EQ(after.blockingSubmissionCount, before.blockingSubmissionCount);
+    EXPECT_EQ(after.blockingWaitNanoseconds, before.blockingWaitNanoseconds);
+    ASSERT_TRUE(scene.Shutdown().IsOk());
+}
+
 TEST_F(ForwardMeshAttributes, GeneratedNormalTransformMatchesBakedUvLighting) {
     auto temporary = duct::tests::TempDir::Create("normal_transform_gpu");
     ASSERT_TRUE(temporary.IsOk());

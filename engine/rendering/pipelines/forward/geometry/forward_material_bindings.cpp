@@ -80,19 +80,20 @@ auto ResolveTexture(resource::AssetRegistry& assets, resource::Registry& resourc
                                     "Forward " + std::string(role) + " texture policy failed");
     }
 
-    auto uploadResult = residency.GetOrUploadTexture(textureHandle, textureResult.Unwrap().get(),
-                                                     render_residency::TexturePolicy{
-
-                                                         .colorSpace = colorSpaceResult.Unwrap(),
-                                                     },
-                                                     upload);
+    const render_residency::TexturePolicy policy{.colorSpace = colorSpaceResult.Unwrap()};
+    auto uploadResult =
+        upload != nullptr
+            ? residency.PrepareFrameTexture(textureRef.assetId, textureHandle,
+                                            textureResult.Unwrap().get(), policy, *upload)
+            : residency.GetOrUploadTexture(textureHandle, textureResult.Unwrap().get(), policy)
+                  .Map([](const auto& record) { return &record.get(); });
     if (uploadResult.IsErr()) {
         return duct::PropagateError(std::move(uploadResult).TakeError(),
                                     "Forward " + std::string(role) +
                                         " texture upload failed for asset " +
                                         core::FormatGuid(textureRef.assetId));
     }
-    return Result<const render_residency::TextureRecord*>::Ok(&uploadResult.Unwrap().get());
+    return uploadResult;
 }
 
 } // namespace
@@ -222,6 +223,9 @@ auto ResolveItemMaterial(resource::AssetRegistry& assets, resource::Registry& re
         return Result<const render_residency::MaterialRecord*>::Err(
             std::move(occlusion).TakeError());
     }
+    if (!albedo.Unwrap() || !normal.Unwrap() || !metallicRoughness.Unwrap() || !emissive.Unwrap() ||
+        !occlusion.Unwrap())
+        return Result<const render_residency::MaterialRecord*>::Ok(nullptr);
 
     auto uploadResult = residency.GetOrUploadMaterial(
         item.resolvedMaterial, material, *albedo.Unwrap(), *normal.Unwrap(),

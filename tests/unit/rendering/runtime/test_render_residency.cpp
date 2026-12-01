@@ -7,6 +7,7 @@
 #include "engine/rendering/render_assets/environment/irradiance_volume_layout.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
+#include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/lightmap_resource.h"
@@ -258,6 +259,160 @@ TEST(RenderResidencyLightmap, FailedSubmissionDiscardsPartiallyUploadedAtlas) {
     ASSERT_TRUE(retry.IsOk()) << retry.GetError().Message();
     ASSERT_NE(retry.Unwrap(), nullptr);
     EXPECT_NE(retry.Unwrap()->atlas, image);
+}
+
+TEST(RenderResidencyLightmap, FrameBudgetCommitsRowsAndRectanglesOnlyOnSubmission) {
+    using namespace duct;
+    ResidencyHarness h;
+    auto pixels = std::make_shared<std::vector<std::byte>>(2048);
+    auto lightmap = MakeLightmap(pixels);
+    const Handle<resource::LightmapResource> handle{1, 1};
+    const auto layout =
+        h.gpuRuntime
+            ->ValidateTextureUploadLayout(
+                {.format = rhi::Format::R16G16B16A16_SFloat, .width = 16, .height = 1})
+            .Unwrap();
+    const auto budget = 2 * layout.copyRowPitch;
+    constexpr unsigned kImageSteps = 8;
+    for (unsigned step = 0; step <= kImageSteps; ++step) {
+        SCOPED_TRACE(step);
+        const bool rectangles = step == kImageSteps;
+        for (unsigned attempt = 0; attempt < (step == 1 ? 2U : 1U); ++attempt) {
+            auto upload = h.manager->BeginUploadTransaction().Unwrap();
+            const auto next =
+                h.manager->AdvanceLightmapUpload(handle, lightmap, &upload, budget, true);
+            ASSERT_TRUE(next.IsOk()) << next.GetError().Message();
+            EXPECT_EQ(next.Unwrap() != nullptr, rectangles);
+            const auto* record = h.manager->GetLightmap(handle);
+            ASSERT_NE(record, nullptr);
+            EXPECT_EQ(record->state, State::Uploading);
+            const auto measure = h.manager->MeasureUploadTransaction(upload);
+            ASSERT_TRUE(measure.IsOk()) << measure.GetError().Message();
+            EXPECT_EQ(measure.Unwrap(), rectangles ? 32U : budget);
+            auto prepared = h.manager->PrepareFrameUploadTransaction(upload, false);
+            ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+            ASSERT_TRUE(h.manager->SealFrameUploadTransaction(upload, prepared.Unwrap()).IsOk());
+            ASSERT_EQ(upload.FramePlan().Copies().size(), 1U);
+            if (rectangles) {
+                const auto* copy =
+                    std::get_if<rhi::BlockingBufferCopy>(&upload.FramePlan().Copies().front());
+                ASSERT_NE(copy, nullptr);
+                EXPECT_EQ(copy->dst, record->rectangles);
+                EXPECT_EQ(copy->size, 32U);
+            } else {
+                const auto* copy = std::get_if<rhi::BlockingBufferToTextureCopy>(
+                    &upload.FramePlan().Copies().front());
+                ASSERT_NE(copy, nullptr);
+                EXPECT_EQ(copy->dst, record->atlas);
+                EXPECT_EQ(copy->region.subresource.arrayLayer, step / 2);
+                EXPECT_EQ(copy->region.offsetY, step % 2 * 2);
+                EXPECT_EQ(copy->region.height, 2U);
+            }
+            tests::rendering::MockCommandList commands;
+            ASSERT_TRUE(h.gpuRuntime->EncodeFrameUploads(upload.FramePlan(), commands).IsOk());
+            if (step == 1 && attempt == 0) {
+                ASSERT_TRUE(h.manager->AbortUploadTransaction(upload).IsOk());
+                EXPECT_EQ(h.manager->GetLightmap(handle), record);
+                continue;
+            }
+            const auto serial = step + 1;
+            const rhi::GpuProgressValue progress{serial};
+            h.device.MarkSubmittedGpuProgressForTest(progress);
+            ASSERT_TRUE(h.manager
+                            ->SubmitFrameUploadTransaction(
+                                upload, {.progress = progress, .frameSerial = serial})
+                            .IsOk());
+            h.device.MarkCompletedGpuProgressForTest(progress);
+            h.gpuRuntime->CollectRetired();
+        }
+    }
+    EXPECT_EQ(h.manager->GetLightmap(handle)->state, State::Resident);
+    const auto diag = h.gpuRuntime->CaptureUploadSubmissionDiagnostics();
+    EXPECT_EQ(diag.blockingSubmissionCount, 0U);
+    EXPECT_EQ(diag.blockingWaitNanoseconds, 0U);
+}
+
+TEST(RenderResidencyManager, TextureReplacementSharesFrameBudgetAndKeepsPublishedGeneration) {
+    using namespace duct;
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    const auto oldHandle =
+        resources.RegisterLoaded<TextureResource>("/residency/active.tex", MakeTexture(16, 1))
+            .Unwrap();
+    const auto nextHandle =
+        resources.RegisterLoaded<TextureResource>("/residency/reimported.tex", MakeTexture(16, 5))
+            .Unwrap();
+    const core::AssetId asset{4, 1};
+    resource::AssetRegistry assets;
+    ASSERT_TRUE(assets
+                    .RegisterAsset(asset, "/residency/reimported.tex",
+                                   resource::Traits<TextureResource>::GetTypeHash())
+                    .IsOk());
+    const render_residency::TexturePolicy policy{.colorSpace =
+                                                     resource::MaterialColorSpace::Linear};
+    ResidencyHarness h;
+    auto initial = h.manager->BeginUploadTransaction().Unwrap();
+    auto old = h.manager->PrepareFrameTexture(asset, oldHandle, resources.Get(oldHandle).Unwrap(),
+                                              policy, initial);
+    ASSERT_TRUE(old.IsOk()) << old.GetError().Message();
+    ASSERT_NE(old.Unwrap(), nullptr);
+    const auto oldImage = old.Unwrap()->texture;
+    ASSERT_TRUE(h.manager->SubmitUploadTransaction(initial).IsOk());
+    ASSERT_TRUE(resources.Unload(oldHandle).IsOk());
+    EXPECT_EQ(h.manager->ReleaseUnloadedResources(resources, &assets), 0U);
+
+    auto pixels = std::make_shared<std::vector<std::byte>>(2048);
+    auto lightmap = MakeLightmap(pixels);
+    const Handle<resource::LightmapResource> atlas{2, 1};
+    const auto row = h.gpuRuntime
+                         ->ValidateTextureUploadLayout(
+                             {.format = rhi::Format::R8G8B8A8_UNorm, .width = 16, .height = 1})
+                         .Unwrap()
+                         .copyRowPitch;
+    const auto budget = 2 * row;
+    for (unsigned step = 0; step < 3; ++step) {
+        for (unsigned attempt = 0; attempt < (step == 1 ? 2U : 1U); ++attempt) {
+            auto upload = h.manager->BeginUploadTransaction(budget).Unwrap();
+            auto texture = h.manager->PrepareFrameTexture(
+                asset, nextHandle, resources.Get(nextHandle).Unwrap(), policy, upload);
+            ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+            ASSERT_NE(texture.Unwrap(), nullptr);
+            EXPECT_EQ(texture.Unwrap()->texture == oldImage, step < 2);
+            ASSERT_TRUE(
+                h.manager->AdvanceLightmapUpload(atlas, lightmap, &upload, budget, true).IsOk());
+            auto measured = h.manager->MeasureUploadTransaction(upload);
+            ASSERT_TRUE(measured.IsOk()) << measured.GetError().Message();
+            EXPECT_LE(measured.Unwrap(), budget);
+            auto prepared = h.manager->PrepareFrameUploadTransaction(upload, false);
+            ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+            ASSERT_TRUE(h.manager->SealFrameUploadTransaction(upload, prepared.Unwrap()).IsOk());
+            ASSERT_FALSE(upload.FramePlan().Copies().empty());
+            const auto& copy =
+                std::get<rhi::BlockingBufferToTextureCopy>(upload.FramePlan().Copies().front());
+            EXPECT_EQ(copy.region.offsetY, 2 * step);
+            EXPECT_NE(copy.dst, oldImage);
+            tests::rendering::MockCommandList commands;
+            ASSERT_TRUE(h.gpuRuntime->EncodeFrameUploads(upload.FramePlan(), commands).IsOk());
+            if (step == 1 && attempt == 0) {
+                ASSERT_TRUE(h.manager->AbortUploadTransaction(upload).IsOk());
+                continue;
+            }
+            const auto serial = step + 2;
+            const rhi::GpuProgressValue progress{serial};
+            h.device.MarkSubmittedGpuProgressForTest(progress);
+            ASSERT_TRUE(h.manager
+                            ->SubmitFrameUploadTransaction(
+                                upload, {.progress = progress, .frameSerial = serial})
+                            .IsOk());
+            h.device.MarkCompletedGpuProgressForTest(progress);
+            h.gpuRuntime->CollectRetired();
+        }
+    }
+    ASSERT_NE(h.manager->GetTexture(nextHandle, policy), nullptr);
+    EXPECT_EQ(h.manager->GetTexture(nextHandle, policy)->state, State::Resident);
+    EXPECT_NE(h.manager->GetTexture(nextHandle, policy)->texture, oldImage);
+    EXPECT_EQ(h.manager->ReleaseUnloadedResources(resources, &assets), 2U);
+    EXPECT_EQ(h.manager->GetTexture(oldHandle, policy), nullptr);
 }
 
 TEST(RenderResidencyLightmap, FailedSourceReadReleasesLeaseAndDiscardsPartialAtlas) {

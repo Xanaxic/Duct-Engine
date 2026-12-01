@@ -28,11 +28,9 @@ struct ForwardLightmapBinding {
     bool hasBake = false;
 };
 
-[[nodiscard]] auto PrepareLightmapBinding(render_residency::Manager& residency,
-                                          resource::Registry& resources,
-                                          resource::Handle<resource::LightmapResource> atlas,
-                                          render_residency::UploadTransaction* upload = nullptr)
-    -> Result<ForwardLightmapBinding>;
+[[nodiscard]] auto FindResidentLightmapBinding(const render_residency::Manager& residency,
+                                               resource::Handle<resource::LightmapResource> atlas)
+    -> ForwardLightmapBinding;
 [[nodiscard]] auto LightmapRectLayout() -> rhi::VertexBufferLayoutDesc;
 [[nodiscard]] auto BindLightmapRect(rhi::CommandList& commands,
                                     const ForwardLightmapBinding& binding,

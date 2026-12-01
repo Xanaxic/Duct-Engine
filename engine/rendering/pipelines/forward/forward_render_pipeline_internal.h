@@ -316,6 +316,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::unique_ptr<render_residency::Manager> residency_;
     std::optional<render_residency::UploadTransaction> previewUploads_;
     std::optional<render_residency::UploadTransaction> sceneUploads_;
+    render_residency::Manager::LightmapHandle requestedLightmap_;
+    std::uint64_t previewUploadFootprint_ = 0;
     std::vector<std::pair<rhi::BufferHandle, frame_graph::ResourceHandle>> uploadedBuffers_;
     std::vector<std::pair<rhi::TextureHandle, frame_graph::ResourceHandle>> uploadedTextures_;
     bool firstSceneActivation_ = true;

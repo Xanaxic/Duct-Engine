@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace duct::gpu_runtime {
@@ -310,6 +311,8 @@ struct TextureUploadRequest {
     const char* debugName = nullptr;
 };
 
+using UploadSource = std::variant<BufferUploadRequest, TextureUploadRequest>;
+
 enum class UploadBatchState : std::uint8_t {
     Invalid,
     Open,
@@ -436,7 +439,15 @@ struct TextureUploadLayoutInfo {
     std::uint64_t copyRowPitch = 0;
     std::uint64_t copySlicePitch = 0;
     std::uint64_t copyRequiredBytes = 0;
+    std::uint64_t copyOffsetAlignment = 1;
     bool requiresStagingRepack = false;
+};
+
+struct UploadBatchCursor {
+    std::size_t copy = 0;
+    // Bytes for a buffer, or block rows (including preceding Z slices) for a texture.
+    std::uint64_t offset = 0;
+    bool complete = false;
 };
 
 struct DescriptorWriteToken {
@@ -715,6 +726,12 @@ class Runtime {
     [[nodiscard]] auto ConsumeUploadBatch(UploadBatch& batch) -> Result<void>;
     [[nodiscard]] auto AbortUploadBatch(UploadBatch& batch) -> Result<void>;
     [[nodiscard]] auto MeasureUploadBatch(const UploadBatch& batch) const -> Result<std::uint64_t>;
+    [[nodiscard]] auto AvailableFrameUploadBytes() -> std::uint64_t;
+    // Queues bounded work without consuming the source. The owner commits the returned cursor
+    // only after the frame is actually submitted.
+    [[nodiscard]] auto QueueUploadPrefix(UploadBatch& frame, std::span<const UploadSource> source,
+                                         UploadBatchCursor cursor, std::uint64_t budgetBytes,
+                                         bool allowOversizeRow) -> Result<UploadBatchCursor>;
     [[nodiscard]] auto PrepareFrameUploads(UploadBatch& batch, std::uint64_t budgetBytes)
         -> Result<FrameUploadPreparation>;
     [[nodiscard]] auto EncodeFrameUploads(const FrameUploadPlan& plan, rhi::CommandList& commands)

@@ -15,6 +15,7 @@
 #include "engine/rendering/rhi/rhi_timestamp.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 #include "engine/rendering/shader_system/shader_types.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 
 #include <algorithm>
@@ -524,7 +525,7 @@ auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> R
 
     auto& gpu = *device_.gpuRuntime;
     gpu.RefreshMemoryBudgetIfDue(std::chrono::steady_clock::now());
-    (void)residency_->ReleaseUnloadedResources(*device_.resourceRegistry);
+    (void)residency_->ReleaseUnloadedResources(*device_.resourceRegistry, device_.assetRegistry);
     DUCT_TRY_ASSIGN(
         [[maybe_unused]] auto eviction,
         residency_->ApplyMemoryPressure(gpu.GetLocalVramBudget().pressure, ++residencyFrameIndex_));
@@ -883,8 +884,16 @@ auto PipelineInstance::GetPublishedDisplayColor(const render::OutputId& outputId
 
 auto PipelineInstance::PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
     -> Result<bool> {
-    return PrepareLightmapBinding(*residency_, *device_.resourceRegistry, handle)
-        .Map([](auto binding) { return binding.hasBake; });
+    DUCT_TRY_ASSIGN(const auto resource, device_.resourceRegistry->Get(handle));
+    (void)resource;
+    if (const auto* record = residency_->GetLightmap(handle);
+        record && record->state == render_residency::State::Resident) {
+        if (requestedLightmap_ == handle)
+            requestedLightmap_ = {};
+        return Result<bool>::Ok(true);
+    }
+    requestedLightmap_ = handle;
+    return Result<bool>::Ok(false);
 }
 
 auto PipelineInstance::AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)

@@ -105,23 +105,28 @@ auto Manager::GetOrUploadMesh(resource::Handle<resource::MeshResource> handle,
         return Result<std::reference_wrapper<const MeshRecord>>::Ok(std::cref(it->second));
     }
 
-    auto validation = render_assets::geometry::ValidateGeometryBackendCompatibility(mesh);
-    if (validation.IsErr()) {
+    auto record = CreateMeshRecord(handle, mesh,
+                                   transaction != nullptr ? &transaction->impl_->batch : nullptr);
+    if (record.IsErr()) {
         ++metrics_.cumulative.failedRequests;
-        return Result<std::reference_wrapper<const MeshRecord>>::Err(
-            std::move(validation).TakeError());
+        return Result<std::reference_wrapper<const MeshRecord>>::Err(std::move(record).TakeError());
     }
-    auto upload = gpu_upload::UploadMeshBuffers(
-        *gpuRuntime_, mesh, transaction == nullptr ? nullptr : &transaction->impl_->batch);
-    if (upload.IsErr()) {
-        ++metrics_.cumulative.failedRequests;
-        return Result<std::reference_wrapper<const MeshRecord>>::Err(std::move(upload).TakeError());
+    auto [emplacedIt, emplaced] = meshes_.emplace(handle, std::move(record).Unwrap());
+    (void)emplaced;
+    if (transaction != nullptr) {
+        RegisterTransactionEntryActions(*transaction, meshes_, handle, &Manager::DestroyMeshRecord);
     }
+    RecomputeMetrics();
+    return Result<std::reference_wrapper<const MeshRecord>>::Ok(std::cref(emplacedIt->second));
+}
 
-    auto buffers = std::move(upload).Unwrap();
+namespace {
+auto MeshRecordFromBuffers(resource::Handle<resource::MeshResource> handle,
+                           gpu_upload::MeshBuffers buffers, State state, std::uint64_t frame)
+    -> MeshRecord {
     MeshRecord record;
-    record.state = transaction == nullptr ? State::Resident : State::Uploading;
-    record.lastUseFrame = frameIndex_;
+    record.state = state;
+    record.lastUseFrame = frame;
     record.resourceHandle = handle;
     record.vertexBuffer = buffers.vertexBuffer;
     record.indexBuffer = buffers.indexBuffer;
@@ -133,13 +138,17 @@ auto Manager::GetOrUploadMesh(resource::Handle<resource::MeshResource> handle,
     buffers.vertexBuffer.Reset();
     buffers.indexBuffer.Reset();
 
-    auto [emplacedIt, emplaced] = meshes_.emplace(handle, std::move(record));
-    (void)emplaced;
-    if (transaction != nullptr) {
-        RegisterTransactionEntryActions(*transaction, meshes_, handle, &Manager::DestroyMeshRecord);
-    }
-    RecomputeMetrics();
-    return Result<std::reference_wrapper<const MeshRecord>>::Ok(std::cref(emplacedIt->second));
+    return record;
+}
+} // namespace
+
+auto Manager::CreateMeshRecord(MeshKey handle, const resource::MeshResource& mesh,
+                               gpu_runtime::UploadBatch* batch) -> Result<MeshRecord> {
+    DUCT_TRY(render_assets::geometry::ValidateGeometryBackendCompatibility(mesh));
+    DUCT_TRY_ASSIGN(auto buffers, gpu_upload::UploadMeshBuffers(*gpuRuntime_, mesh, batch));
+    return Result<MeshRecord>::Ok(
+        MeshRecordFromBuffers(handle, std::move(buffers),
+                              batch == nullptr ? State::Resident : State::Uploading, frameIndex_));
 }
 
 auto Manager::AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle,
@@ -163,10 +172,10 @@ auto Manager::AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handl
     return Result<render::RayBuildMeshLease>::Ok(record.rayBuildMesh);
 }
 
-auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> handle,
-                                  const resource::TextureResource& texture,
-                                  std::string_view debugName, TexturePolicy policy,
-                                  UploadTransaction* transaction) -> Result<TextureRecord> {
+auto Manager::AllocateTextureRecord(resource::Handle<resource::TextureResource> handle,
+                                    const resource::TextureResource& texture,
+                                    std::string_view debugName, TexturePolicy policy, State state)
+    -> Result<TextureRecord> {
     auto rhiFormat = TextureFormatToRhi(texture.GetFormat());
     if (rhiFormat.IsErr()) {
         return Result<TextureRecord>::Err(std::move(rhiFormat).TakeError());
@@ -199,7 +208,7 @@ auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> ha
 
     TextureRecord record;
     record.handle = NextTextureHandle();
-    record.state = transaction == nullptr ? State::Resident : State::Uploading;
+    record.state = state;
     record.resourceHandle = handle;
     record.colorSpace = policy.colorSpace;
     record.texture = std::move(textureResult).Unwrap();
@@ -214,16 +223,34 @@ auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> ha
                                          : rhi::TextureCompressionProfile::Uncompressed,
                           .blockLayout = block};
 
+    record.mipReadiness = ReadyVector(record.mipLevels);
+    record.layerReadiness = ReadyVector(record.arrayLayers);
+    return Result<TextureRecord>::Ok(std::move(record));
+}
+
+namespace {
+auto TextureMipUpload(const TextureRecord& record, const resource::TextureResource& texture,
+                      std::uint32_t level) -> gpu_runtime::TextureUploadRequest {
+    return {.dst = record.texture,
+            .mipLevel = level,
+            .width = (std::max)(texture.GetWidth() >> level, 1U),
+            .height = (std::max)(texture.GetHeight() >> level, 1U),
+            .format = record.format,
+            .data = texture.GetMipData(level)};
+}
+} // namespace
+
+auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> handle,
+                                  const resource::TextureResource& texture,
+                                  std::string_view debugName, TexturePolicy policy,
+                                  gpu_runtime::UploadBatch* batch) -> Result<TextureRecord> {
+    DUCT_TRY_ASSIGN(auto record,
+                    AllocateTextureRecord(handle, texture, debugName, policy,
+                                          batch == nullptr ? State::Resident : State::Uploading));
     for (std::uint32_t level = 0; level < record.mipLevels; ++level) {
-        gpu_runtime::TextureUploadRequest upload;
-        upload.dst = record.texture;
-        upload.mipLevel = level;
-        upload.width = (std::max)(texture.GetWidth() >> level, 1U);
-        upload.height = (std::max)(texture.GetHeight() >> level, 1U);
-        upload.format = desc.format;
-        upload.data = texture.GetMipData(level);
-        auto uploaded = transaction != nullptr
-                            ? gpuRuntime_->QueueUpload(transaction->impl_->batch, upload)
+        const auto upload = TextureMipUpload(record, texture, level);
+        auto uploaded = batch != nullptr
+                            ? gpuRuntime_->QueueUpload(*batch, upload)
                             : gpuRuntime_->UploadTexture2D(upload).AndThen([&](auto token) {
                                   return gpuRuntime_->ConsumeUpload(std::move(token));
                               });
@@ -235,8 +262,6 @@ auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> ha
                                      "render_residency_texture_error"));
         }
     }
-    record.mipReadiness = ReadyVector(record.mipLevels);
-    record.layerReadiness = ReadyVector(record.arrayLayers);
     return Result<TextureRecord>::Ok(std::move(record));
 }
 
@@ -261,15 +286,15 @@ auto Manager::GetOrUploadTexture(resource::Handle<resource::TextureResource> han
         return Result<std::reference_wrapper<const TextureRecord>>::Ok(std::cref(it->second));
     }
 
+    auto* batch = transaction != nullptr ? &transaction->impl_->batch : nullptr;
     auto record = [&]() -> Result<TextureRecord> {
         if (!policy.packEnvironmentLut)
-            return CreateTextureRecord(handle, texture, "render_residency_texture", policy,
-                                       transaction);
+            return CreateTextureRecord(handle, texture, "render_residency_texture", policy, batch);
         DUCT_TRY_ASSIGN(auto atlas,
                         PackEnvironmentLut(
                             &texture, device_->GetFeatureProfile().limits.maxTexture2DDimension));
         return CreateTextureRecord(handle, atlas, "render_residency_environment_lut", policy,
-                                   transaction);
+                                   batch);
     }();
     if (record.IsErr()) {
         ++metrics_.cumulative.failedRequests;
@@ -316,7 +341,8 @@ auto Manager::CreateExplicitTextureEntry(const resource::TextureResource& textur
         return Result<std::reference_wrapper<const TextureRecord>>::Ok(std::cref(existing->second));
     }
 
-    auto record = CreateTextureRecord({}, texture, policyKey, policy, transaction);
+    auto record = CreateTextureRecord({}, texture, policyKey, policy,
+                                      transaction ? &transaction->impl_->batch : nullptr);
     if (record.IsErr()) {
         ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const TextureRecord>>::Err(
@@ -333,6 +359,178 @@ auto Manager::CreateExplicitTextureEntry(const resource::TextureResource& textur
     }
     RecomputeMetrics();
     return Result<std::reference_wrapper<const TextureRecord>>::Ok(std::cref(emplacedIt->second));
+}
+
+template <typename PendingMap, typename Key>
+auto Manager::AppendPendingFrameUpload(UploadTransaction& transaction, PendingMap& jobs, Key key,
+                                       std::span<const gpu_runtime::UploadSource> source,
+                                       auto complete) -> Result<bool> {
+    auto& job = jobs.at(key);
+    auto& frame = *transaction.impl_;
+    if (job.transaction == &frame)
+        return Result<bool>::Ok(job.completesInFrame);
+    DUCT_ASSERT(job.transaction == nullptr, "The preceding upload frame must be settled first");
+    DUCT_TRY_ASSIGN(const auto next,
+                    gpuRuntime_->QueueUploadPrefix(frame.batch, source, job.cursor,
+                                                   *frame.frameBudget, frame.allowOversizeRow));
+    job.transaction = &frame;
+    job.completesInFrame = next.complete;
+    frame.rollbackActions.emplace_back([&jobs, key] {
+        auto& pending = jobs.at(key);
+        pending.transaction = nullptr;
+        pending.completesInFrame = false;
+    });
+    frame.commitActions.emplace_back([&jobs, key, next, complete] {
+        if (next.complete) {
+            complete();
+            jobs.erase(key);
+        } else {
+            auto& pending = jobs.at(key);
+            pending.cursor = next;
+            pending.transaction = nullptr;
+        }
+    });
+    return Result<bool>::Ok(next.complete);
+}
+
+auto Manager::PrepareFrameMesh(core::AssetId asset, MeshKey handle,
+                               const resource::MeshResource& mesh, UploadTransaction& transaction)
+    -> Result<const MeshRecord*> {
+    DUCT_TRY(ValidateUploadTransaction(&transaction));
+    using R = Result<const MeshRecord*>;
+    const auto publish = [this, asset, handle] {
+        auto& record = meshes_.at(handle);
+        record.state = State::Resident;
+        record.frameAsset = asset;
+        if (!asset.IsNull())
+            frameMeshes_.insert_or_assign(asset, handle);
+    };
+    auto found = meshes_.find(handle);
+    if (!transaction.impl_->frameBudget) {
+        DUCT_TRY_ASSIGN(const auto record, GetOrUploadMesh(handle, mesh, &transaction));
+        auto& entry = meshes_.at(handle);
+        if (entry.frameAsset != asset) {
+            entry.frameAsset = asset;
+            transaction.impl_->commitActions.emplace_back(publish);
+        }
+        return R::Ok(&record.get());
+    }
+    if (found != meshes_.end() && found->second.state == State::Resident) {
+        found->second.lastUseFrame = frameIndex_;
+        if (found->second.frameAsset != asset)
+            publish();
+        return R::Ok(&found->second);
+    }
+    const auto previous = [&]() -> R {
+        const auto published = frameMeshes_.find(asset);
+        if (published != frameMeshes_.end()) {
+            const auto record = meshes_.find(published->second);
+            if (record != meshes_.end()) {
+                record->second.lastUseFrame = frameIndex_;
+                return R::Ok(&record->second);
+            }
+        }
+        return R::Ok(nullptr);
+    };
+    if (found == meshes_.end()) {
+        DUCT_TRY_ASSIGN(const auto used, MeasureUploadTransaction(transaction));
+        if (used >= *transaction.impl_->frameBudget)
+            return previous();
+        DUCT_TRY(render_assets::geometry::ValidateGeometryBackendCompatibility(mesh));
+        DUCT_TRY_ASSIGN(auto buffers, gpu_upload::AllocateMeshBuffers(*gpuRuntime_, mesh));
+        auto record =
+            MeshRecordFromBuffers(handle, std::move(buffers), State::Uploading, frameIndex_);
+        pendingMeshes_.emplace(handle, PendingFrameUpload{.vertexBuffer = record.vertexBuffer,
+                                                          .indexBuffer = record.indexBuffer});
+        found = meshes_.emplace(handle, std::move(record)).first;
+    }
+    const std::array<gpu_runtime::UploadSource, 2> source{
+        gpu_runtime::BufferUploadRequest{.dst = found->second.vertexBuffer,
+                                         .data = mesh.GetStaticVertexBytes()},
+        gpu_runtime::BufferUploadRequest{.dst = found->second.indexBuffer,
+                                         .data = std::as_bytes(mesh.GetIndices())}};
+    DUCT_TRY_ASSIGN(const bool ready,
+                    AppendPendingFrameUpload(transaction, pendingMeshes_, handle, source, publish));
+    // A replacement scheduled for publication can still be rolled back with this frame.
+    auto retained = previous();
+    if (ready) {
+        found->second.lastUseFrame = frameIndex_;
+        return R::Ok(&found->second);
+    }
+    return retained;
+}
+
+auto Manager::PrepareFrameTexture(core::AssetId asset,
+                                  resource::Handle<resource::TextureResource> handle,
+                                  const resource::TextureResource& texture, TexturePolicy policy,
+                                  UploadTransaction& transaction) -> Result<const TextureRecord*> {
+    DUCT_TRY(ValidateUploadTransaction(&transaction));
+    DUCT_ASSERT(!policy.packEnvironmentLut,
+                "Material texture uploads use their original mip chain");
+    using R = Result<const TextureRecord*>;
+    const TextureKey key{.resource = handle, .policy = policy};
+    const auto publish = [this, asset, key] {
+        auto& record = textures_.at(key);
+        record.state = State::Resident;
+        record.frameAsset = asset;
+        if (!asset.IsNull())
+            frameTextures_[key.policy.colorSpace == resource::MaterialColorSpace::SRGB]
+                .insert_or_assign(asset, key);
+    };
+    auto found = textures_.find(key);
+    if (!transaction.impl_->frameBudget) {
+        DUCT_TRY_ASSIGN(const auto record,
+                        GetOrUploadTexture(handle, texture, policy, &transaction));
+        auto& entry = textures_.at(key);
+        if (entry.frameAsset != asset) {
+            entry.frameAsset = asset;
+            transaction.impl_->commitActions.emplace_back(publish);
+        }
+        return R::Ok(&record.get());
+    }
+    if (found != textures_.end() && found->second.state == State::Resident) {
+        found->second.lastUseFrame = frameIndex_;
+        if (found->second.frameAsset != asset)
+            publish();
+        return R::Ok(&found->second);
+    }
+    const auto previous = [&]() -> R {
+        auto& versions = frameTextures_[policy.colorSpace == resource::MaterialColorSpace::SRGB];
+        const auto published = versions.find(asset);
+        if (published != versions.end()) {
+            const auto record = textures_.find(published->second);
+            if (record != textures_.end()) {
+                record->second.lastUseFrame = frameIndex_;
+                return R::Ok(&record->second);
+            }
+        }
+        return R::Ok(nullptr);
+    };
+    if (found == textures_.end()) {
+        DUCT_TRY_ASSIGN(const auto used, MeasureUploadTransaction(transaction));
+        if (used >= *transaction.impl_->frameBudget)
+            return previous();
+        DUCT_TRY_ASSIGN(auto record,
+                        AllocateTextureRecord(handle, texture, "render_residency_texture", policy,
+                                              State::Uploading));
+        pendingTextures_.emplace(key, PendingFrameUpload{.image = record.texture});
+        found = textures_.emplace(key, std::move(record)).first;
+    }
+    auto& job = pendingTextures_.at(key);
+    if (job.transaction == transaction.impl_.get())
+        return job.completesInFrame ? R::Ok(&found->second) : previous();
+    std::vector<gpu_runtime::UploadSource> source;
+    source.reserve(texture.GetMipLevels());
+    for (std::uint32_t mip = 0; mip < texture.GetMipLevels(); ++mip)
+        source.emplace_back(TextureMipUpload(found->second, texture, mip));
+    DUCT_TRY_ASSIGN(const bool ready,
+                    AppendPendingFrameUpload(transaction, pendingTextures_, key, source, publish));
+    auto retained = previous();
+    if (ready) {
+        found->second.lastUseFrame = frameIndex_;
+        return R::Ok(&found->second);
+    }
+    return retained;
 }
 
 auto Manager::GetMesh(resource::Handle<resource::MeshResource> handle) const -> const MeshRecord* {

@@ -36,6 +36,7 @@ struct LightmapAtlasRecord {
     rhi::BufferHandle rectangles;
     std::uint32_t defaultSlot = 0;
     std::uint64_t bytes = 0;
+    bool hasSubmittedImageData = false;
     std::unique_ptr<LightmapAtlasUpload> upload;
 };
 

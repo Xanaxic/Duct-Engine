@@ -45,6 +45,10 @@ void DestroyMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime, MeshBuffers& buf
 [[nodiscard]] auto ValidateMeshForUpload(const duct::resource::MeshResource& mesh)
     -> duct::Result<void>;
 
+[[nodiscard]] auto AllocateMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime,
+                                       const duct::resource::MeshResource& mesh)
+    -> duct::Result<MeshBuffers>;
+
 [[nodiscard]] auto UploadMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime,
                                      const duct::resource::MeshResource& mesh,
                                      duct::gpu_runtime::UploadBatch* batch = nullptr)

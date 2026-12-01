@@ -36,5 +36,14 @@ RF-10.6 boundary: core upload/readback lifecycle semantics now live in `duct_gpu
 (`gpu_runtime::UploadTicket`, `gpu_runtime::ReadbackTicket`, staging ring records, direct-write retired gate,
 non-coherent visibility ranges, row/slice layout validation, and queue-family ownership-transfer
 fields). `duct_gpu_upload` may use those contracts when converting CPU resources, but it must not
-hide cross-pass barrier policy, silently publish resident resources before GPU retirement, or
-reintroduce immediate-upload glue as the authoritative lifecycle owner.
+hide cross-pass barrier policy or publish resources without a completed upload contract. A final
+copy and its first reader may share a Forward FrameGraph; residency publishes that generation
+only after the corresponding submission succeeds.
+
+Forward schedules mesh and sampled PBR texture replacements in bounded buffer spans and block
+rows. The source is the selected immutable CPU resource version; only the admitted spans are
+copied into the frame batch. Mesh, texture and lightmap atlas/rectangle uploads share a default
+8 MiB incremental footprint allowance, including copy pitch and placement alignment. The last
+complete generation remains selected until a full replacement can be bound; a canceled frame
+does not consume the source cursor. Explicit startup and offline uploads still use the named
+blocking entry points.

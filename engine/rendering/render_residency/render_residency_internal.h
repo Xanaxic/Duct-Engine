@@ -18,6 +18,8 @@ struct UploadTransaction::Impl {
     gpu_runtime::UploadBatch batch;
     gpu_runtime::FrameUploadPlan framePlan;
     UploadTransactionState state = UploadTransactionState::Open;
+    std::optional<std::uint64_t> frameBudget;
+    bool allowOversizeRow = true;
     std::vector<std::function<void()>> commitActions{};
     std::vector<std::function<void()>> rollbackActions{};
 

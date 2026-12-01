@@ -16,6 +16,7 @@ namespace duct::render_residency {
 
 struct LightmapCursor {
     std::uint32_t nextLayer = 0, nextRow = 0;
+    std::size_t nextRectangle = 0;
     bool rectanglesUploaded = false;
 };
 
@@ -166,20 +167,41 @@ auto CreateAtlas(rhi::Device& device, gpu_runtime::Runtime& gpu,
 }
 
 auto QueueLightmapStep(gpu_runtime::Runtime& gpu, gpu_runtime::UploadBatch& batch,
-                       const LightmapAtlasRecord& record, std::uint64_t budgetBytes)
+                       const LightmapAtlasRecord& record, std::uint64_t budgetBytes,
+                       std::optional<bool> frameAllowsOversizeRow = std::nullopt)
     -> Result<LightmapCursor> {
     const auto& pending = *record.upload;
     const auto& source = pending.source;
     auto next = pending.cursor;
+    if (budgetBytes == 0)
+        return Result<LightmapCursor>::Ok(next);
     const auto rowBytes = std::uint64_t{source.pageWidth} * resource::kLightmapTexelBytes;
     const auto layerCount = 2U * source.pageCount;
+    DUCT_TRY_ASSIGN(const auto layout,
+                    gpu.ValidateTextureUploadLayout(
+                        {.format = kFormat, .width = source.pageWidth, .height = 1}));
+    const auto accountFootprint = frameAllowsOversizeRow.has_value();
+    std::uint64_t used = 0;
+    if (accountFootprint) {
+        DUCT_TRY_ASSIGN(used, gpu.MeasureUploadBatch(batch));
+    }
+    const auto available = [&] {
+        const auto alignment = accountFootprint ? layout.copyOffsetAlignment : 1;
+        const auto padding = (alignment - used % alignment) % alignment;
+        return used < budgetBytes && padding < budgetBytes - used ? budgetBytes - used - padding
+                                                                  : 0;
+    };
+    const auto packedRow = accountFootprint ? layout.copyRowPitch : rowBytes;
+    const auto allowOversizeRow = frameAllowsOversizeRow.value_or(true);
     std::vector<std::byte> band;
     while (next.nextLayer < layerCount) {
-        // One whole row is the minimum work unit, even for a smaller explicit budget.
-        if (!band.empty() && budgetBytes < rowBytes)
+        auto rows = available() / packedRow;
+        if (rows == 0 && used == 0 && allowOversizeRow)
+            rows = 1;
+        if (rows == 0)
             break;
-        const auto count = static_cast<std::uint32_t>(std::min<std::uint64_t>(
-            source.pageHeight - next.nextRow, std::max<std::uint64_t>(1, budgetBytes / rowBytes)));
+        const auto count = static_cast<std::uint32_t>(
+            std::min<std::uint64_t>(source.pageHeight - next.nextRow, rows));
         band.resize(rowBytes * count);
         DUCT_TRY(source.ReadPlaneRows(next.nextLayer / 2, next.nextLayer % 2, next.nextRow, count,
                                       band, rowBytes));
@@ -192,7 +214,11 @@ auto QueueLightmapStep(gpu_runtime::Runtime& gpu, gpu_runtime::UploadBatch& batc
                                                                      .rowPitch = rowBytes,
                                                                      .format = kFormat,
                                                                      .data = band}));
-        budgetBytes -= std::min(budgetBytes, rowBytes * count);
+        if (accountFootprint) {
+            DUCT_TRY_ASSIGN(used, gpu.MeasureUploadBatch(batch));
+        } else {
+            used += rowBytes * count;
+        }
         next.nextRow += count;
         if (next.nextRow == source.pageHeight) {
             next.nextRow = 0;
@@ -200,15 +226,26 @@ auto QueueLightmapStep(gpu_runtime::Runtime& gpu, gpu_runtime::UploadBatch& batc
         }
     }
     if (next.nextLayer == layerCount) {
-        DUCT_TRY(gpu.QueueUpload(
-            batch, gpu_runtime::BufferUploadRequest{
-                       .dst = record.rectangles, .data = std::as_bytes(std::span{pending.rects})}));
-        next.rectanglesUploaded = true;
+        const auto remaining = pending.rects.size() - next.nextRectangle;
+        const auto capacity = accountFootprint ? available() / sizeof(math::float4) : remaining;
+        const auto count = std::min<std::uint64_t>(
+            remaining, capacity == 0 && used == 0 && allowOversizeRow ? 1 : capacity);
+        if (count != 0) {
+            DUCT_TRY(
+                gpu.QueueUpload(batch, gpu_runtime::BufferUploadRequest{
+                                           .dst = record.rectangles,
+                                           .dstOffset = next.nextRectangle * sizeof(math::float4),
+                                           .data = std::as_bytes(std::span{pending.rects}.subspan(
+                                               next.nextRectangle, count))}));
+            next.nextRectangle += count;
+        }
+        next.rectanglesUploaded = next.nextRectangle == pending.rects.size();
     }
     return Result<LightmapCursor>::Ok(next);
 }
 
 void CommitLightmapStep(LightmapAtlasRecord& record, LightmapCursor next) {
+    record.hasSubmittedImageData = next.nextLayer != 0 || next.nextRow != 0;
     if (next.rectanglesUploaded) {
         record.state = State::Resident;
         record.upload.reset();
@@ -286,9 +323,32 @@ auto Manager::GetLightmap(LightmapHandle handle) const -> const LightmapAtlasRec
     return existing == lightmaps_.end() ? nullptr : &existing->second;
 }
 
+auto Manager::HasSubmittedUploadImage(rhi::TextureHandle texture) const noexcept -> bool {
+    return std::ranges::any_of(pendingTextures_,
+                               [&](const auto& entry) {
+                                   const auto& pending = entry.second;
+                                   return pending.image == texture &&
+                                          (pending.cursor.copy != 0 || pending.cursor.offset != 0);
+                               }) ||
+           std::ranges::any_of(lightmaps_, [&](const auto& entry) {
+               return entry.second.atlas == texture && entry.second.hasSubmittedImageData;
+           });
+}
+
+auto Manager::RequiresUploadBufferRestore(rhi::BufferHandle buffer) const noexcept -> bool {
+    return std::ranges::any_of(pendingMeshes_,
+                               [&](const auto& entry) {
+                                   return entry.second.vertexBuffer == buffer ||
+                                          entry.second.indexBuffer == buffer;
+                               }) ||
+           std::ranges::any_of(
+               lightmaps_, [&](const auto& entry) { return entry.second.rectangles == buffer; });
+}
+
 auto Manager::AdvanceLightmapUpload(LightmapHandle handle,
                                     const resource::LightmapResource& lightmap,
-                                    UploadTransaction* transaction, std::uint64_t budgetBytes)
+                                    UploadTransaction* transaction, std::uint64_t budgetBytes,
+                                    std::optional<bool> frameAllowsOversizeRow)
     -> Result<const LightmapAtlasRecord*> {
     using R = Result<const LightmapAtlasRecord*>;
     AbandonGenerationIfDeviceLost();
@@ -306,11 +366,14 @@ auto Manager::AdvanceLightmapUpload(LightmapHandle handle,
                       ErrorSubsystem::Rendering);
     if (!transaction) {
         DUCT_TRY_ASSIGN(auto local, BeginUploadTransaction());
-        DUCT_TRY_ASSIGN(const auto* complete,
-                        AdvanceLightmapUpload(handle, lightmap, &local, budgetBytes));
+        DUCT_TRY_ASSIGN(
+            const auto* complete,
+            AdvanceLightmapUpload(handle, lightmap, &local, budgetBytes, frameAllowsOversizeRow));
         DUCT_TRY_ASSIGN([[maybe_unused]] const auto completion, SubmitUploadTransaction(local));
         return R::Ok(complete);
     }
+    if (budgetBytes == 0)
+        return R::Ok(nullptr);
     const bool created = existing == lightmaps_.end();
     if (created) {
         DUCT_TRY_ASSIGN(auto record, CreateAtlas(*device_, *gpuRuntime_, lightmap.GetDesc()));
@@ -335,7 +398,8 @@ auto Manager::AdvanceLightmapUpload(LightmapHandle handle,
             entry->second.upload->transaction = nullptr;
         }
     });
-    auto queued = QueueLightmapStep(*gpuRuntime_, step->batch, record, budgetBytes);
+    auto queued =
+        QueueLightmapStep(*gpuRuntime_, step->batch, record, budgetBytes, frameAllowsOversizeRow);
     if (queued.IsErr()) {
         // A later band can fail after earlier copies have been queued. The transaction's
         // rollback owns their destination until the batch has been discarded.

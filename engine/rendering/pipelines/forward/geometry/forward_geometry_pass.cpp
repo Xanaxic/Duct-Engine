@@ -987,12 +987,27 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                                         "Forward mesh lookup failed for RenderItem");
         }
         const auto& mesh = meshResult.Unwrap().get();
-        auto meshGpuResult = residency.GetOrUploadMesh(item.resolvedMesh, mesh, upload);
+        auto meshGpuResult =
+            upload != nullptr
+                ? residency.PrepareFrameMesh(item.meshAssetId, item.resolvedMesh, mesh, *upload)
+                : residency.GetOrUploadMesh(item.resolvedMesh, mesh).Map([](const auto& record) {
+                      return &record.get();
+                  });
         if (meshGpuResult.IsErr()) {
             return duct::PropagateError(std::move(meshGpuResult).TakeError(),
                                         "Forward mesh GPU upload failed for RenderItem");
         }
-        const auto& meshGpu = meshGpuResult.Unwrap().get();
+        const auto* meshRecord = meshGpuResult.Unwrap();
+        if (!meshRecord)
+            return Result<void>::Ok();
+        const auto& meshGpu = *meshRecord;
+        const auto replacedMesh = meshGpu.resourceHandle != item.resolvedMesh;
+        if (replacedMesh && item.submeshIndex >= meshGpu.subMeshes.size())
+            return Result<void>::Ok();
+        const auto firstIndex =
+            replacedMesh ? meshGpu.subMeshes[item.submeshIndex].indexOffset : item.firstIndex;
+        const auto indexCount =
+            replacedMesh ? meshGpu.subMeshes[item.submeshIndex].indexCount : item.indexCount;
 
         const bool caster = item.queue == scene_renderer::RenderQueue::ShadowCaster;
         DUCT_TRY_ASSIGN(const auto asset, resources.Get(item.resolvedMaterial));
@@ -1009,6 +1024,8 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             DUCT_TRY_ASSIGN(const auto* resident,
                             ResolveItemMaterial(assets, resources, residency, diagnostics, item,
                                                 material, *fallbacks, upload));
+            if (!resident)
+                return Result<void>::Ok();
             row = resident->indexedRow;
             materialImages = resident->indexedImages;
         }
@@ -1044,8 +1061,8 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         outCommands.push_back(DrawCommand{
             .vertexBuffer = meshGpu.vertexBuffer,
             .indexBuffer = meshGpu.indexBuffer,
-            .firstIndex = item.firstIndex,
-            .indexCount = item.indexCount,
+            .firstIndex = firstIndex,
+            .indexCount = indexCount,
             .vertexOffset = 0,
             .model = item.worldFromLocal,
             .lightmap = item.lightmap,
@@ -1058,7 +1075,9 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                           *reflectionProbes,
                           math::TransformAABB(
                               item.worldFromLocal,
-                              mesh.GetAsset().submeshes[item.submeshIndex].bounds.aabb))
+                              replacedMesh
+                                  ? meshGpu.bounds
+                                  : mesh.GetAsset().submeshes[item.submeshIndex].bounds.aabb))
                     : 0,
             .entity = item.sourceRuntimeEntity,
             .doubleSided = material.IsDoubleSided(),
@@ -1080,8 +1099,8 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             .coverage = coverage.Unwrap(),
             .vertexBuffer = meshGpu.vertexBuffer,
             .indexBuffer = meshGpu.indexBuffer,
-            .firstIndex = item.firstIndex,
-            .indexCount = item.indexCount,
+            .firstIndex = firstIndex,
+            .indexCount = indexCount,
             .vertexOffset = 0,
             .worldFromLocal = item.worldFromLocal,
         });

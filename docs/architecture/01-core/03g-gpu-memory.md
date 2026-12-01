@@ -47,7 +47,7 @@ standards:
 | Backend allocator diagnostics | Vulkan reads `VK_EXT_memory_budget` directly with `vkGetPhysicalDeviceMemoryProperties2`. If a local heap has a non-host-visible memory type, separate host-visible-only local heaps (e.g., a small PCIe BAR) remain visible in diagnostics as `DeviceLocalHostVisible` and do not limit VRAM headroom or drive eviction. If none does, host-visible local heaps provide the `DeviceLocal` budget (UMA or fully host-visible VRAM). D3D12 reads local and non-local segments separately with `IDXGIAdapter3::QueryVideoMemoryInfo`; a failed non-local query does not discard a valid local result. VMA and D3D12MA still allocate resources; their estimates are not the OS budget. Missing capability or an invalid local sample is diagnosed as unavailable. |
 | Owner/reset contract | `vulkan::GpuAllocator::Reset()` 在存在 live allocations 时返回错误并保留 release path；对 valid allocation 的 `Release()` 若 allocator 已无 device，会记录错误并触发 debug assert，不会静默丢弃 token。 |
 | Transient/aliasing | `BuildPhysicalizationPlan` queries real requirements. Forward owns the placed-backing pool and admits only fresh backing against local headroom before allocating. The GPU Runtime ledger still owns submit/abort/retirement accounting. Packed suballocation and separate queue ownership are distinct work. |
-| Upload staging | `duct_gpu_runtime` 已拥有 RF-10.6 固定容量 logical staging ring 合同：alignment、in-flight bytes、retire records、ring-full retry diagnostics、direct-write last-use retired gate、non-coherent flush/invalidate range 计算、padded rowPitch copy execution 和 resident ticket consume contract。当前物理上传仍是每次 upload 创建 RHI staging buffer、写入、同步 submit+wait 后释放；persistent mapped physical staging chunks / suballocation / flush-range reuse 仍未实现。logical ring 记录在同步完成证明或 retired GPU progress 后于完成/失败边界回收，不保留无范围的历史记录；未完成或未证完成的范围保持占用。 |
+| Upload staging | GPU Runtime owns one lazily allocated persistent host-write ring per device generation. Logical reservations refer to disjoint spans of that one allocation. Unsubmitted cancellations release their own spans; submitted spans survive until the actual graphics frontier retires. Physical allocation bytes, occupancy, wraps, and full-ring backpressure are reported separately from staging copy bytes. |
 
 ---
 
@@ -58,7 +58,7 @@ standards:
 | Domain | 用途 | Owner | 回收时机 |
 |--------|------|-------|----------|
 | DeviceLocal | 长生命周期 GPU-only buffer/texture | RHI / GPU Runtime registry | 显式销毁后延迟到 GPU retired。 |
-| Upload | CPU-to-GPU logical staging ring accounting; physical persistent chunks deferred | GPU Runtime | ticket progress retired 后释放 logical occupancy；当前物理 RHI staging buffer 每次 upload 同步释放。 |
+| Upload | CPU-to-GPU persistent ring for graphics-frame and explicit blocking copies | GPU Runtime | Physical storage lives for the Runtime generation; reservations retire by submission token or by explicit synchronous completion. |
 | Readback | GPU-to-CPU readback buffers | RHI / GPU Runtime | caller consumed + GPU retired 后复用。 |
 | TransientFrame | Frame Graph 临时 render targets/buffers | Frame Graph compiler + GPU allocator | 单帧生命周期，retired 后可 alias/reuse。 |
 | BackendPrivate | swapchain、backend scratch、driver-required objects | Vulkan/D3D12 backend | backend shutdown 或 swapchain rebuild。 |
@@ -112,8 +112,8 @@ GPU resource CPU-side destroy 不得立即释放仍可能被 GPU 使用的 memor
 - Staging ring logical occupancy 复用同样必须等对应 `GpuRetirementToken` retired；ring full 默认返回包含
   capacity、in-flight bytes、requested bytes 和 retry progress 的诊断，不允许 worker thread
   等 GPU retirement，也不允许静默增长。范围获得完成证明（同步 copy 或 retired progress）后在完成/失败
-  边界回收对应记录，历史记录不随累计上传次数增长；当前物理 staging buffer 是同步 per-upload fallback；真正
-  persistent mapped chunk reuse 仍是后续 RF-10.x 工作。
+  边界回收对应记录，历史记录不随累计上传次数增长。帧内上传与显式同步上传复用同一个
+  persistent host-write allocation；空间不足不触发普通帧的同步上传。
 - swapchain resize、texture reload、bindless slot recycle 都必须走相同退休规则。
 - `WaitIdle()` 可作为 shutdown 或少数 resize/debug 路径的强同步手段，不能作为常规资源生命周期策略。
 

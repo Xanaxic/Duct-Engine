@@ -72,11 +72,7 @@ struct Runtime::StagingUpload {
             return Result<std::uint64_t>::Ok(
                 (std::max)(state.stagingRingAlignment, std::uint64_t{4}));
         }
-        const auto& limits = state.device->GetFeatureProfile().limits;
-        return CombinedAlignment({state.stagingRingAlignment, 4,
-                                  rhi::FormatBlockLayout(target.textureDesc.format).bytesPerBlock,
-                                  limits.textureUploadOffsetAlignment,
-                                  limits.bufferCopyOffsetAlignment});
+        return Result<std::uint64_t>::Ok(layout.copyOffsetAlignment);
     }
 };
 
@@ -604,6 +600,96 @@ auto Runtime::MeasureUploadBatch(const UploadBatch& batch) const -> Result<std::
         bytes += padding + upload.target.byteSize;
     }
     return Result<std::uint64_t>::Ok(bytes);
+}
+
+auto Runtime::AvailableFrameUploadBytes() -> std::uint64_t {
+    CollectRetired();
+    std::lock_guard lock(state_->mutex);
+    if (state_->stagingRingRecords.empty())
+        return state_->stagingRingCapacityBytes;
+    const auto alignment = (std::max)(state_->stagingRingAlignment, std::uint64_t{4});
+    std::uint64_t largest = 0;
+    (void)FindStagingSpanLocked(*state_, alignment, state_->stagingRingCapacityBytes, largest);
+    return largest;
+}
+
+auto Runtime::QueueUploadPrefix(UploadBatch& frame, std::span<const UploadSource> source,
+                                UploadBatchCursor cursor, std::uint64_t budgetBytes,
+                                bool allowOversizeRow) -> Result<UploadBatchCursor> {
+    DUCT_TRY_ASSIGN(auto bytes, MeasureUploadBatch(frame));
+    while (cursor.copy < source.size()) {
+        auto prepare = [&]() -> Result<StagingUpload> {
+            if (const auto* buffer = std::get_if<BufferUploadRequest>(&source[cursor.copy])) {
+                DUCT_TRY_ASSIGN(const auto info, state_->device->GetBufferInfo(buffer->dst));
+                DUCT_TRY(ValidateBufferUpload(*buffer, info));
+                return Result<StagingUpload>::Ok(
+                    {.target = BufferTarget(*buffer), .source = buffer->data});
+            }
+            return PrepareTextureUpload(std::get<TextureUploadRequest>(source[cursor.copy]), true);
+        };
+        DUCT_TRY_ASSIGN(const auto upload, prepare());
+        DUCT_TRY_ASSIGN(const auto alignment, upload.Alignment(*state_));
+        const auto padding = (alignment - bytes % alignment) % alignment;
+        const auto isBuffer = upload.target.kind == UploadResourceKind::Buffer;
+        const auto unit = isBuffer ? std::uint64_t{4} : upload.layout.copyRowPitch;
+        auto available = bytes < budgetBytes && padding < budgetBytes - bytes
+                             ? budgetBytes - bytes - padding
+                             : 0;
+        if (!isBuffer && bytes == 0 && budgetBytes != 0 && allowOversizeRow)
+            available = (std::max)(available, unit);
+        available = (std::min)(available, state_->stagingRingCapacityBytes);
+        if (available < unit)
+            return Result<UploadBatchCursor>::Ok(cursor);
+
+        if (isBuffer) {
+            const auto data = upload.source.subspan(static_cast<std::size_t>(cursor.offset));
+            const auto count = (std::min)(available / unit * unit, std::uint64_t{data.size()});
+            DUCT_TRY(QueueUpload(
+                frame, BufferUploadRequest{.dst = upload.target.buffer,
+                                           .dstOffset = upload.target.byteOffset + cursor.offset,
+                                           .data = data.first(count)}));
+            cursor.offset += count;
+            bytes += padding + count;
+            if (count != data.size())
+                return Result<UploadBatchCursor>::Ok(cursor);
+            ++cursor.copy;
+            cursor.offset = 0;
+            continue;
+        }
+
+        const auto block = rhi::FormatBlockLayout(upload.target.textureDesc.format);
+        const auto rows = block.Rows(upload.region.height);
+        const auto row = cursor.offset % rows;
+        const auto slice = cursor.offset / rows;
+        const auto bandRows = (std::min)(available / unit, rows - row);
+        const auto y = row * block.blockHeight;
+        const auto sourceOffset = slice * upload.layout.slicePitch + row * upload.layout.rowPitch;
+        // QueueUpload owns only this admitted band; the original resource stays with its owner.
+        DUCT_TRY(QueueUpload(
+            frame,
+            TextureUploadRequest{
+                .dst = upload.target.texture,
+                .mipLevel = upload.region.subresource.mipLevel,
+                .arrayLayer = upload.region.subresource.arrayLayer,
+                .offsetX = upload.region.offsetX,
+                .offsetY = upload.region.offsetY + static_cast<std::uint32_t>(y),
+                .destinationOffsetZ = upload.region.offsetZ + static_cast<std::uint32_t>(slice),
+                .width = upload.region.width,
+                .height =
+                    static_cast<std::uint32_t>((std::min)(std::uint64_t{upload.region.height} - y,
+                                                          bandRows * block.blockHeight)),
+                .rowPitch = upload.layout.rowPitch,
+                .format = upload.target.textureDesc.format,
+                .data = upload.source.subspan(sourceOffset)}));
+        bytes += padding + bandRows * unit;
+        cursor.offset += bandRows;
+        if (cursor.offset == rows * upload.region.depth) {
+            ++cursor.copy;
+            cursor.offset = 0;
+        }
+    }
+    cursor.complete = true;
+    return Result<UploadBatchCursor>::Ok(cursor);
 }
 
 auto Runtime::PrepareFrameUploads(UploadBatch& batch, std::uint64_t budgetBytes)
@@ -1357,6 +1443,10 @@ auto Runtime::ValidateTextureUploadLayout(const TextureUploadLayoutDesc& desc) c
             ErrorCode::InvalidData, "GpuTextureUploadLayout: copy required size overflow",
             duct::ErrorSubsystem::Rendering);
     }
+    DUCT_TRY_ASSIGN(
+        const auto copyOffsetAlignment,
+        CombinedAlignment({state_->stagingRingAlignment, 4, bytesPerBlock,
+                           limits.textureUploadOffsetAlignment, limits.bufferCopyOffsetAlignment}));
     return Result<TextureUploadLayoutInfo>::Ok(TextureUploadLayoutInfo{
         .rowPitch = rowPitch,
         .slicePitch = slicePitch,
@@ -1364,6 +1454,7 @@ auto Runtime::ValidateTextureUploadLayout(const TextureUploadLayoutDesc& desc) c
         .copyRowPitch = copyRowPitch,
         .copySlicePitch = copySlicePitch,
         .copyRequiredBytes = copySlicePitch * desc.depth,
+        .copyOffsetAlignment = copyOffsetAlignment,
         .requiresStagingRepack = rowPitch != copyRowPitch || slicePitch != copySlicePitch,
     });
 }

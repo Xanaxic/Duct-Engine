@@ -5,6 +5,7 @@
 #include "engine/rendering/render_core/residency_metrics.h"
 
 #include "engine/core/error/result.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/math/geometry.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
@@ -25,6 +26,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -35,6 +37,7 @@ class Runtime;
 } // namespace duct::gpu_runtime
 
 namespace duct::resource {
+class AssetRegistry;
 class EnvironmentResource;
 class LightmapResource;
 class ReflectionProbeResource;
@@ -200,10 +203,12 @@ struct MeshRecord {
     std::vector<gpu_upload::SubMeshRange> subMeshes{};
     math::AABB bounds{};
     render::RayBuildMeshLease rayBuildMesh;
+    core::AssetId frameAsset{};
 };
 
 struct TextureRecord {
     TextureHandle handle{};
+    core::AssetId frameAsset{};
     State state = State::Missing;
     std::uint64_t lastUseFrame = 0;
     resource::Handle<resource::TextureResource> resourceHandle{};
@@ -338,10 +343,14 @@ class Manager {
 
     [[nodiscard]] static auto CreateEnvironmentBindGroupLayout(rhi::Device& device)
         -> Result<rhi::BindGroupLayoutHandle>;
-    [[nodiscard]] auto BeginUploadTransaction() -> Result<UploadTransaction>;
+    [[nodiscard]] auto
+    BeginUploadTransaction(std::optional<std::uint64_t> frameBudget = std::nullopt,
+                           bool allowOversizeRow = true) -> Result<UploadTransaction>;
     [[nodiscard]] auto SubmitUploadTransaction(UploadTransaction& transaction)
         -> Result<gpu_runtime::UploadBatchCompletion>;
     [[nodiscard]] auto AbortUploadTransaction(UploadTransaction& transaction) -> Result<void>;
+    [[nodiscard]] auto MeasureUploadTransaction(const UploadTransaction& transaction) const
+        -> Result<std::uint64_t>;
     [[nodiscard]] auto PrepareFrameUploadTransaction(UploadTransaction& transaction,
                                                      bool firstSceneActivation)
         -> Result<gpu_runtime::FrameUploadPreparation>;
@@ -363,6 +372,16 @@ class Manager {
                                           TexturePolicy policy,
                                           UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const TextureRecord>>;
+    // While a replacement is incomplete, return the last complete generation, or nullptr.
+    [[nodiscard]] auto
+    PrepareFrameMesh(core::AssetId asset, resource::Handle<resource::MeshResource> handle,
+                     const resource::MeshResource& mesh, UploadTransaction& transaction)
+        -> Result<const MeshRecord*>;
+    [[nodiscard]] auto PrepareFrameTexture(core::AssetId asset,
+                                           resource::Handle<resource::TextureResource> handle,
+                                           const resource::TextureResource& texture,
+                                           TexturePolicy policy, UploadTransaction& transaction)
+        -> Result<const TextureRecord*>;
     [[nodiscard]] auto CreateExplicitTextureEntry(const resource::TextureResource& texture,
                                                   std::string_view policyKey, TexturePolicy policy,
                                                   UploadTransaction* transaction = nullptr)
@@ -409,9 +428,12 @@ class Manager {
     [[nodiscard]] auto
     AdvanceLightmapUpload(LightmapHandle handle, const resource::LightmapResource& lightmap,
                           UploadTransaction* transaction = nullptr,
-                          std::uint64_t budgetBytes = kLightmapUploadFrameBudgetBytes)
+                          std::uint64_t budgetBytes = kLightmapUploadFrameBudgetBytes,
+                          std::optional<bool> frameAllowsOversizeRow = std::nullopt)
         -> Result<const LightmapAtlasRecord*>;
     [[nodiscard]] auto GetLightmap(LightmapHandle handle) const -> const LightmapAtlasRecord*;
+    [[nodiscard]] auto HasSubmittedUploadImage(rhi::TextureHandle texture) const noexcept -> bool;
+    [[nodiscard]] auto RequiresUploadBufferRestore(rhi::BufferHandle buffer) const noexcept -> bool;
     [[nodiscard]] auto GetIrradianceFallbackTexture(bool distance,
                                                     UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const TextureRecord>>;
@@ -430,8 +452,9 @@ class Manager {
     [[nodiscard]] auto Metrics() const noexcept -> const render::ResidencyMetrics&;
     [[nodiscard]] auto MaterialBindings() const noexcept -> render::MaterialBindingCounts;
     // Owner-thread, frame-boundary release of records whose CPU resources were unloaded.
-    // Compares Registry::GetUnloadedCount() and skips the scan when nothing was unloaded.
-    [[nodiscard]] auto ReleaseUnloadedResources(const resource::Registry& resources)
+    // A currently drawn version with a loaded replacement is kept until the switch.
+    [[nodiscard]] auto ReleaseUnloadedResources(const resource::Registry& resources,
+                                                const resource::AssetRegistry* assets = nullptr)
         -> std::uint32_t;
     // Owner-thread, frame-boundary eviction pass. Advances the manager's frame index, then evicts
     // at most one (Warning) or four (Critical/OutOfBudget) eligible records; Normal is a no-op
@@ -503,7 +526,27 @@ class Manager {
     [[nodiscard]] auto CreateTextureRecord(resource::Handle<resource::TextureResource> handle,
                                            const resource::TextureResource& texture,
                                            std::string_view debugName, TexturePolicy policy,
-                                           UploadTransaction* transaction) -> Result<TextureRecord>;
+                                           gpu_runtime::UploadBatch* batch)
+        -> Result<TextureRecord>;
+    [[nodiscard]] auto AllocateTextureRecord(resource::Handle<resource::TextureResource> handle,
+                                             const resource::TextureResource& texture,
+                                             std::string_view debugName, TexturePolicy policy,
+                                             State state) -> Result<TextureRecord>;
+    [[nodiscard]] auto CreateMeshRecord(MeshKey handle, const resource::MeshResource& mesh,
+                                        gpu_runtime::UploadBatch* batch) -> Result<MeshRecord>;
+    struct PendingFrameUpload {
+        gpu_runtime::UploadBatchCursor cursor;
+        const void* transaction = nullptr;
+        bool completesInFrame = false;
+        rhi::TextureHandle image;
+        rhi::BufferHandle vertexBuffer;
+        rhi::BufferHandle indexBuffer;
+    };
+    template <typename PendingMap, typename Key>
+    [[nodiscard]] auto AppendPendingFrameUpload(UploadTransaction& transaction, PendingMap& jobs,
+                                                Key key,
+                                                std::span<const gpu_runtime::UploadSource> source,
+                                                auto complete) -> Result<bool>;
     [[nodiscard]] auto CreateEnvironmentRecord(const resource::EnvironmentResource& environment,
                                                const TextureRecord& brdfLut, EnvironmentKey handle,
                                                UploadTransaction* transaction)
@@ -547,16 +590,21 @@ class Manager {
     std::uint64_t frameIndex_ = 0;
     float materialMipLodBias_ = 0.F;
     std::uint64_t observedUnloadedCount_ = 0;
+    bool deferredUnloadedCleanup_ = false;
     bool deviceLost_ = false;
     bool shutdown_ = false;
     const void* activeUploadTransactionIdentity_ = nullptr;
 
     std::unordered_map<MeshKey, MeshRecord, MeshKeyHash> meshes_;
+    std::unordered_map<MeshKey, PendingFrameUpload, MeshKeyHash> pendingMeshes_;
+    std::unordered_map<core::AssetId, MeshKey, core::AssetIdHash> frameMeshes_;
     std::unordered_map<LightmapHandle, LightmapAtlasRecord, LightmapHandle::Hash> lightmaps_;
     std::optional<LightmapAtlasRecord> lightmapFallback_;
     void AbandonLightmapsForDeviceLost() noexcept;
     void DestroyLightmapRecord(LightmapAtlasRecord& record) noexcept;
     std::unordered_map<TextureKey, TextureRecord, TextureKeyHash> textures_;
+    std::unordered_map<TextureKey, PendingFrameUpload, TextureKeyHash> pendingTextures_;
+    std::array<std::unordered_map<core::AssetId, TextureKey, core::AssetIdHash>, 2> frameTextures_;
     std::unordered_map<std::string, TextureRecord> explicitTextures_;
     std::unordered_map<MaterialKey, MaterialRecord, MaterialKeyHash> materials_;
     std::unordered_map<std::uint64_t, gpu_runtime::BindlessSlotHandle> indexedTextures_;

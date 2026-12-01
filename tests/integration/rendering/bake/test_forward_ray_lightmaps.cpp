@@ -1289,7 +1289,63 @@ TEST_F(ForwardRayLightmaps, CancellingAtlasUploadKeepsThePreviouslyMountedBake) 
     ASSERT_TRUE(upload.IsOk()) << FormatError(upload.GetError());
     EXPECT_EQ(bake->Status().phase, editor::LightingBakePhase::Uploading);
     EXPECT_EQ(scene.scene.GetLightmaps(), previous.get());
+    const auto beforeUpload = setup.context.gpuRuntime->CaptureUploadSubmissionDiagnostics();
+    const auto uploadFrame = Draw();
+    ASSERT_TRUE(uploadFrame.IsOk()) << FormatError(uploadFrame.GetError());
+    const auto afterUpload = setup.context.gpuRuntime->CaptureUploadSubmissionDiagnostics();
+    constexpr std::uint64_t bandBytes = 8ULL * 1024 * 1024;
+    EXPECT_EQ(afterUpload.frameCopyBytes - beforeUpload.frameCopyBytes, bandBytes);
+    EXPECT_GT(afterUpload.frameUploadSubmissionCount, beforeUpload.frameUploadSubmissionCount);
+    EXPECT_EQ(afterUpload.blockingSubmissionCount, beforeUpload.blockingSubmissionCount);
+    EXPECT_EQ(afterUpload.blockingWaitNanoseconds, beforeUpload.blockingWaitNanoseconds);
+    EXPECT_EQ(scene.scene.GetLightmaps(), previous.get());
     EXPECT_EQ(liveLightmapTextures(), before + 1);
+
+    // Abort only Forward's upload frame, not the separate LightingBake job. The pending
+    // atlas is already queued in Residency, and the next frame must replay that band.
+    const auto canceledFrame = RenderAndReadViewport(
+        *setup.context.platform, Device(), setup.context.primaryPresentationTarget, *scene.runtime,
+        *scene.lifecycle, camera, {}, Views(), nullptr, {}, nullptr, {},
+        [&](frame_graph::Graph& graph) -> Result<void> {
+            auto& builder = graph.GetBuilder();
+            const auto& resources = builder.GetResourceDeclarations();
+            const auto atlas = std::ranges::find_if(resources, [](const auto& resource) {
+                return resource.name == "Forward upload texture" && resource.desc.width == 1024 &&
+                       resource.desc.height == 1024 && resource.desc.arrayLayers >= 2;
+            });
+            if (atlas == resources.end())
+                return Result<void>::Err(ErrorCode::InvalidState, "Missing second atlas band",
+                                         ErrorSubsystem::Rendering);
+            const auto handle = atlas->handle;
+            DUCT_TRY(builder.BeginPass(
+                "Cancel recorded atlas upload", frame_graph::PassType::Compute,
+                [](frame_graph::ExecuteContext&) {
+                    return Result<void>::Err(ErrorCode::OperationCancelled,
+                                             "Test cut after recording the second atlas band",
+                                             ErrorSubsystem::Rendering);
+                },
+                {.hasSideEffects = true}));
+            return builder.Read(handle, rhi::ResourceState::ShaderRead,
+                                frame_graph::FrameAccessStage::ComputeShader,
+                                frame_graph::FrameQueueIntent::Graphics);
+        });
+    ASSERT_TRUE(canceledFrame.IsErr());
+    EXPECT_NE(
+        canceledFrame.GetError().Message().find("Test cut after recording the second atlas band"),
+        std::string::npos);
+    const auto afterAbort = setup.context.gpuRuntime->CaptureUploadSubmissionDiagnostics();
+    EXPECT_EQ(afterAbort.frameCopyBytes, afterUpload.frameCopyBytes);
+    EXPECT_EQ(afterAbort.frameUploadSubmissionCount, afterUpload.frameUploadSubmissionCount);
+    EXPECT_EQ(bake->Status().phase, editor::LightingBakePhase::Uploading);
+    EXPECT_EQ(scene.scene.GetLightmaps(), previous.get());
+
+    const auto retryBand = Draw();
+    ASSERT_TRUE(retryBand.IsOk()) << FormatError(retryBand.GetError());
+    const auto afterRetry = setup.context.gpuRuntime->CaptureUploadSubmissionDiagnostics();
+    EXPECT_EQ(afterRetry.frameCopyBytes - afterAbort.frameCopyBytes, bandBytes);
+    EXPECT_EQ(afterRetry.blockingSubmissionCount, beforeUpload.blockingSubmissionCount);
+    EXPECT_EQ(afterRetry.blockingWaitNanoseconds, beforeUpload.blockingWaitNanoseconds);
+    EXPECT_EQ(scene.scene.GetLightmaps(), previous.get());
     bake->Cancel();
     ASSERT_TRUE(bake->Poll().IsOk());
     const auto frame = Draw(); // Release the now-unloaded candidate through Forward residency.

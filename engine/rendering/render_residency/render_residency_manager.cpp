@@ -5,6 +5,8 @@
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/mesh_artifact.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/irradiance_volume_resource.h"
 #include "engine/resource/resource_types/lightmap_resource.h"
@@ -169,7 +171,8 @@ Manager::~Manager() {
     Shutdown();
 }
 
-auto Manager::BeginUploadTransaction() -> Result<UploadTransaction> {
+auto Manager::BeginUploadTransaction(std::optional<std::uint64_t> frameBudget,
+                                     bool allowOversizeRow) -> Result<UploadTransaction> {
     if (!DeviceAvailable()) {
         return Result<UploadTransaction>::Err(
             ErrorCode::DeviceLost,
@@ -187,6 +190,8 @@ auto Manager::BeginUploadTransaction() -> Result<UploadTransaction> {
         return Result<UploadTransaction>::Err(std::move(batch).TakeError());
     }
     auto impl = std::make_unique<UploadTransaction::Impl>(*this, std::move(batch).Unwrap());
+    impl->frameBudget = frameBudget;
+    impl->allowOversizeRow = allowOversizeRow;
     activeUploadTransactionIdentity_ = impl.get();
     return Result<UploadTransaction>::Ok(UploadTransaction(std::move(impl)));
 }
@@ -265,6 +270,12 @@ auto Manager::AbortUploadTransaction(UploadTransaction& transaction) -> Result<v
         activeUploadTransactionIdentity_ = nullptr;
     RecomputeMetrics();
     return abort;
+}
+
+auto Manager::MeasureUploadTransaction(const UploadTransaction& transaction) const
+    -> Result<std::uint64_t> {
+    DUCT_TRY(ValidateUploadTransaction(&transaction));
+    return gpuRuntime_->MeasureUploadBatch(transaction.impl_->batch);
 }
 
 auto Manager::PrepareFrameUploadTransaction(UploadTransaction& transaction,
@@ -411,6 +422,11 @@ void Manager::Shutdown() noexcept {
         return;
     }
     AbandonGenerationIfDeviceLost();
+    pendingMeshes_.clear();
+    pendingTextures_.clear();
+    frameMeshes_.clear();
+    for (auto& versions : frameTextures_)
+        versions.clear();
     lastShutdownDestroyOrder_.clear();
     lastShutdownDestroyOrder_.push_back(DestroyKind::Environment);
     for (auto& [key, record] : environments_) {
@@ -566,20 +582,45 @@ auto Manager::MaterialBindings() const noexcept -> render::MaterialBindingCounts
     return result;
 }
 
-auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> std::uint32_t {
+auto Manager::ReleaseUnloadedResources(const resource::Registry& resources,
+                                       const resource::AssetRegistry* assets) -> std::uint32_t {
     AbandonGenerationIfDeviceLost();
     if (!DeviceAvailable() || activeUploadTransactionIdentity_ != nullptr) {
         return 0;
     }
-    if (resources.GetUnloadedCount() == observedUnloadedCount_) {
+    if (resources.GetUnloadedCount() == observedUnloadedCount_ && !deferredUnloadedCleanup_) {
         return 0;
     }
     observedUnloadedCount_ = resources.GetUnloadedCount();
+    deferredUnloadedCleanup_ = false;
+    const auto hasReplacement = [&]<typename T>(core::AssetId asset, resource::Handle<T>) {
+        if (!assets || asset.IsNull())
+            return false;
+        if constexpr (std::is_same_v<T, resource::MeshResource>) {
+            const auto artifact = assets->GetRegisteredArtifact(asset);
+            if (artifact.IsOk() && !artifact.Unwrap().IsNull() &&
+                resources.FindLoaded<T>(resource::MeshArtifactKey(artifact.Unwrap())).IsOk())
+                return true;
+        }
+        const auto path = assets->GetPath(asset);
+        return path.IsOk() && resources.FindLoaded<T>(path.Unwrap()).IsOk();
+    };
 
     std::vector<TextureHandle> unloadedTextures;
     for (const auto& [key, record] : textures_) {
-        (void)key;
         if (!resources.IsValid(record.resourceHandle)) {
+            auto& versions =
+                frameTextures_[key.policy.colorSpace == resource::MaterialColorSpace::SRGB];
+            const auto published = versions.find(record.frameAsset);
+            if (published != versions.end() && published->second == key) {
+                if (record.lastUseFrame == frameIndex_ &&
+                    hasReplacement(record.frameAsset, record.resourceHandle)) {
+                    deferredUnloadedCleanup_ = true;
+                    continue;
+                }
+                versions.erase(published);
+            }
+            pendingTextures_.erase(key);
             unloadedTextures.push_back(record.handle);
         }
     }
@@ -615,8 +656,23 @@ auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> s
     eraseMatching(
         meshes_,
         [&](const MeshRecord& record) {
-            return record.rayBuildMesh.use_count() <= 1 &&
-                   !resources.IsValid(record.resourceHandle);
+            if (resources.IsValid(record.resourceHandle))
+                return false;
+            if (record.rayBuildMesh.use_count() > 1) {
+                deferredUnloadedCleanup_ = true;
+                return false;
+            }
+            const auto published = frameMeshes_.find(record.frameAsset);
+            if (published != frameMeshes_.end() && published->second == record.resourceHandle) {
+                if (record.lastUseFrame == frameIndex_ &&
+                    hasReplacement(record.frameAsset, record.resourceHandle)) {
+                    deferredUnloadedCleanup_ = true;
+                    return false;
+                }
+                frameMeshes_.erase(published);
+            }
+            pendingMeshes_.erase(record.resourceHandle);
+            return true;
         },
         &Manager::DestroyMeshRecord);
     for (auto it = lightmaps_.begin(); it != lightmaps_.end();) {

@@ -13,6 +13,7 @@
 #include "engine/rendering/scene_renderer/render_item.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 #include "engine/resource/resource_types/irradiance_volume_resource.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "engine/scene/components/environment.h"
 
@@ -189,6 +190,7 @@ auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial,
     if (!transaction)
         return Result<void>::Ok();
     // Complete snapshots are atomic independently of unrelated scene/material uploads.
+    DUCT_TRY_ASSIGN(const auto footprint, residency_->MeasureUploadTransaction(*transaction));
     auto prepared = residency_->PrepareFrameUploadTransaction(*transaction, false);
     auto sealed = prepared.IsOk()
                       ? residency_->SealFrameUploadTransaction(*transaction, prepared.Unwrap())
@@ -201,6 +203,7 @@ auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial,
         return Result<void>::Err(std::move(error));
     }
     previewUploads_ = std::move(transaction);
+    previewUploadFootprint_ = footprint;
     return Result<void>::Ok();
 }
 
@@ -318,6 +321,7 @@ void PipelineInstance::CommitLocalShadowHistory() {
 
 auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<void> {
     frameDiagnostics_ = {};
+    previewUploadFootprint_ = 0;
     activeViews_.clear();
     objectMaskPass_->ClearPublishedBindings();
     if (!frameSettings_ || frameSettings_->serial != serial || frameSettings_->views.empty()) {
@@ -358,11 +362,23 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     for (std::size_t i = 0; i < preparedViews.size() && !anyTaa; ++i)
         anyTaa = taaForView(i);
     DUCT_TRY(residency_->SetMaterialTextureMipLodBias(anyTaa ? aa.textureMipBias : 0.F));
+    const auto frameBudget = render_residency::kLightmapUploadFrameBudgetBytes;
+    const auto sceneBudget = std::min(frameBudget - std::min(frameBudget, previewUploadFootprint_),
+                                      device_.gpuRuntime->AvailableFrameUploadBytes());
+    const bool allowOversizeRow = sceneBudget == frameBudget;
     if (!activation) {
-        DUCT_TRY_ASSIGN(auto opened, residency_->BeginUploadTransaction());
+        DUCT_TRY_ASSIGN(auto opened,
+                        residency_->BeginUploadTransaction(sceneBudget, allowOversizeRow));
         activation.emplace(std::move(opened));
     }
     auto& upload = *activation;
+    std::vector<render_residency::Manager::LightmapHandle> requestedAtlases;
+    if (!requestedLightmap_.IsNull()) {
+        if (device_.resourceRegistry->IsValid(requestedLightmap_))
+            requestedAtlases.push_back(requestedLightmap_);
+        else
+            requestedLightmap_ = {};
+    }
     rhi::TextureHandle whiteTexture;
     for (std::size_t viewIndex = 0; viewIndex < preparedViews.size(); ++viewIndex) {
         auto& settings = frameSettings_->views[viewIndex];
@@ -529,9 +545,10 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.activeLights = nullptr;
         view.draws.lightmap = {};
         if (shaded && !view.preparingLocalShadows && !frame.scene.lightmapAtlas.IsNull()) {
-            DUCT_TRY_ASSIGN(view.draws.lightmap,
-                            PrepareLightmapBinding(*residency_, *device_.resourceRegistry,
-                                                   frame.scene.lightmapAtlas, &upload));
+            const auto atlas = frame.scene.lightmapAtlas;
+            view.draws.lightmap = FindResidentLightmapBinding(*residency_, atlas);
+            if (std::ranges::find(requestedAtlases, atlas) == requestedAtlases.end())
+                requestedAtlases.push_back(atlas);
         }
         if (shaded &&
             (settings.indirectLightingView == render::IndirectLightingView::Normal ||
@@ -818,6 +835,13 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     for (const auto& [id, world] : localShadowWorlds_)
         if (world->plan.stats.requested > 0)
             frameDiagnostics_.localShadows.push_back({id, world->plan.stats});
+    for (const auto atlas : requestedAtlases) {
+        DUCT_TRY_ASSIGN(const auto resource, device_.resourceRegistry->Get(atlas));
+        DUCT_TRY_ASSIGN(const auto* record,
+                        residency_->AdvanceLightmapUpload(atlas, resource.get(), &upload,
+                                                          sceneBudget, allowOversizeRow));
+        (void)record;
+    }
     auto prepared = residency_->PrepareFrameUploadTransaction(upload, firstSceneActivation_);
     const auto& metrics = residency_->Metrics();
     frameDiagnostics_.materialResidentBytes =

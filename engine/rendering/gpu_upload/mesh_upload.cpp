@@ -95,9 +95,8 @@ void DestroyMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime, MeshBuffers& buf
 // UploadMeshBuffers
 // ---------------------------------------------------------------------------
 
-[[nodiscard]] auto UploadMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime,
-                                     const duct::resource::MeshResource& mesh,
-                                     duct::gpu_runtime::UploadBatch* batch)
+[[nodiscard]] auto AllocateMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime,
+                                       const duct::resource::MeshResource& mesh)
     -> duct::Result<MeshBuffers> {
     // 1. Validate
     auto validation = ValidateMeshForUpload(mesh);
@@ -142,6 +141,39 @@ void DestroyMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime, MeshBuffers& buf
     }
     auto ib = std::move(ibResult).Unwrap();
 
+    // 9. Build submesh list
+    std::vector<SubMeshRange> subMeshes;
+    if (!mesh.GetSubMeshes().empty()) {
+        subMeshes.reserve(mesh.GetSubMeshes().size());
+        for (const auto& sm : mesh.GetSubMeshes()) {
+            subMeshes.push_back(SubMeshRange{sm.indexOffset, sm.indexCount, sm.materialSlot});
+        }
+    } else {
+        subMeshes.push_back(SubMeshRange{0, static_cast<std::uint32_t>(indices.size()), 0});
+    }
+
+    // 10. Return assembled buffers
+    MeshBuffers result{};
+    result.vertexBuffer = vb;
+    result.indexBuffer = ib;
+    result.vertexCount = mesh.GetVertexCount();
+    result.indexCount = mesh.GetIndexCount();
+    result.residentByteSize = vertexBytes.size() + indexBytes.size();
+    result.subMeshes = std::move(subMeshes);
+    result.boundingBox = mesh.GetBoundingBox();
+
+    return duct::Result<MeshBuffers>::Ok(std::move(result));
+}
+
+[[nodiscard]] auto UploadMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime,
+                                     const duct::resource::MeshResource& mesh,
+                                     duct::gpu_runtime::UploadBatch* batch)
+    -> duct::Result<MeshBuffers> {
+    DUCT_TRY_ASSIGN(auto buffers, AllocateMeshBuffers(gpuRuntime, mesh));
+    const auto vb = buffers.vertexBuffer;
+    const auto ib = buffers.indexBuffer;
+    const auto vertexBytes = mesh.GetStaticVertexBytes();
+    const auto indexBytes = std::as_bytes(mesh.GetIndices());
     const auto queueOrUpload =
         [&](const duct::gpu_runtime::BufferUploadRequest& request) -> duct::Result<void> {
         if (batch != nullptr) {
@@ -175,28 +207,7 @@ void DestroyMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime, MeshBuffers& buf
         return duct::Result<MeshBuffers>::Err(std::move(error));
     }
 
-    // 9. Build submesh list
-    std::vector<SubMeshRange> subMeshes;
-    if (!mesh.GetSubMeshes().empty()) {
-        subMeshes.reserve(mesh.GetSubMeshes().size());
-        for (const auto& sm : mesh.GetSubMeshes()) {
-            subMeshes.push_back(SubMeshRange{sm.indexOffset, sm.indexCount, sm.materialSlot});
-        }
-    } else {
-        subMeshes.push_back(SubMeshRange{0, static_cast<std::uint32_t>(indices.size()), 0});
-    }
-
-    // 10. Return assembled buffers
-    MeshBuffers result{};
-    result.vertexBuffer = vb;
-    result.indexBuffer = ib;
-    result.vertexCount = mesh.GetVertexCount();
-    result.indexCount = mesh.GetIndexCount();
-    result.residentByteSize = vertexBytes.size() + indexBytes.size();
-    result.subMeshes = std::move(subMeshes);
-    result.boundingBox = mesh.GetBoundingBox();
-
-    return duct::Result<MeshBuffers>::Ok(std::move(result));
+    return duct::Result<MeshBuffers>::Ok(std::move(buffers));
 }
 
 } // namespace duct::gpu_upload
