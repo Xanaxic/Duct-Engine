@@ -41,7 +41,8 @@ class ITransientLedgerSink {
 
     // Unlike placed allocations, a backing charge lasts through slot reuse and queued release.
     virtual void ChargeBacking(TransientBackingCharge) {}
-    virtual void TrackBackingRelease(rhi::BackingBlockHandle, TransientBackingCharge) {}
+    virtual void TrackAllocationRelease(gpu_runtime::Runtime::BudgetAllocationHandle,
+                                        TransientBackingCharge) {}
 };
 
 // Concrete adapter that forwards to a real gpu_runtime::GpuRuntime. The GpuRuntime reference must
@@ -56,8 +57,8 @@ class GpuRuntimeLedgerSink final : public ITransientLedgerSink {
     [[nodiscard]] auto Release(gpu_runtime::AllocationHandle handle, rhi::GpuRetirementToken token)
         -> Result<void> override;
     void ChargeBacking(TransientBackingCharge charge) override;
-    void TrackBackingRelease(rhi::BackingBlockHandle handle,
-                             TransientBackingCharge charge) override;
+    void TrackAllocationRelease(gpu_runtime::Runtime::BudgetAllocationHandle handle,
+                                TransientBackingCharge charge) override;
 
   private:
     gpu_runtime::Runtime& runtime_;

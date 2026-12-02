@@ -65,6 +65,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -2325,18 +2326,19 @@ TEST_P(ForwardLocalBudgetGpu, AdmitsBothFullHdTransientSlots) {
     EXPECT_GT(allocated[1] - before, 250U * kMiB);
 }
 
-TEST_P(ForwardLocalBudgetGpu, PackedFullHdTransientSlotsPreserveColor) {
+void ObservePackedFullHd(duct::rhi::Backend backend, unsigned lightCount) {
     using namespace duct;
     tests::rendering::RequiredValidationDiagnosticsGuard diagnostics;
     ForwardBudgetObservation observation{.validation = diagnostics,
-                                         .backend = GetParam(),
-                                         .clusterLights = 64,
+                                         .backend = backend,
+                                         .clusterLights = lightCount,
                                          .clusterFog = true,
                                          .fullHdClusters = true};
     auto created = CreateSceneProductApplication(&observation);
     ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
     auto app = std::move(created).Unwrap();
     std::set<std::uint32_t> seenBlocks;
+    std::map<std::uintptr_t, std::uint64_t> allHeaps;
     bool ranCompute = false;
     for (unsigned frame = 0; frame != 6; ++frame) {
         auto result = app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
@@ -2346,7 +2348,7 @@ TEST_P(ForwardLocalBudgetGpu, PackedFullHdTransientSlotsPreserveColor) {
             app.GetGpuFrameTiming().queues[rhi::QueueIndex(rhi::GpuQueueClass::Compute)];
         ranCompute = ranCompute || gpu.batchCount != 0;
         if (frame < 2) {
-            std::set<std::uintptr_t> heaps;
+            std::map<std::uintptr_t, std::uint64_t> heaps;
             unsigned blocks = 0;
             std::uint64_t bytes = 0;
             for (const auto& record :
@@ -2355,7 +2357,10 @@ TEST_P(ForwardLocalBudgetGpu, PackedFullHdTransientSlotsPreserveColor) {
                     !seenBlocks.insert(record.handleIndex).second)
                     continue;
                 EXPECT_NE(record.nativeBackingIdentity, 0U);
-                heaps.insert(record.nativeBackingIdentity);
+                EXPECT_GT(record.nativeBackingCapacityBytes, 0U);
+                heaps.try_emplace(record.nativeBackingIdentity, record.nativeBackingCapacityBytes);
+                allHeaps.try_emplace(record.nativeBackingIdentity,
+                                     record.nativeBackingCapacityBytes);
                 ++blocks;
                 bytes += record.bytes;
             }
@@ -2364,6 +2369,17 @@ TEST_P(ForwardLocalBudgetGpu, PackedFullHdTransientSlotsPreserveColor) {
                         heaps.size(), static_cast<unsigned long long>(bytes));
         }
     }
+    std::uint64_t nativeBytes = 0;
+    for (const auto& item : allHeaps)
+        nativeBytes += item.second;
+    const auto budget = observation.device->CaptureMemoryBudget();
+    for (const auto& heap : budget.heaps)
+        if (heap.domain == rhi::GpuMemoryDomain::DeviceLocal && heap.budgetSupported)
+            std::printf("Full HD OS local budget: usage=%llu budget=%llu\n",
+                        static_cast<unsigned long long>(heap.usageBytes),
+                        static_cast<unsigned long long>(heap.budgetBytes));
+    std::printf("Full HD native heaps (both slots, deduplicated): count=%zu capacity=%llu\n",
+                allHeaps.size(), static_cast<unsigned long long>(nativeBytes));
     std::printf("Full HD native Compute submitted: %d\n", ranCompute);
     ViewportReadback pixels;
     ASSERT_NO_FATAL_FAILURE(
@@ -2378,6 +2394,14 @@ TEST_P(ForwardLocalBudgetGpu, PackedFullHdTransientSlotsPreserveColor) {
                    static_cast<std::streamsize>(pixels.pixels.size()));
         ASSERT_TRUE(file.good());
     }
+}
+
+TEST_P(ForwardLocalBudgetGpu, PackedFullHdTransientSlotsPreserveColor) {
+    ASSERT_NO_FATAL_FAILURE(ObservePackedFullHd(GetParam(), 64));
+}
+
+TEST_P(ForwardLocalBudgetGpu, PackedFullHdWithoutLocalLightsPreservesColor) {
+    ASSERT_NO_FATAL_FAILURE(ObservePackedFullHd(GetParam(), 0));
 }
 
 constexpr duct::rhi::Backend kForwardBudgetBackends[] = {

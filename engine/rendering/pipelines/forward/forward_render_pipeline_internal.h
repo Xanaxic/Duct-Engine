@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/log/log.h"
+#include "engine/rendering/frame_graph/frame_graph_physicalization_planner.h"
 #include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
 #include "engine/rendering/pipelines/forward/environment/camera_medium_pass.h"
 #include "engine/rendering/pipelines/forward/environment/hdri_sky_pass.h"
@@ -342,6 +343,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::optional<gpu_runtime::IndexedVersionLease> indexedMaterialLease_;
     PipelineFrameStateMachine frameState_;
     std::optional<render::FrameSerial> activeFrameSerial_;
+    frame_graph::PhysicalizationLayoutCache physicalizationLayout_;
     std::optional<render_transient_runtime::TransientResourcePool> transientPool_;
     std::optional<render_transient_runtime::GpuRuntimeLedgerSink> ledgerSink_;
     std::optional<rhi::GpuRetirementToken> queuedReleaseToken_;

@@ -66,25 +66,8 @@ struct QueueExport {
     std::function<void(SubmittedQueueRelease)> onSubmitted;
 };
 
-// Aliasing hazard record for diagnostics. The actual barrier is emitted by Execute before the
-// after-resource's first use; this record is for debug dump and failure attribution. The current
-// physicalize producer resolves the group and resource references.
-struct AliasHazard {
-    std::uint32_t aliasGroupIndex = kInvalidResourceIndex;
-    ResourceHandle beforeResource = kInvalidResourceHandle;
-    ResourceHandle afterResource = kInvalidResourceHandle;
-    std::string reason;
-};
-
-// A ready-to-emit aliasing barrier produced by the physicalize step. The physicalize step
-// resolves the backing block range and both placed resource refs; Execute emits one
-// ResourceBarrierDesc{kind=Aliasing} per entry whose afterPassIndex matches the pass about to
-// run. Every entry pairs two placed members of one alias group — `before` is the member whose
-// last use precedes `after`'s first use — so both refs identify exactly one placed Texture or
-// Buffer handle. `before` is never the fresh-slot None case here: the range's first use needs no
-// aliasing barrier because no prior alias exists. (RHI ResourceAliasingBarrierDesc accepts an
-// invalid `before` for a fresh slot per the D3D12/Vulkan barrier contracts; physicalization does
-// not produce that shape.)
+// Ready-to-emit byte-range handoff. The earlier occupant can be absent if its
+// retired placed object was replaced; the backing still requires activation.
 struct AliasBarrier {
     std::uint32_t aliasGroupIndex = kInvalidResourceIndex;
     rhi::BackingBlockHandle backingBlock{};
@@ -93,7 +76,8 @@ struct AliasBarrier {
     rhi::AliasedResourceRef before;
     rhi::AliasedResourceRef after;
     std::uint32_t afterPassIndex = kInvalidPassIndex;
-    std::string reason;
+    ResourceHandle afterResource = kInvalidResourceHandle;
+    const char* debugName = nullptr;
 };
 
 // Result of Physicalize. Maps FrameGraph resource handles to real RHI Texture/Buffer handles.
@@ -107,15 +91,14 @@ struct Physicalization {
     // though the new logical transient declaration starts with undefined contents. Execute uses
     // this map only to replace a logical Undefined source on the resource's first barrier.
     std::unordered_map<ResourceHandle, rhi::ResourceState> initialStates;
-    std::vector<AliasHazard> aliasHazards;
     // Ready-to-emit aliasing barriers. The physicalize step fills these when physical aliasing
-    // is enabled; Execute emits them before first use of the after-resource.
+    // is enabled; sorted by activation pass so recording visits only applicable handoffs.
     std::vector<AliasBarrier> aliasBarriers;
     std::function<Result<void>(rhi::GpuRetirementToken)> retirePartialSubmission;
 
     [[nodiscard]] auto IsEmpty() const noexcept -> bool {
         return textureHandles.empty() && bufferHandles.empty() && initialStates.empty() &&
-               aliasHazards.empty() && aliasBarriers.empty();
+               aliasBarriers.empty();
     }
 };
 
@@ -165,9 +148,10 @@ class Builder {
     [[nodiscard]] auto Read(ResourceHandle resource, rhi::ResourceState state,
                             FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
 
-    // Declare that a pass writes to a resource in the given state.
+    // fullOverwrite proves that a compute write initializes every subresource without reading it.
     [[nodiscard]] auto Write(ResourceHandle resource, rhi::ResourceState state,
-                             FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
+                             FrameAccessStage stage, FrameQueueIntent queue,
+                             bool fullOverwrite = false) -> Result<void>;
 
     // Read the existing contents and write the same Storage buffer or whole texture in one compute
     // pass.

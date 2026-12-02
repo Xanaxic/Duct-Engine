@@ -20,10 +20,10 @@ void GpuRuntimeLedgerSink::ChargeBacking(TransientBackingCharge charge) {
         runtime_.AccountTransientBacking(charge.sampleRevision, charge.bytes);
 }
 
-void GpuRuntimeLedgerSink::TrackBackingRelease(rhi::BackingBlockHandle handle,
-                                               TransientBackingCharge charge) {
+void GpuRuntimeLedgerSink::TrackAllocationRelease(
+    gpu_runtime::Runtime::BudgetAllocationHandle handle, TransientBackingCharge charge) {
     if (charge.bytes != 0)
-        runtime_.TrackTransientBackingRelease(handle, charge.sampleRevision, charge.bytes);
+        runtime_.TrackBudgetAllocationRelease(handle, charge.sampleRevision, charge.bytes);
 }
 
 } // namespace duct::render_transient_runtime

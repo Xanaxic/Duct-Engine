@@ -44,12 +44,30 @@ void FillEditorMemorySample(const EditorMemorySampleSources& sources,
         sample.residency.evictionsPerformed = residency.cumulative.evictionsPerformed;
         sample.residency.evictedBytes = residency.cumulative.evictedBytes;
         if (const auto& transient = sources.frameDiagnostics->transientMemory) {
-            sample.transient = {.sampleRevision = transient->sampleRevision,
-                                .growthBudgetBytes = transient->growthBudgetBytes,
-                                .requiredBackingBytes = transient->requiredBackingBytes,
-                                .reusedBackingBytes = transient->reusedBackingBytes,
-                                .newBackingBytes = transient->newBackingBytes,
-                                .trimmedCachedBytes = transient->trimmedCachedBytes};
+            sample.transient = {
+                .sampleRevision = transient->sampleRevision,
+                .growthBudgetBytes = transient->growthBudgetBytes,
+                .requiredBackingBytes = transient->requiredBackingBytes,
+                .reusedBackingBytes = transient->reusedBackingBytes,
+                .newBackingBytes = transient->newBackingBytes,
+                .trimmedCachedBytes = transient->trimmedCachedBytes,
+                .logicalRequirementBytes = transient->logicalRequirementBytes,
+                .plannedBlockBytes = transient->plannedBlockBytes,
+                .occupiedUnionBytes = transient->occupiedUnionBytes,
+                .freshBlockBytes = transient->freshBlockBytes,
+                .reusedBlockBytes = transient->reusedBlockBytes,
+                .retiringBlockBytes = transient->retiringBlockBytes,
+                .timeReusedBytes = transient->TimeReusedBytes(),
+                .blockHoleBytes = transient->BlockHoleBytes(),
+                .plannedBlockCount = transient->plannedBlockCount,
+                .placedCount = transient->placedCount,
+                .aliasHandoffCount = transient->aliasHandoffCount,
+                .planCacheHitCount = transient->planCacheHitCount,
+                .planRebuildCount = transient->planRebuildCount,
+                .nativeRequirementQueryCount = transient->nativeRequirementQueryCount,
+                .netOccupancyRatio = transient->NetOccupancyRatio(),
+                .netSavingsRatio = transient->NetSavingsRatio(),
+            };
         }
     }
     if (sources.lifecycleDiagnostics != nullptr) {

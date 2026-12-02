@@ -15,8 +15,7 @@ namespace {
 namespace fg = frame_graph;
 constexpr auto kLabel = "cas_sharpen";
 constexpr auto kFormat = rhi::Format::R16G16B16A16_SFloat;
-constexpr auto kUsage =
-    rhi::TextureUsage::Sampled | rhi::TextureUsage::Storage | rhi::TextureUsage::ColorAttachment;
+constexpr auto kUsage = rhi::TextureUsage::Sampled | rhi::TextureUsage::Storage;
 struct Parameters {
     std::uint32_t width, height;
     float sharpness, padding = 0.F;
@@ -109,7 +108,8 @@ auto CasPass::Append(gpu_runtime::Runtime& gpu, const shader::Library& shaders, 
     DUCT_TRY(builder.Read(input, rhi::ResourceState::ShaderRead,
                           fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics));
     DUCT_TRY(builder.Write(output, rhi::ResourceState::ShaderWrite,
-                           fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics));
+                           fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics,
+                           /*fullOverwrite=*/true));
     auto sharpened = color;
     sharpened.texture.resource = output;
     sharpened.texture.format = kFormat;

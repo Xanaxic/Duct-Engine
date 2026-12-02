@@ -35,7 +35,6 @@ namespace {
     desc.usage = resource.textureUsage;
     desc.samples = resource.samples;
     desc.optimizedClearValue = resource.optimizedClearValue;
-    desc.debugName = resource.name.c_str();
     return desc;
 }
 
@@ -44,7 +43,6 @@ namespace {
     desc.size = resource.sizeBytes;
     desc.usage = resource.bufferUsage;
     desc.memoryUsage = resource.memoryUsage;
-    desc.debugName = resource.name.c_str();
     return desc;
 }
 
@@ -52,9 +50,13 @@ namespace {
     -> Result<rhi::PlacedResourceRequirements> {
     const auto domain = rhi::GpuMemoryDomain::TransientFrame;
     if (resource.kind == ResourceKind::TransientTexture) {
-        return device.GetPlacedTextureRequirements(MakeRhiTextureDesc(resource), domain);
+        auto desc = MakeRhiTextureDesc(resource);
+        desc.debugName = resource.name.c_str();
+        return device.GetPlacedTextureRequirements(desc, domain);
     }
-    return device.GetPlacedBufferRequirements(MakeRhiBufferDesc(resource), domain);
+    auto desc = MakeRhiBufferDesc(resource);
+    desc.debugName = resource.name.c_str();
+    return device.GetPlacedBufferRequirements(desc, domain);
 }
 
 // Check whether a format has a stencil aspect in addition to depth. The current RHI Format enum
@@ -73,10 +75,14 @@ namespace {
 [[nodiscard]] auto ComputeInitializationPolicy(const CompilePlan& plan,
                                                const ResourceRecord& resource)
     -> TransientInitializationPolicy {
-    const auto firstUse = FindFirstUse(plan, resource.handle);
-    if (firstUse == nullptr) {
+    const auto first = resource.lifetimeInterval.firstUsePassIndex;
+    if (first == kInvalidPassIndex) {
         return TransientInitializationPolicy::Uninitialized;
     }
+    const auto& uses = plan.passes[first].uses;
+    const auto firstUse = std::ranges::find(uses, resource.handle, &ResourceUse::resource);
+    if (firstUse == uses.end())
+        return TransientInitializationPolicy::Uninitialized;
     switch (firstUse->kind) {
     case UseKind::ColorAttachment:
         if (firstUse->loadOp == rhi::LoadOp::Clear) {
@@ -106,15 +112,8 @@ namespace {
         }
         return TransientInitializationPolicy::Uninitialized;
     case UseKind::Write:
-    case UseKind::AccelerationStructureBuild:
-    case UseKind::AccelerationStructureUpdate:
-        // A generic Write/ASBuild/ASUpdate is only a safe aliasing initialization if the plan can
-        // prove it fully overwrites the entire backing range. The current FrameGraph use record
-        // does not carry a "full overwrite" proof flag, so we cannot prove full coverage and
-        // must reject aliasing. When a FullOverwrite proof is added to ResourceUse
-        // (e.g. a bool flag set by Copy/write-during-pass that covers the whole resource), this
-        // branch can return FullOverwrite for proven cases.
-        return TransientInitializationPolicy::Uninitialized;
+        return firstUse->fullOverwrite ? TransientInitializationPolicy::FullOverwrite
+                                       : TransientInitializationPolicy::Uninitialized;
     default:
         return TransientInitializationPolicy::Uninitialized;
     }
@@ -210,10 +209,18 @@ struct WorkingBlock {
 }
 
 [[nodiscard]] auto Pack(std::span<const PlannableResource> resources, const QueuePlan& queues,
-                        rhi::Device& device, bool allowReuse, bool packOffsets)
+                        rhi::Device& device, bool allowReuse, bool packOffsets,
+                        std::uint64_t minimumFullOverwriteReuseBytes)
     -> Result<std::vector<WorkingBlock>> {
     std::vector<WorkingBlock> blocks;
     const WorkingBlock empty;
+    const auto smallOverwrite = [&](const PlannableResource& resource) {
+        return resource.initPolicy == TransientInitializationPolicy::FullOverwrite &&
+               resource.requirements.requiredAllocationSize < minimumFullOverwriteReuseBytes;
+    };
+    const auto canOverlap = [&](const PlannableResource& a, const PlannableResource& b) {
+        return !smallOverwrite(a) && !smallOverwrite(b) && CanReuse(queues, a, b);
+    };
     for (std::size_t i = 0; i < resources.size(); ++i) {
         const auto& candidate = resources[i];
         const auto size = candidate.requirements.requiredAllocationSize;
@@ -240,7 +247,7 @@ struct WorkingBlock {
                         const auto& member = resources[other.index];
                         return candidate.requirements.resourceKind !=
                                    member.requirements.resourceKind ||
-                               !CanReuse(queues, candidate, member);
+                               !canOverlap(candidate, member);
                     }))
                     continue;
                 DUCT_TRY_ASSIGN(auto merged, Merge(device, block, resources, i));
@@ -277,7 +284,7 @@ struct WorkingBlock {
                         std::ranges::any_of(block.members, [&](const auto& other) {
                             const auto& member = resources[other.index];
                             if (offset < other.end && other.begin < *end)
-                                return !CanReuse(queues, candidate, member);
+                                return !canOverlap(candidate, member);
                             // Always separate unlike neighbors at page boundaries. This also
                             // keeps byte-disjoint placements free of hidden Vulkan page aliasing.
                             return granularity > 1 &&
@@ -398,14 +405,11 @@ void DescribeBlock(PhysicalizationPlan& plan, const WorkingBlock& packed,
     }
 }
 
-} // namespace
-
-auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
-                              const TransientBudgetInput& budgetInput)
+[[nodiscard]] auto PlanPhysicalization(const CompilePlan& plan, rhi::Device& device,
+                                       const TransientBudgetInput& budgetInput,
+                                       std::uint64_t minimumFullOverwriteReuseBytes)
     -> Result<PhysicalizationPlan> {
     PhysicalizationPlan result;
-    result.localGrowthBudgetBytes = budgetInput.localGrowthBudgetBytes;
-    result.sampleRevision = budgetInput.sampleRevision;
 
     // Collect plannable resources with their RHI requirements and initialization proof.
     std::vector<PlannableResource> plannable;
@@ -480,10 +484,12 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
              item.initPolicy, item.textureDesc, item.bufferDesc, item.debugName});
     }
     DUCT_TRY_ASSIGN(auto reference,
-                    Pack(plannable, plan.queuePlan, device, budgetInput.enableAliasing, false));
+                    Pack(plannable, plan.queuePlan, device, budgetInput.enableAliasing, false,
+                         minimumFullOverwriteReuseBytes));
     DUCT_TRY_ASSIGN(result.zeroOffsetReferenceBytes, TotalBytes(reference));
     if (budgetInput.enableAliasing && budgetInput.packOffsets) {
-        DUCT_TRY_ASSIGN(auto packed, Pack(plannable, plan.queuePlan, device, true, true));
+        DUCT_TRY_ASSIGN(auto packed, Pack(plannable, plan.queuePlan, device, true, true,
+                                          minimumFullOverwriteReuseBytes));
         DUCT_TRY_ASSIGN(const auto bytes, TotalBytes(packed));
         if (bytes <= result.zeroOffsetReferenceBytes)
             reference = std::move(packed);
@@ -508,6 +514,86 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
     result.policyReason = budgetInput.enableAliasing ? "lifetime and byte-range placement"
                                                      : "aliasing disabled by policy";
     return Result<PhysicalizationPlan>::Ok(std::move(result));
+}
+
+[[nodiscard]] bool SameResourceShape(const ResourceRecord& r, const PlacedResourceRequirement& p) {
+    if (r.kind != p.kind || r.lifetimeInterval != p.lifetimeInterval)
+        return false;
+    if (r.kind == ResourceKind::TransientBuffer) {
+        const auto& b = p.bufferDesc;
+        return r.sizeBytes == b.size && r.bufferUsage == b.usage && r.memoryUsage == b.memoryUsage;
+    }
+    const auto& t = p.textureDesc;
+    return r.width == t.width && r.height == t.height && r.depth == t.depth &&
+           r.mipLevels == t.mipLevels && r.arrayLayers == t.arrayLayers &&
+           r.dimension == t.dimension && r.format == t.format && r.samples == t.samples &&
+           r.textureUsage == t.usage && r.optimizedClearValue == t.optimizedClearValue;
+}
+
+[[nodiscard]] auto QueueRanges(const QueuePlan& plan, ResourceHandle handle)
+    -> const std::array<ResourceLifetimeInterval, rhi::kGpuQueueCount>& {
+    return std::ranges::lower_bound(plan.resources, handle, {}, &QueueResourceUse::resource)
+        ->ranges;
+}
+
+} // namespace
+
+auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
+                              const TransientBudgetInput& budgetInput)
+    -> Result<PhysicalizationPlan> {
+    return PlanPhysicalization(plan, device, budgetInput, 0);
+}
+
+auto PhysicalizationLayoutCache::Resolve(const CompilePlan& compile, rhi::Device& device,
+                                         std::uint64_t deviceGeneration,
+                                         TransientMemoryDiagnostics& stats)
+    -> Result<std::reference_wrapper<const PhysicalizationPlan>> {
+    const auto& order = compile.queuePlan;
+    const auto& placed = layout_.placedResourceRequirements;
+    const bool sameOrder =
+        batches_.size() == order.batches.size() && passBatches_ == order.passBatches &&
+        std::ranges::equal(batches_, order.batches, [](const BatchOrder& a, const QueueBatch& b) {
+            return a.queue == b.queue && a.precedesThrough == b.precedesThrough;
+        });
+    using LayoutRef = std::reference_wrapper<const PhysicalizationPlan>;
+    if (device_ == &device && generation_ == deviceGeneration && sameOrder &&
+        placed.size() == compile.aliasPlan.allocations.size()) {
+        bool matches = true;
+        for (std::size_t i = 0; matches && i < placed.size(); ++i) {
+            const auto& previous = placed[i];
+            const auto* resource = FindResourceRecord(compile, previous.resource);
+            matches =
+                resource && SameResourceShape(*resource, previous) &&
+                ComputeInitializationPolicy(compile, *resource) == previous.initializationPolicy &&
+                (batches_.empty() || ranges_[i] == QueueRanges(order, previous.resource));
+        }
+        if (matches) {
+            ++stats.planCacheHitCount;
+            return Result<LayoutRef>::Ok(std::cref(layout_));
+        }
+    }
+
+    ++stats.planRebuildCount;
+    // Keep small Vulkan postprocess tails spatially disjoint: their savings do not
+    // pay for the memory dependency plus image layout activation. D3D12's native
+    // alias barrier keeps the byte-first packing policy.
+    constexpr std::uint64_t kVulkanMinFullOverwriteReuseBytes = 1024ULL * 1024;
+    const auto minimumReuse =
+        device.GetBackend() == rhi::Backend::Vulkan ? kVulkanMinFullOverwriteReuseBytes : 0;
+    DUCT_TRY_ASSIGN(auto layout, PlanPhysicalization(compile, device, {}, minimumReuse));
+    stats.nativeRequirementQueryCount += layout.placedResourceRequirements.size();
+    batches_.clear();
+    for (const auto& batch : order.batches)
+        batches_.push_back({batch.queue, batch.precedesThrough});
+    passBatches_ = order.passBatches;
+    ranges_.clear();
+    if (!batches_.empty())
+        for (const auto& resource : layout.placedResourceRequirements)
+            ranges_.push_back(QueueRanges(order, resource.resource));
+    device_ = &device;
+    generation_ = deviceGeneration;
+    layout_ = std::move(layout);
+    return Result<LayoutRef>::Ok(std::cref(layout_));
 }
 
 } // namespace duct::frame_graph

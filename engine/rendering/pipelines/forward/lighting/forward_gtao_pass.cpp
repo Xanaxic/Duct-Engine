@@ -172,8 +172,10 @@ auto GtaoPass::Append(frame_graph::Builder& graph, const GtaoParameters& constan
         return graph.Read(tex, rhi::ResourceState::ShaderRead, kCompute, kGraphics);
     };
     const auto write = [&](frame_graph::ResourceHandle tex) {
-        return graph.Write(tex, rhi::ResourceState::ShaderWrite, kCompute, kGraphics);
+        return graph.Write(tex, rhi::ResourceState::ShaderWrite, kCompute, kGraphics,
+                           /*fullOverwrite=*/true);
     };
+    // Each padded 16x16 tile initializes all five mip rectangles through separate UAVs.
     DUCT_TRY(dispatch(kPrefilter, "gtao_prefilter", "GTAO depth prefilter", wp / 16, hp / 16));
     DUCT_TRY(read(depth));
     DUCT_TRY(write(frame.workingDepth));

@@ -357,6 +357,7 @@ class Device {
 
     [[nodiscard]] virtual auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> = 0;
     virtual void DestroyBuffer(BufferHandle handle) noexcept = 0;
+    [[nodiscard]] virtual auto IsBufferReleased(BufferHandle handle) const noexcept -> bool = 0;
 
     [[nodiscard]] virtual auto GetPlacedBufferRequirements(const BufferDesc& desc,
                                                            GpuMemoryDomain domain) const

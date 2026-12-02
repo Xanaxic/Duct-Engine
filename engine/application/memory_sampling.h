@@ -120,6 +120,22 @@ struct TransientReadings {
     Reading<std::uint64_t> reusedBackingBytes;
     Reading<std::uint64_t> newBackingBytes;
     Reading<std::uint64_t> trimmedCachedBytes;
+    Reading<std::uint64_t> logicalRequirementBytes;
+    Reading<std::uint64_t> plannedBlockBytes;
+    Reading<std::uint64_t> occupiedUnionBytes;
+    Reading<std::uint64_t> freshBlockBytes;
+    Reading<std::uint64_t> reusedBlockBytes;
+    Reading<std::uint64_t> retiringBlockBytes;
+    Reading<std::uint64_t> timeReusedBytes;
+    Reading<std::uint64_t> blockHoleBytes;
+    Reading<std::uint64_t> plannedBlockCount;
+    Reading<std::uint64_t> placedCount;
+    Reading<std::uint64_t> aliasHandoffCount;
+    Reading<std::uint64_t> planCacheHitCount;
+    Reading<std::uint64_t> planRebuildCount;
+    Reading<std::uint64_t> nativeRequirementQueryCount;
+    Reading<double> netOccupancyRatio;
+    Reading<double> netSavingsRatio;
 };
 
 struct Sample {

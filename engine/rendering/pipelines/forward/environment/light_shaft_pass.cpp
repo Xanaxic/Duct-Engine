@@ -179,7 +179,10 @@ auto LightShaftPass::Append(fg::Builder& graph, LightShaftFrame& frame,
             {.displayName = label}));
         for (const auto texture : inputs)
             DUCT_TRY(graph.Read(texture, rhi::ResourceState::ShaderRead, kCompute, kGraphics));
-        return graph.Write(output, rhi::ResourceState::ShaderWrite, kCompute, kGraphics);
+        // The composite can be a later color attachment; a UAV write cannot initialize its
+        // D3D12 attachment metadata after an alias handoff.
+        return graph.Write(output, rhi::ResourceState::ShaderWrite, kCompute, kGraphics,
+                           /*fullOverwrite=*/slot != Composite);
     };
     DUCT_TRY(pass(Mask, parameters, "light_shaft_mask", "Light shafts: mask", half,
                   {frame.input, frame.depth, frame.normal}, frame.mask));

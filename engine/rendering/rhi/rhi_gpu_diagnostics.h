@@ -168,6 +168,8 @@ struct LiveResourceRecord {
     bool lateDestroy = false;
     // Equality is meaningful only within one device snapshot. Zero means unavailable.
     std::uintptr_t nativeBackingIdentity = 0;
+    // Allocator heap capacity, not this RHI block or OS usage. Deduplicate by identity.
+    std::uint64_t nativeBackingCapacityBytes = 0;
 };
 
 struct ResourceLeakReport {

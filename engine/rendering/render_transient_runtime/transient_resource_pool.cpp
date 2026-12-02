@@ -4,6 +4,7 @@
 #include "engine/core/log/log.h"
 
 #include <algorithm>
+#include <cassert>
 #include <iterator>
 #include <utility>
 
@@ -12,20 +13,6 @@ namespace duct::render_transient_runtime {
 namespace {
 
 constexpr log::Category kLogCategory{"TransientResourcePool"};
-
-[[nodiscard]] auto
-OptimizedClearValuesEqual(const std::optional<rhi::TextureOptimizedClearValue>& a,
-                          const std::optional<rhi::TextureOptimizedClearValue>& b) noexcept
-    -> bool {
-    if (a.has_value() != b.has_value()) {
-        return false;
-    }
-    if (!a.has_value()) {
-        return true;
-    }
-    return a->color.r == b->color.r && a->color.g == b->color.g && a->color.b == b->color.b &&
-           a->color.a == b->color.a && a->depth == b->depth;
-}
 
 } // namespace
 
@@ -37,33 +24,7 @@ auto TransientPlanKey::operator==(const TransientPlanKey& other) const noexcept 
         heapClass != other.heapClass || dedicated != other.dedicated) {
         return false;
     }
-    if (aliasGroupMembers.size() != other.aliasGroupMembers.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < aliasGroupMembers.size(); ++i) {
-        if (aliasGroupMembers[i] != other.aliasGroupMembers[i]) {
-            return false;
-        }
-    }
-    if (members.size() != other.members.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < members.size(); ++i) {
-        const auto& a = members[i];
-        const auto& b = other.members[i];
-        if (a.kind != b.kind || a.placedSize != b.placedSize ||
-            a.placedAlignment != b.placedAlignment || a.backingOffset != b.backingOffset ||
-            a.compatibilityKey != b.compatibilityKey || a.width != b.width ||
-            a.height != b.height || a.depth != b.depth || a.mipLevels != b.mipLevels ||
-            a.arrayLayers != b.arrayLayers || a.dimension != b.dimension ||
-            a.textureUsage != b.textureUsage || a.samples != b.samples || a.format != b.format ||
-            !OptimizedClearValuesEqual(a.optimizedClearValue, b.optimizedClearValue) ||
-            a.bufferSize != b.bufferSize || a.bufferUsage != b.bufferUsage ||
-            a.memoryUsage != b.memoryUsage) {
-            return false;
-        }
-    }
-    return true;
+    return aliasGroupMembers == other.aliasGroupMembers && members == other.members;
 }
 
 TransientResourcePool::~TransientResourcePool() = default;
@@ -176,36 +137,13 @@ auto TransientResourcePool::Lookup(render::FrameSlot slot, const TransientPlanKe
     return Result<const TransientSlotEntry*>::Ok(entry);
 }
 
-auto TransientResourcePool::SlotHoldsIncompatibleKey(render::FrameSlot slot,
-                                                     const TransientPlanKey& key) const -> bool {
-    if (!ValidateSlot(slot)) {
-        return false;
-    }
-    bool hasRetiredEntry = false;
-    for (const auto& entry : slots_[slot.value].entries) {
-        if (IsActiveState(entry.state)) {
-            return false;
-        }
-        if (entry.state == TransientSlotState::Poisoned) {
-            return true;
-        }
-        if (entry.state == TransientSlotState::CachedRetired && entry.key.has_value()) {
-            if (entry.key.value() == key) {
-                return false;
-            }
-            hasRetiredEntry = true;
-        }
-    }
-    return hasRetiredEntry;
-}
-
 auto TransientResourcePool::Store(render::FrameSlot slot, TransientPlanKey key,
                                   rhi::BackingBlockHandle backingBlock,
                                   std::vector<TransientPlacedResource> placedResources,
                                   std::vector<TransientLedgerRecord> ledgerRecords,
                                   TransientBackingCharge backingCharge,
-                                  std::vector<frame_graph::TransientRangeOwner> finalOwners)
-    -> Result<void> {
+                                  std::vector<frame_graph::TransientRangeOwner> finalOwners,
+                                  rhi::BackingBlockDesc backingDesc) -> Result<void> {
     if (!ValidateSlot(slot)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: slot " + std::to_string(slot.value) +
@@ -219,24 +157,61 @@ auto TransientResourcePool::Store(render::FrameSlot slot, TransientPlanKey key,
                                      std::to_string(slot.value),
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (SlotHoldsIncompatibleKey(slot, key)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "TransientResourcePool: slot " + std::to_string(slot.value) +
-                " holds incompatible cached entries; call ReleaseSlotResources first",
-            duct::ErrorSubsystem::Rendering);
-    }
-
     TransientSlotEntry entry;
     entry.state = TransientSlotState::ActiveFresh;
     entry.key = std::move(key);
     entry.backingBlock = backingBlock;
+    backingDesc.debugName = nullptr;
+    entry.backingDesc = backingDesc;
     entry.backingCharge = backingCharge;
     entry.placedResources = std::move(placedResources);
     entry.activeLedgerRecords = std::move(ledgerRecords);
     entry.pendingOwners = std::move(finalOwners);
     slots_[slot.value].entries.push_back(std::move(entry));
     return Result<void>::Ok();
+}
+
+auto TransientResourcePool::RetiredEntries(render::FrameSlot slot) const
+    -> Result<std::span<const TransientSlotEntry>> {
+    using Entries = std::span<const TransientSlotEntry>;
+    if (!ValidateSlot(slot))
+        return Result<Entries>::Err(ErrorCode::InvalidData, "Invalid transient frame slot",
+                                    ErrorSubsystem::Rendering);
+    const auto& entries = slots_[slot.value].entries;
+    for (const auto& entry : entries) {
+        if (entry.state == TransientSlotState::Poisoned)
+            return Result<Entries>::Err(ErrorCode::InvalidState,
+                                        "Transient backing slot is poisoned",
+                                        ErrorSubsystem::Rendering);
+        if (entry.state != TransientSlotState::CachedRetired)
+            return Result<Entries>::Err(ErrorCode::InvalidState,
+                                        "Transient backing still has recorded or submitted uses",
+                                        ErrorSubsystem::Rendering);
+    }
+    return Result<Entries>::Ok(entries);
+}
+
+void TransientResourcePool::Rebind(render::FrameSlot slot, std::size_t entryIndex,
+                                   TransientPlanKey key,
+                                   std::vector<TransientPlacedResource> placedResources,
+                                   std::vector<TransientLedgerRecord> ledgerRecords,
+                                   std::vector<frame_graph::TransientRangeOwner> previousOwners,
+                                   std::vector<frame_graph::TransientRangeOwner> finalOwners) {
+    auto& entry = slots_[slot.value].entries[entryIndex];
+    assert(entry.state == TransientSlotState::CachedRetired && entry.backingBlock.IsValid());
+    std::erase_if(entry.placedResources, [&](const auto& old) {
+        return std::ranges::any_of(placedResources, [&](const auto& next) {
+            return old.texture == next.texture && old.buffer == next.buffer;
+        });
+    });
+    if (!entry.placedResources.empty())
+        QueueOwnedResourcesForRelease({}, std::move(entry.placedResources), {}, {});
+    entry.key = std::move(key);
+    entry.placedResources = std::move(placedResources);
+    entry.activeLedgerRecords = std::move(ledgerRecords);
+    entry.committedOwners = std::move(previousOwners);
+    entry.pendingOwners = std::move(finalOwners);
+    entry.state = TransientSlotState::ActiveReused;
 }
 
 auto TransientResourcePool::MarkReused(render::FrameSlot slot, TransientPlanKey key,
@@ -343,11 +318,8 @@ auto TransientResourcePool::Submit(render::FrameSlot slot, ITransientLedgerSink&
             for (auto& placed : entry.placedResources) {
                 placed.committedState = placed.pendingState;
             }
-            // FrameLifecycle supplies the Graphics proof for this slot. Independent work
-            // still needs its own queue completion, even after Graphics has retired.
             entry.committedOwners = std::move(entry.pendingOwners);
-            entry.auxiliaryUses = token.frontier;
-            entry.auxiliaryUses.values[rhi::QueueIndex(rhi::GpuQueueClass::Graphics)] = 0;
+            entry.submittedUses = token.frontier;
             entry.graphicsRetirementObserved = false;
             entry.state = TransientSlotState::SubmittedPending;
             submittedAny = true;
@@ -371,20 +343,24 @@ auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi
         if (placed.kind == frame_graph::ResourceKind::TransientTexture &&
             placed.texture.IsValid()) {
             device.DestroyTexture(placed.texture);
+            if (!entry.backingBlock.IsValid())
+                sink.TrackAllocationRelease(placed.texture, entry.backingCharge);
             placed.texture = {};
         } else if (placed.kind == frame_graph::ResourceKind::TransientBuffer &&
                    placed.buffer.IsValid()) {
             device.DestroyBuffer(placed.buffer);
+            if (!entry.backingBlock.IsValid())
+                sink.TrackAllocationRelease(placed.buffer, entry.backingCharge);
             placed.buffer = {};
         }
     }
     entry.placedResources.clear();
     if (entry.backingBlock.IsValid()) {
         device.ReleaseBackingBlock(entry.backingBlock);
-        sink.TrackBackingRelease(entry.backingBlock, entry.backingCharge);
+        sink.TrackAllocationRelease(entry.backingBlock, entry.backingCharge);
         entry.backingBlock = {};
-        entry.backingCharge = {};
     }
+    entry.backingCharge = {};
     entry.key.reset();
     entry.committedOwners.clear();
     entry.pendingOwners.clear();
@@ -417,29 +393,6 @@ auto TransientResourcePool::ReleaseSlotResources(render::FrameSlot slot, rhi::De
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::QueueSlotResourcesForRelease(render::FrameSlot slot) -> Result<void> {
-    if (!ValidateSlot(slot)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
-                                     " out of range",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    auto& entries = slots_[slot.value].entries;
-    for (const auto& entry : entries) {
-        if (IsActiveState(entry.state)) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "TransientResourcePool: QueueSlotResourcesForRelease on in-use slot " +
-                    std::to_string(slot.value) + " (must wait for retirement)",
-                duct::ErrorSubsystem::Rendering);
-        }
-    }
-    queuedReleases_.insert(queuedReleases_.end(), std::make_move_iterator(entries.begin()),
-                           std::make_move_iterator(entries.end()));
-    entries.clear();
-    return Result<void>::Ok();
-}
-
 auto TransientResourcePool::QueueUnusedCachedResources(render::FrameSlot slot,
                                                        std::span<const TransientPlanKey> needed)
     -> Result<std::uint64_t> {
@@ -454,19 +407,29 @@ auto TransientResourcePool::QueueUnusedCachedResources(render::FrameSlot slot,
             std::ranges::find(needed, *entry.key) != needed.end()) {
             return false;
         }
-        bytes += entry.key->mergedBackingSize;
+        bytes +=
+            entry.backingBlock.IsValid() ? entry.backingDesc.size : entry.key->mergedBackingSize;
         queuedReleases_.push_back(std::move(entry));
         return true;
     });
     return Result<std::uint64_t>::Ok(bytes);
 }
 
+auto TransientResourcePool::QueuedBackingBytes() const noexcept -> std::uint64_t {
+    std::uint64_t bytes = 0;
+    for (const auto& entry : queuedReleases_)
+        bytes += entry.backingDesc.size;
+    return bytes;
+}
+
 void TransientResourcePool::QueueOwnedResourcesForRelease(
     rhi::BackingBlockHandle backingBlock, std::vector<TransientPlacedResource> placedResources,
-    std::vector<TransientLedgerRecord> ledgerRecords, TransientBackingCharge backingCharge) {
+    std::vector<TransientLedgerRecord> ledgerRecords, TransientBackingCharge backingCharge,
+    std::uint64_t capacity) {
     queuedReleases_.push_back(TransientSlotEntry{
         .state = TransientSlotState::Poisoned,
         .backingBlock = backingBlock,
+        .backingDesc = {.size = capacity},
         .backingCharge = backingCharge,
         .placedResources = std::move(placedResources),
         .activeLedgerRecords = std::move(ledgerRecords),
@@ -653,10 +616,16 @@ void TransientResourcePool::CollectRetiredSlot(render::FrameSlot slot,
     if (!ValidateSlot(slot))
         return;
     for (auto& entry : slots_[slot.value].entries) {
-        if (entry.state == TransientSlotState::SubmittedPending &&
-            entry.graphicsRetirementObserved && device.IsFrontierRetired(entry.auxiliaryUses)) {
+        if (entry.state != TransientSlotState::SubmittedPending ||
+            (subscribedLifecycle_ && !entry.graphicsRetirementObserved))
+            continue;
+        // A caller without a lifecycle still presents an acquired RHI slot. It can
+        // reuse only after the whole native submission frontier is complete.
+        auto pending = entry.submittedUses;
+        if (entry.graphicsRetirementObserved)
+            pending.values[rhi::QueueIndex(rhi::GpuQueueClass::Graphics)] = 0;
+        if (device.IsFrontierRetired(pending))
             entry.state = TransientSlotState::CachedRetired;
-        }
     }
 }
 
@@ -667,7 +636,9 @@ void TransientResourcePool::OnFrameSlotRetired(render::FrameSlot slot, render::F
     for (auto& entry : slots_[slot.value].entries) {
         if (entry.state == TransientSlotState::SubmittedPending) {
             entry.graphicsRetirementObserved = true;
-            if (entry.auxiliaryUses.IsEmpty())
+            auto pending = entry.submittedUses;
+            pending.values[rhi::QueueIndex(rhi::GpuQueueClass::Graphics)] = 0;
+            if (pending.IsEmpty())
                 entry.state = TransientSlotState::CachedRetired;
         } else if (entry.state == TransientSlotState::ActiveFresh ||
                    entry.state == TransientSlotState::ActiveReused) {

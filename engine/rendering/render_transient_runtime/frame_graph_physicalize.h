@@ -18,16 +18,16 @@ namespace duct::render_transient_runtime {
 struct PhysicalizePolicy {
     // Required when two resources in the physical plan share an overlapping byte range.
     bool enablePhysicalAliasing = false;
-    // When true, preflight the complete plan and replace a retired cached slot before allocating a
-    // changed topology or extent. The slot must already be reusable; active or submitted entries
-    // still fail through the pool state machine.
-    bool replaceIncompatibleCachedSlot = false;
+    // Match the retired slot block by block and discard only unused backing.
+    bool reconcileCachedBlocks = false;
     // When true, replacement and rollback transfer owned RHI resources to the pool's queued-release
     // list instead of destroying them inside Physicalize. The concrete pipeline must flush that
     // list after the enclosing RHI presentation batch has submitted or aborted.
     bool deferRhiResourceRelease = false;
     const char* debugNamePrefix = nullptr;
     bool trimUnusedCachedEntries = false;
+    std::optional<std::uint64_t> growthBudgetBytes;
+    std::uint64_t sampleRevision = 0;
 };
 
 // Result of Physicalize. Carries the physicalization the caller feeds into

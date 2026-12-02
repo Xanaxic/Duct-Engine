@@ -116,6 +116,7 @@ class Device final : public rhi::Device {
     // ── Resource creation ────────────────────────────────────────
     auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> override;
     void DestroyBuffer(BufferHandle handle) noexcept override;
+    auto IsBufferReleased(BufferHandle handle) const noexcept -> bool override;
     auto GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain) const
         -> Result<PlacedResourceRequirements> override;
     auto GetPlacedTextureRequirements(const TextureDesc& desc, GpuMemoryDomain domain) const

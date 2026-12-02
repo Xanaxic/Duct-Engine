@@ -171,7 +171,8 @@ auto BloomPass::Append(frame_graph::Builder& graph, std::string_view outputId,
             DUCT_TRY(graph.Read(fine, rhi::ResourceState::ShaderRead, kCompute, kQueue));
         if (index == kPrefilterAuto)
             DUCT_TRY(graph.Read(exposureBuffer, rhi::ResourceState::ShaderRead, kCompute, kQueue));
-        return graph.Write(output, rhi::ResourceState::ShaderWrite, kCompute, kQueue);
+        return graph.Write(output, rhi::ResourceState::ShaderWrite, kCompute, kQueue,
+                           /*fullOverwrite=*/true);
     };
 
     std::array<frame_graph::ResourceHandle, kBloomMaxMips> down{};

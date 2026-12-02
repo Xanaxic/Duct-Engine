@@ -279,27 +279,36 @@ namespace {
         duct::ErrorSubsystem::Rendering);
 }
 
+[[nodiscard]] bool IsActivatedStorageWrite(const Barrier& barrier,
+                                           std::span<const AliasBarrier> activations) noexcept {
+    // Vulkan records a full-range UNDEFINED -> GENERAL alias activation with memory write
+    // visibility already established. The following initial GENERAL transition would add
+    // no dependency. Later UAV barriers and all ownership transfers are kept.
+    return barrier.srcState == rhi::ResourceState::Undefined &&
+           barrier.dstState == rhi::ResourceState::ShaderWrite &&
+           std::ranges::any_of(activations, [&](const AliasBarrier& alias) {
+               return alias.after.kind == rhi::AliasedResourceKind::Texture &&
+                      alias.afterResource == barrier.resource;
+           });
+}
+
 [[nodiscard]] auto ExecuteBarrierBatch(const CompilePlan& plan,
                                        const Physicalization& physicalization,
-                                       rhi::CommandList& commandList,
-                                       std::span<const Barrier> barriers) -> Result<void> {
-    if (barriers.empty()) {
-        return Result<void>::Ok();
-    }
-
+                                       rhi::CommandList& commandList, std::uint32_t passIndex,
+                                       std::span<const AliasBarrier> activations = {})
+    -> Result<void> {
     std::vector<rhi::ResourceBarrierDesc> resolved;
-    resolved.reserve(barriers.size());
-    for (const auto& barrier : barriers) {
-        auto desc = ResolveBarrierDesc(plan, physicalization, barrier);
-        if (desc.IsErr()) {
-            return Result<void>::Err(std::move(desc).TakeError());
-        }
-        resolved.push_back(desc.Unwrap());
+    for (const auto& barrier : plan.barriers) {
+        if (barrier.beforePassIndex != passIndex || IsActivatedStorageWrite(barrier, activations))
+            continue;
+        DUCT_TRY_ASSIGN(auto desc, ResolveBarrierDesc(plan, physicalization, barrier));
+        resolved.push_back(desc);
     }
+    if (resolved.empty())
+        return Result<void>::Ok();
 
     auto transition = commandList.TransitionResources(resolved);
     if (transition.IsErr()) {
-        const auto passIndex = barriers.front().beforePassIndex;
         const std::string_view passName = passIndex == kInvalidPassIndex
                                               ? std::string_view{"<final barriers>"}
                                               : std::string_view{plan.passes[passIndex].name};
@@ -316,33 +325,6 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ExecuteBarriersBeforePass(const CompilePlan& plan,
-                                             const Physicalization& physicalization,
-                                             rhi::CommandList& commandList, std::uint32_t passIndex)
-    -> Result<void> {
-    std::vector<Barrier> barriers;
-    for (const auto& barrier : plan.barriers) {
-        if (barrier.beforePassIndex != passIndex) {
-            continue;
-        }
-        barriers.push_back(barrier);
-    }
-    return ExecuteBarrierBatch(plan, physicalization, commandList, barriers);
-}
-
-[[nodiscard]] auto ExecuteFinalBarriers(const CompilePlan& plan,
-                                        const Physicalization& physicalization,
-                                        rhi::CommandList& commandList) -> Result<void> {
-    std::vector<Barrier> barriers;
-    for (const auto& barrier : plan.barriers) {
-        if (barrier.beforePassIndex != kInvalidPassIndex) {
-            continue;
-        }
-        barriers.push_back(barrier);
-    }
-    return ExecuteBarrierBatch(plan, physicalization, commandList, barriers);
-}
-
 [[nodiscard]] auto RhiQueue(FrameQueueIntent intent) noexcept -> rhi::GpuQueueClass {
     if (intent == FrameQueueIntent::Copy)
         return rhi::GpuQueueClass::Copy;
@@ -354,13 +336,16 @@ namespace {
 [[nodiscard]] auto ExecuteQueueBarriers(const CompilePlan& plan,
                                         const Physicalization& physicalization,
                                         rhi::CommandList& commands, const QueueBatch& batch,
-                                        std::uint32_t pass, rhi::Backend backend, bool afterPass)
+                                        std::uint32_t pass, rhi::Backend backend, bool afterPass,
+                                        std::span<const AliasBarrier> activations = {})
     -> Result<void> {
     const bool d3d = backend == rhi::Backend::D3D12;
     const bool nativeCopy = d3d && batch.queue == rhi::GpuQueueClass::Copy;
     std::vector<rhi::ResourceBarrierDesc> barriers;
     std::vector<rhi::ResourceBarrierDesc> entry;
     for (const auto& barrier : plan.barriers) {
+        if (!afterPass && barrier.beforePassIndex != pass)
+            continue;
         const bool final = barrier.beforePassIndex == kInvalidPassIndex;
         const auto handoff =
             !final && barrier.srcQueue != barrier.dstQueue
@@ -372,7 +357,7 @@ namespace {
                 : plan.queuePlan.syncPoints.end();
         const bool transfer = handoff != plan.queuePlan.syncPoints.end();
         if (!afterPass) {
-            if (barrier.beforePassIndex != pass)
+            if (!transfer && IsActivatedStorageWrite(barrier, activations))
                 continue;
         } else if (final) {
             const auto resource = std::ranges::lower_bound(
@@ -860,10 +845,24 @@ auto Builder::Read(ResourceHandle resource, rhi::ResourceState state, FrameAcces
 }
 
 auto Builder::Write(ResourceHandle resource, rhi::ResourceState state, FrameAccessStage stage,
-                    FrameQueueIntent queue) -> Result<void> {
+                    FrameQueueIntent queue, bool fullOverwrite) -> Result<void> {
     auto validation = ValidateAccess(resource, state, "Write", stage, queue);
     if (validation.IsErr()) {
         return validation;
+    }
+    if (fullOverwrite) {
+        const auto& target = *FindResourceDeclaration(resource);
+        constexpr auto attachments =
+            rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::DepthStencilAttachment;
+        if (target.kind != ResourceKind::TransientTexture ||
+            !rhi::HasAnyFlag(target.desc.usage, rhi::TextureUsage::Storage) ||
+            rhi::HasAnyFlag(target.desc.usage, attachments) ||
+            state != rhi::ResourceState::ShaderWrite || stage != FrameAccessStage::ComputeShader) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Builder::Write: full overwrite requires a non-attachment transient storage image",
+                ErrorSubsystem::Rendering);
+        }
     }
     declarations_.back().uses.push_back(ResourceUse{
         .resource = resource,
@@ -872,6 +871,7 @@ auto Builder::Write(ResourceHandle resource, rhi::ResourceState state, FrameAcce
         .intent = FrameAccessIntent::Write,
         .stage = stage,
         .queue = queue,
+        .fullOverwrite = fullOverwrite,
     });
     Touch();
     return Result<void>::Ok();
@@ -1509,15 +1509,16 @@ auto Graph::RecordPasses(rhi::Device& device, rhi::CommandList& commandList,
             *timestamps->truncated = true;
         }
 
-        // Emit aliasing barriers for any reused backing range whose after-resource first
-        // becomes live in this pass. The physicalize step produced these; Execute is the
-        // correctness path (the alias hazard record in the plan is diagnostic-only).
+        std::span<const AliasBarrier> activations;
         if (!physicalization.aliasBarriers.empty()) {
+            const auto range = std::ranges::equal_range(
+                physicalization.aliasBarriers, pass.passIndex, {}, &AliasBarrier::afterPassIndex);
+            activations = {range.begin(), range.end()};
+        }
+        if (!activations.empty()) {
             std::vector<rhi::ResourceBarrierDesc> aliasBarriers;
-            for (const auto& alias : physicalization.aliasBarriers) {
-                if (alias.afterPassIndex != pass.passIndex) {
-                    continue;
-                }
+            aliasBarriers.reserve(activations.size());
+            for (const auto& alias : activations) {
                 rhi::ResourceBarrierDesc desc{
                     .kind = rhi::ResourceBarrierKind::Aliasing,
                     .aliasing =
@@ -1527,9 +1528,9 @@ auto Graph::RecordPasses(rhi::Device& device, rhi::CommandList& commandList,
                             .size = alias.size,
                             .before = alias.before,
                             .after = alias.after,
-                            .debugName = alias.reason.c_str(),
+                            .debugName = alias.debugName,
                         },
-                    .debugName = alias.reason.c_str(),
+                    .debugName = alias.debugName,
                 };
                 auto validation = rhi::ValidateResourceBarrierDesc(desc);
                 if (validation.IsErr()) {
@@ -1562,11 +1563,15 @@ auto Graph::RecordPasses(rhi::Device& device, rhi::CommandList& commandList,
             }
         }
 
+        const auto vulkanActivations = device.GetBackend() == rhi::Backend::Vulkan
+                                           ? activations
+                                           : std::span<const AliasBarrier>{};
         auto barriers =
             batch != nullptr
                 ? ExecuteQueueBarriers(plan, physicalization, commandList, *batch, pass.passIndex,
-                                       device.GetBackend(), false)
-                : ExecuteBarriersBeforePass(plan, physicalization, commandList, pass.passIndex);
+                                       device.GetBackend(), false, vulkanActivations)
+                : ExecuteBarrierBatch(plan, physicalization, commandList, pass.passIndex,
+                                      vulkanActivations);
         if (barriers.IsErr()) {
             return failWithDebugDump(barriers.GetError());
         }
@@ -1598,7 +1603,8 @@ auto Graph::RecordPasses(rhi::Device& device, rhi::CommandList& commandList,
     }
 
     if (batch == nullptr) {
-        auto finalBarriers = ExecuteFinalBarriers(plan, physicalization, commandList);
+        auto finalBarriers =
+            ExecuteBarrierBatch(plan, physicalization, commandList, kInvalidPassIndex);
         if (finalBarriers.IsErr())
             return failWithDebugDump(std::move(finalBarriers).TakeError());
     }

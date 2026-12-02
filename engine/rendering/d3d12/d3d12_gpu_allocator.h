@@ -148,6 +148,7 @@ class GpuAllocation {
     }
     [[nodiscard]] auto IsCpuVisible() const noexcept { return cpuVisible_; }
     [[nodiscard]] auto NativeHeapIdentity() const noexcept -> std::uintptr_t;
+    [[nodiscard]] auto NativeBackingCapacity() const noexcept -> std::uint64_t;
     [[nodiscard]] auto IsCommittedResourceHeap() const noexcept { return committedResourceHeap_; }
     [[nodiscard]] auto GetDebugName() const noexcept -> const std::string& { return debugName_; }
 

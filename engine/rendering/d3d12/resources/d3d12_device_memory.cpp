@@ -266,6 +266,10 @@ auto Device::Impl::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> 
     return Result<BufferHandle>::Ok(handle);
 }
 
+auto Device::IsBufferReleased(BufferHandle handle) const noexcept -> bool {
+    return impl_ && impl_->registries_.buffers.WasReleased(handle);
+}
+
 void Device::DestroyBuffer(BufferHandle handle) noexcept {
     if (!impl_) {
         return;

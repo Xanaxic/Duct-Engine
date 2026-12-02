@@ -350,6 +350,7 @@ class MockDevice final : public duct::rhi::Device {
         -> duct::Result<duct::rhi::BufferHandle> override;
 
     void DestroyBuffer(duct::rhi::BufferHandle handle) noexcept override;
+    auto IsBufferReleased(duct::rhi::BufferHandle handle) const noexcept -> bool override;
 
     [[nodiscard]] auto GetPlacedBufferRequirements(const duct::rhi::BufferDesc& desc,
                                                    duct::rhi::GpuMemoryDomain domain) const

@@ -908,6 +908,10 @@ MockDevice::IsGpuProgressRetired(duct::rhi::GpuProgressValue value) const noexce
     return duct::Result<duct::rhi::BufferHandle>::Ok(duct::rhi::BufferHandle(index, 1));
 }
 
+auto MockDevice::IsBufferReleased(duct::rhi::BufferHandle handle) const noexcept -> bool {
+    return handle.IsValid() && handle.index < buffers_.size() && buffers_[handle.index].destroyed;
+}
+
 void MockDevice::DestroyBuffer(duct::rhi::BufferHandle handle) noexcept {
     if (handle.IsValid() && handle.index < buffers_.size()) {
         buffers_[handle.index].destroyed = true;

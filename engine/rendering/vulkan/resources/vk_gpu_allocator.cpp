@@ -683,6 +683,13 @@ auto GpuAllocator::CreateAliasingImage(GpuAllocation& allocation, VkDeviceSize o
     return Result<VkImage>::Ok(image);
 }
 
+auto GpuAllocator::NativeBackingCapacity(const GpuAllocation& allocation) const noexcept
+    -> VkDeviceSize {
+    VmaAllocationInfo2 info{};
+    vmaGetAllocationInfo2(allocator_, allocation.GetVmaAllocation(), &info);
+    return info.blockSize;
+}
+
 auto GpuAllocator::SampleBudget() const -> GpuBudgetSnapshot {
     GpuBudgetSnapshot snapshot{};
     snapshot.heapCount = memoryProperties_.memoryHeapCount;

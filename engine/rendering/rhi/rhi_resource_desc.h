@@ -499,6 +499,8 @@ enum class TextureUsage : std::uint32_t {
 struct TextureOptimizedClearValue {
     ClearColor color{};
     float depth = 1.0F;
+
+    auto operator==(const TextureOptimizedClearValue&) const noexcept -> bool = default;
 };
 
 struct TextureDesc {

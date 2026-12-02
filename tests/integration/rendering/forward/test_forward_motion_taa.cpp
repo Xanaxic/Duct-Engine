@@ -924,6 +924,97 @@ TEST_F(ForwardTaa, ResolvesJitteredSilhouetteAndKeepsMotionUnjittered) {
     EXPECT_GT(disoccluded, 500U);
 }
 
+TEST_F(ForwardTaa, RetiredFullHdSlotsKeepFixedShadowAttachmentsAcrossResize) {
+    using namespace duct;
+    namespace fg = frame_graph;
+    ASSERT_TRUE(Prepare(255, true, {}, 0, true).IsOk());
+    scene_->world.ForEachEntityWith<scene::DirectionalLight>(
+        [](auto, auto& light) { light.castsShadow = true; });
+    auto& environment = Environment();
+    environment.aoEnabled = true;
+    environment.bloomEnabled = true;
+    scene_->runtime->SetTemporalAntiAliasing(
+        {.antiAliasing = config::AntiAliasingMode::TAA, .taaSharpness = .3F});
+    auto& context = setup_->context;
+    const auto timer = app::GpuFrameTimer::Create(*context.device, 4);
+    ASSERT_TRUE(timer.IsOk()) << FormatError(timer.GetError());
+    ASSERT_TRUE(timer.Unwrap());
+    struct Slot {
+        rhi::TextureHandle shadow;
+        rhi::TextureHandle taa;
+    };
+    std::array<Slot, 2> slots{};
+    const std::array extents{render::Extent2D{1920, 1080}, render::Extent2D{1600, 900},
+                             render::Extent2D{1920, 1080}};
+    for (std::size_t phase = 0; phase < extents.size(); ++phase) {
+        const auto extent = extents[phase];
+        const auto camera = Camera(true, extent);
+        const auto view = LitView(camera, extent);
+        for (unsigned frame = 0; frame < 6; ++frame) {
+            fg::ResourceHandle shadow = fg::kInvalidResourceHandle,
+                               taa = fg::kInvalidResourceHandle;
+            const auto begin = std::chrono::steady_clock::now();
+            const auto capture = RenderAndReadViewport(
+                *context.platform, *context.device, context.primaryPresentationTarget,
+                *scene_->runtime, *scene_->lifecycle, camera, {}, {view}, nullptr, {}, nullptr, {},
+                [&](fg::Graph& graph) -> Result<void> {
+                    for (const auto& record : graph.GetBuilder().GetResourceDeclarations()) {
+                        if (record.name == "shadow_map_cascade_0")
+                            shadow = record.handle;
+                        if (record.name == "ResolvedSceneColor")
+                            taa = record.handle;
+                    }
+                    return Result<void>::Ok();
+                },
+                0.F, timer.Unwrap().get(),
+                [&](const fg::Physicalization& physical, rhi::FrameResourceContext frameContext) {
+                    ASSERT_LT(frameContext.frameSlot, slots.size());
+                    ASSERT_TRUE(physical.textureHandles.contains(shadow));
+                    ASSERT_TRUE(physical.textureHandles.contains(taa));
+                    auto& slot = slots[frameContext.frameSlot];
+                    const auto newShadow = physical.textureHandles.at(shadow);
+                    const auto newTaa = physical.textureHandles.at(taa);
+                    if (phase != 0 && slot.shadow.IsValid())
+                        EXPECT_EQ(newShadow, slot.shadow);
+                    if (phase != 0 && frame < slots.size())
+                        EXPECT_NE(newTaa, slot.taa);
+                    if (frame >= 4)
+                        EXPECT_EQ(newTaa, slot.taa);
+                    const auto info = context.device->GetTextureInfo(newTaa);
+                    ASSERT_TRUE(info.IsOk());
+                    EXPECT_EQ(info.Unwrap().width, extent.width);
+                    EXPECT_EQ(info.Unwrap().height, extent.height);
+                    slot = {newShadow, newTaa};
+                });
+            ASSERT_TRUE(capture.IsOk()) << FormatError(capture.GetError());
+            const auto memory = scene_->runtime->GetFrameDiagnostics().transientMemory;
+            ASSERT_TRUE(memory.has_value());
+            const auto wallMs =
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin)
+                    .count();
+            const auto& timing = timer.Unwrap()->Latest();
+            std::printf("[Packed resize] phase=%zu frame=%u rebuild=%zu nativeRequirements=%zu "
+                        "fresh=%llu reused=%llu retiring=%llu wallMs=%.3f gpuMs=%.3f\n",
+                        phase, frame, memory->planRebuildCount, memory->nativeRequirementQueryCount,
+                        static_cast<unsigned long long>(memory->freshBlockBytes),
+                        static_cast<unsigned long long>(memory->reusedBlockBytes),
+                        static_cast<unsigned long long>(memory->retiringBlockBytes), wallMs,
+                        timing.status == app::GpuTimingStatus::Ready ? timing.frameGpuNs / 1.0e6
+                                                                     : -1.0);
+            if (frame >= 4) {
+                EXPECT_EQ(memory->planRebuildCount, 0U);
+                EXPECT_EQ(memory->nativeRequirementQueryCount, 0U);
+                EXPECT_EQ(memory->planCacheHitCount, 1U);
+                EXPECT_EQ(memory->freshBlockBytes, 0U);
+            }
+        }
+    }
+    ASSERT_TRUE(scene_->Shutdown().IsOk());
+    context.gpuRuntime->CollectRetired();
+    EXPECT_TRUE(context.device->CaptureResourceLeakReport().backingResources.empty());
+    EXPECT_TRUE(context.gpuRuntime->CaptureLeakReport().poolAllocations.empty());
+}
+
 TEST_F(ForwardTaa, HistoryAndFrameSlotsSurviveAbortResizeAndViewRemoval) {
     using namespace duct;
     namespace fg = frame_graph;

@@ -113,8 +113,7 @@ void Runtime::RefreshMemoryBudget(std::chrono::steady_clock::time_point now,
                 "GpuRuntime", "Memory budget unavailable after device loss");
             state_->localVramBudget = {.revision = state_->localVramBudget.revision + 1};
             state_->localGrowthBytesSinceBudgetSample = 0;
-            state_->pendingTransientBackingReleases.clear();
-            state_->pendingGrowthTextureReleases.clear();
+            state_->pendingBudgetAllocationReleases.clear();
         }
     };
     {
@@ -167,8 +166,7 @@ void Runtime::RefreshMemoryBudget(std::chrono::steady_clock::time_point now,
     state_->memoryBudget = std::move(snapshot);
     state_->localVramBudget = local;
     state_->localGrowthBytesSinceBudgetSample = 0;
-    state_->pendingTransientBackingReleases.clear();
-    state_->pendingGrowthTextureReleases.clear();
+    state_->pendingBudgetAllocationReleases.clear();
 }
 
 auto Runtime::GetLocalVramBudget() const -> LocalVramBudget {
@@ -183,15 +181,19 @@ auto Runtime::RemainingTransientGrowth(std::uint64_t sampleRevision) const
     const auto& local = state_->localVramBudget;
     if (!local.available || local.revision != sampleRevision || state_->device->IsDeviceLost())
         return std::nullopt;
-    std::erase_if(state_->pendingTransientBackingReleases, [&](const auto& release) {
-        if (!state_->device->IsBackingBlockReleased(release.handle))
-            return false;
-        auto& charged = state_->localGrowthBytesSinceBudgetSample;
-        charged -= std::min(release.bytes, charged);
-        return true;
-    });
-    std::erase_if(state_->pendingGrowthTextureReleases, [&](const auto& release) {
-        if (!state_->device->IsTextureReleased(release.handle))
+    std::erase_if(state_->pendingBudgetAllocationReleases, [&](const auto& release) {
+        const auto& device = *state_->device;
+        const bool retired = std::visit(
+            [&](auto handle) {
+                if constexpr (std::is_same_v<decltype(handle), rhi::BackingBlockHandle>)
+                    return device.IsBackingBlockReleased(handle);
+                else if constexpr (std::is_same_v<decltype(handle), rhi::TextureHandle>)
+                    return device.IsTextureReleased(handle);
+                else
+                    return device.IsBufferReleased(handle);
+            },
+            release.handle);
+        if (!retired)
             return false;
         auto& charged = state_->localGrowthBytesSinceBudgetSample;
         charged -= std::min(release.bytes, charged);
@@ -210,12 +212,12 @@ void Runtime::AccountTransientBacking(std::uint64_t sampleRevision, std::uint64_
     }
 }
 
-void Runtime::TrackTransientBackingRelease(rhi::BackingBlockHandle handle,
+void Runtime::TrackBudgetAllocationRelease(BudgetAllocationHandle handle,
                                            std::uint64_t sampleRevision, std::uint64_t bytes) {
     std::lock_guard lock(state_->mutex);
     const auto& local = state_->localVramBudget;
     if (local.available && local.revision == sampleRevision) {
-        state_->pendingTransientBackingReleases.push_back({handle, bytes});
+        state_->pendingBudgetAllocationReleases.push_back({handle, bytes});
     }
 }
 

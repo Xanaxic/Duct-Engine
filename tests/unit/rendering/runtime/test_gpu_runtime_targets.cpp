@@ -661,19 +661,30 @@ TEST(GpuRuntimeContracts, TransientGrowthIsSharedAcrossSlotAllocationsUntilTheNe
     EXPECT_EQ(runtime.RemainingTransientGrowth(first.revision), 32u);
     const auto slot1 = allocate(32);
     runtime.AccountTransientBacking(first.revision, 32); // Slot 1, fresh allocation.
-    runtime.TrackTransientBackingRelease(slot0, first.revision, 48);
+    runtime.TrackBudgetAllocationRelease(slot0, first.revision, 48);
     EXPECT_EQ(runtime.RemainingTransientGrowth(first.revision), 0u);
     device.ReleaseBackingBlock(slot0);
     EXPECT_EQ(runtime.RemainingTransientGrowth(first.revision), 48u);
     EXPECT_EQ(runtime.RemainingTransientGrowth(first.revision), 48u);
     EXPECT_EQ(runtime.GetLocalVramBudget().growthHeadroomBytes, 80u);
-    runtime.TrackTransientBackingRelease(slot1, first.revision, 32);
+    runtime.TrackBudgetAllocationRelease(slot1, first.revision, 32);
     runtime.RefreshMemoryBudgetIfDue(start + 1s);
     const auto next = runtime.GetLocalVramBudget();
     EXPECT_EQ(next.revision, first.revision + 1);
     runtime.AccountTransientBacking(first.revision, 40);
     runtime.AccountTransientBacking(next.revision, 11);
     device.ReleaseBackingBlock(slot1);
+    EXPECT_EQ(runtime.RemainingTransientGrowth(next.revision), 69u);
+
+    // Dedicated capacities have no backing handle; they obey the same native-release gate.
+    const auto dedicated = device.CreateBuffer({.size = 16,
+                                                .usage = duct::rhi::BufferUsage::Storage,
+                                                .memoryUsage = duct::rhi::MemoryUsage::GpuOnly});
+    ASSERT_TRUE(dedicated.IsOk());
+    runtime.AccountTransientBacking(next.revision, 16);
+    runtime.TrackBudgetAllocationRelease(dedicated.Unwrap(), next.revision, 16);
+    EXPECT_EQ(runtime.RemainingTransientGrowth(next.revision), 53u);
+    device.DestroyBuffer(dedicated.Unwrap());
     EXPECT_EQ(runtime.RemainingTransientGrowth(next.revision), 69u);
 }
 

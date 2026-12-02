@@ -13,6 +13,8 @@ struct ClearColor {
     float g = 0.08f;
     float b = 0.12f;
     float a = 1.0f;
+
+    auto operator==(const ClearColor&) const noexcept -> bool = default;
 };
 
 enum class GpuQueueClass : std::uint8_t {

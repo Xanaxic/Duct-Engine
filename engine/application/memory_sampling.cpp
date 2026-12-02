@@ -33,7 +33,6 @@ namespace {
 
 constexpr log::Category kLogCategory{"MemorySampling"};
 constexpr std::uint32_t kOutputSegmentCount = 2;
-constexpr std::size_t kMaxReadingFieldCount = 64;
 
 [[nodiscard]] auto NowUtcMilliseconds() noexcept -> std::uint64_t {
     const auto elapsed = std::chrono::system_clock::now().time_since_epoch();
@@ -105,7 +104,7 @@ constexpr std::size_t kMaxReadingFieldCount = 64;
 // Walks every reading field of a sample in stable output order. The JSONL writer, the
 // availability accumulator, and the summary's unavailable-field list all use this one walk, so
 // adding a reading is one struct field plus one visit line.
-template <typename Visitor> void VisitReadings(const Sample& sample, Visitor&& visitor) {
+template <typename Visitor> constexpr void VisitReadings(const Sample& sample, Visitor&& visitor) {
     std::size_t index = 0;
     const auto visit = [&](const char* name, const auto& reading) {
         visitor(index, name, reading);
@@ -141,6 +140,22 @@ template <typename Visitor> void VisitReadings(const Sample& sample, Visitor&& v
     visit("transient.reusedBackingBytes", sample.transient.reusedBackingBytes);
     visit("transient.newBackingBytes", sample.transient.newBackingBytes);
     visit("transient.trimmedCachedBytes", sample.transient.trimmedCachedBytes);
+    visit("transient.logicalRequirementBytes", sample.transient.logicalRequirementBytes);
+    visit("transient.plannedBlockBytes", sample.transient.plannedBlockBytes);
+    visit("transient.occupiedUnionBytes", sample.transient.occupiedUnionBytes);
+    visit("transient.freshBlockBytes", sample.transient.freshBlockBytes);
+    visit("transient.reusedBlockBytes", sample.transient.reusedBlockBytes);
+    visit("transient.retiringBlockBytes", sample.transient.retiringBlockBytes);
+    visit("transient.timeReusedBytes", sample.transient.timeReusedBytes);
+    visit("transient.blockHoleBytes", sample.transient.blockHoleBytes);
+    visit("transient.plannedBlockCount", sample.transient.plannedBlockCount);
+    visit("transient.placedCount", sample.transient.placedCount);
+    visit("transient.aliasHandoffCount", sample.transient.aliasHandoffCount);
+    visit("transient.planCacheHitCount", sample.transient.planCacheHitCount);
+    visit("transient.planRebuildCount", sample.transient.planRebuildCount);
+    visit("transient.nativeRequirementQueryCount", sample.transient.nativeRequirementQueryCount);
+    visit("transient.netOccupancyRatio", sample.transient.netOccupancyRatio);
+    visit("transient.netSavingsRatio", sample.transient.netSavingsRatio);
     visit("allocator.currentBytes", sample.allocator.currentBytes);
     visit("allocator.peakBytes", sample.allocator.peakBytes);
     visit("allocator.liveAllocationCount", sample.allocator.liveAllocationCount);
@@ -167,6 +182,12 @@ template <typename Visitor> void VisitReadings(const Sample& sample, Visitor&& v
     visit("jobs.freeSlotCount", sample.jobs.freeSlotCount);
     visit("jobs.failedSlotCount", sample.jobs.failedSlotCount);
 }
+
+constexpr auto kReadingFieldCount = [] {
+    std::size_t count = 0;
+    VisitReadings(Sample{}, [&](std::size_t, const char*, const auto&) { ++count; });
+    return count;
+}();
 
 template <typename T> void AppendScalar(std::string& out, const T& value) {
     if constexpr (std::is_same_v<T, bool>) {
@@ -349,7 +370,7 @@ struct Sampler::Impl {
             return;
         ++submittedCount_;
         VisitReadings(sample, [this](std::size_t index, const char*, const auto& reading) {
-            if (reading.has_value() && index < kMaxReadingFieldCount)
+            if (reading.has_value())
                 availableFields_.set(index);
         });
         if (!writer_.joinable() ||
@@ -391,7 +412,7 @@ struct Sampler::Impl {
             bool first = true;
             const Sample fieldNames{};
             VisitReadings(fieldNames, [&](std::size_t index, const char* name, const auto&) {
-                if (index < kMaxReadingFieldCount && availableFields_.test(index)) {
+                if (availableFields_.test(index)) {
                     return;
                 }
                 if (!first) {
@@ -432,7 +453,7 @@ struct Sampler::Impl {
     std::uint64_t submittedCount_ = 0;
     std::atomic<std::uint64_t> flushedCount_{0};
     std::atomic<std::uint64_t> droppedCount_{0};
-    std::bitset<kMaxReadingFieldCount> availableFields_{};
+    std::bitset<kReadingFieldCount> availableFields_{};
     std::string lineBuffer_{};
     std::function<void()> beforeWrite_{};
     std::thread writer_{};

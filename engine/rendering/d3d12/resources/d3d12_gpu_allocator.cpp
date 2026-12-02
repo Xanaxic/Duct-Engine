@@ -641,6 +641,11 @@ auto GpuAllocation::NativeHeapIdentity() const noexcept -> std::uintptr_t {
     return allocation_ ? reinterpret_cast<std::uintptr_t>(allocation_->GetHeap()) : 0;
 }
 
+auto GpuAllocation::NativeBackingCapacity() const noexcept -> std::uint64_t {
+    auto* heap = allocation_ ? allocation_->GetHeap() : nullptr;
+    return heap ? heap->GetDesc().SizeInBytes : 0;
+}
+
 auto GpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<GpuAllocation> {
     auto createInfoResult = MakeBackingAllocationCreateInfo(desc);
     if (createInfoResult.IsErr()) {

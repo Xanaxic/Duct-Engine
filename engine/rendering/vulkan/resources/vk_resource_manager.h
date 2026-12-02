@@ -60,6 +60,7 @@ class ResourceManager {
     [[nodiscard]] auto CreateBuffer(const BufferDesc& desc, bool dedicated = false)
         -> Result<BufferHandle>;
     void DestroyBuffer(BufferHandle handle) noexcept;
+    [[nodiscard]] auto IsBufferReleased(BufferHandle handle) const noexcept -> bool;
     [[nodiscard]] auto GetPlacedBufferRequirements(const BufferDesc& desc,
                                                    GpuMemoryDomain domain) const
         -> Result<PlacedResourceRequirements>;

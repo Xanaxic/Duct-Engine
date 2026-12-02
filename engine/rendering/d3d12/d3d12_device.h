@@ -83,6 +83,7 @@ class Device final : public rhi::Device {
 
     [[nodiscard]] auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> override;
     void DestroyBuffer(BufferHandle handle) noexcept override;
+    auto IsBufferReleased(BufferHandle handle) const noexcept -> bool override;
     [[nodiscard]] auto GetPlacedBufferRequirements(const BufferDesc& desc,
                                                    GpuMemoryDomain domain) const
         -> Result<PlacedResourceRequirements> override;

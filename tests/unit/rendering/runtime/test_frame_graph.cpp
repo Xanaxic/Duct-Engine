@@ -2783,15 +2783,31 @@ TEST(Physicalization, BudgetExceededFailsWithDiagnostic) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(std::string(result.GetError().Message()).find("budget exceeded"), std::string::npos);
 
-    // Zero OS headroom is not a static ceiling; the pool decides whether backing is reusable.
+    // Without a configured static limit the layout can be built. Per-frame budget
+    // admission belongs to Physicalize, after the retired pool entries are known.
     budget.transientBudgetBytes = 0;
-    budget.localGrowthBudgetBytes = 0;
-    budget.sampleRevision = 12;
     auto dynamic = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(dynamic.IsOk()) << dynamic.GetError().Message();
     ASSERT_FALSE(dynamic.Unwrap().blocks.empty());
-    EXPECT_EQ(dynamic.Unwrap().localGrowthBudgetBytes, 0U);
-    EXPECT_EQ(dynamic.Unwrap().sampleRevision, 12U);
+}
+
+TEST(Physicalization, FullOverwriteCannotInitializeANativeColorAttachmentByUavWrite) {
+    namespace fg = duct::frame_graph;
+    using namespace duct::rhi;
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto target =
+        builder.CreateTexture({.width = 16,
+                               .height = 16,
+                               .usage = TextureUsage::ColorAttachment | TextureUsage::Storage,
+                               .format = Format::R8G8B8A8_UNorm});
+    ASSERT_TRUE(target.IsOk());
+    ASSERT_TRUE(builder.BeginPass("compute", fg::PassType::Compute, OkCallback()).IsOk());
+    const auto write =
+        builder.Write(target.Unwrap(), ResourceState::ShaderWrite,
+                      fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics, true);
+    ASSERT_TRUE(write.IsErr());
+    EXPECT_TRUE(builder.GetDeclarations().back().uses.empty());
 }
 
 TEST(Physicalization, AliasingDisabledProducesSoleOccupantGroups) {

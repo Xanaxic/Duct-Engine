@@ -14,7 +14,6 @@ namespace {
 namespace fg = frame_graph;
 constexpr auto kFormat = rhi::Format::R16G16B16A16_SFloat;
 constexpr auto kHistoryUsage = rhi::TextureUsage::Sampled | rhi::TextureUsage::Storage;
-constexpr auto kResolveUsage = kHistoryUsage | rhi::TextureUsage::ColorAttachment;
 constexpr auto kCompute = fg::FrameAccessStage::ComputeShader;
 constexpr auto kQueue = fg::FrameQueueIntent::Graphics;
 constexpr auto kComputeMask = rhi::ShaderStageMask::Compute;
@@ -46,7 +45,7 @@ auto TaaPass::Prepare(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
     if (linear_.IsValid())
         return Result<void>::Ok();
     auto& device = gpu.GetDevice();
-    DUCT_TRY(rhi::ValidateTextureFormatSupport({.format = kFormat, .usage = kResolveUsage},
+    DUCT_TRY(rhi::ValidateTextureFormatSupport({.format = kFormat, .usage = kHistoryUsage},
                                                device.QueryTextureFormatSupport(kFormat), true));
     constexpr std::array types{
         rhi::BindingType::UniformBuffer,        rhi::BindingType::CombinedImageSampler,
@@ -162,7 +161,7 @@ auto TaaPass::Append(gpu_runtime::Runtime& gpu, const shader::Library& shaders, 
     DUCT_TRY_ASSIGN(resolved.texture.resource,
                     builder.CreateTexture({.width = extent.width,
                                            .height = extent.height,
-                                           .usage = kResolveUsage,
+                                           .usage = kHistoryUsage,
                                            .format = kFormat,
                                            .debugName = "ResolvedSceneColor"}));
     resolved.texture.format = kFormat;
@@ -199,8 +198,9 @@ auto TaaPass::Append(gpu_runtime::Runtime& gpu, const shader::Library& shaders, 
         DUCT_TRY(builder.Read(input, rhi::ResourceState::ShaderRead, kCompute, kQueue));
     if (valid)
         DUCT_TRY(builder.Read(previous, rhi::ResourceState::ShaderRead, kCompute, kQueue));
-    for (const auto texture : {resolved.texture.resource, next})
-        DUCT_TRY(builder.Write(texture, rhi::ResourceState::ShaderWrite, kCompute, kQueue));
+    DUCT_TRY(builder.Write(resolved.texture.resource, rhi::ResourceState::ShaderWrite, kCompute,
+                           kQueue, /*fullOverwrite=*/true));
+    DUCT_TRY(builder.Write(next, rhi::ResourceState::ShaderWrite, kCompute, kQueue));
     view.pending = Pending{context.key, color.texture.identity.frameSerial, write,
                            index == 64U ? 1U : index + 1U, replace};
     return Result<render::ColorGraphBinding>::Ok(std::move(resolved));

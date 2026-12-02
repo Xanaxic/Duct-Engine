@@ -747,28 +747,18 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
             growth = gpu.RemainingTransientGrowth(local.revision);
         }
     }
-    frame_graph::TransientBudgetInput budget{
-        .transientBudgetBytes = 0,
-        .enableAliasing = true,
-        .debugNamePrefix = "forward_transient",
-        .localGrowthBudgetBytes = growth,
-        .sampleRevision = local.revision,
-    };
-    auto physicalizationPlan =
-        frame_graph::BuildPhysicalizationPlan(compilePlan, *device_.rhiDevice, budget);
-    if (physicalizationPlan.IsErr()) {
-        return duct::PropagateError(std::move(physicalizationPlan).TakeError(),
-                                    "ForwardRenderPipeline BuildPhysicalizationPlan failed");
-    }
-    const auto& plan = physicalizationPlan.Unwrap();
+    auto& memory = frameDiagnostics_.transientMemory.emplace();
+    DUCT_TRY_ASSIGN(const auto layout, physicalizationLayout_.Resolve(
+                                           compilePlan, *device_.rhiDevice,
+                                           rollbackToken.frontier.deviceGeneration, memory));
+    const auto& plan = layout.get();
     const auto slot = render::FrameSlot{.value = frameResource.frameSlot};
     const bool trim = local.pressure == rhi::GpuMemoryPressureLevel::Critical ||
                       local.pressure == rhi::GpuMemoryPressureLevel::OutOfBudget;
-    auto& memory = frameDiagnostics_.transientMemory.emplace();
     if (plan.blocks.empty()) {
         physicalizedTransientSlot_ = false;
-        memory = {.sampleRevision = budget.sampleRevision,
-                  .growthBudgetBytes = budget.localGrowthBudgetBytes};
+        memory.sampleRevision = local.revision;
+        memory.growthBudgetBytes = growth;
         if (trim && transientPool_ && transientPool_->SlotCount() != 0 && rollbackToken.IsValid()) {
             DUCT_TRY_ASSIGN(memory.trimmedCachedBytes,
                             transientPool_->QueueUnusedCachedResources(slot, {}));
@@ -784,10 +774,12 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
 
     render_transient_runtime::PhysicalizePolicy policy{
         .enablePhysicalAliasing = true,
-        .replaceIncompatibleCachedSlot = true,
+        .reconcileCachedBlocks = true,
         .deferRhiResourceRelease = true,
         .debugNamePrefix = "forward_transient",
         .trimUnusedCachedEntries = trim,
+        .growthBudgetBytes = growth,
+        .sampleRevision = local.revision,
     };
     if (!rollbackToken.IsValid()) {
         return Result<frame_graph::Physicalization>::Err(

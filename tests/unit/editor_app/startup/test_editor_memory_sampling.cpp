@@ -50,7 +50,11 @@ TEST(EditorMemorySampling, FillsEditorOwnedGroupsFromLiveOwners) {
                                         .requiredBackingBytes = 64,
                                         .reusedBackingBytes = 64,
                                         .newBackingBytes = 0,
-                                        .trimmedCachedBytes = 16};
+                                        .trimmedCachedBytes = 16,
+                                        .logicalRequirementBytes = 128,
+                                        .plannedBlockBytes = 64,
+                                        .occupiedUnionBytes = 48,
+                                        .planCacheHitCount = 1};
 
     render::Diagnostics lifecycleDiagnostics;
     lifecycleDiagnostics.Add(render::DiagnosticSeverity::Warning, "render.back_pressure",
@@ -117,6 +121,12 @@ TEST(EditorMemorySampling, FillsEditorOwnedGroupsFromLiveOwners) {
     EXPECT_EQ(sample.transient.reusedBackingBytes, 64u);
     EXPECT_EQ(sample.transient.newBackingBytes, 0u);
     EXPECT_EQ(sample.transient.trimmedCachedBytes, 16u);
+    EXPECT_EQ(sample.transient.timeReusedBytes, 80u);
+    EXPECT_EQ(sample.transient.blockHoleBytes, 16u);
+    EXPECT_EQ(sample.transient.netOccupancyRatio, .5);
+    EXPECT_EQ(sample.transient.netSavingsRatio, .5);
+    EXPECT_EQ(sample.transient.planCacheHitCount, 1u);
+    EXPECT_EQ(sample.transient.nativeRequirementQueryCount, 0u);
 
     ASSERT_TRUE(sample.diagnostics.entryCount.has_value());
     EXPECT_EQ(*sample.diagnostics.entryCount, 1U);

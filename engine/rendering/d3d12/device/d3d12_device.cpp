@@ -639,6 +639,7 @@ auto Device::CaptureResourceLeakReport() const -> ResourceLeakReport {
                 .handleGeneration = record.generation,
                 .lateDestroy = record.releaseRequested,
                 .nativeBackingIdentity = record.allocation.NativeHeapIdentity(),
+                .nativeBackingCapacityBytes = record.allocation.NativeBackingCapacity(),
             });
         });
     return report;

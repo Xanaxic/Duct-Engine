@@ -804,7 +804,9 @@ class Runtime {
     [[nodiscard]] auto RemainingTransientGrowth(std::uint64_t sampleRevision) const
         -> std::optional<std::uint64_t>;
     void AccountTransientBacking(std::uint64_t sampleRevision, std::uint64_t newBytes);
-    void TrackTransientBackingRelease(rhi::BackingBlockHandle handle, std::uint64_t sampleRevision,
+    using BudgetAllocationHandle =
+        std::variant<rhi::BackingBlockHandle, rhi::TextureHandle, rhi::BufferHandle>;
+    void TrackBudgetAllocationRelease(BudgetAllocationHandle handle, std::uint64_t sampleRevision,
                                       std::uint64_t bytes);
     [[nodiscard]] auto CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot;
     [[nodiscard]] auto CapturePressureDiagnostics() const -> PressureDiagnostics;

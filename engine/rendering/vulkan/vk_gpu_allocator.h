@@ -176,6 +176,8 @@ class GpuAllocator {
     [[nodiscard]] auto SampleBudget() const -> GpuBudgetSnapshot;
     [[nodiscard]] auto CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot;
 
+    [[nodiscard]] auto NativeBackingCapacity(const GpuAllocation& allocation) const noexcept
+        -> VkDeviceSize;
     [[nodiscard]] auto GetStats() const noexcept -> const GpuAllocatorStats& { return stats_; }
     [[nodiscard]] auto SupportsDeviceLocalHostVisible() const noexcept -> bool {
         return supportsDeviceLocalHostVisible_;

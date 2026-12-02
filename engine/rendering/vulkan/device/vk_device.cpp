@@ -1128,6 +1128,10 @@ auto Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<Textur
     return impl_->resourceManager_.CreatePlacedTexture(desc);
 }
 
+auto Device::IsBufferReleased(BufferHandle handle) const noexcept -> bool {
+    return impl_ && impl_->resourceManager_.IsBufferReleased(handle);
+}
+
 void Device::DestroyBuffer(BufferHandle handle) noexcept {
     if (impl_) {
         if (handle.IsValid())

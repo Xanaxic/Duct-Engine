@@ -308,6 +308,7 @@ auto ResourceManager::CaptureResourceLeakReport() const -> ResourceLeakReport {
             .handleGeneration = entry.generation,
             .lateDestroy = entry.releaseRequested,
             .nativeBackingIdentity = reinterpret_cast<std::uintptr_t>(entry.allocation.GetMemory()),
+            .nativeBackingCapacityBytes = gpuAllocator_.NativeBackingCapacity(entry.allocation),
         });
     }
     return report;
@@ -354,6 +355,14 @@ auto ResourceManager::CreateBuffer(const BufferDesc& desc, bool dedicated) -> Re
     }
 
     return Result<BufferHandle>::Ok(BufferHandle(index, generation));
+}
+
+auto ResourceManager::IsBufferReleased(BufferHandle handle) const noexcept -> bool {
+    if (!handle.IsValid() || handle.index >= buffers_.size())
+        return false;
+    const auto& entry = buffers_[handle.index];
+    return entry.generation != handle.generation &&
+           (!entry.retiring || entry.generation != handle.generation + 1U);
 }
 
 void ResourceManager::DestroyBuffer(BufferHandle handle) noexcept {

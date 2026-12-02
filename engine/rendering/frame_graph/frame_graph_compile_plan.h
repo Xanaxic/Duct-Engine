@@ -241,6 +241,7 @@ struct ResourceUse {
     rhi::LoadOp loadOp = rhi::LoadOp::DontCare;
     rhi::StoreOp storeOp = rhi::StoreOp::DontCare;
     ResourceHandle scratch = kInvalidResourceHandle;
+    bool fullOverwrite = false;
 };
 
 enum class PassCullReason : std::uint8_t {
@@ -273,6 +274,8 @@ struct PassRecord {
 struct ResourceLifetimeInterval {
     std::uint32_t firstUsePassIndex = kInvalidPassIndex;
     std::uint32_t lastUsePassIndex = kInvalidPassIndex;
+
+    auto operator==(const ResourceLifetimeInterval&) const noexcept -> bool = default;
 };
 
 struct ResourceRecord {
@@ -535,9 +538,6 @@ struct TransientBudgetInput {
     // device capability. When true, the planner queries the device and forms alias groups.
     bool enableAliasing = true;
     const char* debugNamePrefix = nullptr;
-    // OS headroom admits growth, not the whole plan. An engaged zero still permits reuse.
-    std::optional<std::uint64_t> localGrowthBudgetBytes = std::nullopt;
-    std::uint64_t sampleRevision = 0;
     bool packOffsets = true;
 };
 
@@ -548,6 +548,36 @@ struct TransientMemoryDiagnostics {
     std::uint64_t reusedBackingBytes = 0;
     std::uint64_t newBackingBytes = 0;
     std::uint64_t trimmedCachedBytes = 0;
+    std::uint64_t logicalRequirementBytes = 0;
+    std::uint64_t plannedBlockBytes = 0;
+    std::uint64_t occupiedUnionBytes = 0;
+    std::uint64_t freshBlockBytes = 0;
+    std::uint64_t reusedBlockBytes = 0;
+    std::uint64_t retiringBlockBytes = 0;
+    std::size_t plannedBlockCount = 0;
+    std::size_t placedCount = 0;
+    std::size_t aliasHandoffCount = 0;
+    std::size_t planCacheHitCount = 0;
+    std::size_t planRebuildCount = 0;
+    std::size_t nativeRequirementQueryCount = 0;
+
+    [[nodiscard]] auto TimeReusedBytes() const noexcept -> std::uint64_t {
+        return logicalRequirementBytes - occupiedUnionBytes;
+    }
+    [[nodiscard]] auto BlockHoleBytes() const noexcept -> std::uint64_t {
+        return plannedBlockBytes - occupiedUnionBytes;
+    }
+    [[nodiscard]] auto NetOccupancyRatio() const noexcept -> std::optional<double> {
+        if (logicalRequirementBytes == 0)
+            return std::nullopt;
+        return static_cast<double>(plannedBlockBytes) /
+               static_cast<double>(logicalRequirementBytes);
+    }
+    [[nodiscard]] auto NetSavingsRatio() const noexcept -> std::optional<double> {
+        if (const auto occupancy = NetOccupancyRatio())
+            return 1.0 - *occupancy;
+        return std::nullopt;
+    }
 };
 
 // Result of BuildPhysicalizationPlan. Describes alias groups, per-resource backing layout and
@@ -565,8 +595,6 @@ struct PhysicalizationPlan {
     std::uint64_t occupiedBytes = 0;
     std::uint64_t zeroOffsetReferenceBytes = 0;
     std::vector<PlacedResourceRequirement> placedResourceRequirements;
-    std::optional<std::uint64_t> localGrowthBudgetBytes = std::nullopt;
-    std::uint64_t sampleRevision = 0;
 };
 
 } // namespace duct::frame_graph

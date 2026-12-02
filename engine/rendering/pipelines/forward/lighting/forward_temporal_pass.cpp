@@ -645,7 +645,9 @@ auto TemporalPass::AppendAo(gpu_runtime::Runtime& gpu, const shader::Library& sh
     if (frame.aoHistory)
         for (const auto read : frame.previous)
             DUCT_TRY(graph.Read(read, rhi::ResourceState::ShaderRead, kCompute, kQueue));
-    for (const auto write : {frame.ao, frame.next[0], frame.next[1]})
+    DUCT_TRY(graph.Write(frame.ao, rhi::ResourceState::ShaderWrite, kCompute, kQueue,
+                         /*fullOverwrite=*/true));
+    for (const auto write : frame.next)
         DUCT_TRY(graph.Write(write, rhi::ResourceState::ShaderWrite, kCompute, kQueue));
     return Result<void>::Ok();
 }
