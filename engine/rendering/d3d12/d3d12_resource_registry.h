@@ -389,15 +389,16 @@ template <typename Handle, typename Record> class HandleRegistry {
     }
 
     [[nodiscard]] auto ValidateLookup(Handle handle, const char* operation) const -> Result<void> {
-        const std::string context = operation != nullptr ? operation : "D3D12 registry lookup";
+        const char* context = operation != nullptr ? operation : "D3D12 registry lookup";
         if (!handle.IsValid()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     context + ": invalid " + handleKind_ + " handle",
+                                     std::string(context) + ": invalid " + handleKind_ + " handle",
                                      duct::ErrorSubsystem::Rendering);
         }
         if (handle.index >= records_.size()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     context + ": stale or destroyed " + handleKind_ + " handle",
+                                     std::string(context) + ": stale or destroyed " + handleKind_ +
+                                         " handle",
                                      duct::ErrorSubsystem::Rendering);
         }
 
@@ -406,16 +407,17 @@ template <typename Handle, typename Record> class HandleRegistry {
             record.state == RegistryRecordState::Destroyed ||
             record.state == RegistryRecordState::Free) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     context + ": stale or destroyed " + handleKind_ + " handle",
+                                     std::string(context) + ": stale or destroyed " + handleKind_ +
+                                         " handle",
                                      duct::ErrorSubsystem::Rendering);
         }
         if (record.state == RegistryRecordState::Retired) {
             const auto& values = record.retireFrontier.values;
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                context + ": retired " + handleKind_ + " handle is waiting for frontier=(" +
-                    std::to_string(values[0]) + "," + std::to_string(values[1]) + "," +
-                    std::to_string(values[2]) + ")",
+                std::string(context) + ": retired " + handleKind_ +
+                    " handle is waiting for frontier=(" + std::to_string(values[0]) + "," +
+                    std::to_string(values[1]) + "," + std::to_string(values[2]) + ")",
                 duct::ErrorSubsystem::Rendering);
         }
 

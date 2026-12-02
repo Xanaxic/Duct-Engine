@@ -8,6 +8,7 @@
 #include "engine/rendering/d3d12/d3d12_resource_registry.h"
 #include "engine/rendering/d3d12/d3d12_validation_diagnostics.h"
 #include "engine/rendering/d3d12/execution/d3d12_frame_executor.h"
+#include "engine/rendering/d3d12/execution/d3d12_recorded_uses.h"
 #include "engine/rendering/d3d12/pipeline/d3d12_pipeline_library.h"
 #include "engine/rendering/d3d12/presentation/d3d12_presentation_owner_internal.h"
 
@@ -24,6 +25,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -49,9 +51,9 @@ struct DxrBuildInputs {
 struct Device::Impl {
     class CommandList final : public rhi::CommandList {
       public:
-        CommandList(Impl& owner, ID3D12GraphicsCommandList7& commandList, std::uint64_t frameSerial,
-                    bool presentation = true) noexcept
-            : owner_(owner), commandList_(commandList), frameSerial_(frameSerial),
+        CommandList(Impl& owner, ID3D12GraphicsCommandList7& commandList, CommandListUses& uses,
+                    std::uint64_t frameSerial, bool presentation = true) noexcept
+            : owner_(owner), commandList_(commandList), uses_(uses), frameSerial_(frameSerial),
               presentation_(presentation) {}
         ~CommandList() override;
 
@@ -120,29 +122,36 @@ struct Device::Impl {
         void CommitTimestampSubmission(QueuePoint point) noexcept;
 
         [[nodiscard]] auto UsedBindGroups() const noexcept -> std::span<const BindGroupHandle> {
-            return usedBindGroups_;
+            return state_ == State::Initial ? std::span<const BindGroupHandle>{}
+                                            : uses_.bindGroups.Handles();
         }
         [[nodiscard]] auto UsedAccelerationStructures() const noexcept
             -> std::span<const AccelerationStructureHandle> {
-            return usedAccelerationStructures_;
+            return state_ == State::Initial ? std::span<const AccelerationStructureHandle>{}
+                                            : uses_.accelerationStructures.Handles();
         }
         [[nodiscard]] auto UsedBuffers() const noexcept -> std::span<const BufferHandle> {
-            return usedBuffers_;
+            return state_ == State::Initial ? std::span<const BufferHandle>{}
+                                            : uses_.buffers.Handles();
         }
         [[nodiscard]] auto UsedTextures() const noexcept -> std::span<const TextureHandle> {
-            return usedTextures_;
+            return state_ == State::Initial ? std::span<const TextureHandle>{}
+                                            : uses_.textures.Handles();
         }
         [[nodiscard]] auto UsedPipelineLayouts() const noexcept -> std::span<const PipelineHandle> {
-            return usedPipelineLayouts_;
+            return state_ == State::Initial ? std::span<const PipelineHandle>{}
+                                            : uses_.pipelineLayouts.Handles();
         }
         [[nodiscard]] auto UsedGraphicsPipelines() const noexcept
             -> std::span<const PipelineHandle> {
-            return usedGraphicsPipelines_;
+            return state_ == State::Initial ? std::span<const PipelineHandle>{}
+                                            : uses_.graphicsPipelines.Handles();
         }
 
         [[nodiscard]] auto UsedComputePipelines() const noexcept
             -> std::span<const PipelineHandle> {
-            return usedComputePipelines_;
+            return state_ == State::Initial ? std::span<const PipelineHandle>{}
+                                            : uses_.computePipelines.Handles();
         }
 
       private:
@@ -186,6 +195,7 @@ struct Device::Impl {
 
         Impl& owner_;
         ID3D12GraphicsCommandList7& commandList_;
+        CommandListUses& uses_;
         std::uint64_t frameSerial_ = 0;
         bool presentation_ = true;
         State state_ = State::Initial;
@@ -207,14 +217,7 @@ struct Device::Impl {
         VertexBufferStrides vertexStrides_{};
         std::uint32_t requiredVertexSlots_ = 0, boundVertexSlots_ = 0;
         bool hasBoundIndexBuffer_ = false;
-        std::vector<BindGroupHandle> usedBindGroups_;
         std::vector<TimestampQueryRange> timestampRanges_;
-        std::vector<BufferHandle> usedBuffers_;
-        std::vector<AccelerationStructureHandle> usedAccelerationStructures_;
-        std::vector<TextureHandle> usedTextures_;
-        std::vector<PipelineHandle> usedPipelineLayouts_;
-        std::vector<PipelineHandle> usedGraphicsPipelines_;
-        std::vector<PipelineHandle> usedComputePipelines_;
         std::vector<BufferHandle> copyScratch_;
         std::vector<RecordedResourceState<TextureHandle>> recordedTextureStates_;
         std::vector<RecordedResourceState<BufferHandle>> recordedBufferStates_;
@@ -277,13 +280,15 @@ struct Device::Impl {
     DeviceLostTracker deviceLostTracker_;
     std::unique_ptr<PresentationOwner> presentationOwner_;
     FrameExecutor frameExecutor_;
+    CommandListUses presentationUses_;
     std::unique_ptr<CommandList> currentCommandList_;
     struct QueueRecording {
+        CommandListUses uses;
         InternalCopyCommandList native;
         std::unique_ptr<CommandList> list;
         QueuePoint submission;
     };
-    std::array<std::vector<QueueRecording>, kGpuQueueCount> queueRecordings_;
+    std::array<std::deque<QueueRecording>, kGpuQueueCount> queueRecordings_;
     std::uint64_t queueDeviceGeneration_ = 0;
     [[nodiscard]] auto HasUnsubmittedQueueCommands() const noexcept -> bool;
     [[nodiscard]] auto HasRecordedBindGroupReference(BindGroupHandle group) const noexcept -> bool;

@@ -61,6 +61,8 @@ class RuntimeControls {
     [[nodiscard]] virtual auto PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
         -> Result<bool> = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics = 0;
+    [[nodiscard]] virtual auto GetMaterialStreamingMetrics() const noexcept
+        -> render::MaterialStreamingMetrics = 0;
     [[nodiscard]] virtual auto GetOutputContent(const render::OutputId& outputId) const
         -> std::optional<render::OutputContent> = 0;
 

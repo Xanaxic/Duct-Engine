@@ -372,41 +372,27 @@ auto Device::Impl::CommandList::ValidateBoundGraphicsPipeline(const char* operat
 }
 
 void Device::Impl::CommandList::TrackBindGroupUse(BindGroupHandle bindGroup) {
-    if (std::find(usedBindGroups_.begin(), usedBindGroups_.end(), bindGroup) ==
-        usedBindGroups_.end()) {
-        usedBindGroups_.push_back(bindGroup);
-    }
+    uses_.bindGroups.Track(bindGroup, uses_.recordEpoch);
 }
 
 void Device::Impl::CommandList::TrackBufferUse(BufferHandle buffer) {
-    if (std::find(usedBuffers_.begin(), usedBuffers_.end(), buffer) == usedBuffers_.end()) {
-        usedBuffers_.push_back(buffer);
-    }
+    uses_.buffers.Track(buffer, uses_.recordEpoch);
 }
 
 void Device::Impl::CommandList::TrackAccelerationStructureUse(AccelerationStructureHandle handle) {
-    if (std::ranges::find(usedAccelerationStructures_, handle) == usedAccelerationStructures_.end())
-        usedAccelerationStructures_.push_back(handle);
+    uses_.accelerationStructures.Track(handle, uses_.recordEpoch);
 }
 
 void Device::Impl::CommandList::TrackTextureUse(TextureHandle texture) {
-    if (std::find(usedTextures_.begin(), usedTextures_.end(), texture) == usedTextures_.end()) {
-        usedTextures_.push_back(texture);
-    }
+    uses_.textures.Track(texture, uses_.recordEpoch);
 }
 
 void Device::Impl::CommandList::TrackPipelineLayoutUse(PipelineHandle pipelineLayout) {
-    if (std::find(usedPipelineLayouts_.begin(), usedPipelineLayouts_.end(), pipelineLayout) ==
-        usedPipelineLayouts_.end()) {
-        usedPipelineLayouts_.push_back(pipelineLayout);
-    }
+    uses_.pipelineLayouts.Track(pipelineLayout, uses_.recordEpoch);
 }
 
 void Device::Impl::CommandList::TrackGraphicsPipelineUse(PipelineHandle pipeline) {
-    if (std::find(usedGraphicsPipelines_.begin(), usedGraphicsPipelines_.end(), pipeline) ==
-        usedGraphicsPipelines_.end()) {
-        usedGraphicsPipelines_.push_back(pipeline);
-    }
+    uses_.graphicsPipelines.Track(pipeline, uses_.recordEpoch);
 }
 
 auto Device::Impl::CommandList::Begin() -> Result<void> {
@@ -432,13 +418,7 @@ auto Device::Impl::CommandList::Begin() -> Result<void> {
     requiredVertexSlots_ = 0;
     boundVertexSlots_ = 0;
     hasBoundIndexBuffer_ = false;
-    usedBindGroups_.clear();
-    usedBuffers_.clear();
-    usedAccelerationStructures_.clear();
-    usedTextures_.clear();
-    usedPipelineLayouts_.clear();
-    usedGraphicsPipelines_.clear();
-    usedComputePipelines_.clear();
+    uses_.Begin();
     computeLayout_.Reset();
     state_ = State::Recording;
     return Result<void>::Ok();
@@ -1506,10 +1486,7 @@ auto Device::Impl::CommandList::SetComputePipeline(PipelineHandle pipeline) -> R
     owner_.pipelineLibrary_.ObserveBind(record.get().prewarmed);
     computeLayout_ = record.get().pipelineLayout;
     hasBoundGraphicsPipeline_ = false;
-    if (std::find(usedComputePipelines_.begin(), usedComputePipelines_.end(), pipeline) ==
-        usedComputePipelines_.end()) {
-        usedComputePipelines_.push_back(pipeline);
-    }
+    uses_.computePipelines.Track(pipeline, uses_.recordEpoch);
     TrackPipelineLayoutUse(computeLayout_);
     return Result<void>::Ok();
 }
@@ -1912,16 +1889,19 @@ auto Device::Impl::CommandList::BindGroup(std::uint32_t groupIndex, PipelineHand
             TrackBufferUse(records.bufferHandle);
             continue;
         }
-        const auto* first =
-            FindDescriptorSlot(group.descriptors, table.bindings.front().binding, 0);
-        for (const auto& binding : table.bindings) {
+        const auto& bases = table.bindingSlotBases;
+        for (std::size_t i = 0; i < table.bindings.size(); ++i) {
+            const auto& binding = table.bindings[i];
             for (std::uint32_t element = 0; element < binding.count; ++element) {
-                const auto* slot = FindDescriptorSlot(group.descriptors, binding.binding, element);
-                if (!slot) {
+                const auto index = bases[i] + element;
+                if (index >= group.descriptors.size() ||
+                    group.descriptors[index].binding != binding.binding ||
+                    group.descriptors[index].arrayElement != element) {
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "SetBindGroup: root table descriptor is missing",
                                              ErrorSubsystem::Rendering);
                 }
+                const auto* slot = &group.descriptors[index];
                 if (table.sampler) {
                     if (!slot->hasSampler || !slot->samplerHandle.IsValid())
                         return Result<void>::Err(
@@ -1958,7 +1938,8 @@ auto Device::Impl::CommandList::BindGroup(std::uint32_t groupIndex, PipelineHand
                     TrackBufferUse(slot->bufferHandle);
             }
         }
-        const auto gpu = table.sampler ? first->sampler.gpu : first->view.gpu;
+        const auto& first = group.descriptors[bases.front()];
+        const auto gpu = table.sampler ? first.sampler.gpu : first.view.gpu;
         if (compute)
             commandList_.SetComputeRootDescriptorTable(rootTable.rootParameterIndex, gpu);
         else

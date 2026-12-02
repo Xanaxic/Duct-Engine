@@ -553,7 +553,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         drawContext.sceneLoading = impl_->sceneLoading;
         std::optional<render::MaterialStreamingMetrics> profilerStreaming;
         if (impl_->workbench->ShowsProfiler()) {
-            profilerStreaming = impl_->scene->GetFrameDiagnostics().residency.materialStreaming;
+            profilerStreaming = impl_->scene->GetMaterialStreamingMetrics();
             drawContext.profilerStreaming = &*profilerStreaming;
         }
         DUCT_TRY(impl_->workbench->Draw(engine, drawContext));

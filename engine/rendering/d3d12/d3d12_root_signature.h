@@ -20,6 +20,7 @@
 #undef GetMessage
 #endif
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -31,6 +32,8 @@ struct DescriptorTablePlan {
     ShaderStageMask stages = ShaderStageMask::None;
     bool sampler = false;
     std::vector<BindGroupLayoutEntry> bindings;
+    // Logical base in each conventional BindGroupRecord; combined view/sampler ranges share it.
+    std::vector<std::size_t> bindingSlotBases;
     std::uint32_t descriptorCount = 0;
     DescriptorLayoutMode mode = DescriptorLayoutMode::Conventional;
 };

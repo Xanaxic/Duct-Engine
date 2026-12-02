@@ -1,5 +1,6 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime_internal.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 
 #include <cstring>
@@ -70,10 +71,9 @@ auto Runtime::EnsureIndexedMaterialTable(std::uint32_t rowStride, std::uint32_t 
     {
         std::lock_guard lock(state_->mutex);
         if (state_->indexedTable) {
-            if (state_->indexedTable->stride != rowStride ||
-                state_->indexedTable->capacity != rowCapacity)
-                return InvalidIndexed<rhi::BindGroupLayoutHandle>(
-                    "GpuRuntime indexed material table: configured row ABI changed");
+            DUCT_ASSERT(state_->indexedTable->stride == rowStride &&
+                            state_->indexedTable->capacity == rowCapacity,
+                        "Indexed material table must retain its configured row ABI");
             return Result<rhi::BindGroupLayoutHandle>::Ok(state_->indexedTable->layout);
         }
     }

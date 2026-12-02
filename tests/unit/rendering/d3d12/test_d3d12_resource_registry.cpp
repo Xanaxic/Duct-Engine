@@ -1,4 +1,5 @@
 #include "engine/rendering/d3d12/d3d12_resource_registry.h"
+#include "engine/rendering/d3d12/execution/d3d12_recorded_uses.h"
 
 #include <gtest/gtest.h>
 
@@ -25,6 +26,25 @@ using duct::rhi::d3d12::ResourceRegistries;
 using duct::rhi::d3d12::ShaderModuleRecord;
 using duct::rhi::d3d12::ValidateRequiredCapabilities;
 using duct::rhi::d3d12::ValidateRequiredDeviceCapabilities;
+
+TEST(D3D12ResourceRegistry, RecordingTracksFullHandleIdentityAcrossEpochWrap) {
+    duct::rhi::d3d12::CommandListUses uses;
+    const BufferHandle original{7, 1}, replacement{7, 2};
+    uses.Begin();
+    for (auto handle : {original, replacement, original, replacement})
+        uses.buffers.Track(handle, uses.recordEpoch);
+    const auto first = uses.buffers.Handles();
+    ASSERT_EQ(first.size(), 2U);
+    EXPECT_EQ(first[0], original);
+    EXPECT_EQ(first[1], replacement);
+    uses.recordEpoch = UINT32_MAX;
+    uses.Begin();
+    EXPECT_TRUE(uses.buffers.Handles().empty());
+    uses.buffers.Track(original, uses.recordEpoch);
+    ASSERT_EQ(uses.buffers.Handles().size(), 1U);
+    EXPECT_EQ(uses.buffers.Handles().front(), original);
+    EXPECT_EQ(uses.buffers.Handles().data(), first.data());
+}
 
 TEST(D3D12ResourceRegistry, BufferLookupRejectsInvalidDestroyedAndStaleHandles) {
     ResourceRegistries registries;

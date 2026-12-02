@@ -521,6 +521,11 @@ auto Instance::PrepareLightmap(resource::Handle<resource::LightmapResource> hand
     return controls_->PrepareLightmap(handle);
 }
 
+auto Instance::GetMaterialStreamingMetrics() const noexcept -> render::MaterialStreamingMetrics {
+    return controls_ ? controls_->GetMaterialStreamingMetrics()
+                     : render::MaterialStreamingMetrics{};
+}
+
 auto Instance::GetFrameDiagnostics() const noexcept -> FrameDiagnostics {
     return controls_ ? controls_->GetFrameDiagnostics() : FrameDiagnostics{};
 }

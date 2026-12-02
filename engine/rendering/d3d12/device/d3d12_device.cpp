@@ -762,7 +762,7 @@ auto Device::AcquireQueueCommandList(GpuQueueClass channel) -> Result<rhi::Comma
             DUCT_TRY_ASSIGN(found->native, impl_->frameExecutor_.CreateQueueRecording(channel));
             found->submission = {};
             found->list = std::make_unique<Impl::CommandList>(
-                *impl_, *found->native.commandList.Get(), 0, false);
+                *impl_, *found->native.commandList.Get(), found->uses, 0, false);
             return R::Ok(found->list.get());
         }
         HRESULT hr = found->native.allocator->Reset();
@@ -773,8 +773,8 @@ auto Device::AcquireQueueCommandList(GpuQueueClass channel) -> Result<rhi::Comma
                                     hr, impl_->device_.Get()));
     }
     found->submission = {};
-    found->list =
-        std::make_unique<Impl::CommandList>(*impl_, *found->native.commandList.Get(), 0, false);
+    found->list = std::make_unique<Impl::CommandList>(*impl_, *found->native.commandList.Get(),
+                                                      found->uses, 0, false);
     return R::Ok(found->list.get());
 }
 
@@ -932,7 +932,7 @@ auto Device::BeginCommandList() -> Result<CommandList*> {
     }
 
     impl_->currentCommandList_ = std::make_unique<Device::Impl::CommandList>(
-        *impl_, *nativeCommandList.Unwrap(), impl_->FrameSerial());
+        *impl_, *nativeCommandList.Unwrap(), impl_->presentationUses_, impl_->FrameSerial());
     return Result<CommandList*>::Ok(impl_->currentCommandList_.get());
 }
 

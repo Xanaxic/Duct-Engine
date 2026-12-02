@@ -927,6 +927,12 @@ auto PipelineInstance::AcquireRayBuildMesh(resource::Handle<resource::MeshResour
     return residency_->AcquireRayBuildMesh(handle, mesh.get());
 }
 
+auto PipelineInstance::GetMaterialStreamingMetrics() const noexcept
+    -> render::MaterialStreamingMetrics {
+    return residency_ ? residency_->Metrics().materialStreaming
+                      : render::MaterialStreamingMetrics{};
+}
+
 auto PipelineInstance::GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics {
     auto diagnostics = frameDiagnostics_;
     if (residency_ != nullptr) {

@@ -106,6 +106,11 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
         return controls_->AcquireRayBuildMesh(handle);
     }
 
+    [[nodiscard]] auto GetMaterialStreamingMetrics() const noexcept
+        -> render::MaterialStreamingMetrics override {
+        return controls_->GetMaterialStreamingMetrics();
+    }
+
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept
         -> render_runtime::FrameDiagnostics override {
         return ToRuntimeDiagnostics(controls_->GetFrameDiagnostics());

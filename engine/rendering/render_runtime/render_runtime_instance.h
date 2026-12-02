@@ -106,6 +106,8 @@ class Instance final {
         -> Result<render::RayBuildMeshLease>;
     [[nodiscard]] auto PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
         -> Result<bool>;
+    [[nodiscard]] auto GetMaterialStreamingMetrics() const noexcept
+        -> render::MaterialStreamingMetrics;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics;
     // After this frame's BuildFrameGraph attempt, until EndFrame. An unrequested output is absent.
     [[nodiscard]] auto GetOutputContent(const render::OutputId& outputId) const

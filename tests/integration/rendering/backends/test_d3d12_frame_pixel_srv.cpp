@@ -549,6 +549,74 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
     std::uint32_t pitch_ = 0;
 };
 
+TEST_F(D3D12FramePixelSrv, MixedTablesValidateEachSlotAndTrackUsesOncePerRecording) {
+    const std::array entries{
+        BindGroupLayoutEntry{5, BindingType::CombinedImageSampler, ShaderStageMask::Fragment},
+        BindGroupLayoutEntry{0, BindingType::UniformBuffer, ShaderStageMask::Vertex},
+        BindGroupLayoutEntry{2, BindingType::Sampler, ShaderStageMask::Fragment}};
+    const auto layout = device_->CreateBindGroupLayout({.bindings = entries}).Unwrap();
+    bindGroupLayouts_.push_back(layout);
+    const auto pipeline =
+        device_->CreatePipelineLayout({.bindGroupLayouts = std::span{&layout, 1}}).Unwrap();
+    layouts_.push_back(pipeline);
+    const auto group = device_->AllocateBindGroup(layout).Unwrap();
+    bindGroups_.push_back(group);
+    const auto uniform = Buffer({.size = 256, .usage = BufferUsage::Uniform});
+    const auto image =
+        Texture({.width = 1, .height = 1, .format = kFormat, .usage = TextureUsage::Sampled})
+            .Unwrap();
+    const auto sampler = device_->CreateSampler({}).Unwrap();
+    samplers_.push_back(sampler);
+    const std::array writes{
+        BindGroupWrite{
+            .bindGroup = group, .binding = 0, .buffer = {.buffer = uniform, .range = 256}},
+        BindGroupWrite{.bindGroup = group,
+                       .binding = 5,
+                       .type = BindingType::CombinedImageSampler,
+                       .image = {image, sampler}},
+        BindGroupWrite{
+            .bindGroup = group, .binding = 2, .type = BindingType::Sampler, .sampler = {sampler}}};
+    // First leave the uniform unwritten, then leave just the separate sampler unwritten.
+    for (std::size_t count : {0U, 2U, 3U, 3U}) {
+        if (count != 0)
+            ASSERT_TRUE(device_->UpdateBindGroup(std::span{writes}.first(count)).IsOk());
+        auto* cmd = device_->AcquireQueueCommandList(GpuQueueClass::Graphics).Unwrap();
+        ASSERT_TRUE(cmd->Begin().IsOk());
+        const auto& recording = DeviceTestAccess::Recording(*cmd);
+        EXPECT_TRUE(recording.UsedBuffers().empty());
+        if (count != writes.size()) {
+            const auto bound = cmd->SetBindGroup(0, pipeline, group);
+            ASSERT_TRUE(bound.IsErr());
+            EXPECT_EQ(bound.GetError().Message(),
+                      count == 0 ? "SetBindGroup: descriptor element has not been written"
+                                 : "SetBindGroup: sampler element has not been written");
+        } else {
+            // Exercise a missing logical slot, not just an unwritten but allocated descriptor.
+            auto& slots =
+                DeviceTestAccess::DescriptorSlots(static_cast<d3d12::Device&>(*device_), group);
+            auto last = slots.back();
+            slots.pop_back();
+            const auto missing = cmd->SetBindGroup(0, pipeline, group);
+            slots.push_back(last);
+            ASSERT_TRUE(missing.IsErr());
+            EXPECT_EQ(missing.GetError().Message(),
+                      "SetBindGroup: root table descriptor is missing");
+            for (int bind = 0; bind < 3; ++bind)
+                ASSERT_TRUE(cmd->SetBindGroup(0, pipeline, group).IsOk());
+            ASSERT_EQ(recording.UsedBindGroups().size(), 1U);
+            EXPECT_EQ(recording.UsedBindGroups().front(), group);
+            ASSERT_EQ(recording.UsedBuffers().size(), 1U);
+            EXPECT_EQ(recording.UsedBuffers().front(), uniform);
+            ASSERT_EQ(recording.UsedTextures().size(), 1U);
+            EXPECT_EQ(recording.UsedTextures().front(), image);
+            ASSERT_EQ(recording.UsedPipelineLayouts().size(), 1U);
+            EXPECT_EQ(recording.UsedPipelineLayouts().front(), pipeline);
+        }
+        ASSERT_TRUE(cmd->End().IsOk());
+        ASSERT_TRUE(device_->DiscardQueueCommandList(*cmd).IsOk());
+    }
+}
+
 TEST_F(D3D12FramePixelSrv, FullForwardLayoutIsolatesInstancesAndRetiresTableVersions) {
     auto pipeline = CreatePipeline();
     ASSERT_TRUE(pipeline.IsOk()) << pipeline.GetError().Message();

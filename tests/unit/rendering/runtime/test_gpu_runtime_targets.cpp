@@ -2062,6 +2062,62 @@ TEST(GpuRuntimeUploadBatch, VolumeAcceptsLogicalTailAndRejectsOutOfBoundsZ) {
     device.DestroyTexture(image.Unwrap());
 }
 
+TEST(GpuRuntimeUploadBatch, MeasuresAdmittedCopiesIncludingAlignmentAndOversizeRows) {
+    using namespace duct;
+    MockDevice device;
+    device.SetDeviceLimits(
+        rhi::DeviceLimits{.bufferCopyOffsetAlignment = 64, .bufferCopyRowPitchAlignment = 16});
+    auto gpu = Runtime::Create(CreateDesc{.device = &device, .stagingRingAlignment = 16}).Unwrap();
+    const auto buffer =
+        device.CreateBuffer({.size = 8, .usage = rhi::BufferUsage::TransferDst}).Unwrap();
+    const auto texture = device
+                             .CreateTexture({.width = 5,
+                                             .height = 2,
+                                             .format = rhi::Format::R8G8B8A8_UNorm,
+                                             .usage = rhi::TextureUsage::TransferDst})
+                             .Unwrap();
+    std::array<std::byte, 40> pixels{};
+    const BufferUploadRequest word{.dst = buffer, .data = std::span(pixels).first(4)};
+    const TextureUploadRequest image{.dst = texture,
+                                     .width = 5,
+                                     .height = 2,
+                                     .format = rhi::Format::R8G8B8A8_UNorm,
+                                     .data = pixels};
+    auto batch = gpu.BeginUploadBatch().Unwrap();
+    EXPECT_EQ(gpu.MeasureUploadBatch(batch).Unwrap(), 0U);
+    ASSERT_TRUE(gpu.QueueUpload(batch, word).IsOk());
+    EXPECT_EQ(gpu.MeasureUploadBatch(batch).Unwrap(), 4U);
+    ASSERT_TRUE(gpu.QueueUpload(batch, image).IsOk());
+    // 4 bytes, then 60 bytes of placement padding and two 32-byte rows.
+    EXPECT_EQ(gpu.MeasureUploadBatch(batch).Unwrap(), 128U);
+    ASSERT_TRUE(gpu.QueueUpload(batch, word).IsOk());
+    EXPECT_EQ(gpu.MeasureUploadBatch(batch).Unwrap(), 132U);
+    EXPECT_TRUE(gpu.QueueUpload(
+                       batch, BufferUploadRequest{.dst = buffer, .dstOffset = 8, .data = word.data})
+                    .IsErr());
+    EXPECT_EQ(gpu.MeasureUploadBatch(batch).Unwrap(), 132U);
+    ASSERT_TRUE(gpu.AbortUploadBatch(batch).IsOk());
+    EXPECT_TRUE(gpu.MeasureUploadBatch(batch).IsErr());
+
+    const std::array<gpu_runtime::UploadSource, 1> source{image};
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        auto fresh = gpu.BeginUploadBatch().Unwrap();
+        auto deferred = gpu.QueueUploadPrefix(fresh, source, {}, 8, false).Unwrap();
+        EXPECT_EQ(deferred.offset, 0U);
+        EXPECT_EQ(gpu.MeasureUploadBatch(fresh).Unwrap(), 0U);
+        auto admitted = gpu.QueueUploadPrefix(fresh, source, deferred, 8, true).Unwrap();
+        EXPECT_EQ(admitted.offset, 1U);
+        EXPECT_FALSE(admitted.complete);
+        EXPECT_EQ(gpu.MeasureUploadBatch(fresh).Unwrap(), 32U);
+        auto stopped = gpu.QueueUploadPrefix(fresh, source, admitted, 8, true).Unwrap();
+        EXPECT_EQ(stopped.offset, admitted.offset);
+        EXPECT_EQ(gpu.MeasureUploadBatch(fresh).Unwrap(), 32U);
+        ASSERT_TRUE(gpu.AbortUploadBatch(fresh).IsOk());
+    }
+    device.DestroyTexture(texture);
+    device.DestroyBuffer(buffer);
+}
+
 TEST(GpuRuntimeUploadBatch, OwnsQueuedDataAndSubmitsMixedCopiesOnce) {
     MockDevice device;
     auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});

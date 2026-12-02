@@ -9,6 +9,7 @@
 #include <iterator>
 #include <limits>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 namespace duct::rhi::d3d12 {
@@ -294,6 +295,33 @@ auto BuildBindGroupTablePlan(const BindGroupLayoutDesc& desc)
             }
             table->bindings.push_back(entry);
             table->descriptorCount += entry.count;
+        }
+    }
+    if (desc.mode == DescriptorLayoutMode::Conventional) {
+        // AllocateBindGroup appends the view tables first, then the sampler-only bindings
+        // in declaration order. Combined bindings use the same logical slots in both tables.
+        std::size_t nextSlot = 0;
+        std::unordered_map<std::uint32_t, std::size_t> samplerBases;
+        for (auto& table : *plan) {
+            if (table.sampler)
+                continue;
+            for (const auto& binding : table.bindings) {
+                table.bindingSlotBases.push_back(nextSlot);
+                if (binding.type == BindingType::CombinedImageSampler)
+                    samplerBases.emplace(binding.binding, nextSlot);
+                nextSlot += binding.count;
+            }
+        }
+        for (const auto& binding : desc.bindings) {
+            if (binding.type == BindingType::Sampler) {
+                samplerBases.emplace(binding.binding, nextSlot);
+                nextSlot += binding.count;
+            }
+        }
+        for (auto& table : *plan) {
+            if (table.sampler)
+                for (const auto& binding : table.bindings)
+                    table.bindingSlotBases.push_back(samplerBases.at(binding.binding));
         }
     }
     return Result<std::shared_ptr<const BindGroupTablePlan>>::Ok(std::move(plan));

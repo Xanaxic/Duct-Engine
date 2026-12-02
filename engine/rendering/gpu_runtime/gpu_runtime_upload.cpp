@@ -321,6 +321,26 @@ struct UploadBatch::Impl {
     std::string debugName{};
     std::vector<Runtime::StagingUpload> copies{};
     std::vector<UploadTicket> tickets{};
+    std::uint64_t footprintBytes = 0;
+
+    auto Append(Runtime::StagingUpload upload, const Runtime::State& runtime) -> Result<void> {
+        DUCT_TRY_ASSIGN(const auto alignment, upload.Alignment(runtime));
+        const auto padding = (alignment - footprintBytes % alignment) % alignment;
+        const auto remaining = (std::numeric_limits<std::uint64_t>::max)() - footprintBytes;
+        if (padding > remaining || upload.target.byteSize > remaining - padding)
+            return Result<void>::Err(ErrorCode::InvalidData, "Upload footprint overflows",
+                                     ErrorSubsystem::Rendering);
+        const auto end = footprintBytes + padding + upload.target.byteSize;
+        upload.OwnSource();
+        copies.emplace_back(std::move(upload));
+        footprintBytes = end;
+        return Result<void>::Ok();
+    }
+
+    void ClearCopies() noexcept {
+        copies.clear();
+        footprintBytes = 0;
+    }
 };
 
 struct FrameUploadPlan::Impl {
@@ -417,17 +437,13 @@ auto Runtime::QueueUpload(UploadBatch& batch, const BufferUploadRequest& request
             "GpuRuntime::QueueUpload: upload batches require GpuOnly destinations");
     DUCT_TRY(ValidateBufferUpload(request, info));
     StagingUpload upload{.target = BufferTarget(request), .source = request.data};
-    upload.OwnSource();
-    batch.impl_->copies.emplace_back(std::move(upload));
-    return Result<void>::Ok();
+    return batch.impl_->Append(std::move(upload), *state_);
 }
 
 auto Runtime::QueueUpload(UploadBatch& batch, const TextureUploadRequest& request) -> Result<void> {
     DUCT_TRY(ValidateOpenUploadBatch(batch, "GpuRuntime::QueueUpload(texture)"));
     DUCT_TRY_ASSIGN(auto upload, PrepareTextureUpload(request, true));
-    upload.OwnSource();
-    batch.impl_->copies.emplace_back(std::move(upload));
-    return Result<void>::Ok();
+    return batch.impl_->Append(std::move(upload), *state_);
 }
 
 auto Runtime::PrepareTextureUpload(const TextureUploadRequest& request, bool allowVolume) const
@@ -589,18 +605,7 @@ auto Runtime::EnsureStagingBuffer() -> Result<void> {
 
 auto Runtime::MeasureUploadBatch(const UploadBatch& batch) const -> Result<std::uint64_t> {
     DUCT_TRY(ValidateOpenUploadBatch(batch, "GpuRuntime::MeasureUploadBatch"));
-    std::uint64_t bytes = 0;
-    for (const auto& upload : batch.impl_->copies) {
-        DUCT_TRY_ASSIGN(const auto alignment, upload.Alignment(*state_));
-        const auto padding = (alignment - bytes % alignment) % alignment;
-        const auto remaining = (std::numeric_limits<std::uint64_t>::max)() - bytes;
-        if (padding > remaining || upload.target.byteSize > remaining - padding) {
-            return Result<std::uint64_t>::Err(ErrorCode::InvalidData, "Upload footprint overflows",
-                                              ErrorSubsystem::Rendering);
-        }
-        bytes += padding + upload.target.byteSize;
-    }
-    return Result<std::uint64_t>::Ok(bytes);
+    return Result<std::uint64_t>::Ok(batch.impl_->footprintBytes);
 }
 
 auto Runtime::StagingRingCapacityBytes() const noexcept -> std::uint64_t {
@@ -627,7 +632,8 @@ auto Runtime::AvailableFrameUploadBytes() -> std::uint64_t {
 auto Runtime::QueueUploadPrefix(UploadBatch& frame, std::span<const UploadSource> source,
                                 UploadBatchCursor cursor, std::uint64_t budgetBytes,
                                 bool allowOversizeRow) -> Result<UploadBatchCursor> {
-    DUCT_TRY_ASSIGN(auto bytes, MeasureUploadBatch(frame));
+    DUCT_TRY(ValidateOpenUploadBatch(frame, "GpuRuntime::MeasureUploadBatch"));
+    const auto& bytes = frame.impl_->footprintBytes;
     while (cursor.copy < source.size()) {
         auto prepare = [&]() -> Result<StagingUpload> {
             if (const auto* buffer = std::get_if<BufferUploadRequest>(&source[cursor.copy])) {
@@ -660,7 +666,6 @@ auto Runtime::QueueUploadPrefix(UploadBatch& frame, std::span<const UploadSource
                                            .dstOffset = upload.target.byteOffset + cursor.offset,
                                            .data = data.first(count)}));
             cursor.offset += count;
-            bytes += padding + count;
             if (count != data.size())
                 return Result<UploadBatchCursor>::Ok(cursor);
             ++cursor.copy;
@@ -692,7 +697,6 @@ auto Runtime::QueueUploadPrefix(UploadBatch& frame, std::span<const UploadSource
                 .rowPitch = upload.layout.rowPitch,
                 .format = upload.target.textureDesc.format,
                 .data = upload.source.subspan(sourceOffset)}));
-        bytes += padding + bandRows * unit;
         cursor.offset += bandRows;
         if (cursor.offset == rows * upload.region.depth) {
             ++cursor.copy;
@@ -748,7 +752,7 @@ auto Runtime::PrepareFrameUploads(UploadBatch& batch, std::uint64_t budgetBytes)
         prepared.plan.impl_ = std::move(plan);
     }
     if (prepared.status == FrameUploadStatus::Complete) {
-        pending.copies.clear();
+        pending.ClearCopies();
         pending.state = UploadBatchState::Prepared;
     }
     return Result<FrameUploadPreparation>::Ok(std::move(prepared));
@@ -979,7 +983,7 @@ auto Runtime::SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchComplet
                                            .debugName = "gpu_runtime_upload_batch"});
         if (ticket.IsErr()) {
             auto cleanup = FailStagedUploads(pending.tickets);
-            pending.copies.clear();
+            pending.ClearCopies();
             pending.state = UploadBatchState::Failed;
             return Result<UploadBatchCompletion>::Err(
                 WithFailedStagedUploads(std::move(ticket).TakeError(), std::move(cleanup)));
@@ -991,7 +995,7 @@ auto Runtime::SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchComplet
         pending.copies, pending.tickets, "GpuRuntime::SubmitUploadBatch",
         pending.debugName.empty() ? "gpu_runtime_upload_batch_staging" : pending.debugName.c_str());
     pending.state = result.IsOk() ? UploadBatchState::Submitted : UploadBatchState::Failed;
-    pending.copies.clear();
+    pending.ClearCopies();
     if (result.IsOk())
         result.Unwrap().tickets = pending.tickets;
     return result;
@@ -1008,7 +1012,7 @@ auto Runtime::AbortUploadBatch(UploadBatch& batch) -> Result<void> {
     if (batch.impl_->state != UploadBatchState::Open) {
         return MakeInvalidData("GpuRuntime::AbortUploadBatch: batch is not open");
     }
-    batch.impl_->copies.clear();
+    batch.impl_->ClearCopies();
     batch.impl_->state = UploadBatchState::Aborted;
     return Result<void>::Ok();
 }

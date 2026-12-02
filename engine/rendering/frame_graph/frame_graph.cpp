@@ -1200,19 +1200,20 @@ auto Builder::FindResourceDeclarationFor(ResourceHandle resource) const noexcept
 
 auto Builder::ValidateResourceHandle(ResourceHandle resource, const char* accessKind) const
     -> Result<void> {
-    const auto passName = declarations_.empty() ? std::string{} : declarations_.back().name;
+    const auto passName =
+        declarations_.empty() ? std::string_view{} : std::string_view{declarations_.back().name};
     if (resource == kInvalidResourceHandle) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Builder::" + std::string(accessKind) + ": pass '" + passName +
-                                     "' references invalid resource handle",
+                                 "Builder::" + std::string(accessKind) + ": pass '" +
+                                     std::string(passName) + "' references invalid resource handle",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (FindResourceDeclaration(resource) == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Builder::" + std::string(accessKind) + ": pass '" + passName +
-                                     "' references unknown resource handle " +
-                                     std::to_string(resource),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Builder::" + std::string(accessKind) + ": pass '" + std::string(passName) +
+                "' references unknown resource handle " + std::to_string(resource),
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

@@ -42,7 +42,7 @@ class FileTextureReader final : public MaterialTextureReader {
         inFlight_ = 0;
     }
 
-    auto TryOpen(Handle<MaterialTextureSource> generation, std::filesystem::path path)
+    auto TryOpen(Handle<MaterialTextureSource>, std::filesystem::path path)
         -> Result<std::optional<FileId>> override {
         if (stopped_)
             return Result<std::optional<FileId>>::Err(ErrorCode::OperationCancelled,
@@ -52,7 +52,6 @@ class FileTextureReader final : public MaterialTextureReader {
         if (inFlight_ == kConcurrentReads)
             return Result<std::optional<FileId>>::Ok(std::nullopt);
         auto entry = std::make_shared<File>();
-        entry->generation = generation;
         DUCT_TRY_ASSIGN(
             entry->work,
             jobs_.SubmitWorker({
@@ -168,7 +167,6 @@ class FileTextureReader final : public MaterialTextureReader {
 
   private:
     struct File {
-        Handle<MaterialTextureSource> generation{};
         std::atomic_bool cancel = false;
         jobs::JobCounter work;
         std::ifstream input; // Open once, then all bands use this file version.

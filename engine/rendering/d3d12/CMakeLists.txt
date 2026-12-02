@@ -25,6 +25,7 @@ set(DUCT_RHI_D3D12_SOURCES
     device/d3d12_factory.cpp
     device/d3d12_validation_diagnostics.cpp
     execution/d3d12_command_list.cpp
+    execution/d3d12_recorded_uses.h
     execution/d3d12_device_util.h
     execution/d3d12_frame_executor.cpp
     execution/d3d12_frame_executor.h

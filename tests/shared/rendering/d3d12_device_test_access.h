@@ -6,6 +6,15 @@
 namespace duct::rhi::d3d12 {
 // Native test controls do not change the public RHI or the product submission path.
 struct DeviceTestAccess {
+    static auto Recording(const rhi::CommandList& list) noexcept -> const auto& {
+        return static_cast<const Device::Impl::CommandList&>(list);
+    }
+    static auto& DescriptorSlots(Device& device, BindGroupHandle group) {
+        return device.impl_->registries_.bindGroups.Lookup(group, "Inspect test descriptor slots")
+            .Unwrap()
+            .get()
+            .descriptors;
+    }
     static auto NativeDevice(Device& device) noexcept -> ID3D12Device& {
         return *device.impl_->device_.Get();
     }

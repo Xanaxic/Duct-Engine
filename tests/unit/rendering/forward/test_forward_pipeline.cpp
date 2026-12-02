@@ -602,7 +602,29 @@ TEST(ForwardRenderPipeline, SuccessfulPrepareRecordsCombinedGpuDiagnostics) {
     ASSERT_TRUE(tick.IsOk()) << tick.GetError().Message();
     EXPECT_GT(instance.Unwrap()->GetFrameDiagnostics().preparedGeometryCount, 0U);
 
+    auto namedBuffer = gpuRuntime
+                           .CreateBuffer({.size = 256,
+                                          .usage = duct::rhi::BufferUsage::Uniform,
+                                          .debugName = "render_residency_material_ubo"})
+                           .Unwrap();
+    const auto layout = duct::tests::rendering::CreateMockMaterialBindGroupLayout(device);
+    auto namedGroup = gpuRuntime
+                          .AllocateBindGroup({.layout = layout,
+                                              .debugName = "render_residency_material_bind_group"})
+                          .Unwrap();
+    const auto streaming = instance.Unwrap()->GetMaterialStreamingMetrics();
     const auto& diagnostics = instance.Unwrap()->GetFrameDiagnostics();
+    EXPECT_EQ(streaming.budgetRevision, diagnostics.residency.materialStreaming.budgetRevision);
+    EXPECT_GT(streaming.candidateCapBytes, 0U);
+    EXPECT_EQ(streaming.candidateCapBytes,
+              diagnostics.residency.materialStreaming.candidateCapBytes);
+    EXPECT_EQ(diagnostics.materialBindings.livePerMaterialUbos, 1U);
+    EXPECT_EQ(diagnostics.materialBindings.livePerMaterialBindGroups, 1U);
+    ASSERT_TRUE(
+        duct::gpu_runtime::RetireAfterCompletedWork(gpuRuntime, namedGroup, "test group").IsOk());
+    ASSERT_TRUE(
+        duct::gpu_runtime::RetireAfterCompletedWork(gpuRuntime, namedBuffer, "test buffer").IsOk());
+    device.DestroyBindGroupLayout(layout);
     EXPECT_GE(diagnostics.extraction.generatedRenderItemCount, 1U);
     EXPECT_EQ(diagnostics.extraction.hardResourceErrorCount, 0U);
     EXPECT_EQ(diagnostics.hardGpuErrorCount, 0U);

@@ -394,6 +394,11 @@ class RecordingProvider final : public duct::render_runtime::PipelineProvider {
             return state_->publishedDisplay;
         }
 
+        [[nodiscard]] auto GetMaterialStreamingMetrics() const noexcept
+            -> duct::render::MaterialStreamingMetrics override {
+            return {};
+        }
+
         [[nodiscard]] auto GetFrameDiagnostics() const noexcept
             -> duct::render_runtime::FrameDiagnostics override {
             return {};

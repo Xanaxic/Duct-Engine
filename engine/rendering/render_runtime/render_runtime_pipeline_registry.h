@@ -160,6 +160,8 @@ class PipelineControls {
                                                       ErrorSubsystem::Rendering);
     }
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics = 0;
+    [[nodiscard]] virtual auto GetMaterialStreamingMetrics() const noexcept
+        -> render::MaterialStreamingMetrics = 0;
     // Advances one upload slice; true only when the handle is fully resident.
     [[nodiscard]] virtual auto PrepareLightmap(resource::Handle<resource::LightmapResource>)
         -> Result<bool> {

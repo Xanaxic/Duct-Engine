@@ -193,11 +193,12 @@ auto LightClusterProgram::Append(frame_graph::Builder& graph, gpu_runtime::Runti
                                                              : fg::FrameQueueIntent::Graphics;
     const bool exclusiveAsync =
         queue == rhi::GpuQueueClass::Compute && device.GetQueueTopology().exclusiveQueueOwnership;
-    const auto details = "view " + std::string(output) + " (" +
-                         std::to_string(input.uniforms.extent[0]) + "x" +
-                         std::to_string(input.uniforms.extent[1]) +
-                         ", lights=" + std::to_string(input.prefix.size()) +
-                         ", bytes=" + std::to_string(input.byteSize) + ")";
+    const auto details = [&] {
+        return "view " + std::string(output) + " (" + std::to_string(input.uniforms.extent[0]) +
+               "x" + std::to_string(input.uniforms.extent[1]) +
+               ", lights=" + std::to_string(input.prefix.size()) +
+               ", bytes=" + std::to_string(input.byteSize) + ")";
+    };
     if (slot.lastUse.IsValid()) {
         DUCT_ASSERT(device.IsFrontierRetired(slot.lastUse.frontier),
                     "The acquired frame slot must retire all prior local light reads");
@@ -213,7 +214,7 @@ auto LightClusterProgram::Append(frame_graph::Builder& graph, gpu_runtime::Runti
         if (deviceLocalBudget != 0 && input.byteSize > deviceLocalBudget) {
             return Result<fg::ResourceHandle>::Err(
                 ErrorCode::OutOfGPUMemory,
-                "Local light table exceeds the device-local budget for " + details,
+                "Local light table exceeds the device-local budget for " + details(),
                 ErrorSubsystem::Rendering);
         }
         DUCT_TRY(Retire(gpu, slot, previousUse));
@@ -226,23 +227,23 @@ auto LightClusterProgram::Append(frame_graph::Builder& graph, gpu_runtime::Runti
                                           .usage = rhi::BufferUsage::TransferSrc,
                                           .memoryUsage = rhi::MemoryUsage::CpuToGpu,
                                           .debugName = "local_light_staging"}),
-                        details);
+                        details());
         DUCT_TRY_ASSIGN(slot.storage,
                         gpu.CreateBuffer({.size = slot.storageBytes,
                                           .usage = kTableUsage,
                                           .debugName = "local_light_table"}),
-                        details);
+                        details());
         DUCT_TRY_ASSIGN(slot.uniforms,
                         gpu.CreateBuffer({.size = uniformBytes,
                                           .usage = rhi::BufferUsage::Uniform,
                                           .memoryUsage = rhi::MemoryUsage::CpuToGpu,
                                           .debugName = "local_light_cluster_uniforms"}),
-                        details);
+                        details());
         DUCT_TRY_ASSIGN(slot.computeBindings,
                         gpu.AllocateBindGroup({.layout = groupLayout_,
                                                .kind = gpu_runtime::DescriptorKind::StorageBuffer,
                                                .debugName = "local_light_cluster_bindings"}),
-                        details);
+                        details());
         const std::array writes{
             rhi::BindGroupWrite{
                 .bindGroup = slot.computeBindings,
@@ -253,13 +254,13 @@ auto LightClusterProgram::Append(frame_graph::Builder& graph, gpu_runtime::Runti
                                 .binding = 1,
                                 .type = rhi::BindingType::UniformBuffer,
                                 .buffer = {.buffer = slot.uniforms, .range = uniformBytes}}};
-        DUCT_TRY(gpu.UpdateBindGroup(writes), details);
+        DUCT_TRY(gpu.UpdateBindGroup(writes), details());
     }
     {
         DUCT_PROFILE_SCOPE("Write local light staging", profiler::Owner::Scene);
-        DUCT_TRY(device.WriteBuffer(slot.staging, 0, sourceBytes), details);
+        DUCT_TRY(device.WriteBuffer(slot.staging, 0, sourceBytes), details());
         DUCT_TRY(device.WriteBuffer(slot.uniforms, 0, std::as_bytes(std::span{&input.uniforms, 1})),
-                 details);
+                 details());
     }
 
     const auto staging =
