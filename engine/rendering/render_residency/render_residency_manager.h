@@ -613,6 +613,7 @@ class Manager {
         std::uint32_t hostMip = 0, hostRow = 0, bandRows = 0;
         std::uint32_t copyMip = 0, copyRow = 0;
         bool ready = false;
+        bool recording = false;
         rhi::QueuePoint lastCopy;
         bool acquirePending = false;
         bool graphicsOwned = false;

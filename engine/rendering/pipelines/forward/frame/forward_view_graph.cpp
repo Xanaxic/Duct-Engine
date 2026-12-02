@@ -65,8 +65,8 @@ auto HasMaskedShadowCasters(const GeometryDraws& draws, std::span<const std::siz
 } // namespace
 
 auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState& view,
-                                          const scene_renderer::RenderSceneFrame& frame)
-    -> Result<void> {
+                                          const scene_renderer::RenderSceneFrame& frame,
+                                          bool hasDirtyMaterialRows) -> Result<void> {
     if (!context.frameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
@@ -133,12 +133,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         auto queue = LightClusterProgram::Route(*device_.rhiDevice, view.lightInput,
                                                 frameSettings_->queueBatches && settledInputs &&
                                                     (shadows || localShadows || depthNormal));
-        if (queue == rhi::GpuQueueClass::Compute && indexedMaterialLease_) {
-            DUCT_TRY_ASSIGN(const auto materialRows,
-                            device_.gpuRuntime->GetIndexedVersionBuffers(frameResource));
-            if (materialRows.hasDirtyRows)
-                queue = rhi::GpuQueueClass::Graphics;
-        }
+        if (hasDirtyMaterialRows)
+            queue = rhi::GpuQueueClass::Graphics;
         asyncClusters = queue == rhi::GpuQueueClass::Compute;
         DUCT_TRY(lightClusters_.Ensure(*device_.rhiDevice, *localShaderLibrary_));
         DUCT_TRY_ASSIGN(lightTable,

@@ -1316,15 +1316,16 @@ auto Builder::ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle
 
 auto Graph::Compile(const rhi::QueueTopology& topology) -> Result<void> {
     exports_.clear();
+    lastFailureDump_ = {};
+    const auto fail = [this](Error error) {
+        compiled_ = false;
+        lastFailureDump_.text = "DebugDump\nfailure: " + std::string(error.Message()) + "\n";
+        return Result<void>::Err(std::move(error));
+    };
     auto plan = BuildCompilePlan(builder_, topology);
     if (plan.IsErr()) {
-        compiled_ = false;
-        CompilePlan failedPlan;
-        failedPlan.debugDump = DebugDump{
-            .text = "DebugDump\nfailure: " + std::string(plan.GetError().Message()) + "\n"};
-        compilePlan_ = failedPlan;
-        lastDebugDump_ = failedPlan.debugDump;
-        return Result<void>::Err(std::move(plan).TakeError());
+        compilePlan_ = {};
+        return fail(std::move(plan).TakeError());
     }
 
     compilePlan_ = std::move(plan).Unwrap();
@@ -1332,28 +1333,26 @@ auto Graph::Compile(const rhi::QueueTopology& topology) -> Result<void> {
         const auto* resource = FindResourceRecord(compilePlan_, release.resource);
         if (resource == nullptr || release.point.value == 0 ||
             resource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
-            compiled_ = false;
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Submitted queue release requires a live resource and point",
-                                     ErrorSubsystem::Rendering);
+            return fail(Error(ErrorCode::InvalidData,
+                              "Submitted queue release requires a live resource and point",
+                              ErrorSubsystem::Rendering));
         }
     }
     for (const auto& outgoing : builder_.QueueExports()) {
         const auto* resource = FindResourceRecord(compilePlan_, outgoing.resource);
         const auto destination = QueueIndex(outgoing.destination);
-        const auto fail = [&]() {
-            compiled_ = false;
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Queue ownership export requires a live imported buffer, "
-                                     "a distinct actual owner, and a submission receiver",
-                                     ErrorSubsystem::Rendering);
+        const auto invalidExport = [&]() {
+            return fail(Error(ErrorCode::InvalidData,
+                              "Queue ownership export requires a live imported buffer, "
+                              "a distinct actual owner, and a submission receiver",
+                              ErrorSubsystem::Rendering));
         };
         if (!topology.exclusiveQueueOwnership || destination >= rhi::kGpuQueueCount ||
             topology.Resolve(outgoing.destination) != outgoing.destination || !resource ||
             resource->kind != ResourceKind::ImportedBuffer || !outgoing.onSubmitted ||
             resource->finalState != rhi::ResourceState::Undefined ||
             outgoing.state == rhi::ResourceState::Undefined)
-            return fail();
+            return invalidExport();
         const auto& uses = compilePlan_.queuePlan.resources;
         auto use =
             std::ranges::lower_bound(uses, outgoing.resource, {}, &QueueResourceUse::resource);
@@ -1362,7 +1361,7 @@ auto Graph::Compile(const rhi::QueueTopology& topology) -> Result<void> {
             std::ranges::any_of(exports_, [&](const auto& entry) {
                 return entry.barrier.resource == outgoing.resource;
             }))
-            return fail();
+            return invalidExport();
         exports_.push_back({
             .barrier = {.resource = outgoing.resource,
                         .srcState = use->finalState,
@@ -1375,7 +1374,6 @@ auto Graph::Compile(const rhi::QueueTopology& topology) -> Result<void> {
             .declaration = exports_.size(),
         });
     }
-    lastDebugDump_ = compilePlan_.debugDump;
     compiled_ = true;
     compiledBuilderGeneration_ = builder_.GetMutationGeneration();
     return Result<void>::Ok();
@@ -1474,7 +1472,7 @@ auto Graph::RecordPasses(rhi::Device& device, rhi::CommandList& commandList,
                          PassTimestamps* timestamps) -> Result<void> {
     const auto& plan = compilePlan_;
     auto failWithDebugDump = [this, &plan](Error error) -> Result<void> {
-        lastDebugDump_ = BuildDebugDump(plan, FormatError(error));
+        lastFailureDump_ = BuildDebugDump(plan, FormatError(error));
         return Result<void>::Err(std::move(error));
     };
     const auto& declarations = builder_.GetDeclarations();
@@ -1630,7 +1628,7 @@ void Graph::Reset() {
     builder_.Reset();
     exports_.clear();
     compilePlan_ = {};
-    lastDebugDump_ = {};
+    lastFailureDump_ = {};
     compiled_ = false;
     compiledBuilderGeneration_ = 0;
     executionOwners_.clear();

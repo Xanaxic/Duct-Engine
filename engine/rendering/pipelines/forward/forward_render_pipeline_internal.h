@@ -274,8 +274,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     void CommitLocalShadowHistory();
 
     [[nodiscard]] auto AssembleFrameGraph(FrameGraphContext& context, ViewState& view,
-                                          const scene_renderer::RenderSceneFrame& frame)
-        -> Result<void>;
+                                          const scene_renderer::RenderSceneFrame& frame,
+                                          bool hasDirtyMaterialRows) -> Result<void>;
     [[nodiscard]] auto PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization,
                                                 rhi::FrameResourceContext frameResource,
                                                 bool readsIndexedMaterials) -> Result<void>;

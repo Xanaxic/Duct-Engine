@@ -388,7 +388,7 @@ struct Runtime::State {
         DescriptorRecordState state = DescriptorRecordState::Free;
         rhi::GpuRetirementToken retireToken{};
         std::uint32_t writeGeneration = 0;
-        const char* debugName = nullptr;
+        std::string debugName;
     };
 
     struct BindlessRecord {
@@ -447,7 +447,7 @@ struct Runtime::State {
         RhiRecordState state = RhiRecordState::Live;
         rhi::GpuRetirementToken retireToken{};
         std::uint32_t writeGeneration = 0;
-        const char* debugName = nullptr;
+        std::string debugName;
     };
 
     struct SamplerCacheRecord {
@@ -686,7 +686,7 @@ template <typename T> [[nodiscard]] inline auto StateError(Result<void>&& valida
             record.allocation.scope = desc.scope;
             record.allocation.kind = desc.kind;
             record.state = DescriptorRecordState::Allocated;
-            record.debugName = desc.debugName;
+            record.debugName = DebugNameOrEmpty(desc.debugName);
             record.retireToken = {};
             SetDescriptorHighWater(state.descriptorHighWaterMarks, desc.scope, activeInScope + 1);
             return Result<DescriptorAllocation>::Ok(record.allocation);
@@ -702,7 +702,7 @@ template <typename T> [[nodiscard]] inline auto StateError(Result<void>&& valida
         .kind = desc.kind,
     };
     record.state = DescriptorRecordState::Allocated;
-    record.debugName = desc.debugName;
+    record.debugName = DebugNameOrEmpty(desc.debugName);
     state.descriptors.push_back(record);
     SetDescriptorHighWater(state.descriptorHighWaterMarks, desc.scope, activeInScope + 1);
     return Result<DescriptorAllocation>::Ok(record.allocation);
@@ -720,7 +720,7 @@ inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocat
     ++record.allocation.generation;
     record.retireToken = {};
     record.writeGeneration = 0;
-    record.debugName = nullptr;
+    record.debugName.clear();
 }
 
 [[nodiscard]] inline auto ActiveStagingFrontier(const auto& state) noexcept -> rhi::GpuFrontier {

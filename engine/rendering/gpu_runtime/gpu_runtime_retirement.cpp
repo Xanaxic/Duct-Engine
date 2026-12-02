@@ -1,8 +1,22 @@
+#include "gpu_runtime_retirement.h"
+
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime_internal.h"
 
 #include <string>
 
 namespace duct::gpu_runtime {
+
+auto UnusedResourceRetirementToken(rhi::Device& device, const char* debugName)
+    -> Result<rhi::GpuRetirementToken> {
+    DUCT_TRY_ASSIGN(const auto completed, device.PollCompletedFrontier());
+    if (!completed.IsEmpty())
+        return Result<rhi::GpuRetirementToken>::Ok({.frontier = completed});
+    const auto submitted = device.LastSubmittedRetirementToken();
+    if (submitted.IsValid())
+        return Result<rhi::GpuRetirementToken>::Ok(submitted);
+    return device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, debugName);
+}
 
 namespace {
 

@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -24,6 +25,35 @@
 
 namespace duct::editor {
 namespace {
+
+TEST(RayBakeSceneAdmission, UntracedSceneCanShutDownDuringUnrelatedGpuWork) {
+    for (const bool hasCompletion : {false, true}) {
+        tests::rendering::MockDevice device;
+        auto limits = device.GetFeatureProfile().limits;
+        limits.maxStorageBufferRange = 4096;
+        device.SetDeviceLimits(limits);
+        auto gpu = gpu_runtime::Runtime::Create({.device = &device}).Unwrap();
+        const std::array<BakeUint4, 4> packed{};
+        auto created = render_runtime::RayBakeGpuScene::Create(gpu, packed);
+        ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+        auto scene = std::move(created).Unwrap();
+        frame_graph::Builder builder;
+        (void)scene->Import(builder);
+        const auto buffer = builder.GetResourceDeclarations().front().buffer;
+        device.MarkCompletedGpuProgressForTest({hasCompletion ? 1U : 0U});
+        device.MarkSubmittedGpuProgressForTest({2});
+        device.SetFailNextCompletedToken(true);
+        const auto waits = device.GetWaitIdleCount();
+        auto shutdown = scene->Shutdown();
+        ASSERT_TRUE(shutdown.IsOk()) << shutdown.GetError().Message();
+        EXPECT_EQ(device.GetWaitIdleCount(), waits);
+        gpu.CollectRetired();
+        EXPECT_EQ(device.GetBufferInfo(buffer).IsErr(), hasCompletion);
+        device.MarkCompletedGpuProgressForTest({2});
+        gpu.CollectRetired();
+        EXPECT_TRUE(device.GetBufferInfo(buffer).IsErr());
+    }
+}
 
 TEST(RayBakeSceneAdmission, RejectsOversizedStorageBeforeAllocationOrUpload) {
     tests::rendering::MockDevice device;
@@ -52,8 +82,18 @@ TEST(RayBakeSceneAdmission, RejectsWhenTheSceneExceedsAvailableDeviceLocalBudget
     limits.maxStorageBufferRange = 1024;
     device.SetDeviceLimits(limits);
     device.SetMemoryBudgetSnapshot(
-        {.heaps = {{.usageBytes = 384, .budgetBytes = 512, .budgetSupported = true}}});
-    auto created = gpu_runtime::Runtime::Create({.device = &device});
+        {.heaps = {{.domain = rhi::GpuMemoryDomain::DeviceLocalHostVisible,
+                    .budgetBytes = 16U << 20,
+                    .budgetSupported = true},
+                   {.domain = rhi::GpuMemoryDomain::DeviceLocal,
+                    .usageBytes = 384,
+                    .budgetBytes = 512,
+                    .budgetSupported = true}}});
+    unsigned samples = 0;
+    auto created = gpu_runtime::Runtime::Create({.device = &device, .budgetProvider = [&] {
+                                                     ++samples;
+                                                     return device.CaptureMemoryBudget();
+                                                 }});
     ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
     auto& gpu = created.Unwrap();
     const auto before = device.GetMockBufferCount();
@@ -66,6 +106,21 @@ TEST(RayBakeSceneAdmission, RejectsWhenTheSceneExceedsAvailableDeviceLocalBudget
               std::string::npos);
     EXPECT_EQ(device.GetMockBufferCount(), before);
     EXPECT_EQ(device.GetWriteBufferCount(), 0U);
+    EXPECT_EQ(samples, 1U);
+    device.SetMemoryBudgetSnapshot(
+        {.heaps = {{.domain = rhi::GpuMemoryDomain::DeviceLocal,
+                    .budgetBytes = 16U << 20,
+                    .budgetSupported = true},
+                   {.domain = rhi::GpuMemoryDomain::DeviceLocalHostVisible,
+                    .budgetBytes = 1,
+                    .budgetSupported = true}}});
+    EXPECT_TRUE(render_runtime::RayBakeGpuScene::Create(gpu, packed).IsErr()); // same snapshot
+    EXPECT_EQ(samples, 1U);
+    gpu.RefreshMemoryBudgetIfDue(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+    const std::array<BakeUint4, 4> emptyScene{};
+    auto accepted = render_runtime::RayBakeGpuScene::Create(gpu, emptyScene);
+    ASSERT_TRUE(accepted.IsOk()) << FormatError(accepted.GetError());
+    EXPECT_EQ(samples, 2U);
 }
 
 TEST(RayBakeSceneAdmission, AlphaUsesItsOwnStorageLimitAndSharesTheDeviceBudget) {
@@ -75,7 +130,8 @@ TEST(RayBakeSceneAdmission, AlphaUsesItsOwnStorageLimitAndSharesTheDeviceBudget)
     device.SetDeviceLimits(limits);
     device.SetMemoryBudgetSnapshot(
         {.heaps = {{.usageBytes = 384, .budgetBytes = 512, .budgetSupported = true}}});
-    auto created = gpu_runtime::Runtime::Create({.device = &device});
+    auto created = gpu_runtime::Runtime::Create(
+        {.device = &device, .budgetProvider = [&device] { return device.CaptureMemoryBudget(); }});
     ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
     auto& gpu = created.Unwrap();
     const auto before = device.GetMockBufferCount();

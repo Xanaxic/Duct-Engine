@@ -343,7 +343,7 @@ class Graph {
     // return false.
     [[nodiscard]] auto RequiresTransientPhysicalization() const -> Result<bool>;
     [[nodiscard]] auto GetLastDebugDump() const noexcept -> const DebugDump& {
-        return lastDebugDump_;
+        return lastFailureDump_.text.empty() ? compilePlan_.debugDump : lastFailureDump_;
     }
 
     // Execute all passes in order. Stops at the first pass that returns Err.
@@ -381,7 +381,7 @@ class Graph {
     std::vector<std::shared_ptr<const void>> executionOwners_;
     Builder builder_;
     CompilePlan compilePlan_;
-    DebugDump lastDebugDump_;
+    DebugDump lastFailureDump_;
     bool compiled_ = false;
     std::uint64_t compiledBuilderGeneration_ = 0;
 };

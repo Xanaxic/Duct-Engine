@@ -777,6 +777,13 @@ TEST(TransientResourcePool, LedgerReleaseFailureAggregatesAndReleasesRemainingRe
               std::string::npos);
     EXPECT_EQ(sink.ReleaseAttemptCount(), 2U);
     EXPECT_EQ(sink.ReleaseCount(), 1U);
+    EXPECT_FALSE(sink.AllReleased());
+    EXPECT_FALSE(pool->RetiredEntries(FrameSlot{0}).IsOk());
+    auto retried = pool->AbortSlotResources(FrameSlot{0}, device, sink, CompletedToken());
+    ASSERT_TRUE(retried.IsOk()) << retried.GetError().Message();
+    EXPECT_TRUE(sink.AllReleased());
+    EXPECT_EQ(sink.ReleaseAttemptCount(), 3U);
+    EXPECT_EQ(sink.ReleaseCount(), 2U);
     (void)pool->Destroy(device, sink, CompletedToken());
 }
 

@@ -2,6 +2,8 @@
 
 #include "render_runtime_instance.h"
 
+#include "engine/rendering/gpu_runtime/gpu_runtime_retirement.h"
+
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 
@@ -19,20 +21,8 @@ constexpr auto kGpuAsInput =
     rhi::BufferUsage::AccelerationStructureBuildInput | rhi::BufferUsage::DeviceAddressable;
 constexpr auto kAsFlags = rhi::AccelerationStructureBuildFlags::PreferFastTrace;
 
-auto RemainingDeviceLocal(const rhi::Device& device) -> std::optional<std::uint64_t> {
-    std::optional<std::uint64_t> available;
-    for (const auto& heap : device.CaptureMemoryBudget().heaps) {
-        if (!heap.budgetSupported || (heap.domain != rhi::GpuMemoryDomain::DeviceLocal &&
-                                      heap.domain != rhi::GpuMemoryDomain::DeviceLocalHostVisible))
-            continue;
-        const auto headroom = heap.budgetBytes - std::min(heap.usageBytes, heap.budgetBytes);
-        available = std::max(available.value_or(0), headroom);
-    }
-    return available;
-}
-
-auto CheckHardwareBudget(const rhi::Device& device, std::initializer_list<std::uint64_t> sizes)
-    -> Result<void> {
+auto CheckHardwareBudget(const gpu_runtime::Runtime& gpu,
+                         std::initializer_list<std::uint64_t> sizes) -> Result<void> {
     std::uint64_t required = 0;
     for (const auto bytes : sizes) {
         if (bytes > std::numeric_limits<std::uint64_t>::max() - required)
@@ -40,12 +30,12 @@ auto CheckHardwareBudget(const rhi::Device& device, std::initializer_list<std::u
                                      ErrorSubsystem::Rendering);
         required += bytes;
     }
-    const auto available = RemainingDeviceLocal(device);
-    if (available && required > *available)
+    const auto budget = gpu.GetLocalVramBudget();
+    if (budget.available && required > budget.growthHeadroomBytes)
         return Result<void>::Err(
             ErrorCode::OutOfGPUMemory,
             std::format("Hardware ray bake needs {} more bytes; {} device-local bytes available",
-                        required, *available),
+                        required, budget.growthHeadroomBytes),
             ErrorSubsystem::Rendering);
     return Result<void>::Ok();
 }
@@ -157,13 +147,13 @@ auto RayBakeGpuScene::CreateStorage(gpu_runtime::Runtime& gpu, std::span<const B
             ErrorCode::InvalidData, "Packed ray bake geometry exceeds its buffer: " + details(),
             ErrorSubsystem::Rendering);
 
-    const auto available = RemainingDeviceLocal(device);
-    if (available && bytes + alphaBytes > *available)
+    const auto budget = gpu.GetLocalVramBudget();
+    if (budget.available && bytes + alphaBytes > budget.growthHeadroomBytes)
         return Result<std::unique_ptr<RayBakeGpuScene>>::Err(
             ErrorCode::OutOfGPUMemory,
             std::format("Ray bake scene exceeds remaining device-local budget ({} bytes): {}, "
                         "MASK alpha={} bytes",
-                        *available, details(), alphaBytes),
+                        budget.growthHeadroomBytes, details(), alphaBytes),
             ErrorSubsystem::Rendering);
 
     auto scene = std::unique_ptr<RayBakeGpuScene>(new RayBakeGpuScene(gpu, bytes));
@@ -255,7 +245,7 @@ auto RayBakeGpuScene::CreateHardware(gpu_runtime::Runtime& gpu, Instance& render
         prepared->scratchPadding = limits.minAccelerationStructureScratchOffsetAlignment - 1;
     prepared->workBytes = workBytes;
     DUCT_TRY(CheckHardwareBudget(
-        device, {prepared->tlasBytes, packed.size_bytes(), workBytes, alphaBytes}));
+        gpu, {prepared->tlasBytes, packed.size_bytes(), workBytes, alphaBytes}));
 
     DUCT_TRY_ASSIGN(auto scene, CreateStorage(gpu, packed, maskAlpha, RayBakeBackend::Hardware));
     scene->hardware_ = std::move(prepared);
@@ -307,7 +297,7 @@ auto RayBakeGpuScene::PrepareHardwareStep(std::size_t maxBottoms, std::uint64_t 
             return Result<bool>::Err(ErrorCode::InvalidData,
                                      "Hardware ray bake BLAS sizes overflow",
                                      ErrorSubsystem::Rendering);
-        DUCT_TRY(CheckHardwareBudget(device, {bottom.sizes.resultBytes, hw.workBytes}));
+        DUCT_TRY(CheckHardwareBudget(gpu_, {bottom.sizes.resultBytes, hw.workBytes}));
         DUCT_TRY_ASSIGN(bottom.blas,
                         device.CreateAccelerationStructure({.sizeBytes = bottom.sizes.resultBytes,
                                                             .buildFlags = kAsFlags,
@@ -633,11 +623,11 @@ auto RayBakeGpuScene::Shutdown() -> Result<void> {
             device.WaitIdle();
         auto token = lastUse_;
         if (!token) {
-            DUCT_TRY_ASSIGN(token, device.IssueCompletedRetirementToken(
-                                       rhi::GpuQueueClass::Graphics, "ray_bake_scene_unused"));
+            DUCT_TRY_ASSIGN(
+                token, gpu_runtime::UnusedResourceRetirementToken(device, "ray_bake_scene_unused"));
         }
         if (hardware_) {
-            if (!device.IsFrontierRetired(token->frontier))
+            if (lastUse_ && !device.IsFrontierRetired(token->frontier))
                 device.WaitIdle();
             DUCT_TRY(ReleaseBuildInputs(*token));
             // The processor retires its TLAS binding before giving the scene back.
@@ -649,9 +639,12 @@ auto RayBakeGpuScene::Shutdown() -> Result<void> {
             for (const auto& bottom : hardware_->bottoms)
                 if (bottom.blas.IsValid())
                     device.DestroyAccelerationStructure(bottom.blas);
+            hardware_.reset();
         }
-        if (maskAlpha_.IsValid())
+        if (maskAlpha_.IsValid()) {
             DUCT_TRY(gpu_.RetireBuffer(maskAlpha_, *token));
+            maskAlpha_.Reset();
+        }
         DUCT_TRY(gpu_.RetireBuffer(buffer_, *token));
     }
     hardware_.reset();

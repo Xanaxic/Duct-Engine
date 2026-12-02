@@ -7,6 +7,7 @@ add_library(duct_gpu_runtime STATIC
     gpu_runtime_indexed_material.cpp
     gpu_runtime_memory.cpp
     gpu_runtime_readback.cpp
+    gpu_runtime_retirement.h
     gpu_runtime_retirement.cpp
     gpu_runtime_sampler.cpp
     gpu_runtime_upload.cpp
@@ -31,6 +32,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     gpu_runtime_indexed_material.cpp
     gpu_runtime_memory.cpp
     gpu_runtime_readback.cpp
+    gpu_runtime_retirement.h
     gpu_runtime_retirement.cpp
     gpu_runtime_sampler.cpp
     gpu_runtime_upload.cpp

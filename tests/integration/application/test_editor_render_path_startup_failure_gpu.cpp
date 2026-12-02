@@ -2043,6 +2043,20 @@ TEST_P(ForwardLocalBudgetGpu, AsyncClusterWaitsAtTheFirstReaderAndRecoversSubmit
                 EXPECT_EQ(native.pixels, pixels.pixels);
             } else {
                 native = std::move(pixels);
+
+                auto& gpu = *observation.runtime;
+                const auto row = gpu.AllocateIndexedRow();
+                ASSERT_TRUE(row.IsOk());
+                std::array<std::byte, rhi::IndexedTableReservation::kRecordStride> rowBytes{};
+                ASSERT_TRUE(gpu.WriteIndexedRow(row.Unwrap(), rowBytes, {}).IsOk());
+                const auto beforeDirty = plans;
+                const auto copiesBefore = gpu.CaptureLedgerSnapshot().indexedMaterialRowCopies;
+                ASSERT_NO_FATAL_FAILURE(submitted(2)); // Both frame slots consume the changed row.
+                EXPECT_GT(gpu.CaptureLedgerSnapshot().indexedMaterialRowCopies, copiesBefore);
+                EXPECT_EQ(plans, beforeDirty);
+                ASSERT_NO_FATAL_FAILURE(submitted(1));
+                EXPECT_GT(plans, beforeDirty);
+                ASSERT_TRUE(gpu.FreeIndexedRow(row.Unwrap()).IsOk());
             }
         }
     }

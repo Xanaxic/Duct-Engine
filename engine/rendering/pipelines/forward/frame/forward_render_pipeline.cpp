@@ -584,6 +584,7 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
                  !view->draws.transparent.empty())) ||
                std::ranges::any_of(view->draws.shadowCasters, &DrawCommand::alphaMasked);
     };
+    bool hasDirtyMaterialRows = false;
     if (std::ranges::any_of(activeViews_, usesMaterial)) {
         if (!frameResource_)
             return Result<void>::Err(ErrorCode::InvalidState,
@@ -601,7 +602,8 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
                                                         : rhi::ResourceState::Common,
              .importedOwnership = ImportedResourceOwnership::ExternalOwner,
              .lifetime = FrameResourceLifetime::ImportedPersistent});
-        if (buffers.hasDirtyRows) {
+        hasDirtyMaterialRows = buffers.hasDirtyRows;
+        if (hasDirtyMaterialRows) {
             const auto staging =
                 builder.ImportBuffer("SceneMaterialUpload", buffers.staging,
                                      {.sizeBytes = buffers.bytes,
@@ -655,7 +657,7 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
         DUCT_TRY_ASSIGN(auto published,
                         sceneSource_->ReadFrame(context.snapshot.serial, view->settings.outputId));
         const auto& frame = published.get();
-        build = AssembleFrameGraph(graphContext, *view, frame);
+        build = AssembleFrameGraph(graphContext, *view, frame, hasDirtyMaterialRows);
         if (build.IsErr()) {
             break;
         }

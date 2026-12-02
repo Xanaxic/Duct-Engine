@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime_retirement.h"
 #include "engine/rendering/render_residency/render_residency_internal.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
@@ -179,25 +180,33 @@ void Manager::ResetMaterialMipObservation() noexcept {
 auto Manager::CancelMipCandidate(TextureRecord& record, MaterialMipStream& stream) -> Result<void> {
     if (!stream.candidate)
         return Result<void>::Ok();
-    auto candidate = std::exchange(stream.candidate, std::nullopt).value();
+    const auto& candidate = *stream.candidate;
+    if (!device_->IsDeviceLost()) {
+        if (candidate.recording)
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Cannot cancel a mip image referenced by an unsettled recording",
+                ErrorSubsystem::Rendering);
+        auto token = candidate.submitted;
+        if (!token.IsValid()) {
+            DUCT_TRY_ASSIGN(token, gpu_runtime::UnusedResourceRetirementToken(
+                                       *device_, "unused_mip_candidate"));
+        }
+        DUCT_TRY(gpuRuntime_->RetireTexture(candidate.image, token));
+        if (!candidate.submitted.IsValid())
+            gpuRuntime_->CollectRetired();
+        retiringMipImages_.push_back(
+            {candidate.image, candidate.allocationBytes, true,
+             streamingBudget_.available &&
+                 streamingBudget_.pressure >= rhi::GpuMemoryPressureLevel::Critical});
+    }
     if (candidate.file)
         materialTextureReader_->Close(candidate.file);
     record.streamingMipRange.requestedBaseMip = record.streamingMipRange.residentBaseMip;
     record.streamingMipRange.requestedMipCount = record.streamingMipRange.residentMipCount;
     for (auto& readiness : record.mipReadiness)
         readiness.requested = readiness.resident;
-    if (device_->IsDeviceLost())
-        return Result<void>::Ok();
-    if (!candidate.submitted.IsValid()) {
-        DUCT_TRY(gpu_runtime::RetireAfterCompletedWork(*gpuRuntime_, candidate.image,
-                                                       "unused_mip_candidate"));
-    } else {
-        DUCT_TRY(gpuRuntime_->RetireTexture(candidate.image, candidate.submitted));
-    }
-    retiringMipImages_.push_back(
-        {candidate.image, candidate.allocationBytes, true,
-         streamingBudget_.available &&
-             streamingBudget_.pressure >= rhi::GpuMemoryPressureLevel::Critical});
+    stream.candidate.reset();
     return Result<void>::Ok();
 }
 
@@ -226,8 +235,10 @@ auto Manager::PublishMaterialMips(const resource::Registry& resources,
         if (!stream.returnToTail && (!stream.candidate || !stream.candidate->ready))
             continue;
         if (!IsCurrentSource(*record, resources, assets)) {
-            metrics_.materialStreaming.discardedGenerationCount += stream.candidate.has_value();
-            DUCT_TRY(CancelMipCandidate(*record, stream));
+            if (stream.candidate) {
+                DUCT_TRY(CancelMipCandidate(*record, stream));
+                ++metrics_.materialStreaming.discardedGenerationCount;
+            }
             stream.returnToTail = false;
             continue;
         }
@@ -379,9 +390,9 @@ auto Manager::ApplyMemoryPressure(const gpu_runtime::LocalVramBudget& budget,
     const auto required = budget.usageBytes - std::min(budget.usageBytes, targetUsage);
     std::vector<std::pair<TextureRecord*, MaterialMipStream*>> eligible;
     for (auto& [record, stream] : materialMipStreams_) {
-        stream.history = {};
         if (emergency)
             DUCT_TRY(CancelMipCandidate(*record, stream));
+        stream.history = {};
         if (record->texture != stream.tail)
             eligible.emplace_back(record, &stream);
     }
@@ -421,6 +432,10 @@ auto Manager::AdvanceMipCandidate(TextureRecord& record, MaterialMipStream& stre
                                   UploadTransaction& transaction,
                                   const resource::MaterialTextureSource& source) -> Result<void> {
     auto& candidate = stream.candidate.value();
+    if (candidate.recording)
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Mip image already has an unsettled recording",
+                                 ErrorSubsystem::Rendering);
     auto& frame = *transaction.impl_;
     const auto& layout = *record.sourceLayout;
     const auto active = record.streamingMipRange.residentBaseMip;
@@ -558,6 +573,10 @@ auto Manager::AdvanceMipCandidate(TextureRecord& record, MaterialMipStream& stre
     const bool overlapProgress = copyMip != candidate.copyMip || copyRow != candidate.copyRow;
     if (!hostProgress && !overlapProgress && !acquireThisFrame)
         return Result<void>::Ok();
+    candidate.recording = true;
+    const auto settled = [&candidate] { candidate.recording = false; };
+    frame.commitActions.push_back(settled);
+    frame.rollbackActions.push_back(settled);
     stream.lastWorkFrame = frameIndex_;
     if ((!useCopy && hostProgress) || overlapProgress || acquireThisFrame) {
         frame.submittedActions.emplace_back(
@@ -653,8 +672,10 @@ auto Manager::AdvanceMaterialMips(UploadTransaction& transaction,
         auto& record = *request.record;
         auto& stream = *request.stream;
         if (!IsCurrentSource(record, resources, assets)) {
-            diagnostics.discardedGenerationCount += stream.candidate.has_value();
-            DUCT_TRY(CancelMipCandidate(record, stream));
+            if (stream.candidate) {
+                DUCT_TRY(CancelMipCandidate(record, stream));
+                ++diagnostics.discardedGenerationCount;
+            }
             continue;
         }
         const auto active = record.streamingMipRange.residentBaseMip;
@@ -751,9 +772,10 @@ auto Manager::AdvanceMaterialMips(UploadTransaction& transaction,
             diagnostics.lastFailure = render::MaterialStreamingMetrics::Failure{
                 record.frameAsset, source.get().Artifact(), stream.candidate->hostMip,
                 stream.candidate->hostRow, error.Code()};
-            stream.failedTarget = stream.candidate->wantedTarget;
+            const auto failedTarget = stream.candidate->wantedTarget;
             DUCT_LOG_ERROR_OBJECT(kLog, error);
             DUCT_TRY(CancelMipCandidate(record, stream));
+            stream.failedTarget = failedTarget;
         }
     }
     CacheMaterialStreamingUsage();

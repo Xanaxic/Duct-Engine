@@ -306,6 +306,30 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHa
     EXPECT_TRUE(device.GetSamplerDestroyed(samplerHandle.index));
 }
 
+TEST(GpuRuntimeContracts, BindGroupAndDescriptorOwnTheDiagnosticName) {
+    MockDevice device;
+    auto owner = Runtime::Create(CreateDesc{.device = &device}).Unwrap();
+    auto layout = duct::tests::rendering::CreateMockMaterialBindGroupLayout(device);
+    constexpr auto expected = "lighting";
+    const auto group = [&] {
+        std::string name = expected;
+        auto allocated = owner.AllocateBindGroup({.layout = layout,
+                                                  .scope = DescriptorScope::Global,
+                                                  .kind = DescriptorKind::SampledTexture,
+                                                  .debugName = name.c_str()});
+        std::fill(name.begin(), name.end(), 'x');
+        return allocated;
+    }();
+    ASSERT_TRUE(group.IsOk());
+    EXPECT_EQ(owner.CountNamedBindings("", expected).second, 1U);
+    EXPECT_EQ(std::ranges::count(owner.CaptureLeakReport().descriptorAllocations, expected,
+                                 &duct::gpu_runtime::LiveRecord::debugName),
+              1);
+    ASSERT_TRUE(
+        duct::gpu_runtime::RetireAfterCompletedWork(owner, group.Unwrap(), "lighting").IsOk());
+    device.DestroyBindGroupLayout(layout);
+}
+
 TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkRejectsCurrentFrameHazard) {
     MockDevice device;
     auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});

@@ -237,9 +237,9 @@ auto TransientResourcePool::ReleaseExpiredScratchWorkspace(rhi::Device& device,
         return Result<void>::Ok();
     // A cached workspace has a submitted build frontier. A newer Forward frame
     // may still be in flight; it has not used this workspace.
-    auto release = ReleaseEntryResources(entry, device, sink, {.frontier = entry.submittedUses});
+    DUCT_TRY(ReleaseEntryResources(entry, device, sink, {.frontier = entry.submittedUses}));
     entry = {};
-    return release;
+    return Result<void>::Ok();
 }
 
 auto TransientResourcePool::RetiredEntries(render::FrameSlot slot) const
@@ -362,7 +362,8 @@ auto TransientResourcePool::ReleaseActiveLedgerRecords(TransientSlotEntry& entry
         }
         record.allocation = {};
     }
-    entry.activeLedgerRecords.clear();
+    std::erase_if(entry.activeLedgerRecords,
+                  [](const auto& record) { return !record.allocation.IsValid(); });
     if (releaseError.has_value()) {
         return Result<void>::Err(std::move(*releaseError));
     }
@@ -410,7 +411,7 @@ auto TransientResourcePool::Submit(render::FrameSlot slot, ITransientLedgerSink&
 auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi::Device& device,
                                                   ITransientLedgerSink& sink,
                                                   rhi::GpuRetirementToken token) -> Result<void> {
-    auto release = ReleaseActiveLedgerRecords(entry, sink, token);
+    DUCT_TRY(ReleaseActiveLedgerRecords(entry, sink, token));
     for (auto& placed : entry.placedResources) {
         if (placed.kind == frame_graph::ResourceKind::TransientTexture &&
             placed.texture.IsValid()) {
@@ -437,7 +438,7 @@ auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi
     entry.pendingOwners.clear();
     entry.scratchWorkspace.reset();
     entry.state = TransientSlotState::Empty;
-    return release;
+    return Result<void>::Ok();
 }
 
 auto TransientResourcePool::ReleaseSlotResources(render::FrameSlot slot, rhi::Device& device,
@@ -652,21 +653,26 @@ void TransientResourcePool::Destroy(rhi::Device& device, ITransientLedgerSink& s
         for (auto& entry : frameSlot.entries) {
             releaseEntry(entry);
         }
-        frameSlot.entries.clear();
+        std::erase_if(frameSlot.entries,
+                      [](const auto& entry) { return entry.state == TransientSlotState::Empty; });
     }
     for (auto& entry : queuedReleases_) {
         releaseEntry(entry);
     }
     if (scratchWorkspace_.state != TransientSlotState::Empty)
         releaseEntry(scratchWorkspace_);
-    scratchWorkspace_ = {};
+    if (scratchWorkspace_.state == TransientSlotState::Empty)
+        scratchWorkspace_ = {};
     borrowedScratchSlot_.reset();
-    queuedReleases_.clear();
+    std::erase_if(queuedReleases_,
+                  [](const auto& entry) { return entry.state == TransientSlotState::Empty; });
     if (failedEntryCount != 0) {
         DUCT_LOG_ERROR(
             kLogCategory,
             "Destroy: owner=%s processed %zu entries with %zu failures; first failure:\n%s",
             "TransientResourcePool", entryCount, failedEntryCount, firstFailure.c_str());
+        destroying_ = false;
+        return;
     }
     slots_.clear();
     maxFramesInFlight_ = 0;

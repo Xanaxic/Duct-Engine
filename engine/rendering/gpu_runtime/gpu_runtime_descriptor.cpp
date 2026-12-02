@@ -30,7 +30,7 @@ auto Runtime::AllocateDescriptor(const DescriptorSlotDesc& desc) -> Result<Descr
             record.allocation.scope = desc.scope;
             record.allocation.kind = desc.kind;
             record.state = DescriptorRecordState::Allocated;
-            record.debugName = desc.debugName;
+            record.debugName = DebugNameOrEmpty(desc.debugName);
             record.retireToken = {};
             SetDescriptorHighWater(state_->descriptorHighWaterMarks, desc.scope, activeInScope + 1);
             return Result<DescriptorAllocation>::Ok(record.allocation);
@@ -46,7 +46,7 @@ auto Runtime::AllocateDescriptor(const DescriptorSlotDesc& desc) -> Result<Descr
         .kind = desc.kind,
     };
     record.state = DescriptorRecordState::Allocated;
-    record.debugName = desc.debugName;
+    record.debugName = DebugNameOrEmpty(desc.debugName);
     state_->descriptors.push_back(record);
     SetDescriptorHighWater(state_->descriptorHighWaterMarks, desc.scope, activeInScope + 1);
     return Result<DescriptorAllocation>::Ok(record.allocation);
@@ -179,7 +179,7 @@ auto Runtime::AllocateBindGroup(const BindGroupDesc& desc) -> Result<rhi::BindGr
             .handle = handle,
             .descriptor = descriptor,
             .state = RhiRecordState::Live,
-            .debugName = desc.debugName,
+            .debugName = DebugNameOrEmpty(desc.debugName),
         });
     }
     return Result<rhi::BindGroupHandle>::Ok(handle);

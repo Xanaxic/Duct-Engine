@@ -747,15 +747,15 @@ TEST(RenderResidencyManager, FileTailUsesSourceMipNumbersAndReplaysAnAbortedBand
     ASSERT_TRUE(resources.Unload(newHandle).IsOk());
 }
 
-TEST(RenderResidencyManager, CandidateCapacityAndGpuCopyBudgetAreSharedAcrossTextures) {
+auto MakeMipBandReader() {
     using namespace duct;
     using namespace duct::resource;
-    using namespace render_residency;
     class GeneratedBands final : public MaterialTextureReader {
       public:
         TextureFileLayout layout{8192, 4096, TextureFormat::R8G8B8A8_UNorm, 14, 28, {}};
         std::array<std::vector<std::byte>, 3> bands;
         std::uint32_t sharpBands = 0;
+        std::uint32_t closes = 0;
         std::uint32_t tailBase = 6;
 
         GeneratedBands() {
@@ -785,9 +785,118 @@ TEST(RenderResidencyManager, CandidateCapacityAndGpuCopyBudgetAreSharedAcrossTex
             return Result<std::span<const std::byte>>::Ok(bands.at(file - 1));
         }
         void ReleaseBand(FileId file) noexcept override { bands[file - 1].clear(); }
-        void Close(FileId file) noexcept override { ReleaseBand(file); }
+        void Close(FileId file) noexcept override {
+            ++closes;
+            ReleaseBand(file);
+        }
         void Stop() noexcept override {}
-    } reader;
+    };
+    return GeneratedBands{};
+}
+
+TEST(RenderResidencyManager, UnsubmittedMipCancellationKeepsItsOwnerUntilRetirementIsAccepted) {
+    using namespace duct;
+    using namespace duct::resource;
+    using namespace render_residency;
+    for (const bool completedBeforeCopy : {false, true}) {
+        SCOPED_TRACE(completedBeforeCopy);
+        auto reader = MakeMipBandReader();
+        constexpr auto bytes = 8U << 20;
+        ResidencyHarness h(2U * bytes, &reader);
+        io::VFS vfs;
+        Registry resources(vfs);
+        AssetRegistry assets;
+        constexpr core::AssetId asset{1, 1};
+        constexpr core::ArtifactId artifact{5, 6};
+        constexpr auto path = "/candidate/1";
+        ASSERT_TRUE(
+            assets.RegisterAsset(asset, path, Traits<TextureResource>::GetTypeHash(), artifact)
+                .IsOk());
+        const auto handle =
+            resources
+                .RegisterLoaded(path,
+                                MaterialTextureSource(asset, artifact, std::filesystem::path("1")))
+                .Unwrap();
+        const auto& source = resources.Get(handle).Unwrap().get();
+        const auto budget = h.gpuRuntime->GetLocalVramBudget();
+        auto pressure = budget;
+        pressure.pressure = rhi::GpuMemoryPressureLevel::Critical;
+        const TextureRecord* record = nullptr;
+        rhi::TextureHandle image;
+        std::uint64_t frame = 0;
+        while (!image.IsValid() && frame < 32) {
+            ++frame;
+            ASSERT_TRUE(h.manager->ApplyMemoryPressure(budget, frame).IsOk());
+            ASSERT_TRUE(h.manager->PublishMaterialMips(resources, assets).IsOk());
+            auto upload = h.manager->BeginUploadTransaction(bytes).Unwrap();
+            record = h.manager->PrepareFrameTexture(handle, source, {}, upload).Unwrap();
+            if (record)
+                h.manager->OfferMaterialMip(*record, TextureDemandClass::MainView, 1, 1);
+            ASSERT_TRUE(h.manager->AdvanceMaterialMips(upload, resources, assets).IsOk());
+            auto prepared = h.manager->PrepareFrameUploadTransaction(upload, false).Unwrap();
+            ASSERT_TRUE(h.manager->SealFrameUploadTransaction(upload, prepared).IsOk());
+            if (!upload.MipCopies().empty()) {
+                image = upload.MipCopies().front().destination;
+                auto unsafe = h.manager->ApplyMemoryPressure(pressure, frame);
+                ASSERT_TRUE(unsafe.IsErr());
+                EXPECT_EQ(unsafe.GetError().Code(), ErrorCode::InvalidState);
+                ASSERT_TRUE(h.manager->AbortUploadTransaction(upload).IsOk());
+                break;
+            }
+            tests::rendering::MockCommandList commands;
+            if (!upload.FramePlan().Copies().empty())
+                ASSERT_TRUE(h.gpuRuntime->EncodeFrameUploads(upload.FramePlan(), commands).IsOk());
+            h.device.MarkSubmittedGpuProgressForTest({frame});
+            ASSERT_TRUE(h.manager
+                            ->SubmitFrameUploadTransaction(
+                                upload, h.device.GraphicsRetirementToken({frame}))
+                            .IsOk());
+            h.device.MarkCompletedGpuProgressForTest({frame});
+            h.gpuRuntime->CollectRetired();
+        }
+        ASSERT_TRUE(image.IsValid());
+        ASSERT_NE(record, nullptr);
+        const auto wanted = record->streamingMipRange.requestedBaseMip;
+        const auto resident = record->streamingMipRange.residentBaseMip;
+        ASSERT_LT(wanted, resident);
+        const auto closes = reader.closes;
+        h.device.MarkCompletedGpuProgressForTest({});
+        h.device.MarkSubmittedGpuProgressForTest({});
+        h.device.SetFailNextCompletedToken(true);
+        auto failed = h.manager->ApplyMemoryPressure(pressure, ++frame);
+        ASSERT_TRUE(failed.IsErr());
+        EXPECT_EQ(failed.GetError().Code(), ErrorCode::BackendFailure);
+        EXPECT_EQ(reader.closes, closes);
+        EXPECT_EQ(record->streamingMipRange.requestedBaseMip, wanted);
+        EXPECT_TRUE(record->mipReadiness[wanted].requested);
+        EXPECT_TRUE(h.device.GetTextureInfo(image).IsOk());
+
+        // A submitted, unrelated copy. A completed Graphics point, if present, is already enough.
+        h.device.MarkSubmittedGpuProgressForTest({1});
+        h.device.MarkCompletedGpuProgressForTest({completedBeforeCopy ? 1U : 0U});
+        h.device.MarkSubmittedCopyForTest(7);
+        h.device.SetFailNextCompletedToken(true);
+        const auto waits = h.device.GetWaitIdleCount();
+        auto retry = h.manager->ApplyMemoryPressure(pressure, ++frame);
+        ASSERT_TRUE(retry.IsOk()) << FormatError(retry.GetError());
+        EXPECT_EQ(waits, h.device.GetWaitIdleCount());
+        EXPECT_EQ(reader.closes, closes + 1);
+        EXPECT_EQ(record->streamingMipRange.requestedBaseMip, resident);
+        EXPECT_FALSE(record->mipReadiness[wanted].requested);
+        EXPECT_EQ(h.device.GetTextureInfo(image).IsErr(), completedBeforeCopy);
+        h.device.SetFailNextCompletedToken(false);
+        h.device.MarkCompletedGpuProgressForTest({1});
+        h.device.MarkCompletedCopyForTest(7);
+        h.gpuRuntime->CollectRetired();
+        EXPECT_TRUE(h.device.GetTextureInfo(image).IsErr());
+    }
+}
+
+TEST(RenderResidencyManager, CandidateCapacityAndGpuCopyBudgetAreSharedAcrossTextures) {
+    using namespace duct;
+    using namespace duct::resource;
+    using namespace render_residency;
+    auto reader = MakeMipBandReader();
     constexpr auto budget = 8U << 20;
     ResidencyHarness h(2U * budget, &reader);
     io::VFS vfs;

@@ -206,6 +206,29 @@ auto MakeImportedBufferDesc() -> duct::frame_graph::BufferDesc {
     return desc;
 }
 
+TEST(FrameGraph, LateQueueValidationReplacesThePreviousCompileDump) {
+    namespace fg = duct::frame_graph;
+    for (bool acquire : {true, false}) {
+        fg::Graph graph;
+        auto& builder = graph.GetBuilder();
+        ASSERT_TRUE(builder
+                        .BeginPass("healthy", fg::PassType::Graphics, OkCallback(),
+                                   {.hasSideEffects = true})
+                        .IsOk());
+        ASSERT_TRUE(graph.Compile().IsOk());
+        EXPECT_EQ(&graph.GetLastDebugDump(), &graph.GetCompilePlan().Unwrap().get().debugDump);
+        if (acquire)
+            builder.AcquireSubmittedRelease({});
+        else
+            builder.ExportBufferOwnership({});
+        auto failed = graph.Compile();
+        ASSERT_TRUE(failed.IsErr());
+        EXPECT_TRUE(graph.GetCompilePlan().IsErr());
+        EXPECT_NE(graph.GetLastDebugDump().text.find(failed.GetError().Message()),
+                  std::string::npos);
+    }
+}
+
 TEST(FrameGraph, BeginPassRejectsEmptyName) {
     duct::frame_graph::Graph graph;
 
