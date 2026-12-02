@@ -186,6 +186,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         std::optional<render::ExposureHistoryKey> textureCamera;
         bool sceneLoading = false;
         GeometryPass* geometry = nullptr;
+        GeometryPass* casterGeometry =
+            nullptr; // Owns the layouts used to prepare the shadow draws.
         std::uint32_t lastReflectionCandidateCount = 0;
         CascadedShadowManager shadows;
         ShadowUniforms shadowUniforms;

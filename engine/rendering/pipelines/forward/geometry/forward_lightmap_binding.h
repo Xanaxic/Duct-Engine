@@ -10,7 +10,7 @@ class LightmapResource;
 } // namespace duct::resource
 namespace duct::render_residency {
 class Manager;
-class UploadTransaction;
+struct LightmapAtlasRecord;
 } // namespace duct::render_residency
 namespace duct::scene {
 struct LightmapSurface;
@@ -28,6 +28,8 @@ struct ForwardLightmapBinding {
     bool hasBake = false;
 };
 
+[[nodiscard]] auto BindCompleteLightmap(const render_residency::LightmapAtlasRecord& record)
+    -> ForwardLightmapBinding;
 [[nodiscard]] auto FindResidentLightmapBinding(const render_residency::Manager& residency,
                                                resource::Handle<resource::LightmapResource> atlas)
     -> ForwardLightmapBinding;

@@ -763,6 +763,16 @@ TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandalon
         EXPECT_EQ(dark.b, 0);
         EXPECT_GT(lit.r, 20);
     };
+    const auto leftL0 = SampleLightmap(1);
+    const auto rightL0 = SampleLightmap(2);
+    const auto mounted = scene.scene.GetLightmaps()->atlas;
+    std::printf(
+        "[DLM0_GPU] phase=reopen mounted=%u:%u left_L0=(%g,%g,%g,%g) right_L0=(%g,%g,%g,%g)\n",
+        mounted.index, mounted.generation, leftL0.x, leftL0.y, leftL0.z, leftL0.w, rightL0.x,
+        rightL0.y, rightL0.z, rightL0.w);
+    EXPECT_EQ(leftL0, (float4{0, 0, 0, 1}));
+    EXPECT_GT(rightL0.x, 0.F);
+    EXPECT_EQ(rightL0.w, 1.F);
     ASSERT_NO_FATAL_FAILURE(assertBaked(Draw(), "reopen"));
     bake->Bake();
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());

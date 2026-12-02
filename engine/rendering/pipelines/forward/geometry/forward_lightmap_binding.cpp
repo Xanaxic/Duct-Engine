@@ -15,9 +15,14 @@ auto FindResidentLightmapBinding(const render_residency::Manager& residency,
     const auto* record = residency.GetLightmap(atlas);
     if (!record || record->state != render_residency::State::Resident)
         return {};
-    return {.image = {.texture = record->atlas},
-            .rectangles = record->rectangles,
-            .defaultSlot = record->defaultSlot,
+    return BindCompleteLightmap(*record);
+}
+
+auto BindCompleteLightmap(const render_residency::LightmapAtlasRecord& record)
+    -> ForwardLightmapBinding {
+    return {.image = {.texture = record.atlas},
+            .rectangles = record.rectangles,
+            .defaultSlot = record.defaultSlot,
             .hasBake = true};
 }
 

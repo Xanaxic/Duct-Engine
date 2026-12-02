@@ -333,7 +333,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                              static_cast<float>(kShadowMapSize), 0, 1}));
                         DUCT_TRY(
                             ctx.commandList.SetScissor({0, 0, kShadowMapSize, kShadowMapSize}));
-                        return view.geometry->RecordShadow(
+                        return view.casterGeometry->RecordShadow(
                             ctx.commandList, view.draws,
                             view.shadows.Cascades()[cascade].shadowMatrix, cascade);
                     }();
@@ -481,6 +481,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             },
             {.displayName = "Scene depth and view normals"}));
         if (HasFrameUploads()) {
+            DUCT_TRY(ReadFrameUpload(builder, view.draws.lightmap.rectangles,
+                                     rhi::ResourceState::VertexBuffer,
+                                     frame_graph::FrameAccessStage::VertexShader));
             for (const auto* list : {&view.draws.opaque, &view.draws.alphaTest}) {
                 for (const auto& draw : *list) {
                     DUCT_TRY(ReadDrawUploads(builder, draw, true));
@@ -1198,9 +1201,9 @@ auto PipelineInstance::AppendLocalShadowAtlas(frame_graph::Graph& graph, render:
                         DUCT_TRY(
                             ctx.commandList.SetScissor({static_cast<std::int32_t>(x),
                                                         static_cast<std::int32_t>(y), size, size}));
-                        DUCT_TRY(view.geometry->RecordShadowFace(ctx.commandList, view.draws,
-                                                                 face.logicalWorldToClip, casters,
-                                                                 world->planes[j]));
+                        DUCT_TRY(view.casterGeometry->RecordShadowFace(ctx.commandList, view.draws,
+                                                                       face.logicalWorldToClip,
+                                                                       casters, world->planes[j]));
                     }
                 }
                 return Result<void>::Ok();

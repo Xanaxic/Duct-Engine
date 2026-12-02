@@ -289,7 +289,7 @@ TEST(RenderResidencyLightmap, FrameBudgetCommitsRowsAndRectanglesOnlyOnSubmissio
     for (unsigned step = 0; step <= kImageSteps; ++step) {
         SCOPED_TRACE(step);
         const bool rectangles = step == kImageSteps;
-        for (unsigned attempt = 0; attempt < (step == 1 ? 2U : 1U); ++attempt) {
+        for (unsigned attempt = 0; attempt < (step == 1 || rectangles ? 2U : 1U); ++attempt) {
             auto upload = h.manager->BeginUploadTransaction().Unwrap();
             const auto next =
                 h.manager->AdvanceLightmapUpload(handle, lightmap, &upload, budget, true);
@@ -298,6 +298,12 @@ TEST(RenderResidencyLightmap, FrameBudgetCommitsRowsAndRectanglesOnlyOnSubmissio
             const auto* record = h.manager->GetLightmap(handle);
             ASSERT_NE(record, nullptr);
             EXPECT_EQ(record->state, State::Uploading);
+            // Two views request the same mounted handle in one transaction. Both see the
+            // same completion decision; the frame plan below must still contain just one copy.
+            const auto repeated =
+                h.manager->AdvanceLightmapUpload(handle, lightmap, &upload, budget, true);
+            ASSERT_TRUE(repeated.IsOk());
+            EXPECT_EQ(repeated.Unwrap(), next.Unwrap());
             const auto measure = h.manager->MeasureUploadTransaction(upload);
             ASSERT_TRUE(measure.IsOk()) << measure.GetError().Message();
             EXPECT_EQ(measure.Unwrap(), rectangles ? 32U : budget);
@@ -322,9 +328,10 @@ TEST(RenderResidencyLightmap, FrameBudgetCommitsRowsAndRectanglesOnlyOnSubmissio
             }
             tests::rendering::MockCommandList commands;
             ASSERT_TRUE(h.gpuRuntime->EncodeFrameUploads(upload.FramePlan(), commands).IsOk());
-            if (step == 1 && attempt == 0) {
+            if ((step == 1 || rectangles) && attempt == 0) {
                 ASSERT_TRUE(h.manager->AbortUploadTransaction(upload).IsOk());
                 EXPECT_EQ(h.manager->GetLightmap(handle), record);
+                EXPECT_EQ(record->state, State::Uploading);
                 continue;
             }
             const auto serial = step + 1;

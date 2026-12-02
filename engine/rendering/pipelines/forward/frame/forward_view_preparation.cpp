@@ -375,10 +375,20 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         activation.emplace(std::move(opened));
     }
     auto& upload = *activation;
-    std::vector<render_residency::Manager::LightmapHandle> requestedAtlases;
+    struct AtlasRequest {
+        render_residency::Manager::LightmapHandle atlas;
+        const render_residency::LightmapAtlasRecord* complete = nullptr;
+    };
+    struct PendingSurface {
+        ViewState* view;
+        std::size_t request;
+        bool localReflections;
+    };
+    std::vector<AtlasRequest> requestedAtlases;
+    std::vector<PendingSurface> pendingSurfaces;
     if (!requestedLightmap_.IsNull()) {
         if (device_.resourceRegistry->IsValid(requestedLightmap_))
-            requestedAtlases.push_back(requestedLightmap_);
+            requestedAtlases.push_back({requestedLightmap_});
         else
             requestedLightmap_ = {};
     }
@@ -556,11 +566,18 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.lightInput = {};
         view.activeLights = nullptr;
         view.draws.lightmap = {};
+        bool deferSurfacePipelines = false;
         if (shaded && !view.preparingLocalShadows && !frame.scene.lightmapAtlas.IsNull()) {
             const auto atlas = frame.scene.lightmapAtlas;
             view.draws.lightmap = FindResidentLightmapBinding(*residency_, atlas);
-            if (std::ranges::find(requestedAtlases, atlas) == requestedAtlases.end())
-                requestedAtlases.push_back(atlas);
+            const auto found = std::ranges::find(requestedAtlases, atlas, &AtlasRequest::atlas);
+            const auto index = static_cast<std::size_t>(found - requestedAtlases.begin());
+            if (found == requestedAtlases.end())
+                requestedAtlases.push_back({atlas});
+            if (!view.draws.lightmap.hasBake) {
+                pendingSurfaces.push_back({&view, index, localReflections});
+                deferSurfacePipelines = true;
+            }
         }
         if (shaded &&
             (settings.indirectLightingView == render::IndirectLightingView::Normal ||
@@ -593,6 +610,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         DUCT_TRY_ASSIGN(view.geometry,
                         EnsureGeometry(localReflections, clustered, view.draws.lightmap.hasBake),
                         "Forward geometry for " + settings.outputId.value);
+        view.casterGeometry = view.geometry;
         if (probes.count > 0) {
             frameDiagnostics_.reflectionProbes.push_back(
                 {settings.outputId, probes.candidateCount, probes.count,
@@ -753,7 +771,8 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                            : std::span<const scene_renderer::RenderItem>{},
             view.shadowsEnabled, settings.indirectLightingView, &probes,
             view.settings.enableDepthNormalPrepass, view.taa, view.fogGrid.has_value(),
-            std::holds_alternative<ViewLitShading>(view.settings.shading), &materialView);
+            std::holds_alternative<ViewLitShading>(view.settings.shading), &materialView,
+            deferSurfacePipelines);
         if (geometry.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
@@ -855,12 +874,36 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     for (const auto& [id, world] : localShadowWorlds_)
         if (world->plan.stats.requested > 0)
             frameDiagnostics_.localShadows.push_back({id, world->plan.stats});
-    for (const auto atlas : requestedAtlases) {
-        DUCT_TRY_ASSIGN(const auto resource, device_.resourceRegistry->Get(atlas));
-        DUCT_TRY_ASSIGN(const auto* record,
-                        residency_->AdvanceLightmapUpload(atlas, resource.get(), &upload,
+    // Mesh/material admission is complete. Only the mounted request may change a view's
+    // surface programs; a prewarmed candidate has no consumer until the publisher mounts it.
+    for (auto& request : requestedAtlases) {
+        DUCT_TRY_ASSIGN(const auto resource, device_.resourceRegistry->Get(request.atlas));
+        DUCT_TRY_ASSIGN(request.complete,
+                        residency_->AdvanceLightmapUpload(request.atlas, resource.get(), &upload,
                                                           sceneBudget, allowOversizeRow));
-        (void)record;
+    }
+    for (const auto& pending : pendingSurfaces) {
+        auto& view = *pending.view;
+        if (const auto* complete = requestedAtlases[pending.request].complete) {
+            view.draws.lightmap = BindCompleteLightmap(*complete);
+            DUCT_TRY_ASSIGN(view.geometry, EnsureGeometry(pending.localReflections,
+                                                          !view.lightInput.prefix.empty(), true));
+            DUCT_LOG_DEBUG(kLogCategory,
+                           "Frame %llu view %s binds completed lightmap %u:%u image=%u:%u "
+                           "rectangles=%u:%u defaultSlot=%u hasBake=%d",
+                           static_cast<unsigned long long>(serial.value),
+                           view.settings.outputId.value.c_str(),
+                           requestedAtlases[pending.request].atlas.index,
+                           requestedAtlases[pending.request].atlas.generation,
+                           complete->atlas.index, complete->atlas.generation,
+                           complete->rectangles.index, complete->rectangles.generation,
+                           complete->defaultSlot, view.draws.lightmap.hasBake);
+            if (view.shadowsEnabled)
+                DUCT_TRY(view.geometry->EnsureShadows(materialBindings_->ShadowLayout()));
+        }
+        DUCT_TRY(view.geometry->FinalizeSurfacePipelines(
+            view.draws, view.shadowsEnabled, view.settings.indirectLightingView,
+            view.settings.enableDepthNormalPrepass, view.fogGrid.has_value()));
     }
     bool mainLoading = false;
     if (device_.materialTextureReader != nullptr) {

@@ -28,9 +28,11 @@
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/mesh_artifact.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
@@ -50,6 +52,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -537,9 +540,10 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
     }
 }
 
-[[nodiscard]] auto
-SubmitViewsWithPendingGpuProgress(SceneRuntimeHarness& harness,
-                                  const std::vector<duct::render_runtime::ViewRequest>& views)
+[[nodiscard]] auto SubmitViewsWithPendingGpuProgress(
+    SceneRuntimeHarness& harness, const std::vector<duct::render_runtime::ViewRequest>& views,
+    const std::function<void(const duct::frame_graph::Builder&,
+                             const duct::tests::rendering::MockCommandList&)>& inspect = {})
     -> duct::Result<duct::rhi::GpuProgressValue> {
     DUCT_TRY_ASSIGN(auto begun, harness.BeginSceneFrame(MakeViewOutputs(views)));
     auto& [token, snapshot] = begun;
@@ -563,9 +567,101 @@ SubmitViewsWithPendingGpuProgress(SceneRuntimeHarness& harness,
     DUCT_TRY_ASSIGN(auto physical, harness.runtime->PhysicalizeFrameGraph(graph, frame, rollback));
     duct::tests::rendering::MockCommandList commands;
     DUCT_TRY(graph.Execute(harness.device, commands, physical));
+    if (inspect)
+        inspect(graph.GetBuilder(), commands);
     DUCT_TRY_ASSIGN(const auto submitted, harness.SubmitRecordedFrame(token, frame));
     graph.Reset();
     return duct::Result<duct::rhi::GpuProgressValue>::Ok(submitted);
+}
+
+TEST(RenderRuntimeInstance, TwoViewsBindOnlyTheirMountedAtlasOnItsCompletingUpload) {
+    using namespace duct;
+    SceneRuntimeHarness h;
+    ASSERT_TRUE(h.CreateRuntime(false, nullptr, render_runtime::ViewportOutput::ViewportTexture));
+    MountPreviewSampleAssets(h.vfs, h.assets);
+    ASSERT_TRUE(tests::rendering::LoadPreviewSampleResources(h.assets, h.resources).IsOk());
+    const auto mesh = scene_renderer::kPreviewMeshAssetId;
+    const core::ArtifactId artifact{9, 1};
+    ASSERT_TRUE(h.assets.Unregister(mesh).IsOk());
+    ASSERT_TRUE(h.assets
+                    .RegisterAsset(mesh, scene_renderer::kPreviewMeshVfsPath,
+                                   resource::Traits<resource::MeshResource>::GetTypeHash(),
+                                   artifact)
+                    .IsOk());
+    const auto loaded = resource::LoadMeshArtifact(mesh, h.assets, h.resources);
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    const auto entity = h.sceneWorld.CreateEntity().Unwrap();
+    h.world.GetComponent<scene::Transform>(entity).Unwrap().get().position = {0, 0, -4};
+    auto& receiver = h.world.AddComponent<scene::MeshRenderer>(entity).Unwrap().get();
+    receiver.meshRef.assetId = mesh;
+    receiver.materials = {{scene_renderer::kPreviewMaterialAssetId}};
+    receiver.mobility = scene::MeshMobility::Static;
+    const auto id = *h.sceneWorld.GetSceneId(entity);
+    const auto makeAtlas = [&](const char* name, unsigned width) {
+        auto bytes = std::make_shared<std::vector<std::byte>>(width * 4 * 16);
+        return h.resources.RegisterLoaded(
+            name, resource::LightmapResource{
+                      {.pageWidth = width,
+                       .pageHeight = 4,
+                       .pageCount = 1,
+                       .surfaces = {{.entity = id,
+                                     .mesh = mesh,
+                                     .artifact = artifact,
+                                     .uvScaleBias = {1, 1, 0, 0}}},
+                       .planes = resource::LightmapPlaneSource::FromView(*bytes, bytes)}});
+    };
+    const auto mounted = makeAtlas("/receiver.dlm", 16);
+    const auto warming = makeAtlas("/warming.dlm", 32);
+    ASSERT_TRUE(mounted.IsOk() && warming.IsOk());
+    auto set = std::make_shared<scene::LightmapSet>();
+    set->atlas = mounted.Unwrap();
+    set->surfaces.emplace(id, scene::LightmapSurface{
+                                  .mesh = mesh, .artifact = artifact, .uvScaleBias = {1, 1, 0, 0}});
+    ASSERT_TRUE(h.sceneWorld.SetLightmaps(set).IsOk());
+    ASSERT_FALSE(h.runtime->PrepareLightmap(warming.Unwrap()).Unwrap());
+    auto views = MakeOppositeViews();
+    views[1].camera = views[0].camera;
+    auto frame =
+        SubmitViewsWithPendingGpuProgress(h, views, [&](const auto& graph, const auto& commands) {
+            const auto& resources = graph.GetResourceDeclarations();
+            auto atlas = [&](unsigned width) {
+                return std::ranges::find_if(resources, [&](const auto& r) {
+                    return r.name == "Forward upload texture" && r.desc.width == width &&
+                           r.desc.height == 4 && r.desc.arrayLayers == 2;
+                });
+            };
+            const auto bound = atlas(16), warm = atlas(32);
+            ASSERT_NE(bound, resources.end());
+            ASSERT_NE(warm, resources.end());
+            const auto copiesOf = [&](rhi::TextureHandle texture) {
+                return std::ranges::count(
+                    commands.bufferTextureCopies, texture,
+                    &tests::rendering::MockCommandList::BufferTextureCopy::dst);
+            };
+            EXPECT_EQ(copiesOf(bound->texture),
+                      2); // L0 and L1, not a second upload for the second view.
+            EXPECT_EQ(copiesOf(warm->texture), 2);
+            for (const auto& view : views) {
+                const auto& passes = graph.GetDeclarations();
+                auto color = std::ranges::find(passes, "scene_color/" + view.outputId.value,
+                                               &frame_graph::Builder::PassDeclaration::name);
+                ASSERT_NE(color, passes.end());
+                EXPECT_TRUE(std::ranges::any_of(color->uses, [&](const auto& use) {
+                    return use.resource == bound->handle &&
+                           use.stage == frame_graph::FrameAccessStage::FragmentShader;
+                }));
+                EXPECT_FALSE(std::ranges::any_of(
+                    color->uses, [&](const auto& use) { return use.resource == warm->handle; }));
+            }
+            EXPECT_EQ(std::ranges::count_if(commands.recordedVertexStreams,
+                                            [](const auto& stream) { return stream.slot == 1; }),
+                      2);
+        });
+    ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+    h.device.MarkCompletedGpuProgressForTest(frame.Unwrap());
+    EXPECT_TRUE(h.runtime->PrepareLightmap(mounted.Unwrap()).Unwrap());
+    EXPECT_TRUE(h.runtime->PrepareLightmap(warming.Unwrap()).Unwrap());
+    h.Shutdown();
 }
 
 TEST(RenderRuntimeInstance, RemovedViewRetiresAfterGpuFrontierAndPreservesRemainingHandle) {

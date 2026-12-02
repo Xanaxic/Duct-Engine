@@ -935,8 +935,8 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                            render::IndirectLightingView indirectView,
                            const scene_renderer::ViewReflectionProbes* reflectionProbes,
                            bool depthPrepassed, bool useMipBias, bool volumetric, bool lit,
-                           const render_residency::MaterialTextureView* materialView)
-    -> Result<void> {
+                           const render_residency::MaterialTextureView* materialView,
+                           bool deferSurfacePipelines) -> Result<void> {
     draws.opaqueColor = {};
     draws.transparentColor = {};
     draws.pendingUploads = false;
@@ -1057,27 +1057,11 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             materialImages = binding->resident->indexedImages;
         }
 
-        const bool depthNormal = lit && depthPrepassed &&
-                                 (item.queue == scene_renderer::RenderQueue::Opaque ||
-                                  item.queue == scene_renderer::RenderQueue::AlphaTest);
         rhi::PipelineHandle pipeline;
         if (caster) {
             DUCT_TRY_ASSIGN(pipeline,
                             GetOrCreateShadowPipeline(alphaMasked, material.IsDoubleSided(),
                                                       item.worldFromLocal));
-        } else if (lit) {
-            DUCT_TRY_ASSIGN(
-                pipeline,
-                GetOrCreatePipeline(item.queue, material.IsDoubleSided(), item.worldFromLocal,
-                                    shadowed, indirectView != render::IndirectLightingView::Normal,
-                                    depthNormal, volumetric));
-        }
-        rhi::PipelineHandle depthNormalPipeline;
-        if (depthNormal) {
-            DUCT_TRY_ASSIGN(depthNormalPipeline,
-                            GetOrCreateDepthNormalPipeline(
-                                item.queue == scene_renderer::RenderQueue::AlphaTest,
-                                material.IsDoubleSided(), item.worldFromLocal, shadowed));
         }
         rhi::PipelineHandle clippedShadowPipeline;
         if (clipped) {
@@ -1094,7 +1078,6 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             .model = item.worldFromLocal,
             .lightmap = item.lightmap,
             .pipeline = pipeline,
-            .depthNormalPipeline = depthNormalPipeline,
             .clippedShadowPipeline = clippedShadowPipeline,
             .reflectionProbeMask =
                 reflectionProbes && reflectionProbes->count > 0 && !caster
@@ -1116,6 +1099,10 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         });
         if (caster)
             return Result<void>::Ok();
+        if (lit && !deferSurfacePipelines)
+            DUCT_TRY(SelectSurfacePipeline(outCommands.back(), item.queue, shadowed,
+                                           indirectView != render::IndirectLightingView::Normal,
+                                           depthPrepassed, volumetric));
         auto coverage = ToIndexedGeometryCoverage(item.queue);
         if (coverage.IsErr()) {
             return Result<void>::Err(std::move(coverage).TakeError());
@@ -1181,6 +1168,36 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         }
     }
 
+    return Result<void>::Ok();
+}
+
+auto GeometryPass::SelectSurfacePipeline(DrawCommand& draw, scene_renderer::RenderQueue queue,
+                                         bool shadowed, bool indirectDebug, bool depthPrepassed,
+                                         bool volumetric) -> Result<void> {
+    const bool depthNormal = depthPrepassed && queue != scene_renderer::RenderQueue::Transparent;
+    DUCT_TRY_ASSIGN(draw.pipeline,
+                    GetOrCreatePipeline(queue, draw.doubleSided, draw.model, shadowed,
+                                        indirectDebug, depthNormal, volumetric));
+    if (depthNormal) {
+        DUCT_TRY_ASSIGN(draw.depthNormalPipeline,
+                        GetOrCreateDepthNormalPipeline(draw.alphaMasked, draw.doubleSided,
+                                                       draw.model, shadowed));
+    }
+    return Result<void>::Ok();
+}
+
+auto GeometryPass::FinalizeSurfacePipelines(GeometryDraws& draws, bool shadowed,
+                                            render::IndirectLightingView indirectView,
+                                            bool depthPrepassed, bool volumetric) -> Result<void> {
+    using enum scene_renderer::RenderQueue;
+    for (auto [queue, commands] :
+         {std::pair{Opaque, &draws.opaque}, std::pair{AlphaTest, &draws.alphaTest},
+          std::pair{Transparent, &draws.transparent}}) {
+        for (auto& draw : *commands)
+            DUCT_TRY(SelectSurfacePipeline(draw, queue, shadowed,
+                                           indirectView != render::IndirectLightingView::Normal,
+                                           depthPrepassed, volumetric));
+    }
     return Result<void>::Ok();
 }
 

@@ -167,7 +167,12 @@ class GeometryPass final {
             render::IndirectLightingView indirectView = render::IndirectLightingView::Normal,
             const scene_renderer::ViewReflectionProbes* reflectionProbes = nullptr,
             bool depthPrepassed = false, bool useMipBias = false, bool volumetric = false,
-            bool lit = true, const render_residency::MaterialTextureView* materialView = nullptr)
+            bool lit = true, const render_residency::MaterialTextureView* materialView = nullptr,
+            bool deferSurfacePipelines = false) -> Result<void>;
+
+    [[nodiscard]] auto FinalizeSurfacePipelines(GeometryDraws& draws, bool shadowed,
+                                                render::IndirectLightingView indirectView,
+                                                bool depthPrepassed, bool volumetric)
         -> Result<void>;
 
     [[nodiscard]] auto RecordDepthNormal(rhi::CommandList& commandList, const GeometryDraws& draws,
@@ -190,6 +195,9 @@ class GeometryPass final {
 
   private:
     friend class PipelineInstance;
+    [[nodiscard]] auto SelectSurfacePipeline(DrawCommand& draw, scene_renderer::RenderQueue queue,
+                                             bool shadowed, bool indirectDebug, bool depthPrepassed,
+                                             bool volumetric) -> Result<void>;
     GeometryPass() noexcept = default;
     void Destroy() noexcept;
     [[nodiscard]] auto PrewarmKnownPipelines() -> Result<void>;
