@@ -914,6 +914,9 @@ auto CommandList::CopyTextureToBuffer(TextureHandle src, BufferHandle dst, std::
                                  ErrorSubsystem::Rendering);
     DUCT_TRY_ASSIGN(auto sourceInfo, device_.GetTextureInfo(src));
     DUCT_TRY_ASSIGN(auto destinationInfo, device_.GetBufferInfo(dst));
+    if (IsDepthFormat(sourceInfo.format) && channel_ != GpuQueueClass::Graphics)
+        return Result<void>::Err(ErrorCode::InvalidData, "Depth readback requires Graphics",
+                                 ErrorSubsystem::Rendering);
     DUCT_TRY_ASSIGN(
         auto texelBytes,
         ValidateTextureReadback(sourceInfo, destinationInfo, rowPitch,
@@ -932,9 +935,8 @@ auto CommandList::CopyTextureToBuffer(TextureHandle src, BufferHandle dst, std::
     VkBufferImageCopy region{};
     region.bufferRowLength =
         rowPitch / texelBytes * FormatBlockLayout(sourceInfo.format).blockWidth;
-    const VkImageAspectFlags aspect = sourceInfo.format == Format::D32_SFloat
-                                          ? VK_IMAGE_ASPECT_DEPTH_BIT
-                                          : VK_IMAGE_ASPECT_COLOR_BIT;
+    const VkImageAspectFlags aspect =
+        IsDepthFormat(sourceInfo.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
     region.imageSubresource = {aspect, 0, 0, 1};
     region.imageExtent = {sourceInfo.width, sourceInfo.height, 1};
     vkCmdCopyImageToBuffer(commandBuffer_, source.get().GetVkImage(), *layout,
@@ -1088,6 +1090,14 @@ auto CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
                              region.width > destinationWidth - region.destinationOffsetX ||
                              region.destinationOffsetY > destinationHeight ||
                              region.height > destinationHeight - region.destinationOffsetY;
+    if (IsDepthFormat(sourceInfo.format) &&
+        (channel_ != GpuQueueClass::Graphics || region.width != sourceWidth ||
+         region.height != sourceHeight || region.width != destinationWidth ||
+         region.height != destinationHeight))
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Depth copies require whole matching subresources on Graphics outside rendering",
+            ErrorSubsystem::Rendering);
     if (outOfBounds || region.depth != 1 || region.sourceOffsetZ != 0 ||
         region.destinationOffsetZ != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -1109,7 +1119,7 @@ auto CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
     VkImageCopy2 copy{};
     copy.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
     copy.srcSubresource = VkImageSubresourceLayers{
-        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+        .aspectMask = detail::DepthAspectForFormat(sourceInfo.format),
         .mipLevel = region.sourceSubresource.mipLevel,
         .baseArrayLayer = region.sourceSubresource.arrayLayer,
         .layerCount = 1,
@@ -1117,7 +1127,7 @@ auto CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
     copy.srcOffset = VkOffset3D{static_cast<std::int32_t>(region.sourceOffsetX),
                                 static_cast<std::int32_t>(region.sourceOffsetY), 0};
     copy.dstSubresource = VkImageSubresourceLayers{
-        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+        .aspectMask = detail::DepthAspectForFormat(sourceInfo.format),
         .mipLevel = region.destinationSubresource.mipLevel,
         .baseArrayLayer = region.destinationSubresource.arrayLayer,
         .layerCount = 1,

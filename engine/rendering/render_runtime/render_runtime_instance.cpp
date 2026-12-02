@@ -349,6 +349,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
             .materialTextureRole = request.materialTextureRole,
             .reflectionShadows = std::move(request.reflectionShadows),
             .enableDepthNormalPrepass = request.enableDepthNormalPrepass,
+            .requestSceneDepthReadback = request.requestSceneDepthReadback,
             .requestSceneMotionReadback = request.requestSceneMotionReadback,
             .irradianceVolume = request.irradianceVolume,
             .reflectionProbePreviews = std::move(request.reflectionProbePreviews),

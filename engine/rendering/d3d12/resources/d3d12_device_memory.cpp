@@ -1247,7 +1247,13 @@ auto Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto bppResult = ValidateTextureCopyRegion(srcRecord.desc, region, "CopyTextureToBuffer");
+    const bool depth = IsDepthFormat(srcRecord.desc.format);
+    if (depth && (srcRecord.currentState == ResourceState::Undefined ||
+                  dstRecord.desc.memoryUsage != MemoryUsage::GpuToCpu))
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Depth readback needs initialized depth and a readback buffer",
+                                 ErrorSubsystem::Rendering);
+    auto bppResult = ValidateTextureCopyRegion(srcRecord.desc, region, "CopyTextureToBuffer", true);
     if (bppResult.IsErr()) {
         return Result<void>::Err(std::move(bppResult).TakeError());
     }
@@ -1258,8 +1264,12 @@ auto Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
         return Result<void>::Err(std::move(footprintResult).TakeError());
     }
     const CopyFootprint footprint = footprintResult.Unwrap();
-    auto dstRange = CheckedRange(region.bufferOffset, footprint.requiredBytes, dstRecord.desc.size,
-                                 "CopyTextureToBuffer", "destination");
+    auto dstRange =
+        CheckedRange(region.bufferOffset,
+                     depth ? footprint.requiredBytes - footprint.footprint.Footprint.RowPitch +
+                                 FormatBlockLayout(srcRecord.desc.format).RowBytes(region.width)
+                           : footprint.requiredBytes,
+                     dstRecord.desc.size, "CopyTextureToBuffer", "destination");
     if (dstRange.IsErr()) {
         return dstRange;
     }
@@ -1290,7 +1300,11 @@ auto Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     D3D12_TEXTURE_COPY_LOCATION dstLocation{};
     dstLocation.pResource = dstRecord.resource.Get();
     dstLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    dstLocation.PlacedFootprint = footprint.footprint;
+    dstLocation.PlacedFootprint =
+        depth ? device_detail::DepthReadbackFootprint(
+                    *impl_->device_.Get(), *srcLocation.pResource, srcLocation.SubresourceIndex,
+                    region.bufferOffset, footprint.footprint.Footprint.RowPitch)
+              : footprint.footprint;
 
     const auto block = FormatBlockLayout(srcRecord.desc.format);
     const auto copyWidth =
@@ -1304,7 +1318,8 @@ auto Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
         region.offsetY + copyHeight,
         region.offsetZ + region.depth,
     };
-    command.commandList->CopyTextureRegion(&dstLocation, 0, 0, 0, &srcLocation, &srcBox);
+    command.commandList->CopyTextureRegion(&dstLocation, 0, 0, 0, &srcLocation,
+                                           depth ? nullptr : &srcBox);
     if (!afterBarriers.empty()) {
         command.commandList->ResourceBarrier(static_cast<UINT>(afterBarriers.size()),
                                              afterBarriers.data());

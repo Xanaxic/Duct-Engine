@@ -125,11 +125,11 @@ namespace {
                                  duct::ErrorSubsystem::Rendering);
     }
     if (!IsAllowedDepthTextureUsage(depthTextureInfo.format, depthTextureInfo.usage)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "BeginRendering: depth texture requires DepthStencilAttachment; only Sampled and "
-            "D32_SFloat TransferSrc may be added",
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: depth texture requires DepthStencilAttachment; "
+                                 "only Sampled, TransferSrc and "
+                                 "TransferDst may be added",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (depthTextureInfo.format != info.depthAttachment.format) {
         return Result<void>::Err(
@@ -1270,6 +1270,10 @@ auto Device::Impl::CommandList::CopyTextureToBuffer(TextureHandle src, BufferHan
                     owner_.registries_.textures.Lookup(src, "CopyTextureToBuffer src"));
     DUCT_TRY_ASSIGN(auto destination,
                     owner_.registries_.buffers.Lookup(dst, "CopyTextureToBuffer dst"));
+    if (IsDepthFormat(source.get().info.format) &&
+        commandList_.GetType() != D3D12_COMMAND_LIST_TYPE_DIRECT)
+        return Result<void>::Err(ErrorCode::InvalidData, "Depth readback requires Graphics",
+                                 ErrorSubsystem::Rendering);
     DUCT_TRY(ValidateTextureReadback(source.get().info, destination.get().info, rowPitch,
                                      owner_.featureProfile_.limits.bufferCopyRowPitchAlignment)
                  .Map([](auto) {}));
@@ -1286,15 +1290,11 @@ auto Device::Impl::CommandList::CopyTextureToBuffer(TextureHandle src, BufferHan
     D3D12_TEXTURE_COPY_LOCATION to{};
     to.pResource = destination.get().resource.Get();
     to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    auto nativeDesc = source.get().resource->GetDesc();
-    if (source.get().info.format == Format::D32_SFloat) {
-        // The placed resource reports its actual alignment. The footprint query takes a
-        // creation descriptor, which requires zero alignment with USE_TIGHT_ALIGNMENT.
-        nativeDesc.Alignment = 0;
-        owner_.device_->GetCopyableFootprints(&nativeDesc, 0, 1, 0, &to.PlacedFootprint, nullptr,
-                                              nullptr, nullptr);
-        to.PlacedFootprint.Footprint.RowPitch = rowPitch;
+    if (IsDepthFormat(source.get().info.format)) {
+        to.PlacedFootprint = device_detail::DepthReadbackFootprint(*owner_.device_.Get(),
+                                                                   *from.pResource, 0, 0, rowPitch);
     } else {
+        const auto nativeDesc = from.pResource->GetDesc();
         to.PlacedFootprint.Footprint = {nativeDesc.Format, source.get().info.width,
                                         source.get().info.height, 1, rowPitch};
     }
@@ -1423,6 +1423,14 @@ auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarge
                              region.width > destinationWidth - region.destinationOffsetX ||
                              region.destinationOffsetY > destinationHeight ||
                              region.height > destinationHeight - region.destinationOffsetY;
+    if (IsDepthFormat(sourceInfo.format) &&
+        (commandList_.GetType() != D3D12_COMMAND_LIST_TYPE_DIRECT || state_ != State::Recording ||
+         region.width != sourceWidth || region.height != sourceHeight ||
+         region.width != destinationWidth || region.height != destinationHeight))
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Depth copies require whole matching subresources on Graphics outside rendering",
+            ErrorSubsystem::Rendering);
     if (outOfBounds || region.depth != 1 || region.sourceOffsetZ != 0 ||
         region.destinationOffsetZ != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,

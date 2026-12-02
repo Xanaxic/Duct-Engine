@@ -29,7 +29,7 @@ namespace duct::rhi::d3d12::device_detail {
 
 [[nodiscard]] inline auto ValidateTextureCopyRegion(const TextureDesc& texture,
                                                     const BufferTextureCopyRegion& region,
-                                                    const char* operation)
+                                                    const char* operation, bool readback = false)
     -> Result<std::uint32_t> {
     auto regionValidation = Validate(region);
     if (regionValidation.IsErr()) {
@@ -91,12 +91,34 @@ namespace duct::rhi::d3d12::device_detail {
             ErrorCode::InvalidData, std::string(operation) + ": copy region is not block aligned",
             duct::ErrorSubsystem::Rendering);
     }
+    if (readback && IsDepthFormat(texture.format)) {
+        if (texture.dimension != TextureDimension::Texture2D || texture.samples != 1 ||
+            region.width != mipWidth || region.height != mipHeight)
+            return Result<std::uint32_t>::Err(
+                ErrorCode::InvalidData,
+                "Depth readback requires a complete single-sample 2D subresource",
+                ErrorSubsystem::Rendering);
+        return Result<std::uint32_t>::Ok(block.bytesPerBlock);
+    }
     return CopyBytesPerBlock(texture.format);
 }
 
 [[nodiscard]] inline auto SubresourceIndex(const TextureDesc& texture,
                                            TextureSubresource subresource) noexcept -> UINT {
     return static_cast<UINT>(subresource.mipLevel + subresource.arrayLayer * texture.mipLevels);
+}
+
+inline auto DepthReadbackFootprint(ID3D12Device& device, ID3D12Resource& source, UINT subresource,
+                                   std::uint64_t offset, UINT rowPitch)
+    -> D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+    auto desc = source.GetDesc();
+    // GetDesc reports the placed alignment; tight-alignment creation descriptors require zero.
+    desc.Alignment = 0;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    device.GetCopyableFootprints(&desc, subresource, 1, offset, &footprint, nullptr, nullptr,
+                                 nullptr);
+    footprint.Footprint.RowPitch = rowPitch;
+    return footprint;
 }
 
 inline void AddTransitionBarrier(std::vector<D3D12_RESOURCE_BARRIER>& barriers,

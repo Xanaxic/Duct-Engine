@@ -1078,10 +1078,15 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
     }
 
     auto submitted = std::get<duct::rhi::SubmittedPresentationBatch>(std::move(submitOutcome));
+    const auto frameCompletion =
+        device.GraphicsRetirementToken(submitted.Progress(), active.frame.frameSerial);
+    if (timestamps) {
+        timer->CommitFrame(active.frame,
+                           static_cast<std::uint32_t>(plan.Unwrap().get().execution.passes.size()),
+                           0);
+    }
     if (physicalization.has_value()) {
-        auto physicalizedSubmit = runtime.SubmitPhysicalizedFrame(
-            active.frame,
-            device.GraphicsRetirementToken(submitted.Progress(), active.frame.frameSerial));
+        auto physicalizedSubmit = runtime.SubmitPhysicalizedFrame(active.frame, frameCompletion);
         if (physicalizedSubmit.IsErr()) {
             auto error = std::move(physicalizedSubmit)
                              .TakeError()
@@ -1153,7 +1158,9 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
         return duct::PropagateError(std::move(gpuRetired).TakeError(),
                                     "RenderFrameLifecycle::MarkGpuFenceRetired");
     }
-    return ReadViewportColor(device, runtime, readbackOutput);
+    DUCT_TRY_ASSIGN(auto readback, ReadViewportColor(device, runtime, readbackOutput));
+    readback.submitted = frameCompletion;
+    return duct::Result<ViewportReadback>::Ok(std::move(readback));
 }
 
 [[nodiscard]] auto ReadPixel(const ViewportReadback& image, std::uint32_t x, std::uint32_t y)

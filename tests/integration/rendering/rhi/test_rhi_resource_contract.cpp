@@ -1495,6 +1495,186 @@ TEST_F(RhiResourceContract, BufferRegionCopiesKeepDisjointSelfCopiesAndRejectInv
     }));
 }
 
+TEST_F(RhiResourceContract, NativeDepthCopiesPreserveRawRowsAndAttachmentState) {
+    constexpr std::uint32_t width = 65, height = 7;
+    auto library = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(library.IsOk()) << FormatError(library.GetError());
+    auto stage =
+        library.Unwrap().FindVariantStage({.shader = duct::shader::Id{"postprocess.tonemap"},
+                                           .variant = "default",
+                                           .entryPoint = duct::shader::EntryPointId{"main"}},
+                                          duct::shader::Stage::Vertex, kBackend);
+    ASSERT_TRUE(stage.IsOk()) << FormatError(stage.GetError());
+    const auto& vs = stage.Unwrap();
+    auto module = device_->CreateShaderModule({.format = vs.bytecode.format,
+                                               .stage = ShaderStage::Vertex,
+                                               .bytecode = vs.bytecode.bytes,
+                                               .entryPoint = "main"});
+    ASSERT_TRUE(module.IsOk()) << FormatError(module.GetError());
+    shaders_.push_back(module.Unwrap());
+    auto layout = device_->CreatePipelineLayout({});
+    ASSERT_TRUE(layout.IsOk());
+    layouts_.push_back(layout.Unwrap());
+    for (const auto format : {Format::D16_UNorm, Format::D32_SFloat}) {
+        const auto bpp = FormatBlockLayout(format).bytesPerBlock;
+        const auto align = device_->GetFeatureProfile().limits.bufferCopyRowPitchAlignment;
+        // Exercise padding on Vulkan too, even when its legal pitch is smaller.
+        const auto alignment = (std::max)(std::uint64_t{256}, align);
+        const auto pitch =
+            static_cast<std::uint32_t>((width * bpp + alignment - 1) / alignment * alignment);
+        const auto size = pitch * height;
+        const auto frame = Buffer({.size = size,
+                                   .usage = BufferUsage::TransferDst,
+                                   .memoryUsage = MemoryUsage::GpuToCpu});
+        const auto offline = Buffer({.size = 512 + size,
+                                     .usage = BufferUsage::TransferDst,
+                                     .memoryUsage = MemoryUsage::GpuToCpu});
+        const auto src = device_->CreateTexture(
+            {.width = width,
+             .height = height,
+             .format = format,
+             .usage = TextureUsage::DepthStencilAttachment | TextureUsage::TransferSrc,
+             .optimizedClearValue = TextureOptimizedClearValue{.depth = .375F}});
+        const auto dst = device_->CreateTexture(
+            {.width = width,
+             .height = height,
+             .format = format,
+             .usage = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled |
+                      TextureUsage::TransferDst | TextureUsage::TransferSrc,
+             .optimizedClearValue = TextureOptimizedClearValue{.depth = .375F}});
+        ASSERT_TRUE(src.IsOk() && dst.IsOk());
+        textures_.push_back(src.Unwrap());
+        textures_.push_back(dst.Unwrap());
+        const auto mismatch = device_->CreateTexture(
+            {.width = width,
+             .height = height,
+             .format = format == Format::D16_UNorm ? Format::D32_SFloat : Format::D16_UNorm,
+             .usage = TextureUsage::DepthStencilAttachment | TextureUsage::TransferDst});
+        ASSERT_TRUE(mismatch.IsOk());
+        textures_.push_back(mismatch.Unwrap());
+        auto pipeline =
+            device_->CreateGraphicsPipeline({.vertexShader = module.Unwrap(),
+                                             .pipelineLayout = layout.Unwrap(),
+                                             .depthStencil = {.depthTestEnable = true,
+                                                              .depthWriteEnable = true,
+                                                              .depthCompareOp = CompareOp::Always,
+                                                              .depthAttachmentFormat = format}});
+        ASSERT_TRUE(pipeline.IsOk()) << FormatError(pipeline.GetError());
+        pipelines_.push_back(pipeline.Unwrap());
+        const RenderingAttachmentTarget source{.kind = RenderingAttachmentTargetKind::Texture,
+                                               .texture = src.Unwrap()};
+        const RenderingAttachmentTarget target{.kind = RenderingAttachmentTargetKind::Texture,
+                                               .texture = dst.Unwrap()};
+        BufferTextureCopyRegion region{
+            .bufferOffset = 512, .bufferRowLength = pitch / bpp, .width = width, .height = height};
+        for (bool rewrite : {false, true}) {
+            auto* cmd = BeginCommands();
+            ASSERT_NE(cmd, nullptr);
+            RenderingInfo info{.hasColor = false,
+                               .hasDepth = true,
+                               .depthAttachment = {.target = rewrite ? target : source,
+                                                   .format = format,
+                                                   .clearDepth = 0.375F,
+                                                   .loadOp = LoadOp::Clear,
+                                                   .storeOp = StoreOp::Store,
+                                                   .finalState = ResourceState::DepthWrite},
+                               .renderWidth = width,
+                               .renderHeight = height};
+            ASSERT_TRUE(cmd->BeginRendering(info).IsOk());
+            ASSERT_TRUE(cmd->SetPipeline(pipeline.Unwrap()).IsOk());
+            ASSERT_TRUE(
+                cmd->SetViewport(
+                       {.width = width, .height = height, .minDepth = .75F, .maxDepth = 1.0F})
+                    .IsOk());
+            ASSERT_TRUE(
+                cmd->SetScissor(
+                       {.x = rewrite ? 47 : 0, .y = rewrite ? 4 : 0, .width = 18, .height = 3})
+                    .IsOk());
+            ASSERT_TRUE(cmd->Draw(3).IsOk());
+            ASSERT_TRUE(cmd->EndRendering().IsOk());
+            EXPECT_TRUE(cmd->CopyTextureToBuffer(info.depthAttachment.target.texture, frame, pitch)
+                            .IsErr());
+            // Both images have defined depth after the first pass/copy. Keep the second pass
+            // in DepthWrite for the blocking helper's snapshot/restore path.
+            if (!rewrite) {
+                constexpr auto initial =
+                    kBackend == Backend::D3D12 ? ResourceState::Common : ResourceState::Undefined;
+                const std::array barriers{ResourceBarrierDesc{.texture = source,
+                                                              .before = ResourceState::DepthWrite,
+                                                              .after = ResourceState::CopySrc},
+                                          ResourceBarrierDesc{.texture = target,
+                                                              .before = initial,
+                                                              .after = ResourceState::CopyDst}};
+                const auto transitioned = cmd->TransitionResources(barriers);
+                ASSERT_TRUE(transitioned.IsOk()) << FormatError(transitioned.GetError());
+                ResourceBarrierDesc mismatchWrite{
+                    .texture = {.kind = RenderingAttachmentTargetKind::Texture,
+                                .texture = mismatch.Unwrap()},
+                    .before = initial,
+                    .after = ResourceState::CopyDst};
+                ASSERT_TRUE(cmd->TransitionResources(std::span{&mismatchWrite, 1}).IsOk());
+                EXPECT_TRUE(cmd->CopyTextureRegion(source, mismatch.Unwrap(),
+                                                   {.width = width, .height = height})
+                                .IsErr());
+
+                EXPECT_TRUE(cmd->CopyTextureRegion(source, dst.Unwrap(),
+                                                   {.width = width - 1, .height = height})
+                                .IsErr());
+                EXPECT_TRUE(cmd->CopyTextureRegion(
+                                   source, dst.Unwrap(),
+                                   {.destinationOffsetX = 1, .width = width, .height = height})
+                                .IsErr());
+                ASSERT_TRUE(
+                    cmd->CopyTextureRegion(source, dst.Unwrap(), {.width = width, .height = height})
+                        .IsOk());
+                ResourceBarrierDesc read{.texture = target,
+                                         .before = ResourceState::CopyDst,
+                                         .after = ResourceState::CopySrc};
+                ASSERT_TRUE(cmd->TransitionResources(std::span{&read, 1}).IsOk());
+                EXPECT_TRUE(cmd->CopyTextureToBuffer(dst.Unwrap(), frame, pitch - 1).IsErr());
+                ASSERT_TRUE(cmd->CopyTextureToBuffer(dst.Unwrap(), frame, pitch).IsOk());
+                ResourceBarrierDesc restore{.texture = target,
+                                            .before = ResourceState::CopySrc,
+                                            .after = ResourceState::DepthRead};
+                ASSERT_TRUE(cmd->TransitionResources(std::span{&restore, 1}).IsOk());
+            }
+            ASSERT_TRUE(SubmitAndWait(*cmd));
+            auto partial = region;
+            --partial.width;
+            EXPECT_TRUE(device_->CopyTextureToBuffer(dst.Unwrap(), offline, partial).IsErr());
+            auto pastEnd = region;
+            pastEnd.bufferOffset += 512;
+            EXPECT_TRUE(device_->CopyTextureToBuffer(dst.Unwrap(), offline, pastEnd).IsErr());
+            auto blocked = device_->CopyTextureToBuffer(dst.Unwrap(), offline, region);
+            ASSERT_TRUE(blocked.IsOk()) << FormatError(blocked.GetError());
+            const auto verify = [&](BufferHandle buffer, std::uint64_t offset) {
+                std::vector<std::byte> raw(size);
+                ASSERT_TRUE(device_->ReadBuffer(buffer, offset, raw).IsOk());
+                for (std::uint32_t y = 0; y < height; ++y)
+                    for (std::uint32_t x = 0; x < width; ++x) {
+                        const auto expected =
+                            (rewrite ? x >= 47 && y >= 4 : x < 18 && y < 3) ? .75F : .375F;
+                        const auto* pixel = raw.data() + y * pitch + x * bpp;
+                        if (format == Format::D16_UNorm) {
+                            std::uint16_t value;
+                            std::memcpy(&value, pixel, sizeof(value));
+                            ASSERT_EQ(value,
+                                      static_cast<std::uint16_t>(std::lround(expected * 65535)))
+                                << x << "," << y;
+                        } else {
+                            float value;
+                            std::memcpy(&value, pixel, sizeof(value));
+                            ASSERT_EQ(value, expected) << x << "," << y;
+                        }
+                    }
+            };
+            verify(offline, 512);
+            if (!rewrite)
+                verify(frame, 0);
+        }
+    }
+}
+
 TEST_F(RhiResourceContract, AliasedAttachmentClearOverridesThePriorOccupant) {
     constexpr std::uint32_t size = 32;
     constexpr std::array colors{ClearColor{1, 0, 0, 1}, ClearColor{0, 1, 0, 1}};

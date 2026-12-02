@@ -190,7 +190,8 @@ auto FrameTargets::EnsurePersistentTargets() -> Result<void> {
 
 auto FrameTargets::DeclareSceneTargets(frame_graph::Builder& builder,
                                        render::GraphBindingIdentity identity,
-                                       bool depthNormalPrepass) -> Result<void> {
+                                       bool depthNormalPrepass, bool depthReadback)
+    -> Result<void> {
     ClearPublishedGraphBindings();
     hasPendingViewportColorState_ = false;
     hasPendingContent_ = false;
@@ -220,7 +221,8 @@ auto FrameTargets::DeclareSceneTargets(frame_graph::Builder& builder,
     auto sceneDepth = builder.CreateTexture(frame_graph::TextureDesc{
         .width = offscreenWidth_,
         .height = offscreenHeight_,
-        .usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled,
+        .usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled |
+                 (depthReadback ? rhi::TextureUsage::TransferSrc : rhi::TextureUsage::None),
         .format = sceneDepthFormat_,
         .optimizedClearValue =
             rhi::TextureOptimizedClearValue{

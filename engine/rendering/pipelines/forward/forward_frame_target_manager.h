@@ -65,7 +65,8 @@ class FrameTargets final {
     [[nodiscard]] auto EnsurePersistentTargets() -> Result<void>;
     [[nodiscard]] auto DeclareSceneTargets(frame_graph::Builder& builder,
                                            render::GraphBindingIdentity identity,
-                                           bool depthNormalPrepass = false) -> Result<void>;
+                                           bool depthNormalPrepass = false,
+                                           bool depthReadback = false) -> Result<void>;
     [[nodiscard]] auto
     ImportDisplayOutput(frame_graph::Builder& builder, render::GraphBindingIdentity identity,
                         rhi::FrameResourceContext frameResource,

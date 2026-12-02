@@ -406,8 +406,9 @@ class Device {
     // Copy buffer contents to a texture subresource.
     // src must have TransferSrc, dst must have TransferDst.
     // Blocking setup/tooling/offline helper: submits copy work and waits internally. Row padding is
-    // described by BufferTextureCopyRegion::bufferRowLength and must satisfy device limits.
-    // On success, a destination with Sampled usage is in ShaderRead on every backend.
+    // described by BufferTextureCopyRegion::bufferRowLength (texels) and must satisfy device
+    // limits. Depth requires the entire selected 2D subresource; D16 and D32 retain their native
+    // encoding. On success, a destination with Sampled usage is in ShaderRead on every backend.
     [[nodiscard]] virtual auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                                    const BufferTextureCopyRegion& region)
         -> Result<void> = 0;

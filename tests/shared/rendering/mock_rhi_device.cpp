@@ -1340,7 +1340,7 @@ auto MockDevice::IsBackingBlockReleased(duct::rhi::BackingBlockHandle handle) co
             duct::ErrorSubsystem::Rendering);
     }
     const auto block = duct::rhi::FormatBlockLayout(texture.desc.format);
-    if (block.bytesPerBlock == 0) {
+    if (block.bytesPerBlock == 0 || duct::rhi::IsDepthFormat(texture.desc.format)) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "mock: unsupported texture format",
                                        duct::ErrorSubsystem::Rendering);
@@ -1498,13 +1498,6 @@ MockDevice::ExecuteBlockingCopyBatch(std::span<const duct::rhi::BlockingCopyComm
     if (regionValidation.IsErr()) {
         return regionValidation;
     }
-    if (region.bufferRowLength != 0 && region.bufferRowLength != region.width) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::InvalidData,
-            "mock: CopyTextureToBuffer v0 tightly-packed only; bufferRowLength must be 0 "
-            "or equal width",
-            duct::ErrorSubsystem::Rendering);
-    }
     if (region.bufferImageHeight != 0 && region.bufferImageHeight != region.height) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
@@ -1523,6 +1516,14 @@ MockDevice::ExecuteBlockingCopyBatch(std::span<const duct::rhi::BlockingCopyComm
                                        duct::ErrorSubsystem::Rendering);
     }
     const auto& texture = textures_[src.index];
+    const bool depth = duct::rhi::IsDepthFormat(texture.desc.format);
+    if (!depth && region.bufferRowLength != 0 && region.bufferRowLength != region.width) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "mock: CopyTextureToBuffer v0 tightly-packed only; bufferRowLength must be 0 "
+            "or equal width",
+            duct::ErrorSubsystem::Rendering);
+    }
     if (!duct::rhi::HasAnyFlag(texture.desc.usage, duct::rhi::TextureUsage::TransferSrc)) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
@@ -1542,9 +1543,19 @@ MockDevice::ExecuteBlockingCopyBatch(std::span<const duct::rhi::BlockingCopyComm
                                        "mock: unsupported texture format",
                                        duct::ErrorSubsystem::Rendering);
     }
-    // Tightly packed destination rows count storage blocks, including tail mips.
+    if (depth &&
+        (texture.desc.dimension != duct::rhi::TextureDimension::Texture2D ||
+         texture.desc.samples != 1 || buffer.desc.memoryUsage != duct::rhi::MemoryUsage::GpuToCpu ||
+         region.subresource.mipLevel >= texture.desc.mipLevels ||
+         region.width != MockMipExtent(texture.desc.width, region.subresource.mipLevel) ||
+         region.height != MockMipExtent(texture.desc.height, region.subresource.mipLevel)))
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "mock: depth readback requires a full subresource and readback buffer",
+            duct::ErrorSubsystem::Rendering);
     const auto rowCopyBytes = block.RowBytes(region.width);
-    const auto copySize = rowCopyBytes * block.Rows(region.height);
+    const auto dstRowStride =
+        block.RowBytes(region.bufferRowLength ? region.bufferRowLength : region.width);
     auto srcOffsetResult = MockTextureStorageOffset(texture.desc, region, block);
     if (srcOffsetResult.IsErr()) {
         return duct::Result<void>::Err(std::move(srcOffsetResult).TakeError());
@@ -1561,12 +1572,14 @@ MockDevice::ExecuteBlockingCopyBatch(std::span<const duct::rhi::BlockingCopyComm
             duct::ErrorSubsystem::Rendering);
     }
     if (region.bufferOffset > buffer.storage.size() ||
-        copySize > buffer.storage.size() - static_cast<std::size_t>(region.bufferOffset)) {
+        rowCopyBytes > buffer.storage.size() - region.bufferOffset ||
+        block.Rows(region.height) - 1 >
+            (buffer.storage.size() - region.bufferOffset - rowCopyBytes) / dstRowStride) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "mock: copy texture to buffer bounds",
                                        duct::ErrorSubsystem::Rendering);
     }
-    const auto dstRowStride = rowCopyBytes;
+
     for (std::uint32_t row = 0; row < block.Rows(region.height); ++row) {
         std::memcpy(buffer.storage.data() + static_cast<std::size_t>(region.bufferOffset) +
                         row * dstRowStride,

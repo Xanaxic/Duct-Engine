@@ -349,6 +349,19 @@ TEST(RhiResourceDesc, DepthFormatWithSampledOnlyFails) {
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
+TEST(RhiResourceDesc, DepthAttachmentsSupportNativeTransferWithOrWithoutSampling) {
+    using namespace duct::rhi;
+    for (const auto format : {Format::D16_UNorm, Format::D32_SFloat})
+        for (const auto sampled : {TextureUsage::None, TextureUsage::Sampled}) {
+            TextureDesc desc{.width = 65,
+                             .height = 7,
+                             .format = format,
+                             .usage = TextureUsage::DepthStencilAttachment | sampled |
+                                      TextureUsage::TransferSrc | TextureUsage::TransferDst};
+            EXPECT_TRUE(Validate(desc).IsOk());
+        }
+}
+
 TEST(RhiResourceDesc, DepthFormatWithTransferSrcFails) {
     duct::rhi::TextureDesc desc{};
     desc.width = 1920;

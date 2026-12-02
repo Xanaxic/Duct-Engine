@@ -617,12 +617,6 @@ auto CopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
         return regionResult;
     }
 
-    if (region.bufferRowLength != 0 && region.bufferRowLength != region.width) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "CopyTextureToBuffer: v0 tightly-packed only — bufferRowLength must be 0 or == width",
-            duct::ErrorSubsystem::Rendering);
-    }
     if (region.bufferImageHeight != 0 && region.bufferImageHeight != region.height) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -641,6 +635,13 @@ auto CopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
         return duct::PropagateError(std::move(srcInfoResult).TakeError(), "CopyTextureToBuffer");
     }
     const auto srcInfo = srcInfoResult.Unwrap();
+    const bool depth = IsDepthFormat(srcInfo.format);
+    if (!depth && region.bufferRowLength != 0 && region.bufferRowLength != region.width) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureToBuffer: v0 tightly-packed only — bufferRowLength must be 0 or == width",
+            duct::ErrorSubsystem::Rendering);
+    }
     if (srcInfo.dimension == TextureDimension::Texture3D || region.depth != 1 ||
         region.offsetZ != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -653,11 +654,9 @@ auto CopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    auto bytesPerPixelResult = TextureCopyBytesPerBlock(srcInfo.format);
-    if (bytesPerPixelResult.IsErr()) {
-        return Result<void>::Err(std::move(bytesPerPixelResult).TakeError());
+    if (!depth) {
+        DUCT_TRY(TextureCopyBytesPerBlock(srcInfo.format).Map([](auto) {}));
     }
-
     auto dstResult = callbacks_.getBuffer(dst);
     if (dstResult.IsErr()) {
         return duct::PropagateError(std::move(dstResult).TakeError(), "CopyTextureToBuffer");
@@ -704,19 +703,23 @@ auto CopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
         return Result<void>::Err(ErrorCode::InvalidData, "Readback region is not block aligned",
                                  duct::ErrorSubsystem::Rendering);
     }
-    const std::uint64_t rowStride = block.RowBytes(region.width);
-    const std::uint64_t requiredSize = rowStride * block.Rows(region.height);
-    if (region.bufferOffset + requiredSize < region.bufferOffset) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureToBuffer: bufferOffset + size overflow",
-                                 duct::ErrorSubsystem::Rendering);
-    }
+    if (depth && (srcInfo.dimension != TextureDimension::Texture2D || srcInfo.samples != 1 ||
+                  dstBufferInfo.memoryUsage != MemoryUsage::GpuToCpu || region.width != mipWidth ||
+                  region.height != mipHeight))
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Depth readback requires a complete single-sample 2D subresource and readback buffer",
+            ErrorSubsystem::Rendering);
+    const auto rowStride =
+        block.RowBytes(region.bufferRowLength ? region.bufferRowLength : region.width);
+    const auto rows = block.Rows(region.height);
+    const auto lastRowBytes = block.RowBytes(region.width);
     if (region.bufferOffset > dstBufferInfo.size ||
-        requiredSize > dstBufferInfo.size - region.bufferOffset) {
+        lastRowBytes > dstBufferInfo.size - region.bufferOffset ||
+        rows - 1 > (dstBufferInfo.size - region.bufferOffset - lastRowBytes) / rowStride)
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyTextureToBuffer: destination range exceeds buffer size",
-                                 duct::ErrorSubsystem::Rendering);
-    }
+                                 ErrorSubsystem::Rendering);
 
     auto oldLayoutResult = callbacks_.getTextureLayout(src);
     if (oldLayoutResult.IsErr()) {
@@ -748,23 +751,28 @@ auto CopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
         return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
-    const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
-        VK_IMAGE_ASPECT_COLOR_BIT, 0, srcInfo.mipLevels, 0, srcInfo.arrayLayers);
+    const VkImageAspectFlags aspect = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    const auto stages = depth ? PipelineStageForLayout2(oldLayout, ShaderStageMask::Vertex |
+                                                                       ShaderStageMask::Fragment |
+                                                                       ShaderStageMask::Compute)
+                              : PipelineStageForLayout2(oldLayout);
+    const VkImageSubresourceRange allSubresources =
+        ImageSubresourceRange(aspect, 0, srcInfo.mipLevels, 0, srcInfo.arrayLayers);
 
     {
         const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
-            srcTexture.GetVkImage(), oldLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            PipelineStageForLayout2(oldLayout), AccessMaskForLayout2(oldLayout),
-            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, allSubresources);
+            srcTexture.GetVkImage(), oldLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stages,
+            AccessMaskForLayout2(oldLayout), VK_PIPELINE_STAGE_2_COPY_BIT,
+            VK_ACCESS_2_TRANSFER_READ_BIT, allSubresources);
         CmdImageBarrier2(cmdBuf, barrier);
     }
 
     {
         VkBufferImageCopy copyRegion{};
         copyRegion.bufferOffset = region.bufferOffset;
-        copyRegion.bufferRowLength = 0;
+        copyRegion.bufferRowLength = depth ? region.bufferRowLength : 0;
         copyRegion.bufferImageHeight = 0;
-        copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        copyRegion.imageSubresource.aspectMask = aspect;
         copyRegion.imageSubresource.mipLevel = region.subresource.mipLevel;
         copyRegion.imageSubresource.baseArrayLayer = region.subresource.arrayLayer;
         copyRegion.imageSubresource.layerCount = 1;
@@ -783,8 +791,8 @@ auto CopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     {
         const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
             srcTexture.GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, oldLayout,
-            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
-            PipelineStageForLayout2(oldLayout), AccessMaskForLayout2(oldLayout), allSubresources);
+            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, stages,
+            AccessMaskForLayout2(oldLayout), allSubresources);
         CmdImageBarrier2(cmdBuf, barrier);
     }
 

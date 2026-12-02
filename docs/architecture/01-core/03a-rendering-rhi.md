@@ -464,19 +464,16 @@ Vulkan 布局和 Shader ABI 不变。完整 Forward 布局为 9 张表加 16 DWO
       格式范围为 RGBA8、BGRA8、RGBA16F、R16G16F 以及 BC1/3/5/7/BC6H。
       因 public RHI 未暴露 dedicated copy queue 调度/提交接口，`supportsDedicatedCopyQueue`
       必须保持 `false`，即使物理设备存在 dedicated transfer queue。
-    - Texture readback 公共合同已落地：`ReadBuffer(handle, offset, dst span)` 从
-      `MemoryUsage::GpuToCpu` buffer 读回字节；`CopyTextureToBuffer(src texture, dst buffer, region)`
-      把 texture subresource copy 到带 `BufferUsage::TransferDst` 的 buffer，texture 必须带
-      `TextureUsage::TransferSrc`。两者都是 blocking submit+wait 的
-      **工具/验证/离线路径，非逐帧热路径**（合同注释明确声明，禁止用于 per-frame readback）。
-      `BufferTextureCopyRegion::bufferRowLength` 用来描述 row padding，并必须满足
-      `DeviceLimits::bufferCopyRowPitchAlignment`。Vulkan texture copy 对 source texture 做真实
-      layout snapshot/restore：copy 前 `oldLayout -> TRANSFER_SRC_OPTIMAL`、copy 后还原回
-      `oldLayout`，stage/access 由 layout helper 推导，tracking layout 保持不变（不固定转回
-      `SHADER_READ_ONLY_OPTIMAL`）。D3D12 texture copy 使用 D3D12 row-pitch/placement alignment，
-      并在 active frame 内显式拒绝这些阻塞 helper，要求产品路径改走 command list / FrameGraph。
-      支持格式与 upload 一致（含 BC）；depth/stencil 是已知后续缺口，
-      当前显式返回错误。
+    - 帧内读回在 rendering scope 外录制到 command list。D16_UNorm / D32_SFloat 深度附件可另加
+      Sampled、TransferSrc、TransferDst；深度复制只走 Graphics。图内 texture → buffer 读取单采样、单 mip、
+      单层的整张 2D 图，rowPitch 单位是字节，目的为 GpuToCpu + TransferDst；完成点退休后消费读回票据。
+      depth → depth 只复制两张不同纹理上尺寸、格式完全相同的整个选定子资源，不能局部复制或转换格式。
+      只有显式请求 SceneDepth 读回的视图为该附件声明 TransferSrc 并保留内容。
+    - 颜色和 BC 图仍沿用各后端原有行距合同；颜色读回同样要求源 TransferSrc、目的 TransferDst。
+      用 ReadBuffer 读取 GpuToCpu 缓冲。设备级阻塞 CopyTextureToBuffer 是工具入口：深度只能读完整的选定 mip/layer，
+      bufferRowLength 单位是 texel，允许合法行填充。Vulkan 按实际布局转换并还原；
+      D3D12 按原生资源子资源 footprint 使用 256 B 行距、512 B 基址对齐，并还原拷贝前状态。
+      两个入口都返回原始 16 位 UNorm 或 32 位浮点值，不支持 buffer → depth 上传或 MSAA resolve。
     - `ShaderModuleDesc` 包含 `format`、`bytecode`、`entryPoint` 和 debug name。`format` 默认
       `ShaderBytecodeFormat::Undefined`，调用方必须显式选择 `Spirv` 或 `Dxil`。Vulkan backend 只接受
       `ShaderBytecodeFormat::Spirv`；D3D12 backend 只接受 `ShaderBytecodeFormat::Dxil`。

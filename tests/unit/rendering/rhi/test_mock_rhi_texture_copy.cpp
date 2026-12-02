@@ -12,6 +12,43 @@ namespace {
 
 using duct::tests::rendering::MockDevice;
 
+TEST(MockTextureReadback, NativeDepthFootprintsKeepUploadsAndShortRowsInvalid) {
+    using namespace duct::rhi;
+    MockDevice device;
+    for (const auto format : {Format::D16_UNorm, Format::D32_SFloat}) {
+        const auto pitch = format == Format::D16_UNorm ? 256U : 512U;
+        TextureInfo depth{.width = 65,
+                          .height = 7,
+                          .depth = 1,
+                          .mipLevels = 1,
+                          .arrayLayers = 1,
+                          .format = format,
+                          .usage = TextureUsage::DepthStencilAttachment |
+                                   TextureUsage::TransferSrc | TextureUsage::TransferDst};
+        BufferInfo dst{.size = 7ULL * pitch,
+                       .usage = BufferUsage::TransferDst,
+                       .memoryUsage = MemoryUsage::GpuToCpu};
+        EXPECT_TRUE(ValidateTextureReadback(depth, dst, pitch, 256).IsOk());
+        EXPECT_TRUE(ValidateTextureReadback(depth, dst, pitch - 1, 256).IsErr());
+        --dst.size;
+        EXPECT_TRUE(ValidateTextureReadback(depth, dst, pitch, 256).IsErr());
+        dst.size++;
+        depth.usage = TextureUsage::DepthStencilAttachment;
+        EXPECT_TRUE(ValidateTextureReadback(depth, dst, pitch, 256).IsErr());
+        auto image = device.CreateTexture({.width = 65,
+                                           .height = 7,
+                                           .format = format,
+                                           .usage = depth.usage | TextureUsage::TransferDst});
+        auto upload = device.CreateBuffer({.size = dst.size,
+                                           .usage = BufferUsage::TransferSrc,
+                                           .memoryUsage = MemoryUsage::CpuToGpu});
+        ASSERT_TRUE(image.IsOk() && upload.IsOk());
+        EXPECT_TRUE(
+            device.CopyBufferToTexture(upload.Unwrap(), image.Unwrap(), {.width = 65, .height = 7})
+                .IsErr());
+    }
+}
+
 TEST(MockCopyBufferToTexture, Rgba16fCopySizeUsesEightBpp) {
     MockDevice device;
 

@@ -211,7 +211,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         .outputId = view.settings.outputId,
     };
     auto declarationResult = view.targets.DeclareSceneTargets(
-        builder, graphIdentity, view.settings.enableDepthNormalPrepass);
+        builder, graphIdentity, view.settings.enableDepthNormalPrepass,
+        view.settings.requestSceneDepthReadback);
     if (declarationResult.IsErr()) {
         return declarationResult;
     }
@@ -287,7 +288,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const bool hasFollowingScenePass = hasTransparentPass || hasProbePreviews;
     const bool hasOverlayPasses =
         !view.settings.captureReflectionRadiance && !overlayPasses_.empty();
-    const bool sceneDepthMustStore = hasFollowingScenePass || preserveSceneDepth_ || cameraMedium;
+    const bool sceneDepthMustStore = hasFollowingScenePass || preserveSceneDepth_ ||
+                                     view.settings.requestSceneDepthReadback || cameraMedium;
 
     constexpr std::array kShadowMapNames{"shadow_map_cascade_0", "shadow_map_cascade_1",
                                          "shadow_map_cascade_2", "shadow_map_cascade_3"};

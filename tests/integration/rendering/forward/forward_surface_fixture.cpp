@@ -406,14 +406,16 @@ auto ForwardDepthNormal::Read(
     const auto camera = std::get<render_runtime::ViewExternalCamera>(views.front().camera).view;
     if (texture == "SceneMotion")
         views.front().requestSceneMotionReadback = true;
+    const bool nativeDepth = texture.empty() || texture == "SceneDepth";
+    views.front().requestSceneDepthReadback = nativeDepth;
     const auto describe = views;
-    DUCT_TRY_ASSIGN(auto staging, device.CreateBuffer({.size = bytes,
-                                                       .usage = rhi::BufferUsage::TransferDst,
-                                                       .memoryUsage = rhi::MemoryUsage::GpuToCpu}));
+    rhi::BufferHandle staging{}, depthBuffer{};
+    gpu_runtime::ReadbackTicket depthTicket{};
+    rhi::Format depthFormat{};
+    std::uint32_t depthPitch{};
     rhi::BindGroupHandle bindGroup;
     rhi::TextureHandle sampledTexture;
     auto result = [&]() -> Result<Capture> {
-        DUCT_TRY_ASSIGN(bindGroup, device.AllocateBindGroup(readBindings_));
         auto append = [&](fg::Graph& graph) -> Result<void> {
             auto& builder = graph.GetBuilder();
             if (seed)
@@ -475,7 +477,7 @@ auto ForwardDepthNormal::Read(
                                          ErrorSubsystem::Rendering);
             auto input = depth->texture.resource;
             auto normal = runtime.GetPublishedSceneViewNormal(output);
-            if (!texture.empty()) {
+            if (!nativeDepth) {
                 if (texture == "WorkingDepth" || texture == "IndexedObjectMaskClass" ||
                     texture == "LightShaftMask" || texture == "LightShaftRadial" ||
                     texture == "LightShaftRadialFine")
@@ -524,6 +526,58 @@ auto ForwardDepthNormal::Read(
                 EXPECT_EQ(normal->extent.height, height);
             }
 
+            if (nativeDepth) {
+                depthFormat = depth->texture.format;
+                const auto rowBytes = rhi::FormatBlockLayout(depthFormat).RowBytes(width);
+                const auto align = device.GetFeatureProfile().limits.bufferCopyRowPitchAlignment;
+                depthPitch = static_cast<std::uint32_t>((rowBytes + align - 1) / align * align);
+                const auto size = static_cast<std::uint64_t>(depthPitch) * height;
+                DUCT_TRY_ASSIGN(depthBuffer,
+                                device.CreateBuffer({.size = size,
+                                                     .usage = rhi::BufferUsage::TransferDst,
+                                                     .memoryUsage = rhi::MemoryUsage::GpuToCpu}));
+                DUCT_TRY_ASSIGN(
+                    depthTicket,
+                    context.gpuRuntime->EnqueueReadback(
+                        {.size = size, .debugName = "SceneDepth", .buffer = depthBuffer}));
+                const auto out = builder.ImportBuffer(
+                    "Native depth readback", depthBuffer,
+                    {.sizeBytes = size,
+                     .usage = rhi::BufferUsage::TransferDst,
+                     .memoryUsage = rhi::MemoryUsage::GpuToCpu,
+                     .initialState = rhi::ResourceState::CopyDst,
+                     .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                     .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+                DUCT_TRY(builder.BeginPass(
+                    "Copy native SceneDepth", fg::PassType::Copy,
+                    [&, input, out](fg::ExecuteContext& ctx) -> Result<void> {
+                        if (abort)
+                            return Result<void>::Err(ErrorCode::OperationCancelled,
+                                                     "Discard recorded depth-normal frame",
+                                                     ErrorSubsystem::Rendering);
+                        DUCT_TRY_ASSIGN(sampledTexture,
+                                        ctx.ResolveTexture(input, fg::FrameAccessIntent::Read));
+                        DUCT_TRY_ASSIGN(auto buffer,
+                                        ctx.ResolveBuffer(out, fg::FrameAccessIntent::Write));
+                        return ctx.commandList.CopyTextureToBuffer(sampledTexture, buffer,
+                                                                   depthPitch);
+                    },
+                    {.hasSideEffects = true}));
+                DUCT_TRY(builder.Read(input, rhi::ResourceState::CopySrc,
+                                      fg::FrameAccessStage::Transfer,
+                                      fg::FrameQueueIntent::Graphics));
+                DUCT_TRY(builder.Write(out, rhi::ResourceState::CopyDst,
+                                       fg::FrameAccessStage::Transfer,
+                                       fg::FrameQueueIntent::Graphics));
+                if (!normal)
+                    return Result<void>::Ok();
+                input = normal->resource; // Only the normal channels come from the unpack shader.
+            }
+            DUCT_TRY_ASSIGN(bindGroup, device.AllocateBindGroup(readBindings_));
+            DUCT_TRY_ASSIGN(staging,
+                            device.CreateBuffer({.size = bytes,
+                                                 .usage = rhi::BufferUsage::TransferDst,
+                                                 .memoryUsage = rhi::MemoryUsage::GpuToCpu}));
             constexpr auto usage = rhi::BufferUsage::Storage | rhi::BufferUsage::TransferSrc;
             DUCT_TRY_ASSIGN(auto unpacked,
                             builder.CreateBuffer({.sizeBytes = bytes,
@@ -542,7 +596,8 @@ auto ForwardDepthNormal::Read(
                 "Read view geometry texels", fg::PassType::Compute,
                 [&, input, normal, unpacked](fg::ExecuteContext& ctx) -> Result<void> {
                     DUCT_TRY_ASSIGN(auto d, ctx.ResolveTexture(input, fg::FrameAccessIntent::Read));
-                    sampledTexture = d;
+                    if (!nativeDepth)
+                        sampledTexture = d;
                     auto n = d;
                     if (normal) {
                         DUCT_TRY_ASSIGN(
@@ -576,7 +631,7 @@ auto ForwardDepthNormal::Read(
             DUCT_TRY(builder.Read(input, rhi::ResourceState::ShaderRead,
                                   fg::FrameAccessStage::ComputeShader,
                                   fg::FrameQueueIntent::Graphics));
-            if (normal)
+            if (normal && normal->resource != input)
                 DUCT_TRY(builder.Read(normal->resource, rhi::ResourceState::ShaderRead,
                                       fg::FrameAccessStage::ComputeShader,
                                       fg::FrameQueueIntent::Graphics));
@@ -610,12 +665,39 @@ auto ForwardDepthNormal::Read(
         Capture capture{.viewport = std::move(viewport),
                         .pixels = std::vector<Pixel>(width * height),
                         .sampledTexture = sampledTexture};
-        DUCT_TRY(device.ReadBuffer(staging, 0, std::as_writable_bytes(std::span{capture.pixels})));
+        if (staging.IsValid())
+            DUCT_TRY(
+                device.ReadBuffer(staging, 0, std::as_writable_bytes(std::span{capture.pixels})));
+        if (nativeDepth) {
+            auto& gpu = *context.gpuRuntime;
+            DUCT_TRY(gpu.SubmitReadback(depthTicket, capture.viewport.submitted));
+            std::vector<std::byte> raw(static_cast<std::size_t>(depthPitch) * height);
+            DUCT_TRY(gpu.FinishReadback(depthTicket, raw));
+            for (std::size_t y = 0; y < height; ++y) {
+                const auto* row = raw.data() + y * depthPitch;
+                for (std::size_t x = 0; x < width; ++x) {
+                    auto& pixel = capture.pixels[y * width + x];
+                    if (depthFormat == rhi::Format::D16_UNorm) {
+                        std::uint16_t value;
+                        std::memcpy(&value, row + x * sizeof(value), sizeof(value));
+                        pixel.depth = std::bit_cast<std::uint32_t>(value / 65535.0F);
+                    } else {
+                        std::memcpy(&pixel.depth, row + x * sizeof(float), sizeof(float));
+                    }
+                    pixel.green = pixel.blue = 0;
+                }
+            }
+        }
         return Result<Capture>::Ok(std::move(capture));
     }();
     if (bindGroup.IsValid())
         device.FreeBindGroup(bindGroup);
-    device.DestroyBuffer(staging);
+    if (depthTicket.IsValid())
+        DUCT_TRY(context.gpuRuntime->AbortReadback(depthTicket));
+    if (depthBuffer.IsValid())
+        device.DestroyBuffer(depthBuffer);
+    if (staging.IsValid())
+        device.DestroyBuffer(staging);
     return result;
 }
 

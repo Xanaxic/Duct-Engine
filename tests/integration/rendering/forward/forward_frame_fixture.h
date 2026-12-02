@@ -122,6 +122,7 @@ struct Rgba8 {
 };
 
 struct ViewportReadback {
+    duct::rhi::GpuRetirementToken submitted{};
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::vector<std::byte> pixels;

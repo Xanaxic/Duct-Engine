@@ -79,6 +79,7 @@ struct PipelineViewSettings {
     render::MaterialTextureViewRole materialTextureRole = render::MaterialTextureViewRole::MainView;
     std::shared_ptr<render::ReflectionShadowCapture> reflectionShadows{};
     bool enableDepthNormalPrepass = false;
+    bool requestSceneDepthReadback = false;
     bool requestSceneMotionReadback =
         false; // Add a SceneMotion producer for an explicit graph reader.
     std::shared_ptr<const scene_renderer::RenderIrradianceVolume> irradianceVolume{};
