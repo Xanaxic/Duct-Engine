@@ -19,19 +19,13 @@ standards:
 
 ## 职责
 
-`duct_render_transient_runtime` is the reusable runtime bridge between the device-free FrameGraph
-physicalization plan and real RHI placed resources. It owns no product render policy and no native
-allocator object. A concrete render pipeline owns an instance of `TransientResourcePool`, calls
-`Physicalize()` after `FrameGraph::Compile()`, passes the returned `Physicalization` into
-`FrameGraph::Execute()`, and then closes the frame through explicit submit or abort.
+`duct_render_transient_runtime` turns a compiled frame’s physical placement plan into real RHI handles. Graph compilation is device-free; the placement planner queries the device for memory requirements. A concrete render pipeline owns the pool and its ledger sink. It physicalizes live resources before recording and settles them against the batches actually submitted.
 
 The module exists so application/editor frame drivers never own transient pool state and never talk
 directly to GPU Runtime transient ledger records. Application can pass frame-resource context and
 GPU retirement tokens through neutral hooks, but the concrete render pipeline remains the pool and
 ledger owner. The Application-side `RenderFrameTransaction` owns only orchestration and resource
-disposition: after compile it queries `FrameGraph::RequiresTransientPhysicalization()`, rejects a
-closed imported-only runtime profile before Execute, and drives exactly one explicit submit or abort
-path through the declared neutral service.
+disposition: it rejects a graph that requires transient resources when the selected profile cannot physicalize them. It aborts unsubmitted work, and retires resources touched by a submitted prefix against that prefix’s frontier.
 
 ## 依赖
 
@@ -52,16 +46,14 @@ path through the declared neutral service.
 ## 接口
 
 ```text
-FrameGraph::Compile()
-  -> FrameGraph::RequiresTransientPhysicalization()
-     -> reject a runtime profile without physicalization before Execute
-  -> frame_graph::BuildPhysicalizationPlan(device, compilePlan)
-  -> render_transient_runtime::Physicalize(plan, pool, device, ledgerSink, frameResource, rollbackToken)
-  -> FrameGraph::Execute(device, commandList, physicalization)
-  -> SubmitPhysicalizedFrame(frameResource, gpuToken)
-     or AbortPhysicalizedFrame(frameResource, completedToken)
-  -> FrameLifecycle observes GPU retirement
-  -> TransientResourcePool returns submitted entries to cached-retired state
+Graph::Compile(topology) → compilePlan
+  → if RequiresTransientPhysicalization(): check the selected runtime profile
+  → BuildPhysicalizationPlan(compilePlan, device, budgetInput)
+  → Physicalize(compilePlan, plan, pool, device, sink, slot, rollbackToken, policy[, diagnostics])
+  → record with Graph::Execute (single list) or Graph::ExecuteBatch (per actual queue)
+  → abort unsubmitted work | settle submitted batches with their GPU frontier
+  → frame-slot retirement notification covers Graphics
+  → CollectRetiredSlot checks remaining Copy/Compute points before reuse
 ```
 
 `Physicalize()` is a local transaction and requires a valid already-completed rollback token from
@@ -80,11 +72,7 @@ submission, so an unsubmitted abort never advances the reusable-state contract. 
 stores no hidden mutable cross-frame state.
 The strict default still requires explicit slot release; active/submitted entries are never replaced.
 
-`TransientResourcePool` has a strict slot state machine. Retirement notifications only transition
-`SubmittedPending -> CachedRetired`. A notification for `ActiveFresh` or `ActiveReused` means the
-frame was never submitted but someone attempted to retire the slot; the entry is poisoned and must
-not be reused. Submitted-failure paths that have a valid submitted GPU progress token must leave the
-pool pending (or device-lost/poisoned) until the real GPU boundary is known.
+For a subscribed pool, `OnFrameSlotRetired` confirms only the Graphics part of a `SubmittedPending` entry. If that was its only queue, the entry becomes `CachedRetired` immediately; otherwise `CollectRetiredSlot` checks the remaining queue points. Without a lifecycle subscription, the device must report the whole submitted frontier retired. A notification for a never-submitted active entry poisons it instead of making it reusable.
 
 ## 设计决策
 
@@ -92,7 +80,7 @@ pool pending (or device-lost/poisoned) until the real GPU boundary is known.
 |---|---|
 | Keep compile device-free | `FrameGraph::Compile()` still produces deterministic lifetime/barrier/alias metadata without reading device limits or allocating GPU resources. |
 | Pool is owned by the concrete pipeline | Pool reuse policy is tied to the pipeline's frame lifecycle and frame-resource count. Application only drives the neutral hook and must not own render-domain transient resources. |
-| Reuse key includes full placed-resource signature | Reuse requires the same resource kind, memory usage, compatibility mask, placement alignment and canonical texture/buffer descriptor, including creation-time optimized clear metadata. Size-only reuse is forbidden. |
+| Backing compatibility is distinct from placed-handle identity | A retired block may fit a different layout if its capacity, alignment, memory/heap compatibility and allowed resource kinds satisfy the new requirements. Retaining an existing placed handle also requires the matching member signature and placement, including creation-time clear metadata. Concurrent members use disjoint byte ranges; handing overlapping bytes to another member requires ordering, first-use initialization and an alias barrier. |
 | Submit and abort are explicit states | Submitted entries require a valid GPU retirement token before reuse. Abort destroys only resources created for the unsubmitted transaction and preserves reused cached entries. |
 | Logical contents and physical state are distinct | A reused transient still has undefined logical contents, while its placed RHI handle begins in the last submitted physical state. The pool hands that state to FrameGraph rather than asking a backend to ignore a mismatched barrier. |
 | Rollback token is supplied by the frame driver | RHI completed tokens may be unavailable while a frame is in progress. The product driver obtains a valid completed token before `Device::BeginFrame()` and passes it through the render-runtime physicalization hook. |

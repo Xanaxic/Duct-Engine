@@ -74,9 +74,7 @@ D3D12 的 Forward Frame 布局把连续像素 SRV（`t2–t5, space0`，含图�
 
 RHI public API 只暴露 RHI-native bind group 类型。Vulkan descriptor pool、set layout flags 和 update-after-bind flags
 属于 backend-private 映射细节，D3D12 descriptor heap / root signature 也必须留在 backend-private 层。
-D3D12 bounded descriptor storage 不得替代这里定义的长期 Global/Frame/Transient 分层；当前
-public bind group/layout/PSO 创建路径使用它验证 bounded budget、stale-safety 和 exhaustion policy，
-command-list bind/draw/submit 接通前仍不能把它视为完整 GPU Runtime descriptor pool 分层。
+D3D12 的有界 shader-visible heap 已用于实际 bind/draw/submit；GPU Runtime 管理逻辑 scope、写入和退休，后端负责原生描述符分配。Forward 的专用材质表不意味着任意资源都已接入通用 bindless 分配器。
 
 ### 2. Pool 分层
 
@@ -85,13 +83,13 @@ command-list bind/draw/submit 接通前仍不能把它视为完整 GPU Runtime d
 - **Transient pool**：只在一次 command recording scope 内有效；必须在 frame retirement 后统一回收。
 - **Exhaustion policy**：固定 global/frame/transient pool 与 bindless table 耗尽必须返回包含 scope/table/type/capacity/high-water 的 `Result` 错误。Growable strategy 只能在显式 safe-point rebuild/migration、generation bump 与诊断齐备时使用；禁止静默扩大固定池并掩盖预算问题。
 
-#### 2.1 ImGui backend descriptor 预算 (E1)
+#### 2.1 ImGui 纹理注册预算
 
-`duct_imgui_backend` 通过 `ImGuiTextureRegistry` 管理 UI 纹理的 combined-image-sampler descriptor，预算在 E1 固定、不隐式扩张：
+`ImGuiTextureRegistry` 把 UI 纹理 ID 映射为当前帧可用的普通 combined-image-sampler bind group。容量由创建者配置，注册失败不会隐式扩池。
 
 - 每个注册的 `UiTextureId` 拥有 `framesInFlight` 个 bind group（每个 frame slot 一个），避免就地改写仍被 in-flight command buffer 引用的 set。
-- E1 的预算上限为 **font atlas + 单个 viewport 纹理**两类长期纹理；E1 不引入动态纹理类型增长，也不在 backend 内部扩大 descriptor pool。
-- `ImTextureID` 仅存储 backend 的小整数 ID（`index + generation` 打包，非 0），绝不直接存裸 `TextureHandle`。`ResolveForFrame` 校验 generation，stale/mismatch 返回显式 `Result` 错误。
+- `TextureBudgetDesc::maxTextures` 默认 3，Editor 配置为 16。预算统计占用和待退休的注册项，包括字体、图标图集、视口等；不是“字体加一个视口”的类型白名单。
+- `ImTextureID` 使用带 index/generation 的不透明 UI ID，不保存裸 `TextureHandle`。`ResolveForFrame` 拒绝过期或不匹配的 ID。
 - 纹理 resize/update 只刷新当前安全 frame slot 的 descriptor，其余 slot 在各自成为 current slot 时惰性刷新——绝不 update/free 仍被 GPU 引用的 bind group。
 
 ### 3. Bindless Slot 生命周期
@@ -117,15 +115,12 @@ Slot handle 包含 `index + generation + kind + deviceEpoch`。shader 只接收�
 
 ### 5. Shader Reflection 边界
 
-计划中的 shader reflection 是 bind group layout 与 push constant contract 的来源：
+Forward 从离线 shader package 的反射声明派生布局并验证 push constant 合同：
 
 - shader 变体反射输出 bind groups、bindings、types、array counts、stage visibility、push constants。
 - pipeline layout 创建必须验证调用方传入 layout 与 reflection contract 一致。
 - hand-written bind group layout 只允许用于测试或明确定义的 sample/lab path，不能成为 L5 renderer 的长期契约。
-- 当前 D3D12 D1 proof 已用 DXIL reflection 校验 CBV/SRV/Sampler register、space、stage
-  visibility 与 hand-written `BindGroupLayoutDesc` 一致；layout/table 的 stage mask 必须完整覆盖
-  shader resource 的 stage mask。这是 backend-private 过渡校验，不是最终 reflection-owned
-  layout contract。
+- D3D12 还从 DXIL 提取原生反射，校验 CBV/SRV/UAV/Sampler register、space 与 stage visibility；layout/table 的 stage mask 必须完整覆盖 shader resource 的 stage mask。后端校验不取代上层的 package 布局来源。
 
 ---
 
@@ -135,13 +130,13 @@ Slot handle 包含 `index + generation + kind + deviceEpoch`。shader 只接收�
 - 不得把 bindless slot index 当作 `AssetId`、资源持久引用或序列化字段。
 - 不得在 descriptor 失效时 silent fallback 到默认纹理；错误必须显式返回或由上层显式选择 fallback。
 - 不得让 Resource/Scene 直接拥有 Vulkan descriptor 对象；它们最多持有 RHI/GPU Runtime 返回的运行时引用。
-- 不得宣称 shader system 完整，直到 reflection 成为 layout 和 push constant contract 的来源。
+- 创建 pipeline 时仍须核对 layout 与 push constant 的反射合同；支持离线反射不代表运行时具备 shader 编译或热重载。
 
 ---
 
 ## 被依赖
 
-- `03b-gpu-runtime.md` — 未来实现 descriptor allocator 与 bindless table。
+- `03b-gpu-runtime.md` — 使用 descriptor scope、专用材质表与槽位退休合同。
 - `03c-rendering-scene.md` — 材质、纹理数组和场景常量绑定依赖本合约。
 - `06-resource.md` — 资源驻留状态可缓存 bindless runtime slot，但持久资源引用仍使用 `AssetId`。
 

@@ -37,9 +37,7 @@ Application / EngineContext
 runtime upload tickets. Forward/postprocess tonemap also routes bind group and sampler ownership
 through the runtime. `duct_gpu_upload` remains a Resource-facing request builder; execution, ticket
 state, visibility proof, descriptor ownership, and retirement are runtime responsibilities.
-Forward startup residency opens one move-only `UploadTransaction`, threads it through
-scene extraction plus mesh/texture/material/environment resolution, and submits it at the explicit
-pre-frame boundary. Records remain `Uploading` until the synchronous batch proof succeeds.
+Cold preload and explicit setup may synchronously submit and consume an upload batch outside an active frame. In an ordinary Forward frame, residency stages only the admitted spans. The final copy and the first reader of a complete candidate can share the same graph: barriers and queue waits order GPU access; the native submission receipt advances persistent residency. An incomplete replacement does not displace the current generation.
 
 For integration fault tests, `CreateDesc::uploadStagingAllocationProbe` may reject a staging
 allocation on the upload owner thread. The resulting error uses the same ticket cleanup and
@@ -53,10 +51,10 @@ CPU resource upload glue 的细节仍拆到专门文档。
 
 - `03a-rendering-rhi.md` - RHI handles, buffers, textures, command list, copy operations.
 - `foundation-lifetime.md` - owner/borrowed/shutdown/GPU retirement rules.
-- `03e-descriptor-bindless.md` - planned descriptor allocator and bindless slot ownership.
-- `03f-pipeline-cache.md` - planned pipeline layout/cache contracts.
-- `03g-gpu-memory.md` - planned allocator, budget, and residency boundary.
-- `03h-frame-resources-sync.md` - planned frame-local resources and fence/timeline retirement.
+- `03e-descriptor-bindless.md` - descriptor scopes and indexed material slot ownership.
+- `03f-pipeline-cache.md` - Vulkan and D3D12 native PSO disk caches, layout/content signatures and warm lookup.
+- `03g-gpu-memory.md` - allocator, OS budget and residency boundaries.
+- `03h-frame-resources-sync.md` - frame-local resources and per-queue retirement.
 - `03d-gpu-upload.md` - adjacent L4 glue target that may depend on Resource.
 
 ## 当前 v0
@@ -75,7 +73,7 @@ Current `engine/rendering/gpu_runtime/` scope:
 | Descriptor/bindless v0 | The runtime owns fixed-capacity global/frame/transient/bindless-table/sampler-cache descriptor scopes, bind group allocation/update/retirement, bindless slot records, sampler cache lifetime, stale-handle rejection, bind-group write tokens, and scope/table/type/capacity/high-water diagnostics. Production forward residency and postprocess tonemap descriptor/sampler paths use these runtime APIs instead of direct RHI allocation/free. |
 | Runtime allocation ledger | `gpu_runtime::AllocationDesc` / `gpu_runtime::AllocationHandle` / ledger snapshots describe runtime-controlled pools, staging/readback/tickets, descriptors, bindless slots, staging ring occupancy, readback queue occupancy, and placed/transient suballocation intent. They do not mirror every committed RHI buffer/texture. |
 | Runtime setup diagnostics | `gpu_runtime::Runtime::CaptureSetupDiagnostics()` reports setup-visible support/unsupported state for buffer-device-address/GPU virtual address, acceleration structures, sparse/tiled binding, texture compression, and defrag relocation. `DeviceAddressable` usage is rejected unless the borrowed RHI device advertises the named capability. Sparse/tiled binding is modeled as its own future allocation strategy, not as a placed-resource variant. |
-| Runtime pressure/leak diagnostics | Application wires the OS budget provider; `RefreshMemoryBudgetIfDue` samples at the owner-thread boundary and publishes the snapshot and `LocalVramBudget` together. Readers share the 1 Hz result. Fresh transient backing debits the same budget revision across frame slots. The debit lasts through reuse and queued release; a safe release of that backing restores room only in its original revision. Asset eviction selection stays with residency; the runtime queues an entry’s indexed row, unshared slots and native resources together against one submitted Graphics frontier. The deterministic ledger and split leak reports remain independent of OS availability. |
+| Runtime pressure/leak diagnostics | Application wires the OS budget provider; `RefreshMemoryBudgetIfDue` samples at the owner-thread boundary and publishes the snapshot and `LocalVramBudget` together. Readers share the 1 Hz result. Fresh transient backing debits the same budget revision across frame slots. The debit lasts through reuse and queued release; a safe release of that backing restores room only in its original revision. Asset eviction selection stays with residency; retirement uses tracked submission frontiers. A Graphics point alone does not retire an outstanding Copy or Compute use. The deterministic ledger and split leak reports remain independent of OS availability. |
 | Readback completion | `FinishReadback(ticket, bytes)` promotes only retired submissions to Ready, reads or discards, and clears the caller's ticket after consumption even when the native read fails. An empty output discards. Pre-consumption failures retain the ticket. The buffer overload also retires and clears one-shot storage with its actual submission token before propagating the read error; cleanup failure is attached as a related error. Reusable statistics buffers use the ticket-only overload. The lower-level `ReadReadback(ticket, bytes)` retains its existing by-value API and consumes after a native read attempt, including failure. |
 | Readback export budget | `ReadbackQueueCapacityBytes()` exposes the immutable configured capacity. Complete lighting tiers stream bounded chunks through the existing ticket states; callers do not enlarge the shared queue or read incomplete results. |
 | Upload submission diagnostics | Separate frame-copy counts/bytes from blocking copy submits and their measured fence-wait nanoseconds. The ring ledger separately reports the physical allocation, reserved and submitted bytes, peak occupancy, wraps, backpressure and rollback. The allocation probe runs when the physical ring is first created; the reservation probe runs at the actual per-range write boundary. |
@@ -112,21 +110,13 @@ Adjacent but separate:
 8. Future unsupported backend tiers must be observable during setup; acceleration-structure,
    sparse/tiled, compression, DeviceAddressable, and defrag seams cannot silently fall back to
    ordinary buffers, placed resources, or default descriptors.
-9. `render_residency::Manager` allows one active upload transaction. Every residency request during
-   that window must join it; success publishes all new records as `Resident`, while submit failure,
-   explicit abort, or RAII destruction rolls every new record back in reverse dependency order.
+9. All requests during an open residency transaction join that transaction. An abort rolls back unsubmitted work. If Copy submitted before Graphics failed, its receipt protects the ring and preserves the submitted cursor; it does not publish a partial image. Ring space and displaced resources are reclaimed only when their actual last-use frontiers retire.
 
 ## Planned Work
 
 - General asynchronous readback on a dedicated queue remains separate work. Explicit blocking setup and offline batch paths still use Graphics and require a completion proof.
-- Shader-visible bindless table binding and material indirection beyond the current typed residency path.
-- Pipeline cache integration after shader reflection owns layout/push-constant contracts.
-- Backend execution still needs to wire pressure/leak diagnostics into product debug views and streaming
-  policy owners; L2 already reports signals but does not choose assets to evict.
-- Live ray-tracing execution, virtual texture streaming policy, sparse/tiled page binding, and
-  defrag relocation execution remain outside GPU Runtime; the runtime only exposes named capability,
-  allocation strategy, ledger, and diagnostic contracts.
-- Frame resource sync API that separates per-frame transient resources from long-lived GPU resources.
+- General shader-visible indirection beyond the dedicated indexed material table is not implemented.
+- Live sparse/tiled page binding, defragmentation and RT pipeline/SBT execution remain outside this runtime. Material mip streaming uses ordinary images; static hardware Bake uses compute inline queries.
 
 ## 设计决策
 

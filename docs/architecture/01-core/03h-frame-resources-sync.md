@@ -170,17 +170,16 @@ Profiler 原 Graphics 帧耗时和未归属耗时只统计呈现列表。辅助�
 
 ### 4. Upload 与 WaitingForGpuUpload
 
-上传资源需要明确中间状态：
+上传票据、逻辑驻留和物理回收回答三个不同的问题：
 
-| 状态 | 含义 |
+| 边界 | 保证 |
 |------|------|
-| Staged | CPU 数据已写入 upload chunk，但 copy command 未提交。 |
-| Submitted | copy command 已提交并记录 timeline value。 |
-| WaitingForGpuUpload | GPU copy 尚未 retired；资源不可作为 shader-readable resident resource。 |
-| Resident | upload timeline retired，descriptor/bindless slot 可以指向最终资源。 |
-| Failed | upload 或 barrier 失败；上层收到 `Result` 错误。 |
+| 准备 | 普通帧把获准的条带写入 staging ring；每份 reservation 只有一个实际读取队列。未完成的候选不替换当前图。 |
+| GPU 首读 | 最后一条 copy 和完整候选的首读可在同一张图，靠 barrier 与必要的跨队列 wait 排序，不要求 CPU 等 copy 退休。 |
+| 持久发布 | 收到对应 native submit 回执后才推进持久游标或发布完整版本。若只有 Copy 提交，保留它的进度与占用；未提交段回滚，半成品不发布。 |
+| 物理回收 | 票据等待 GPU 完成，环段按读取它的提交点回收；旧图及其 descriptor 版本按各自最后使用前沿退休。 |
 
-禁止在 upload 未 retired 时把资源标为 resident 或写入长期 bindless slot。
+显式冷预载、离线或工具上传可在活动帧之外走同步批次，以实际完成证明发布。
 Direct-write 到 `DeviceLocalHostVisible` 资源只有在初始 upload 或目标 subrange 的 last-use progress 已 retired 时才能发布 `Resident`；未 retired 的 resident subrange 必须走 `StagingCopy` 或 per-frame/ring-buffered update 语义。非 coherent mapped upload/readback 必须按 `DeviceLimits::nonCoherentAtomSize` 计算 flush/invalidate range。
 
 ### 5. Barrier 与 Queue Ownership
@@ -198,7 +197,7 @@ Direct-write 到 `DeviceLocalHostVisible` 资源只有在初始 upload 或目标
 - 不得让 command list、frame bind group、dynamic UBO slice 或 upload chunk 跨 frame 保存。
 - 不得用 `WaitIdle()` 解决常规 frame-resource 复用、upload retirement 或 descriptor recycle。
 - D3D12 submit/present 不得在每个 `SubmitAndPresent()` 末尾直接全队列 `WaitForGpu()`；常规复用只能等待当前 frame slot 的 recorded fence。
-- 不得在 upload copy 尚未 retired 时更新 bindless slot 为可采样资源。
+- 不得把候选上传请求当作已发布资源，也不得改写仍被旧帧引用的物理描述符版本。允许有依赖的同图首读，不等于允许提前回收。
 - 按现有真实 QueuePoint/frontier 表述已兑现的生命周期与计时，不能将其扩写为尚未接入的异步消费者或任意资源类别的完整支持。
 - 异步通道仅用于声明了读写、交接和退休责任的产品工作；无独立队列时保留完整的 Graphics 折叠路径。
 
