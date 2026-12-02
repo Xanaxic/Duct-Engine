@@ -80,6 +80,10 @@ class LightingBakeGpu : public RhiResourceContract {
             for (auto structure : rayStructures_ | std::views::reverse)
                 device_->DestroyAccelerationStructure(structure);
         }
+        if (rayScratch_.IsValid())
+            device_->DestroyBuffer(rayScratch_);
+        if (rayBacking_.IsValid())
+            device_->ReleaseBackingBlock(rayBacking_);
         RhiResourceContract::TearDown();
     }
     static auto Align(std::uint64_t value, std::uint64_t alignment) -> std::uint64_t {
@@ -279,11 +283,43 @@ class LightingBakeGpu : public RhiResourceContract {
                         device_->CreateAccelerationStructure(
                             {.kind = empty.kind, .sizeBytes = emptySize.resultBytes}));
         rayStructures_.push_back(emptyTop);
-        const auto scratch = Buffer(
-            {.size = std::max({bs.scratchBytes, allSize.scratchBytes, mirrorSize.scratchBytes,
-                               emptySize.scratchBytes}) +
-                     limits.minAccelerationStructureScratchOffsetAlignment - 1,
-             .usage = BufferUsage::AccelerationStructureScratch | BufferUsage::DeviceAddressable});
+        const auto addressAlignment = limits.minAccelerationStructureScratchOffsetAlignment;
+        const BufferDesc scratchDesc{
+            .size = std::max({bs.scratchBytes, allSize.scratchBytes, mirrorSize.scratchBytes,
+                              emptySize.scratchBytes}) +
+                    addressAlignment +
+                    (kResourceBackend == Backend::Vulkan ? addressAlignment - 1 : 0),
+            .usage = BufferUsage::AccelerationStructureScratch | BufferUsage::DeviceAddressable};
+        DUCT_TRY_ASSIGN(const auto requirement, device_->GetPlacedBufferRequirements(
+                                                    scratchDesc, GpuMemoryDomain::TransientFrame));
+        DUCT_TRY_ASSIGN(const auto merged,
+                        device_->MergePlacedRequirements(std::span{&requirement, 1}));
+        const auto placement = requirement.requiredAllocationAlignment;
+        DUCT_TRY_ASSIGN(rayBacking_,
+                        device_->AllocateBackingBlock(
+                            {.size = Align(placement + requirement.requiredAllocationSize,
+                                           merged.backingBlockAlignment),
+                             .alignment = merged.backingBlockAlignment,
+                             .requiredResourceSize = requirement.requiredAllocationSize,
+                             .requiredResourceAlignment = placement,
+                             .memoryTypeBits = merged.memoryCompatibilityMask,
+                             .domain = merged.domain,
+                             .allowedResourceKinds = merged.allowedKinds,
+                             .mappingCoherency = merged.mappingCoherency,
+                             .budgetClass = merged.budgetClass,
+                             .heapClass = merged.heapClass}));
+        DUCT_TRY_ASSIGN(rayScratch_,
+                        device_->CreatePlacedBuffer(
+                            {.backingBlock = rayBacking_,
+                             .offset = placement,
+                             .requiredAllocationSize = requirement.requiredAllocationSize,
+                             .requiredAllocationAlignment = placement,
+                             .memoryTypeBits = requirement.memoryCompatibilityMask,
+                             .buffer = scratchDesc,
+                             .initialState = ResourceState::Common}));
+        const auto scratch = rayScratch_;
+        RecordProperty("ScratchBackingOffset", std::to_string(placement));
+        RecordProperty("ScratchBufferOffset", std::to_string(addressAlignment));
         auto invalidGeometry = geometry;
         invalidGeometry[0].indexOffset++;
         EXPECT_TRUE(
@@ -337,8 +373,10 @@ class LightingBakeGpu : public RhiResourceContract {
             DUCT_TRY(
                 cmd.BuildAccelerationStructure({.inputs = all, .result = top, .scratch = scratch}));
             DUCT_TRY(cmd.TransitionResources(std::span{&scratchReuse, 1}));
-            DUCT_TRY(cmd.BuildAccelerationStructure(
-                {.inputs = mirror, .result = mirrorTop, .scratch = scratch}));
+            DUCT_TRY(cmd.BuildAccelerationStructure({.inputs = mirror,
+                                                     .result = mirrorTop,
+                                                     .scratch = scratch,
+                                                     .scratchOffset = addressAlignment}));
             DUCT_TRY(cmd.TransitionResources(std::span{&scratchReuse, 1}));
             DUCT_TRY(cmd.BuildAccelerationStructure(
                 {.inputs = empty, .result = emptyTop, .scratch = scratch}));
@@ -590,6 +628,8 @@ class LightingBakeGpu : public RhiResourceContract {
     std::uint32_t size_ = 0;
     std::optional<gpu_runtime::Runtime> gpu_;
     std::vector<AccelerationStructureHandle> rayStructures_;
+    BackingBlockHandle rayBacking_{};
+    BufferHandle rayScratch_{};
     std::unique_ptr<render_runtime::LightingBakeGpuProcessor> processor_;
     std::unique_ptr<render_runtime::ReflectionBakeGpuImages> reflection_;
 };

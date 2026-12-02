@@ -909,22 +909,70 @@ TEST_F(ForwardRayLightmaps, PublishedRayGeometryBuildBudget) {
     }
     const auto uploaded = time();
     const auto initial = ray.HardwareBuildStats();
-    for (std::size_t i = 0; i <= initial.uniqueBlas; ++i) {
-        const auto drawn = RenderAndReadViewport(
-            *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
-            *scene.runtime, *scene.lifecycle, camera, {}, Views(), nullptr, {}, nullptr, {},
-            [&](frame_graph::Graph& graph) -> Result<void> {
-                DUCT_TRY_ASSIGN(const bool build, ray.AppendHardwareBuild(graph.GetBuilder()));
-                EXPECT_TRUE(build);
-                return Result<void>::Ok();
-            });
+    const auto resident = [&] {
+        const auto report = Device().CaptureResourceLeakReport();
+        std::uint64_t bytes = 0;
+        std::size_t workspaces = 0;
+        for (const auto& block : report.backingResources) {
+            bytes += block.bytes;
+            workspaces += block.debugName == "ray_bake_scratch_workspace";
+        }
+        EXPECT_TRUE(std::ranges::none_of(report.committedResources, [](const auto& entry) {
+            return entry.debugName == "ray_bake_as_scratch";
+        }));
+        return std::pair{bytes, workspaces};
+    };
+    const auto draw = [&](const std::function<Result<void>(frame_graph::Graph&)>& append = {}) {
+        return RenderAndReadViewport(*setup.context.platform, Device(),
+                                     setup.context.primaryPresentationTarget, *scene.runtime,
+                                     *scene.lifecycle, camera, {}, Views(), nullptr, {}, nullptr,
+                                     {}, append);
+    };
+    for (int frame = 0; frame < 6; ++frame) {
+        const auto drawn = draw();
         ASSERT_TRUE(drawn.IsOk()) << FormatError(drawn.GetError());
+    }
+    const auto [baseline, idleWorkspaces] = resident();
+    EXPECT_EQ(idleWorkspaces, 0U);
+    const auto buildStart = time();
+    std::uint64_t peak = baseline;
+    std::uint64_t scratchPeak = 0;
+    std::size_t scratchAllocations = 0;
+    for (std::size_t i = 0; i <= initial.uniqueBlas; ++i) {
+        const auto drawn = draw([&](frame_graph::Graph& graph) -> Result<void> {
+            DUCT_TRY_ASSIGN(const bool build, ray.AppendHardwareBuild(graph.GetBuilder()));
+            EXPECT_TRUE(build);
+            return Result<void>::Ok();
+        });
+        ASSERT_TRUE(drawn.IsOk()) << FormatError(drawn.GetError());
+        const auto [bytes, workspaces] = resident();
+        EXPECT_LE(workspaces, 1U);
+        peak = (std::max)(peak, bytes);
+        const auto transient = scene.runtime->GetFrameDiagnostics().transientMemory;
+        ASSERT_TRUE(transient);
+        EXPECT_GT(transient->scratchRequestedBytes, 0U);
+        scratchAllocations += transient->scratchPeakPhysicalGrowthBytes != 0;
+        scratchPeak = (std::max)(scratchPeak, transient->scratchPeakPhysicalGrowthBytes);
         ray.RecordBuildSubmission(
             Device().GraphicsRetirementToken(Device().GetLastSubmittedGpuProgress()));
         const auto finished = ray.PollHardwareBuild();
         ASSERT_TRUE(finished.IsOk()) << FormatError(finished.GetError());
         ASSERT_TRUE(finished.Unwrap());
     }
+    const auto buildWall = time() - buildStart;
+    EXPECT_LE(scratchAllocations, 1U);
+    for (int frame = 0; frame < 2; ++frame) {
+        const auto drawn = draw();
+        ASSERT_TRUE(drawn.IsOk()) << FormatError(drawn.GetError());
+    }
+    const auto [after, remainingWorkspaces] = resident();
+    EXPECT_EQ(remainingWorkspaces, 0U);
+    EXPECT_EQ(after, baseline);
+    std::printf("[RAY_SCALE_SCRATCH] baseline=%llu peak=%llu end=%llu workspace_peak=%llu "
+                "workspace_allocations=%zu\n",
+                static_cast<unsigned long long>(baseline), static_cast<unsigned long long>(peak),
+                static_cast<unsigned long long>(after),
+                static_cast<unsigned long long>(scratchPeak), scratchAllocations);
     const auto stats = ray.HardwareBuildStats();
     EXPECT_GT(stats.blasNs, 0.);
     EXPECT_GT(stats.tlasNs, 0.);
@@ -939,8 +987,8 @@ TEST_F(ForwardRayLightmaps, PublishedRayGeometryBuildBudget) {
                 data.scene.size() * sizeof(editor::BakeUint4), frozen.Unwrap().freezeMs,
                 data.metadataMs,
                 std::chrono::duration<double, std::milli>(uploaded - uploadStarted).count(),
-                std::chrono::duration<double, std::milli>(time() - uploaded).count(),
-                stats.blasNs / 1e6, stats.maxBlasNs / 1e6, stats.tlasNs / 1e6);
+                std::chrono::duration<double, std::milli>(buildWall).count(), stats.blasNs / 1e6,
+                stats.maxBlasNs / 1e6, stats.tlasNs / 1e6);
     const auto shutdown = ray.Shutdown();
     ASSERT_TRUE(shutdown.IsOk()) << FormatError(shutdown.GetError());
     gpu.CollectRetired();

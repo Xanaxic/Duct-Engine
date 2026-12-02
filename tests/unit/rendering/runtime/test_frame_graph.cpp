@@ -2422,6 +2422,9 @@ TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValid
     EXPECT_EQ(plan.barriers[2].dstState, duct::rhi::ResourceState::AccelerationStructureRead);
     EXPECT_EQ(plan.resources[1].lifetimeInterval.firstUsePassIndex, 0U);
     EXPECT_EQ(plan.resources[1].lifetimeInterval.lastUsePassIndex, 0U);
+    EXPECT_EQ(plan.resources[1].bufferUsage, duct::rhi::BufferUsage::AccelerationStructureScratch |
+                                                 duct::rhi::BufferUsage::DeviceAddressable);
+    EXPECT_EQ(plan.resources[1].memoryUsage, duct::rhi::MemoryUsage::GpuOnly);
 
     duct::frame_graph::Graph invalidGraph;
     auto& invalidBuilder = invalidGraph.GetBuilder();

@@ -1438,6 +1438,7 @@ TEST_F(ForwardRayLightmaps, CancelAndRetryAcrossHardwareBuildTraceAndReadback) {
         EXPECT_EQ(scene.scene.GetLightmaps()->atlas, oldAtlas);
         EXPECT_NEAR(SampleLightmap(1).x, .25F * math::kPi, .001F);
         Device().WaitIdle();
+        ASSERT_TRUE(Draw().IsOk());
         auto& gpu = *setup.context.gpuRuntime;
         gpu.CollectRetired();
         const auto isBakeAllocation = [](const auto& record) {
@@ -1447,6 +1448,7 @@ TEST_F(ForwardRayLightmaps, CancelAndRetryAcrossHardwareBuildTraceAndReadback) {
         };
         const auto native = Device().CaptureResourceLeakReport();
         EXPECT_TRUE(std::ranges::none_of(native.committedResources, isBakeAllocation));
+        EXPECT_TRUE(std::ranges::none_of(native.backingResources, isBakeAllocation));
         EXPECT_TRUE(std::ranges::none_of(native.committedResources, [](const auto& record) {
             return record.handleKind == "AccelerationStructure";
         }));

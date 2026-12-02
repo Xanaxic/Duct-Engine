@@ -16,11 +16,8 @@ namespace duct::frame_graph {
 namespace {
 
 [[nodiscard]] auto IsPlacedAllocatableKind(ResourceKind kind) noexcept -> bool {
-    return kind == ResourceKind::TransientTexture || kind == ResourceKind::TransientBuffer;
-}
-
-[[nodiscard]] auto IsUnsupportedTransientKind(ResourceKind kind) noexcept -> bool {
-    return kind == ResourceKind::ScratchBuffer || kind == ResourceKind::AccelerationStructure;
+    return kind == ResourceKind::TransientTexture || kind == ResourceKind::TransientBuffer ||
+           kind == ResourceKind::ScratchBuffer;
 }
 
 [[nodiscard]] auto MakeRhiTextureDesc(const ResourceRecord& resource) -> rhi::TextureDesc {
@@ -80,6 +77,17 @@ namespace {
         return TransientInitializationPolicy::Uninitialized;
     }
     const auto& uses = plan.passes[first].uses;
+    if (resource.kind == ResourceKind::ScratchBuffer) {
+        for (const auto& use : uses) {
+            if (use.resource == resource.handle)
+                break;
+            if (use.scratch == resource.handle)
+                return use.kind == UseKind::AccelerationStructureBuild
+                           ? TransientInitializationPolicy::Discard
+                           : TransientInitializationPolicy::Uninitialized;
+        }
+        return TransientInitializationPolicy::Uninitialized;
+    }
     const auto firstUse = std::ranges::find(uses, resource.handle, &ResourceUse::resource);
     if (firstUse == uses.end())
         return TransientInitializationPolicy::Uninitialized;
@@ -128,7 +136,15 @@ struct PlannableResource {
     std::string debugName;
     ResourceLifetimeInterval interval{};
     TransientInitializationPolicy initPolicy = TransientInitializationPolicy::Uninitialized;
+    std::uint64_t scratchWorkspaceCapacity = 0;
 };
+
+[[nodiscard]] auto WorkspaceCapacity(const ResourceRecord& resource) noexcept -> std::uint64_t {
+    if (resource.kind == ResourceKind::ScratchBuffer)
+        if (const auto workspace = resource.scratchWorkspace.lock())
+            return workspace->capacityBytes;
+    return 0;
+}
 
 [[nodiscard]] auto LifetimePrecedes(const QueuePlan& plan, ResourceHandle a, ResourceHandle b)
     -> bool {
@@ -277,6 +293,7 @@ struct WorkingBlock {
                     const auto capacity = Align(highWater, merged.backingBlockAlignment);
                     const auto maxCapacity = (std::max)(kPackedBlockLimit, block.capacity);
                     if (!capacity || !CheckedAdd(*capacity, merged.backingBlockAlignment) ||
+                        (candidate.scratchWorkspaceCapacity && *capacity > block.capacity) ||
                         (packOffsets && *capacity > maxCapacity))
                         continue;
                     const auto granularity = merged.linearOptimalGranularity;
@@ -351,6 +368,9 @@ void DescribeBlock(PhysicalizationPlan& plan, const WorkingBlock& packed,
         .capacity = packed.capacity,
         .requirements = packed.requirements,
         .rejectionReason = packed.rejectionReason,
+        .sharedScratchWorkspace =
+            packed.members.size() == 1 &&
+            resources[packed.members.front().index].scratchWorkspaceCapacity != 0,
     });
     std::vector<std::uint64_t> endpoints;
     for (const auto& member : packed.members) {
@@ -418,14 +438,13 @@ void DescribeBlock(PhysicalizationPlan& plan, const WorkingBlock& packed,
         if (resource.lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
             continue;
         }
-        if (IsUnsupportedTransientKind(resource.kind) &&
+        if (resource.kind == ResourceKind::AccelerationStructure &&
             !resource.accelerationStructure.IsValid()) {
             return Result<PhysicalizationPlan>::Err(
                 ErrorCode::InvalidData,
                 "BuildPhysicalizationPlan: resource " + resource.name + " (" +
                     std::to_string(resource.handle) +
-                    ") requires transient physicalization for unsupported scratch/acceleration "
-                    "structure storage",
+                    ") requires unsupported transient acceleration structure result storage",
                 duct::ErrorSubsystem::Rendering);
         }
         if (!IsPlacedAllocatableKind(resource.kind)) {
@@ -455,6 +474,7 @@ void DescribeBlock(PhysicalizationPlan& plan, const WorkingBlock& packed,
             .debugName = resource.name,
             .interval = resource.lifetimeInterval,
             .initPolicy = initPolicy,
+            .scratchWorkspaceCapacity = WorkspaceCapacity(resource),
         });
     }
 
@@ -462,6 +482,9 @@ void DescribeBlock(PhysicalizationPlan& plan, const WorkingBlock& packed,
     // ascending.
     std::sort(plannable.begin(), plannable.end(),
               [](const PlannableResource& a, const PlannableResource& b) {
+                  // Consider bake scratch only after the ordinary frame layout exists.
+                  if ((a.scratchWorkspaceCapacity != 0) != (b.scratchWorkspaceCapacity != 0))
+                      return a.scratchWorkspaceCapacity == 0;
                   if (a.interval.firstUsePassIndex != b.interval.firstUsePassIndex) {
                       return a.interval.firstUsePassIndex < b.interval.firstUsePassIndex;
                   }
@@ -473,16 +496,8 @@ void DescribeBlock(PhysicalizationPlan& plan, const WorkingBlock& packed,
                   return a.handle < b.handle;
               });
 
-    for (const auto& item : plannable) {
+    for (const auto& item : plannable)
         DUCT_TRY(rhi::Validate(item.requirements));
-        auto sum = CheckedAdd(result.logicalBytes, item.requirements.requiredAllocationSize);
-        if (!sum)
-            return Result<PhysicalizationPlan>::Err(Overflow());
-        result.logicalBytes = *sum;
-        result.placedResourceRequirements.push_back(
-            {item.handle, plan.resources[item.resourceIndex].kind, item.requirements, item.interval,
-             item.initPolicy, item.textureDesc, item.bufferDesc, item.debugName});
-    }
     DUCT_TRY_ASSIGN(auto reference,
                     Pack(plannable, plan.queuePlan, device, budgetInput.enableAliasing, false,
                          minimumFullOverwriteReuseBytes));
@@ -493,6 +508,54 @@ void DescribeBlock(PhysicalizationPlan& plan, const WorkingBlock& packed,
         DUCT_TRY_ASSIGN(const auto bytes, TotalBytes(packed));
         if (bytes <= result.zeroOffsetReferenceBytes)
             reference = std::move(packed);
+    }
+    for (auto& block : reference) {
+        if (block.members.size() != 1)
+            continue;
+        auto& member = block.members.front();
+        auto& item = plannable[member.index];
+        if (!item.scratchWorkspaceCapacity)
+            continue;
+        if (result.sharedScratchResource != kInvalidResourceHandle)
+            return Result<PhysicalizationPlan>::Err(ErrorCode::InvalidData,
+                                                    "A frame cannot lease two bake workspaces",
+                                                    ErrorSubsystem::Rendering);
+        result.sharedScratchResource = item.handle;
+        if (item.scratchWorkspaceCapacity > item.bufferDesc.size) {
+            item.bufferDesc.size = item.scratchWorkspaceCapacity;
+            DUCT_TRY_ASSIGN(item.requirements,
+                            device.GetPlacedBufferRequirements(
+                                item.bufferDesc, rhi::GpuMemoryDomain::TransientFrame));
+            ++result.additionalRequirementQueries;
+            DUCT_TRY_ASSIGN(block.requirements, Merge(device, {}, plannable, member.index));
+        }
+        if (!block.requirements.compatible || block.requirements.requiresDedicatedAllocation)
+            return Result<PhysicalizationPlan>::Err(ErrorCode::InvalidData,
+                                                    "Bake scratch requires a placeable workspace",
+                                                    ErrorSubsystem::Rendering);
+        member.end = block.highWater = item.requirements.requiredAllocationSize;
+        const auto capacity = Align(member.end, block.requirements.backingBlockAlignment);
+        if (!capacity)
+            return Result<PhysicalizationPlan>::Err(Overflow());
+        block.capacity = *capacity;
+    }
+    for (const auto& item : plannable) {
+        const auto& resource = plan.resources[item.resourceIndex];
+        const auto sum = CheckedAdd(result.logicalBytes, item.requirements.requiredAllocationSize);
+        if (!sum)
+            return Result<PhysicalizationPlan>::Err(Overflow());
+        result.logicalBytes = *sum;
+        if (resource.kind == ResourceKind::ScratchBuffer) {
+            const auto requested = CheckedAdd(result.scratchRequestedBytes, resource.sizeBytes);
+            if (!requested)
+                return Result<PhysicalizationPlan>::Err(Overflow());
+            result.scratchRequestedBytes = *requested;
+        }
+        result.placedResourceRequirements.push_back(
+            {item.handle, resource.kind, item.requirements, item.interval, item.initPolicy,
+             item.textureDesc, item.bufferDesc, item.debugName,
+             resource.kind == ResourceKind::ScratchBuffer ? resource.sizeBytes : 0,
+             item.scratchWorkspaceCapacity});
     }
     DUCT_TRY_ASSIGN(result.backingBytes, TotalBytes(reference));
     for (const auto& block : reference)
@@ -519,9 +582,11 @@ void DescribeBlock(PhysicalizationPlan& plan, const WorkingBlock& packed,
 [[nodiscard]] bool SameResourceShape(const ResourceRecord& r, const PlacedResourceRequirement& p) {
     if (r.kind != p.kind || r.lifetimeInterval != p.lifetimeInterval)
         return false;
-    if (r.kind == ResourceKind::TransientBuffer) {
+    if (r.kind == ResourceKind::TransientBuffer || r.kind == ResourceKind::ScratchBuffer) {
         const auto& b = p.bufferDesc;
-        return r.sizeBytes == b.size && r.bufferUsage == b.usage && r.memoryUsage == b.memoryUsage;
+        const auto size = r.kind == ResourceKind::ScratchBuffer ? p.scratchRequestedBytes : b.size;
+        return r.sizeBytes == size && r.bufferUsage == b.usage && r.memoryUsage == b.memoryUsage &&
+               WorkspaceCapacity(r) == p.scratchWorkspaceCapacity;
     }
     const auto& t = p.textureDesc;
     return r.width == t.width && r.height == t.height && r.depth == t.depth &&
@@ -581,7 +646,8 @@ auto PhysicalizationLayoutCache::Resolve(const CompilePlan& compile, rhi::Device
     const auto minimumReuse =
         device.GetBackend() == rhi::Backend::Vulkan ? kVulkanMinFullOverwriteReuseBytes : 0;
     DUCT_TRY_ASSIGN(auto layout, PlanPhysicalization(compile, device, {}, minimumReuse));
-    stats.nativeRequirementQueryCount += layout.placedResourceRequirements.size();
+    stats.nativeRequirementQueryCount +=
+        layout.placedResourceRequirements.size() + layout.additionalRequirementQueries;
     batches_.clear();
     for (const auto& batch : order.batches)
         batches_.push_back({batch.queue, batch.precedesThrough});

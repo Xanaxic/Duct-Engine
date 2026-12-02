@@ -229,14 +229,14 @@ auto Device::RecordAccelerationStructureBuild(VkCommandBuffer commands,
         desc.scratchOffset % alignment != 0 || desc.scratchOffset > scratch.size)
         return Result<void>::Err(Invalid("Invalid Vulkan AS result or scratch range"));
     DUCT_TRY_ASSIGN(const auto address, impl_->GetBufferAddress(desc.scratch));
-    const auto padding = (alignment - address % alignment) % alignment;
+    const auto padding = sizes.scratchBytes ? (alignment - address % alignment) % alignment : 0;
     const auto offset = desc.scratchOffset + padding;
     if (offset < desc.scratchOffset || offset > scratch.size ||
         sizes.scratchBytes > scratch.size - offset)
         return Result<void>::Err(Invalid("Invalid Vulkan AS result or scratch range"));
     auto native = inputs.Native();
     native.dstAccelerationStructure = result.get().native;
-    native.scratchData.deviceAddress = address + offset;
+    native.scratchData.deviceAddress = sizes.scratchBytes ? address + offset : 0;
     const auto* ranges = inputs.ranges.data();
     impl_->commandBuildAs_(commands, 1, &native, &ranges);
     return Result<void>::Ok();

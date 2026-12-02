@@ -251,6 +251,13 @@ TEST_F(ForwardRayLightmaps, IrradianceKernelsDistinguishEmptySkyFromDistantClose
                 DUCT_TRY(ray->BindTrace(group, work, bytes.size()));
 
                 if (hardware) {
+                    const auto hasInstances = [&] {
+                        const auto live = device.CaptureResourceLeakReport();
+                        return std::ranges::any_of(live.committedResources, [](const auto& entry) {
+                            return entry.debugName == "ray_bake_as_instances";
+                        });
+                    };
+                    EXPECT_FALSE(hasInstances());
                     const std::size_t builds = ray->HardwareBuildStats().uniqueBlas + 1;
                     for (std::size_t i = 0; i < builds; ++i) {
                         DUCT_TRY_ASSIGN([[maybe_unused]] const auto view,
@@ -263,6 +270,7 @@ TEST_F(ForwardRayLightmaps, IrradianceKernelsDistinguishEmptySkyFromDistantClose
                                                     const bool build,
                                                     ray->AppendHardwareBuild(graph.GetBuilder()));
                                                 EXPECT_TRUE(build);
+                                                EXPECT_EQ(hasInstances(), i + 1 == builds);
                                                 return Result<void>::Ok();
                                             }));
                         ray->RecordBuildSubmission(
@@ -274,6 +282,8 @@ TEST_F(ForwardRayLightmaps, IrradianceKernelsDistinguishEmptySkyFromDistantClose
                                 "Probe fixture render did not retire its acceleration build",
                                 ErrorSubsystem::Rendering);
                     }
+                    runtime.CollectRetired();
+                    EXPECT_FALSE(hasInstances());
                     EXPECT_EQ(ray->HardwareBuildStats().instances, enclosed ? 1U : 0U);
                 }
                 const auto execute = [&](fg::Graph& graph) -> Result<void> {

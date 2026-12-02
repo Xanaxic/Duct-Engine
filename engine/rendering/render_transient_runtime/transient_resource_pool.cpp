@@ -21,7 +21,8 @@ auto TransientPlanKey::operator==(const TransientPlanKey& other) const noexcept 
         mergedBackingAlignment != other.mergedBackingAlignment ||
         mergedCompatibilityKey != other.mergedCompatibilityKey ||
         budgetClass != other.budgetClass || domain != other.domain ||
-        heapClass != other.heapClass || dedicated != other.dedicated) {
+        heapClass != other.heapClass || dedicated != other.dedicated ||
+        sharedScratchWorkspace != other.sharedScratchWorkspace) {
         return false;
     }
     return aliasGroupMembers == other.aliasGroupMembers && members == other.members;
@@ -137,13 +138,12 @@ auto TransientResourcePool::Lookup(render::FrameSlot slot, const TransientPlanKe
     return Result<const TransientSlotEntry*>::Ok(entry);
 }
 
-auto TransientResourcePool::Store(render::FrameSlot slot, TransientPlanKey key,
-                                  rhi::BackingBlockHandle backingBlock,
-                                  std::vector<TransientPlacedResource> placedResources,
-                                  std::vector<TransientLedgerRecord> ledgerRecords,
-                                  TransientBackingCharge backingCharge,
-                                  std::vector<frame_graph::TransientRangeOwner> finalOwners,
-                                  rhi::BackingBlockDesc backingDesc) -> Result<void> {
+auto TransientResourcePool::Store(
+    render::FrameSlot slot, TransientPlanKey key, rhi::BackingBlockHandle backingBlock,
+    std::vector<TransientPlacedResource> placedResources,
+    std::vector<TransientLedgerRecord> ledgerRecords, TransientBackingCharge backingCharge,
+    std::vector<frame_graph::TransientRangeOwner> finalOwners, rhi::BackingBlockDesc backingDesc,
+    std::shared_ptr<const frame_graph::ScratchWorkspace> workspace) -> Result<void> {
     if (!ValidateSlot(slot)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: slot " + std::to_string(slot.value) +
@@ -167,8 +167,79 @@ auto TransientResourcePool::Store(render::FrameSlot slot, TransientPlanKey key,
     entry.placedResources = std::move(placedResources);
     entry.activeLedgerRecords = std::move(ledgerRecords);
     entry.pendingOwners = std::move(finalOwners);
+    if (workspace)
+        entry.scratchWorkspace = workspace;
     slots_[slot.value].entries.push_back(std::move(entry));
     return Result<void>::Ok();
+}
+
+auto TransientResourcePool::BorrowScratchWorkspace(
+    render::FrameSlot slot, const std::shared_ptr<const frame_graph::ScratchWorkspace>& lease,
+    frame_graph::ResourceHandle resource, const rhi::Device& device) -> Result<void> {
+    if (device.IsDeviceLost())
+        return Result<void>::Err(ErrorCode::DeviceLost, "Cannot lease scratch from a lost device",
+                                 ErrorSubsystem::Rendering);
+    if (!ValidateSlot(slot) || borrowedScratchSlot_)
+        return Result<void>::Err(ErrorCode::InvalidState, "Bake scratch already being recorded",
+                                 ErrorSubsystem::Rendering);
+    if (scratchWorkspace_.state == TransientSlotState::Empty) {
+        borrowedScratchSlot_ = slot;
+        return Result<void>::Ok();
+    }
+    auto& entry = scratchWorkspace_;
+    if (entry.state == TransientSlotState::SubmittedPending &&
+        device.IsFrontierRetired(entry.submittedUses))
+        entry.state = TransientSlotState::CachedRetired;
+    if (entry.state != TransientSlotState::CachedRetired)
+        return Result<void>::Err(ErrorCode::InvalidState, "Bake scratch build is still in flight",
+                                 ErrorSubsystem::Rendering);
+    const auto owner = entry.scratchWorkspace->lock();
+    if (!owner) {
+        queuedReleases_.push_back(std::exchange(entry, {}));
+        borrowedScratchSlot_ = slot;
+        return Result<void>::Ok();
+    }
+    if (owner != lease)
+        return Result<void>::Err(ErrorCode::InvalidState, "Bake scratch already has a live lease",
+                                 ErrorSubsystem::Rendering);
+    entry.key->aliasGroupMembers.front() = resource;
+    entry.placedResources.front().resource = resource;
+    for (auto& range : entry.committedOwners)
+        range.resource = resource;
+    slots_[slot.value].entries.push_back(std::exchange(entry, {}));
+    borrowedScratchSlot_ = slot;
+    return Result<void>::Ok();
+}
+
+void TransientResourcePool::ReturnScratchWorkspace(render::FrameSlot slot) {
+    if (!borrowedScratchSlot_ || borrowedScratchSlot_->value != slot.value)
+        return;
+    borrowedScratchSlot_.reset();
+    auto& entries = slots_[slot.value].entries;
+    const auto entry = std::ranges::find_if(entries, [](const TransientSlotEntry& candidate) {
+        return candidate.scratchWorkspace.has_value();
+    });
+    if (entry == entries.end())
+        return;
+    assert(scratchWorkspace_.state == TransientSlotState::Empty);
+    scratchWorkspace_ = std::move(*entry);
+    entries.erase(entry);
+}
+
+auto TransientResourcePool::ReleaseExpiredScratchWorkspace(rhi::Device& device,
+                                                           ITransientLedgerSink& sink)
+    -> Result<void> {
+    auto& entry = scratchWorkspace_;
+    if (entry.state == TransientSlotState::Empty || !entry.scratchWorkspace->expired() ||
+        device.IsDeviceLost() ||
+        (entry.state == TransientSlotState::SubmittedPending &&
+         !device.IsFrontierRetired(entry.submittedUses)))
+        return Result<void>::Ok();
+    // A cached workspace has a submitted build frontier. A newer Forward frame
+    // may still be in flight; it has not used this workspace.
+    auto release = ReleaseEntryResources(entry, device, sink, {.frontier = entry.submittedUses});
+    entry = {};
+    return release;
 }
 
 auto TransientResourcePool::RetiredEntries(render::FrameSlot slot) const
@@ -332,6 +403,7 @@ auto TransientResourcePool::Submit(render::FrameSlot slot, ITransientLedgerSink&
                                      std::to_string(slot.value),
                                  duct::ErrorSubsystem::Rendering);
     }
+    ReturnScratchWorkspace(slot);
     return Result<void>::Ok();
 }
 
@@ -346,8 +418,7 @@ auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi
             if (!entry.backingBlock.IsValid())
                 sink.TrackAllocationRelease(placed.texture, entry.backingCharge);
             placed.texture = {};
-        } else if (placed.kind == frame_graph::ResourceKind::TransientBuffer &&
-                   placed.buffer.IsValid()) {
+        } else if (placed.buffer.IsValid()) {
             device.DestroyBuffer(placed.buffer);
             if (!entry.backingBlock.IsValid())
                 sink.TrackAllocationRelease(placed.buffer, entry.backingCharge);
@@ -364,6 +435,7 @@ auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi
     entry.key.reset();
     entry.committedOwners.clear();
     entry.pendingOwners.clear();
+    entry.scratchWorkspace.reset();
     entry.state = TransientSlotState::Empty;
     return release;
 }
@@ -403,7 +475,7 @@ auto TransientResourcePool::QueueUnusedCachedResources(render::FrameSlot slot,
     }
     std::uint64_t bytes = 0;
     std::erase_if(slots_[slot.value].entries, [&](auto& entry) {
-        if (entry.state != TransientSlotState::CachedRetired ||
+        if (entry.state != TransientSlotState::CachedRetired || entry.scratchWorkspace ||
             std::ranges::find(needed, *entry.key) != needed.end()) {
             return false;
         }
@@ -478,6 +550,7 @@ auto TransientResourcePool::QueueAbortSlotResourcesForRelease(render::FrameSlot 
                                      return entry.state == TransientSlotState::Empty;
                                  }),
                   entries.end());
+    ReturnScratchWorkspace(slot);
     return Result<void>::Ok();
 }
 
@@ -503,6 +576,7 @@ auto TransientResourcePool::RetirePartialSubmission(render::FrameSlot slot, rhi:
     }
     std::erase_if(entries,
                   [](const auto& entry) { return entry.state == TransientSlotState::Empty; });
+    ReturnScratchWorkspace(slot);
     return Result<void>::Ok();
 }
 
@@ -542,6 +616,7 @@ auto TransientResourcePool::AbortSlotResources(render::FrameSlot slot, rhi::Devi
                                      " with no active never-submitted entries",
                                  duct::ErrorSubsystem::Rendering);
     }
+    ReturnScratchWorkspace(slot);
     return Result<void>::Ok();
 }
 
@@ -582,6 +657,10 @@ void TransientResourcePool::Destroy(rhi::Device& device, ITransientLedgerSink& s
     for (auto& entry : queuedReleases_) {
         releaseEntry(entry);
     }
+    if (scratchWorkspace_.state != TransientSlotState::Empty)
+        releaseEntry(scratchWorkspace_);
+    scratchWorkspace_ = {};
+    borrowedScratchSlot_.reset();
     queuedReleases_.clear();
     if (failedEntryCount != 0) {
         DUCT_LOG_ERROR(

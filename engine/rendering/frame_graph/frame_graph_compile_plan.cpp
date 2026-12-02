@@ -1432,7 +1432,9 @@ auto BuildCompilePlan(const Builder& builder, const rhi::QueueTopology& topology
                        ? resource.name
                        : (resource.scratchDesc.debugName ? resource.scratchDesc.debugName : "");
             sizeBytes = resource.scratchDesc.sizeBytes;
-            bufferUsage = rhi::BufferUsage::Storage;
+            bufferUsage = rhi::BufferUsage::AccelerationStructureScratch |
+                          rhi::BufferUsage::DeviceAddressable;
+            memoryUsage = rhi::MemoryUsage::GpuOnly;
             lifetime = FrameResourceLifetime::Scratch;
         } else if (resource.kind == ResourceKind::ImportedTexture ||
                    resource.kind == ResourceKind::ImportedPresentationTarget) {
@@ -1493,6 +1495,8 @@ auto BuildCompilePlan(const Builder& builder, const rhi::QueueTopology& topology
             .historyLastProducedFrameSerial = resource.historyDesc.lastProducedFrameSerial,
             .historyLastProducedExtentSerial = resource.historyDesc.lastProducedExtentSerial,
         });
+        if (resource.kind == ResourceKind::ScratchBuffer)
+            plan.resources.back().scratchWorkspace = resource.scratchDesc.workspace;
     }
     RebuildResourceIndex(plan);
 

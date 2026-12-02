@@ -633,6 +633,11 @@ auto Builder::CreateScratchBuffer(const ScratchBufferLifetime& desc) -> Result<R
             ErrorCode::InvalidData, "Builder::CreateScratchBuffer: sizeBytes must be non-zero",
             duct::ErrorSubsystem::Rendering);
     }
+    if (const auto workspace = desc.workspace.lock();
+        workspace && desc.sizeBytes > workspace->capacityBytes)
+        return Result<ResourceHandle>::Err(
+            ErrorCode::InvalidData, "Builder::CreateScratchBuffer: request exceeds lease capacity",
+            duct::ErrorSubsystem::Rendering);
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,

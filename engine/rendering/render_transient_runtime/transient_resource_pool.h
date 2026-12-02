@@ -32,6 +32,7 @@ struct TransientPlanKey {
     // Backing compatibility signature.
     rhi::PlacedHeapClass heapClass = rhi::PlacedHeapClass::Unspecified;
     bool dedicated = false;
+    bool sharedScratchWorkspace = false;
     std::uint64_t mergedBackingSize = 0;
     std::uint64_t mergedBackingAlignment = 1;
     std::uint32_t mergedCompatibilityKey = 0;
@@ -115,6 +116,7 @@ struct TransientSlotEntry {
     std::vector<frame_graph::TransientRangeOwner> pendingOwners;
     rhi::GpuFrontier submittedUses;
     bool graphicsRetirementObserved = false;
+    std::optional<std::weak_ptr<const frame_graph::ScratchWorkspace>> scratchWorkspace;
 };
 
 struct TransientFrameSlotEntries {
@@ -175,7 +177,16 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
                              std::vector<TransientLedgerRecord> ledgerRecords,
                              TransientBackingCharge backingCharge = {},
                              std::vector<frame_graph::TransientRangeOwner> finalOwners = {},
-                             rhi::BackingBlockDesc backingDesc = {}) -> Result<void>;
+                             rhi::BackingBlockDesc backingDesc = {},
+                             std::shared_ptr<const frame_graph::ScratchWorkspace> workspace = {})
+        -> Result<void>;
+
+    [[nodiscard]] auto BorrowScratchWorkspace(
+        render::FrameSlot slot, const std::shared_ptr<const frame_graph::ScratchWorkspace>& lease,
+        frame_graph::ResourceHandle resource, const rhi::Device& device) -> Result<void>;
+    void ReturnScratchWorkspace(render::FrameSlot slot);
+    [[nodiscard]] auto ReleaseExpiredScratchWorkspace(rhi::Device& device,
+                                                      ITransientLedgerSink& sink) -> Result<void>;
 
     // Called only after all new placed children are bound. The old backing remains the owner;
     // obsolete children are detached without releasing the backing itself.
@@ -282,6 +293,8 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     TransientPoolPolicy policy_{};
     std::vector<TransientFrameSlotEntries> slots_;
     std::vector<TransientSlotEntry> queuedReleases_;
+    TransientSlotEntry scratchWorkspace_;
+    std::optional<render::FrameSlot> borrowedScratchSlot_;
     render::FrameLifecycle* subscribedLifecycle_ = nullptr;
     bool destroying_ = false;
 };

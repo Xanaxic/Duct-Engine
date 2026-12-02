@@ -12,6 +12,7 @@
 #include "editor-app/app/workbench/document/editor_scene_file_io.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "engine/application/gpu_frame_timer.h"
+#include "engine/application/material_texture_reader.h"
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
 #include "engine/core/config/engine_config.h"
@@ -356,7 +357,9 @@ void ForwardReflectionCapture::SetUp() {
     options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
     options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
     options.viewportColorFormat = ViewportFormat();
-    ASSERT_TRUE(scene.Start(setup.context, ShaderRoot(), options, kRenderOwner).IsOk());
+    const auto started = scene.Start(setup.context, ShaderRoot(), options, kRenderOwner, nullptr,
+                                     {}, duct::app::MakeMaterialTextureReader(scene.Jobs()));
+    ASSERT_TRUE(started.IsOk()) << FormatError(started.GetError());
 }
 
 void ForwardReflectionCapture::TearDown() {

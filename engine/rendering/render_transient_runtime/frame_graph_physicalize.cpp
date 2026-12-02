@@ -94,6 +94,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
     key.domain = group.requirements.domain;
     key.heapClass = group.requirements.heapClass;
     key.dedicated = group.requirements.requiresDedicatedAllocation;
+    key.sharedScratchWorkspace = group.sharedScratchWorkspace;
 
     key.members.reserve(members.size());
     for (const auto memberHandle : members) {
@@ -127,7 +128,8 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
             signature.samples = requirement->textureDesc.samples;
             signature.format = requirement->textureDesc.format;
             signature.optimizedClearValue = requirement->textureDesc.optimizedClearValue;
-        } else if (requirement->kind == ResourceKind::TransientBuffer) {
+        } else if (requirement->kind == ResourceKind::TransientBuffer ||
+                   requirement->kind == ResourceKind::ScratchBuffer) {
             signature.bufferSize = requirement->bufferDesc.size;
             signature.bufferUsage = requirement->bufferDesc.usage;
             signature.memoryUsage = requirement->bufferDesc.memoryUsage;
@@ -156,7 +158,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
         .allowedResourceKinds = group.requirements.allowedKinds,
         .mappingCoherency = group.requirements.mappingCoherency,
         .budgetClass = group.requirements.budgetClass,
-        .debugName = debugName,
+        .debugName = group.sharedScratchWorkspace ? "ray_bake_scratch_workspace" : debugName,
         .heapClass = group.requirements.heapClass,
     };
 }
@@ -263,7 +265,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
             if (!group.backingBlock.IsValid())
                 sink.TrackAllocationRelease(placed.texture, group.backingCharge);
             placed.texture = {};
-        } else if (placed.kind == ResourceKind::TransientBuffer && placed.buffer.IsValid()) {
+        } else if (placed.buffer.IsValid()) {
             device.DestroyBuffer(placed.buffer);
             if (!group.backingBlock.IsValid())
                 sink.TrackAllocationRelease(placed.buffer, group.backingCharge);
@@ -410,10 +412,12 @@ AppendAliasBarriers(const frame_graph::CompilePlan& compilePlan, const Physicali
 
 } // namespace
 
-auto Physicalize(const frame_graph::CompilePlan& compilePlan, const PhysicalizationPlan& plan,
-                 TransientResourcePool& pool, rhi::Device& device, ITransientLedgerSink& sink,
-                 render::FrameSlot slot, rhi::GpuRetirementToken rollbackToken,
-                 PhysicalizePolicy policy, frame_graph::TransientMemoryDiagnostics* diagnostics)
+static auto PhysicalizeFrameAllocations(
+    const frame_graph::CompilePlan& compilePlan, const PhysicalizationPlan& plan,
+    TransientResourcePool& pool, rhi::Device& device, ITransientLedgerSink& sink,
+    render::FrameSlot slot, rhi::GpuRetirementToken rollbackToken, PhysicalizePolicy policy,
+    frame_graph::TransientMemoryDiagnostics* diagnostics,
+    const std::shared_ptr<const frame_graph::ScratchWorkspace>& scratchWorkspace)
     -> Result<PhysicalizeResult> {
     frame_graph::TransientMemoryDiagnostics localDiagnostics;
     auto& stats = diagnostics ? *diagnostics : localDiagnostics;
@@ -426,6 +430,7 @@ auto Physicalize(const frame_graph::CompilePlan& compilePlan, const Physicalizat
     stats.occupiedUnionBytes = plan.occupiedBytes;
     stats.plannedBlockCount = plan.blocks.size();
     stats.placedCount = plan.placements.size();
+    stats.scratchRequestedBytes = plan.scratchRequestedBytes;
 
     PhysicalizeResult result;
     result.slot = slot;
@@ -463,7 +468,9 @@ auto Physicalize(const frame_graph::CompilePlan& compilePlan, const Physicalizat
     std::vector<BlockMatch> matches(keys.size());
     std::vector<bool> taken(retired.size(), false);
     // Reserve every exact match before considering repurposing a backing allocation.
-    for (std::size_t i = 0; pool.Policy().enableReuse && i < keys.size(); ++i) {
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        if (!pool.Policy().enableReuse && !keys[i].sharedScratchWorkspace)
+            continue;
         for (std::size_t j = 0; j < retired.size(); ++j) {
             if (!taken[j] && retired[j].key == keys[i]) {
                 matches[i] = {.entry = j, .exact = true};
@@ -474,12 +481,12 @@ auto Physicalize(const frame_graph::CompilePlan& compilePlan, const Physicalizat
     }
     if (matchBlocks) {
         for (std::size_t i = 0; i < keys.size(); ++i) {
-            if (matches[i].exact)
+            if (matches[i].exact || keys[i].sharedScratchWorkspace)
                 continue;
             std::size_t retainedChildren = 0;
             for (std::size_t j = 0; j < retired.size(); ++j) {
                 const auto& old = retired[j];
-                if (taken[j] || !old.backingBlock.IsValid() ||
+                if (taken[j] || old.scratchWorkspace || !old.backingBlock.IsValid() ||
                     !BackingFits(old.backingDesc, plan.blocks[i]) ||
                     !RebindIsInitialized(old, plan.blocks[i], plan, keys[i]))
                     continue;
@@ -500,6 +507,11 @@ auto Physicalize(const frame_graph::CompilePlan& compilePlan, const Physicalizat
                 taken[matches[i].entry] = true;
         }
     }
+    for (std::size_t i = 0; i < retired.size(); ++i)
+        if (retired[i].scratchWorkspace && !taken[i])
+            return Result<PhysicalizeResult>::Err(ErrorCode::InvalidState,
+                                                  "Bake scratch workspace layout changed",
+                                                  ErrorSubsystem::Rendering);
     for (std::size_t i = 0; i < keys.size(); ++i) {
         if (matches[i].entry == kUnmatched)
             continue;
@@ -553,6 +565,8 @@ auto Physicalize(const frame_graph::CompilePlan& compilePlan, const Physicalizat
                                     MakeBackingBlockDesc(block, policy.debugNamePrefix)));
                 backing = local.backingBlock;
                 charge(local, block.capacity);
+                if (block.sharedScratchWorkspace)
+                    stats.scratchPeakPhysicalGrowthBytes = block.capacity;
                 ++result.newlyAllocatedBackingBlocks;
             }
             result.reusedAllFromPool = result.reusedAllFromPool && match.exact;
@@ -664,7 +678,8 @@ auto Physicalize(const frame_graph::CompilePlan& compilePlan, const Physicalizat
             auto stored =
                 pool.Store(slot, std::move(keys[i]), local.backingBlock, std::move(staged.members),
                            local.ledgerRecords, local.backingCharge, block.lastOwners,
-                           MakeBackingBlockDesc(block, nullptr));
+                           MakeBackingBlockDesc(block, nullptr),
+                           block.sharedScratchWorkspace ? scratchWorkspace : nullptr);
             if (stored.IsErr())
                 return rollback(std::move(stored).TakeError());
         }
@@ -688,6 +703,29 @@ auto Physicalize(const frame_graph::CompilePlan& compilePlan, const Physicalizat
             return rollback(std::move(released).TakeError());
     }
     return Result<PhysicalizeResult>::Ok(std::move(result));
+}
+
+auto Physicalize(const frame_graph::CompilePlan& compilePlan, const PhysicalizationPlan& plan,
+                 TransientResourcePool& pool, rhi::Device& device, ITransientLedgerSink& sink,
+                 render::FrameSlot slot, rhi::GpuRetirementToken rollbackToken,
+                 PhysicalizePolicy policy, frame_graph::TransientMemoryDiagnostics* diagnostics)
+    -> Result<PhysicalizeResult> {
+    std::shared_ptr<const frame_graph::ScratchWorkspace> workspace;
+    const auto resource = plan.sharedScratchResource;
+    if (resource != frame_graph::kInvalidResourceHandle) {
+        if (const auto* record = frame_graph::FindResourceRecord(compilePlan, resource))
+            workspace = record->scratchWorkspace.lock();
+        if (!workspace)
+            return Result<PhysicalizeResult>::Err(ErrorCode::InvalidState,
+                                                  "Bake scratch workspace lease expired",
+                                                  ErrorSubsystem::Rendering);
+        DUCT_TRY(pool.BorrowScratchWorkspace(slot, workspace, resource, device));
+    }
+    auto result = PhysicalizeFrameAllocations(compilePlan, plan, pool, device, sink, slot,
+                                              rollbackToken, policy, diagnostics, workspace);
+    if (result.IsErr() && workspace)
+        pool.ReturnScratchWorkspace(slot);
+    return result;
 }
 
 } // namespace duct::render_transient_runtime

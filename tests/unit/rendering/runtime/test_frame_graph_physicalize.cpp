@@ -1748,6 +1748,183 @@ TEST(FrameGraphPhysicalize, PacksTwoConcurrentHalvesBetweenFullBlockOwners) {
     EXPECT_TRUE(sink.AllReleased());
 }
 
+TEST(FrameGraphPhysicalize, BuildScratchUsesPlacedDeviceAddressableBuffer) {
+    namespace fg = duct::frame_graph;
+    namespace rhi = duct::rhi;
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto companion =
+        builder.CreateBuffer({.sizeBytes = 8192, .usage = rhi::BufferUsage::Storage});
+    ASSERT_TRUE(companion.IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("Keep prefix live", fg::PassType::Compute,
+                               [](fg::ExecuteContext&) { return duct::Result<void>::Ok(); },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(companion.Unwrap(), rhi::ResourceState::ShaderWrite,
+                           fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    const auto result = builder.ImportAccelerationStructure("AS", {1, 1}, {.sizeBytes = 8192});
+    const auto workspace = std::make_shared<const fg::ScratchWorkspace>(50ULL * 1024 * 1024);
+    const auto scratch = builder.CreateScratchBuffer({.sizeBytes = 4096, .workspace = workspace});
+    ASSERT_TRUE(result.IsOk());
+    ASSERT_TRUE(scratch.IsOk());
+    for (const auto* name : {"First build", "Next build"}) {
+        ASSERT_TRUE(builder
+                        .BeginPass(name, fg::PassType::Compute,
+                                   [handle = scratch.Unwrap()](fg::ExecuteContext& ctx) {
+                                       return ctx
+                                           .ResolveBuffer(handle, fg::FrameAccessIntent::Write)
+                                           .Map([](rhi::BufferHandle) {});
+                                   },
+                                   {.hasSideEffects = true})
+                        .IsOk());
+        ASSERT_TRUE(builder.BuildAccelerationStructure(result.Unwrap(), scratch.Unwrap()).IsOk());
+    }
+    ASSERT_TRUE(graph.Compile().IsOk());
+    EXPECT_TRUE(graph.RequiresTransientPhysicalization().Unwrap());
+    const auto& compile = graph.GetCompilePlan().Unwrap().get();
+    MockDevice device;
+    device.SetBufferDeviceAddressSupport(true);
+    auto limits = device.GetFeatureProfile().limits;
+    limits.placedBufferAlignment = 4096;
+    limits.backingBlockAlignment = 65536;
+    device.SetDeviceLimits(limits);
+    auto planned = fg::BuildPhysicalizationPlan(compile, device, {});
+    ASSERT_TRUE(planned.IsOk()) << planned.GetError().Message();
+    ASSERT_EQ(planned.Unwrap().blocks.size(), 1U);
+    EXPECT_FALSE(planned.Unwrap().blocks.front().sharedScratchWorkspace);
+    EXPECT_EQ(planned.Unwrap().backingBytes, 65536U);
+    const auto placement = std::ranges::find(planned.Unwrap().placements, scratch.Unwrap(),
+                                             &fg::TransientPlacement::resource);
+    ASSERT_NE(placement, planned.Unwrap().placements.end());
+    EXPECT_EQ(placement->offset, 8192U);
+    const auto requirement =
+        std::ranges::find(planned.Unwrap().placedResourceRequirements, scratch.Unwrap(),
+                          &fg::PlacedResourceRequirement::resource);
+    ASSERT_NE(requirement, planned.Unwrap().placedResourceRequirements.end());
+    const auto usage = requirement->bufferDesc.usage;
+    EXPECT_TRUE(rhi::HasAnyFlag(usage, rhi::BufferUsage::AccelerationStructureScratch));
+    EXPECT_TRUE(rhi::HasAnyFlag(usage, rhi::BufferUsage::DeviceAddressable));
+
+    auto pool = MakePool(1);
+    FakeLedgerSink sink;
+    const auto bound = Physicalize(compile, planned.Unwrap(), *pool, device, sink, FrameSlot{0},
+                                   CompletedToken(), PhysicalizePolicy{});
+    ASSERT_TRUE(bound.IsOk()) << bound.GetError().Message();
+    const auto handle = bound.Unwrap().physicalization.bufferHandles.at(scratch.Unwrap());
+    MockCommandList list;
+    ASSERT_TRUE(graph.Execute(device, list, bound.Unwrap().physicalization).IsOk());
+    EXPECT_EQ(std::ranges::count_if(
+                  list.recordedBarriers,
+                  [handle](const rhi::ResourceBarrierDesc& barrier) {
+                      return barrier.buffer == handle &&
+                             barrier.before == rhi::ResourceState::AccelerationStructureScratch &&
+                             barrier.after == rhi::ResourceState::AccelerationStructureScratch;
+                  }),
+              1);
+    pool->Destroy(device, sink, CompletedToken());
+    EXPECT_TRUE(sink.AllReleased());
+}
+
+TEST(FrameGraphPhysicalize, BakeWorkspaceFollowsRetiredBuildsAcrossSlotsAndReleasesOnCancel) {
+    namespace fg = duct::frame_graph;
+    namespace rhi = duct::rhi;
+    constexpr std::uint64_t workspaceBytes = 50ULL * 1024 * 1024;
+    auto workspace = std::make_shared<const fg::ScratchWorkspace>(workspaceBytes);
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto accel = builder.ImportAccelerationStructure("result", {1, 1}, {.sizeBytes = 8192});
+    const auto scratch = builder.CreateScratchBuffer({.sizeBytes = 4096, .workspace = workspace});
+    ASSERT_TRUE(builder
+                    .BeginPass("Build", fg::PassType::Compute,
+                               [](auto&) { return duct::Result<void>::Ok(); },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder.BuildAccelerationStructure(accel.Unwrap(), scratch.Unwrap()).IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& compile = graph.GetCompilePlan().Unwrap().get();
+    MockDevice device;
+    device.SetBufferDeviceAddressSupport(true);
+    const auto plan = fg::BuildPhysicalizationPlan(compile, device, {});
+    ASSERT_TRUE(plan.IsOk()) << duct::FormatError(plan.GetError());
+    ASSERT_EQ(plan.Unwrap().backingBytes, workspaceBytes);
+    auto pool = MakePool(2);
+    FakeLedgerSink sink;
+    auto policy = PhysicalizePolicy{.growthBudgetBytes = workspaceBytes, .sampleRevision = 1};
+    fg::TransientMemoryDiagnostics stats;
+    const auto complete = device.GraphicsRetirementToken({1}, 1);
+    const auto prepare = [&](FrameSlot slot) {
+        return Physicalize(compile, plan.Unwrap(), *pool, device, sink, slot, complete, policy,
+                           &stats);
+    };
+    const auto first = prepare(FrameSlot{0});
+    ASSERT_TRUE(first.IsOk()) << duct::FormatError(first.GetError());
+    const auto handle = first.Unwrap().physicalization.bufferHandles.at(scratch.Unwrap());
+    EXPECT_EQ(stats.scratchRequestedBytes, 4096U);
+    EXPECT_EQ(stats.scratchPeakPhysicalGrowthBytes, workspaceBytes);
+    const auto build = device.GraphicsRetirementToken({2}, 1);
+    ASSERT_TRUE(pool->Submit(FrameSlot{0}, sink, build).IsOk());
+    EXPECT_FALSE(pool->SlotState(FrameSlot{0}).Unwrap().second);
+    policy.growthBudgetBytes = 0;
+    EXPECT_TRUE(prepare(FrameSlot{1}).IsErr());
+    device.MarkCompletedGpuProgressForTest({2});
+    const auto next = prepare(FrameSlot{1});
+    ASSERT_TRUE(next.IsOk()) << duct::FormatError(next.GetError());
+    EXPECT_EQ(next.Unwrap().physicalization.bufferHandles.at(scratch.Unwrap()), handle);
+    EXPECT_EQ(stats.freshBlockBytes, 0U);
+    EXPECT_EQ(stats.scratchPeakPhysicalGrowthBytes, 0U);
+    EXPECT_EQ(device.GetAllocateBackingBlockCount(), 1U);
+    ASSERT_TRUE(pool->AbortSlotResources(FrameSlot{1}, device, sink, build).IsOk());
+    EXPECT_FALSE(device.IsBufferReleased(handle));
+    workspace.reset();
+    device.SetFailNextCompletedToken(true);
+    ASSERT_TRUE(pool->ReleaseExpiredScratchWorkspace(device, sink).IsOk());
+    EXPECT_TRUE(device.IsBufferReleased(handle));
+    EXPECT_TRUE(device.CaptureResourceLeakReport().backingResources.empty());
+    EXPECT_TRUE(sink.AllReleased());
+}
+
+TEST(FrameGraphPhysicalize, DeviceLossDoesNotRecycleSubmittedBakeWorkspace) {
+    namespace fg = duct::frame_graph;
+    MockDevice device;
+    device.SetBufferDeviceAddressSupport(true);
+    auto pool = MakePool(2);
+    FakeLedgerSink sink;
+    auto lease = std::make_shared<const fg::ScratchWorkspace>(4096U);
+    fg::Graph graph;
+    auto& b = graph.GetBuilder();
+    const auto result = b.ImportAccelerationStructure("result", {1, 1}, {.sizeBytes = 8192});
+    const auto scratch = b.CreateScratchBuffer({.sizeBytes = 4096, .workspace = lease});
+    ASSERT_TRUE(result.IsOk());
+    ASSERT_TRUE(scratch.IsOk());
+    ASSERT_TRUE(b.BeginPass("AS build", fg::PassType::Compute,
+                            [](auto&) { return duct::Result<void>::Ok(); },
+                            {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(b.BuildAccelerationStructure(result.Unwrap(), scratch.Unwrap()).IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto& compile = graph.GetCompilePlan().Unwrap().get();
+    const auto plan = fg::BuildPhysicalizationPlan(compile, device, {});
+    ASSERT_TRUE(plan.IsOk());
+    const auto pending = Physicalize(compile, plan.Unwrap(), *pool, device, sink, FrameSlot{0},
+                                     CompletedToken(), {});
+    ASSERT_TRUE(pending.IsOk());
+    const auto buffer = pending.Unwrap().physicalization.bufferHandles.at(scratch.Unwrap());
+    ASSERT_TRUE(pool->Submit(FrameSlot{0}, sink, device.GraphicsRetirementToken({2}, 1)).IsOk());
+    device.NotifyDeviceLost();
+    const auto reused = Physicalize(compile, plan.Unwrap(), *pool, device, sink, FrameSlot{1},
+                                    CompletedToken(), {});
+    ASSERT_TRUE(reused.IsErr());
+    EXPECT_EQ(reused.GetError().Code(), duct::ErrorCode::DeviceLost);
+    lease.reset();
+    ASSERT_TRUE(pool->ReleaseExpiredScratchWorkspace(device, sink).IsOk());
+    EXPECT_FALSE(device.IsBufferReleased(buffer));
+    pool.reset(); // The dead device generation owns native teardown, not CPU retirement.
+    EXPECT_TRUE(sink.AllReleased());
+}
+
 TEST(FrameGraphPhysicalize, FullOverwriteProofControlsAliasingAndInvalidatesLayout) {
     namespace fg = duct::frame_graph;
     namespace rhi = duct::rhi;

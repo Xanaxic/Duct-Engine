@@ -17,8 +17,6 @@ constexpr auto kSceneUsage = rhi::BufferUsage::Storage | rhi::BufferUsage::Trans
 
 constexpr auto kGpuAsInput =
     rhi::BufferUsage::AccelerationStructureBuildInput | rhi::BufferUsage::DeviceAddressable;
-constexpr auto kGpuAsScratch =
-    rhi::BufferUsage::AccelerationStructureScratch | rhi::BufferUsage::DeviceAddressable;
 constexpr auto kAsFlags = rhi::AccelerationStructureBuildFlags::PreferFastTrace;
 
 auto RemainingDeviceLocal(const rhi::Device& device) -> std::optional<std::uint64_t> {
@@ -84,8 +82,10 @@ struct RayBakeGpuScene::Hardware {
     std::vector<Bottom> bottoms;
     std::vector<InstanceSpec> instanceSpecs;
     rhi::AccelerationStructureHandle tlas{};
-    rhi::BufferHandle scratch{}, instances{};
-    std::uint64_t scratchBytes = 0, instanceBytes = 0, tlasBytes = 0;
+    rhi::BufferHandle instances{};
+    std::shared_ptr<const frame_graph::ScratchWorkspace> scratchWorkspace;
+    std::uint64_t largestScratch = 0, tlasScratch = 0, instanceBytes = 0, tlasBytes = 0;
+    std::uint64_t scratchPadding = 0;
     std::uint64_t workBytes = 0;
     std::uint32_t instanceCount = 0;
     std::size_t preparedBottoms = 0;
@@ -249,11 +249,13 @@ auto RayBakeGpuScene::CreateHardware(gpu_runtime::Runtime& gpu, Instance& render
                                               .flags = kAsFlags,
                                               .instances = {.count = prepared->instanceCount}}));
     prepared->tlasBytes = tlasSize.resultBytes;
-    prepared->scratchBytes = std::max<std::uint64_t>(1, tlasSize.scratchBytes);
+    prepared->tlasScratch = tlasSize.scratchBytes;
+    prepared->largestScratch = tlasSize.scratchBytes;
+    if (device.GetBackend() == rhi::Backend::Vulkan)
+        prepared->scratchPadding = limits.minAccelerationStructureScratchOffsetAlignment - 1;
     prepared->workBytes = workBytes;
-    DUCT_TRY(CheckHardwareBudget(device, {prepared->tlasBytes, prepared->scratchBytes,
-                                          prepared->instanceBytes, packed.size_bytes(), workBytes,
-                                          alphaBytes}));
+    DUCT_TRY(CheckHardwareBudget(
+        device, {prepared->tlasBytes, packed.size_bytes(), workBytes, alphaBytes}));
 
     DUCT_TRY_ASSIGN(auto scene, CreateStorage(gpu, packed, maskAlpha, RayBakeBackend::Hardware));
     scene->hardware_ = std::move(prepared);
@@ -283,8 +285,6 @@ auto RayBakeGpuScene::PrepareHardwareStep(std::size_t maxBottoms, std::uint64_t 
 
     auto& hw = *hardware_;
     auto& device = gpu_.GetDevice();
-    const auto padding =
-        device.GetFeatureProfile().limits.minAccelerationStructureScratchOffsetAlignment - 1;
     const auto uploadBefore = gpu_.CaptureUploadSubmissionDiagnostics().stagingCopyBytes;
     const auto first = hw.preparedBottoms;
     while (hw.preparedBottoms < hw.bottoms.size()) {
@@ -302,20 +302,18 @@ auto RayBakeGpuScene::PrepareHardwareStep(std::size_t maxBottoms, std::uint64_t 
         }
         DUCT_TRY_ASSIGN(bottom.sizes, device.QueryAccelerationStructureBuildSizes(
                                           {.flags = kAsFlags, .triangles = bottom.triangles}));
-        const auto scratch = std::max(hw.scratchBytes, bottom.sizes.scratchBytes);
         if (bottom.sizes.resultBytes >
             std::numeric_limits<std::uint64_t>::max() - hw.stats.blasBytes)
             return Result<bool>::Err(ErrorCode::InvalidData,
                                      "Hardware ray bake BLAS sizes overflow",
                                      ErrorSubsystem::Rendering);
-        DUCT_TRY(CheckHardwareBudget(
-            device, {bottom.sizes.resultBytes, scratch, padding, hw.instanceBytes, hw.workBytes}));
+        DUCT_TRY(CheckHardwareBudget(device, {bottom.sizes.resultBytes, hw.workBytes}));
         DUCT_TRY_ASSIGN(bottom.blas,
                         device.CreateAccelerationStructure({.sizeBytes = bottom.sizes.resultBytes,
                                                             .buildFlags = kAsFlags,
                                                             .debugName = "ray_bake_blas"}));
         hw.stats.blasBytes += bottom.sizes.resultBytes;
-        hw.scratchBytes = scratch;
+        hw.largestScratch = std::max(hw.largestScratch, bottom.sizes.scratchBytes);
         ++hw.preparedBottoms;
         const auto uploaded =
             gpu_.CaptureUploadSubmissionDiagnostics().stagingCopyBytes - uploadBefore;
@@ -325,28 +323,12 @@ auto RayBakeGpuScene::PrepareHardwareStep(std::size_t maxBottoms, std::uint64_t 
             return Result<bool>::Ok(false);
     }
 
-    DUCT_TRY(
-        CheckHardwareBudget(device, {hw.scratchBytes, padding, hw.instanceBytes, hw.workBytes}));
-    hw.scratchBytes += padding;
-    DUCT_TRY_ASSIGN(hw.scratch, gpu_.CreateBuffer({.size = hw.scratchBytes,
-                                                   .usage = kGpuAsScratch,
-                                                   .debugName = "ray_bake_as_scratch"}));
-    DUCT_TRY_ASSIGN(hw.instances, gpu_.CreateBuffer({.size = hw.instanceBytes,
-                                                     .usage = kGpuAsInput,
-                                                     .memoryUsage = rhi::MemoryUsage::CpuToGpu,
-                                                     .debugName = "ray_bake_as_instances"}));
-    std::vector<rhi::AccelerationStructureInstance> nativeInstances;
-    nativeInstances.reserve(hw.instanceCount);
-    for (std::uint32_t i = 0; i < hw.instanceCount; ++i) {
-        const auto& spec = hw.instanceSpecs[i];
-        nativeInstances.push_back({.objectToBake = spec.objectToBake,
-                                   .instanceCustomIndex = i,
-                                   .mask = spec.participation,
-                                   .blas = hw.bottoms[spec.blasIndex].blas});
-    }
-    DUCT_TRY(device.WriteAccelerationStructureInstances(hw.instances, 0, nativeInstances));
-    hw.stats.scratchBytes = hw.scratchBytes;
-    std::vector<Hardware::InstanceSpec>{}.swap(hw.instanceSpecs);
+    if (hw.largestScratch > (std::numeric_limits<std::uint64_t>::max)() - hw.scratchPadding)
+        return Result<bool>::Err(ErrorCode::InvalidData, "Hardware ray bake scratch size overflow",
+                                 ErrorSubsystem::Rendering);
+    const auto workspaceBytes = hw.largestScratch ? hw.largestScratch + hw.scratchPadding : 1;
+    hw.scratchWorkspace = std::make_shared<const frame_graph::ScratchWorkspace>(workspaceBytes);
+    hw.stats.scratchBytes = hw.largestScratch;
     hw.preparationFinalized = true;
     return Result<bool>::Ok(true);
 }
@@ -370,12 +352,30 @@ auto RayBakeGpuScene::AppendHardwareBuild(frame_graph::Builder& graph) -> Result
     DUCT_ASSERT(!hw.timingPending, "Previous AS build must retire before recording");
     const auto index = hw.submittedBlas;
     const bool top = index == hw.bottoms.size();
-    const auto scratch = graph.ImportBuffer(
-        "Ray bake scratch", hw.scratch,
-        {.sizeBytes = hw.scratchBytes,
-         .usage = kGpuAsScratch,
-         .initialState = index == 0 ? State::Common : State::AccelerationStructureScratch,
-         .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner});
+    if (top && !hw.instances.IsValid()) {
+        DUCT_TRY_ASSIGN(hw.instances, gpu_.CreateBuffer({.size = hw.instanceBytes,
+                                                         .usage = kGpuAsInput,
+                                                         .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                                                         .debugName = "ray_bake_as_instances"}));
+        std::vector<rhi::AccelerationStructureInstance> nativeInstances;
+        nativeInstances.reserve(hw.instanceCount);
+        for (std::uint32_t i = 0; i < hw.instanceCount; ++i) {
+            const auto& spec = hw.instanceSpecs[i];
+            nativeInstances.push_back({.objectToBake = spec.objectToBake,
+                                       .instanceCustomIndex = i,
+                                       .mask = spec.participation,
+                                       .blas = hw.bottoms[spec.blasIndex].blas});
+        }
+        DUCT_TRY(
+            gpu_.GetDevice().WriteAccelerationStructureInstances(hw.instances, 0, nativeInstances));
+        std::vector<Hardware::InstanceSpec>{}.swap(hw.instanceSpecs);
+    }
+    const auto requested = top ? hw.tlasScratch : hw.bottoms[index].sizes.scratchBytes;
+    DUCT_TRY_ASSIGN(
+        const auto scratch,
+        graph.CreateScratchBuffer({.sizeBytes = requested ? requested + hw.scratchPadding : 1,
+                                   .debugName = "ray_bake_as_scratch",
+                                   .workspace = hw.scratchWorkspace}));
     DUCT_TRY_ASSIGN(const auto as,
                     graph.ImportAccelerationStructure(
                         top ? "Ray bake TLAS" : "Ray bake BLAS",
@@ -462,8 +462,11 @@ void RayBakeGpuScene::RecordBuildSubmission(rhi::GpuRetirementToken submitted) n
     auto& hw = *hardware_;
     if (hw.submittedBlas < hw.bottoms.size())
         ++hw.submittedBlas;
-    else
+    else {
         hw.submittedTlas = true;
+        // The native workspace may retire as soon as the TLAS build frontier completes.
+        hw.scratchWorkspace.reset();
+    }
     hw.timingPending = true;
     lastUse_ = submitted;
 }
@@ -521,12 +524,11 @@ auto RayBakeGpuScene::ReleaseBuildInputs(rhi::GpuRetirementToken token) -> Resul
     if (!hardware_)
         return Result<void>::Ok();
     auto& hw = *hardware_;
-    for (auto* buffer : {&hw.instances, &hw.scratch}) {
-        if (buffer->IsValid()) {
-            DUCT_TRY(gpu_.RetireBuffer(*buffer, token));
-            buffer->Reset();
-        }
+    if (hw.instances.IsValid()) {
+        DUCT_TRY(gpu_.RetireBuffer(hw.instances, token));
+        hw.instances.Reset();
     }
+    hw.scratchWorkspace.reset();
     for (auto& bottom : hw.bottoms)
         bottom.mesh.reset();
     return Result<void>::Ok();

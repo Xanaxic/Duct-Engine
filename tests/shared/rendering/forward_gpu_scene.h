@@ -9,6 +9,7 @@
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/material_texture_source.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
@@ -36,9 +37,11 @@ class ForwardGpuScene {
                              const render_runtime::CreateOptions& options,
                              render::OwnerThreadToken owner,
                              camera::CameraSystem* cameraSystem = nullptr,
-                             config::TemporalAntiAliasingConfig temporalAntiAliasing = {})
+                             config::TemporalAntiAliasingConfig temporalAntiAliasing = {},
+                             std::unique_ptr<resource::MaterialTextureReader> textureReader = {})
         -> Result<void> {
         DUCT_TRY(jobs_.Initialize(jobs::JobSystemDesc{}));
+        textureReader_ = std::move(textureReader);
         DUCT_TRY_ASSIGN(auto shaders, shader::Library::LoadFromPackageRoot(shaderRoot));
         shaderLibrary.emplace(std::move(shaders));
         DUCT_TRY(
@@ -66,6 +69,7 @@ class ForwardGpuScene {
                                     .computeWorldTransforms = &transforms_,
                                     .cameraSystem = cameraSystem,
                                     .jobSystem = &jobs_,
+                                    .materialTextureReader = textureReader_.get(),
                                 },
                             .shaderLibrary = *shaderLibrary,
                             .options = options,
@@ -81,6 +85,7 @@ class ForwardGpuScene {
             runtime->Shutdown();
             runtime.reset();
         }
+        textureReader_.reset();
         return jobs_.Shutdown();
     }
 
@@ -95,6 +100,7 @@ class ForwardGpuScene {
   private:
     scene::ComputeWorldTransforms transforms_{world};
     jobs::JobSystem jobs_;
+    std::unique_ptr<resource::MaterialTextureReader> textureReader_;
     render_runtime::PipelineRegistry pipelines_;
 
   public:

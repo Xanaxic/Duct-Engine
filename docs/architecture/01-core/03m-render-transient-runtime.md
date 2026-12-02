@@ -45,7 +45,7 @@ path through the declared neutral service.
 
 | 文件 | 职责 |
 |---|---|
-| `transient_resource_pool.h/.cpp` | Per-frame-slot pool state machine and cached RHI backing/placed resources. |
+| `transient_resource_pool.h/.cpp` | Frame-slot reuse, cached RHI backing/placements, and the single cross-slot Bake scratch workspace. |
 | `frame_graph_physicalize.h/.cpp` | Transactional physicalization from plan to real RHI handles, with rollback on failure. |
 | `gpu_runtime_ledger_sink.h/.cpp` | Narrow ledger sink that records transient allocations in `gpu_runtime::Runtime` and binds them to retirement tokens. |
 
@@ -98,7 +98,8 @@ pool pending (or device-lost/poisoned) until the real GPU boundary is known.
 | Rollback token is supplied by the frame driver | RHI completed tokens may be unavailable while a frame is in progress. The product driver obtains a valid completed token before `Device::BeginFrame()` and passes it through the render-runtime physicalization hook. |
 | Active-batch cleanup transfers ownership | `Physicalize()` must not call backend `Destroy*` / `ReleaseBackingBlock` while the presentation batch is active. Forward queues incompatible or failed fresh groups with their creation-time rollback token and releases them from `EndFrame()` only after submit/abort closed the batch. |
 | Active retirement poisons instead of recycling | `ActiveFresh` / `ActiveReused` resources have no submitted GPU progress token. Treating a lifecycle retirement notification as proof of completion would silently reuse unsafe GPU memory. |
-| Unsupported domains fail visibly | Acceleration-structure and scratch physicalization still require a native AS/scratch owner. Until that lands, planner/runtime paths return explicit errors instead of substituting buffers or dropping barriers. |
+| AS build workspace is transient; AS results are not | `CreateScratchBuffer` supplies a device-addressable placed buffer. Only its first use as a build's scratch operand establishes discardable contents; consecutive builds still synchronize access. The planner first tries free space in the frame's packed layout without growing it. If it does not fit, the same pool places a single workspace sized for the Bake session's largest build and lends it across frame slots after native retirement. Ending or cancelling the lease releases it once the last build retires. |
+| Persistent AS results and unsupported operations | The Bake session owns BLAS/TLAS results and imports them; graph-created transient AS results and dynamic AS update/refit are not supported. TLAS instance input is independently tracked host-visible build input, allocated and encoded only when the TLAS build is prepared. |
 | Capability is closed before the frame loop | Product render-path creation selects a typed runtime service profile. The frame transaction never probes `IRenderPath`; the compiled graph is checked against that profile before Execute. |
 | Outer cleanup is phase-driven | The Application transaction decides whether a never-submitted phase must abort RHI, transient resources, and early/prepared lifecycle state. This module remains the transient pool/ledger owner and implements the requested physicalized submit or abort operation. |
 

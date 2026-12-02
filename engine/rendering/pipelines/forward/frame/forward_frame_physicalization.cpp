@@ -680,6 +680,8 @@ auto PipelineInstance::EnsureTransientRuntime(rhi::FrameResourceContext frameRes
 }
 
 auto PipelineInstance::ReleaseQueuedTransientResources() -> Result<void> {
+    if (transientPool_ && ledgerSink_ && device_.rhiDevice)
+        DUCT_TRY(transientPool_->ReleaseExpiredScratchWorkspace(*device_.rhiDevice, *ledgerSink_));
     if (!transientPool_.has_value() || !transientPool_->HasQueuedResources()) {
         return Result<void>::Ok();
     }

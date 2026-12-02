@@ -194,9 +194,15 @@ struct AccelerationStructureResourceDesc {
     rhi::ShaderStageMask initialReadStages = rhi::ShaderStageMask::None;
 };
 
+// The bake owns the lease identity, not its native allocation. Graphs borrow it.
+struct ScratchWorkspace {
+    const std::uint64_t capacityBytes;
+};
+
 struct ScratchBufferLifetime {
     std::uint64_t sizeBytes = 0;
     const char* debugName = nullptr;
+    std::weak_ptr<const ScratchWorkspace> workspace{};
 };
 
 enum class ResourceKind : std::uint8_t {
@@ -319,6 +325,7 @@ struct ResourceRecord {
     rhi::ShaderStageMask finalShaderReadStages = rhi::ShaderStageMask::None;
     ResourceLifetimeInterval lifetimeInterval{};
     ResourceHandle scratchFor = kInvalidResourceHandle;
+    std::weak_ptr<const ScratchWorkspace> scratchWorkspace{};
     bool historyInitialized = false;
     bool concurrentQueueRead = false;
     std::uint64_t historyLastProducedFrameSerial = 0;
@@ -417,6 +424,8 @@ struct PlacedResourceRequirement {
     rhi::TextureDesc textureDesc{};
     rhi::BufferDesc bufferDesc{};
     std::string debugName;
+    std::uint64_t scratchRequestedBytes = 0;
+    std::uint64_t scratchWorkspaceCapacity = 0;
 };
 
 struct TransientPlacement {
@@ -443,6 +452,7 @@ struct PhysicalBlockPlan {
     std::vector<TransientRangeOwner> firstOwners;
     std::vector<TransientRangeOwner> lastOwners;
     const char* rejectionReason = nullptr;
+    bool sharedScratchWorkspace = false;
 };
 
 struct AliasHandoff {
@@ -554,6 +564,8 @@ struct TransientMemoryDiagnostics {
     std::uint64_t freshBlockBytes = 0;
     std::uint64_t reusedBlockBytes = 0;
     std::uint64_t retiringBlockBytes = 0;
+    std::uint64_t scratchRequestedBytes = 0;
+    std::uint64_t scratchPeakPhysicalGrowthBytes = 0;
     std::size_t plannedBlockCount = 0;
     std::size_t placedCount = 0;
     std::size_t aliasHandoffCount = 0;
@@ -594,6 +606,9 @@ struct PhysicalizationPlan {
     std::uint64_t backingBytes = 0;
     std::uint64_t occupiedBytes = 0;
     std::uint64_t zeroOffsetReferenceBytes = 0;
+    std::uint64_t scratchRequestedBytes = 0;
+    ResourceHandle sharedScratchResource = kInvalidResourceHandle;
+    std::size_t additionalRequirementQueries = 0;
     std::vector<PlacedResourceRequirement> placedResourceRequirements;
 };
 
