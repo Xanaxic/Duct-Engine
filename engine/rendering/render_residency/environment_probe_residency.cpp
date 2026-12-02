@@ -378,7 +378,8 @@ auto Manager::CreateEnvironmentRecord(const resource::EnvironmentResource& envir
                           transaction == nullptr ? nullptr : &transaction->impl_->batch,
                           environment.GetEnvCubemapFormat());
     if (env.IsErr()) {
-        return Result<EnvironmentRecord>::Err(std::move(env).TakeError());
+        return Result<EnvironmentRecord>::Err(
+            std::move(env).TakeError().WithContext("environment cubemap upload"));
     }
     record.envCubemap = std::move(env).Unwrap();
 
@@ -389,7 +390,8 @@ auto Manager::CreateEnvironmentRecord(const resource::EnvironmentResource& envir
                    environment.GetIrradianceFormat());
     if (irradiance.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentRecord>::Err(std::move(irradiance).TakeError());
+        return Result<EnvironmentRecord>::Err(
+            std::move(irradiance).TakeError().WithContext("environment irradiance texture upload"));
     }
     record.irradianceCubemap = std::move(irradiance).Unwrap();
 
@@ -400,7 +402,8 @@ auto Manager::CreateEnvironmentRecord(const resource::EnvironmentResource& envir
                                 environment.GetPrefilterFormat());
     if (prefilter.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentRecord>::Err(std::move(prefilter).TakeError());
+        return Result<EnvironmentRecord>::Err(
+            std::move(prefilter).TakeError().WithContext("environment prefilter texture upload"));
     }
     record.prefilterCubemap = std::move(prefilter).Unwrap();
 
@@ -450,7 +453,8 @@ auto Manager::CreateEnvironmentRecord(const resource::EnvironmentResource& envir
     auto bind = CreateEnvironmentBindGroup(*gpuRuntime_, environmentBindGroupLayout_, record);
     if (bind.IsErr()) {
         DestroyEnvironmentRecord(record);
-        return Result<EnvironmentRecord>::Err(std::move(bind).TakeError());
+        return Result<EnvironmentRecord>::Err(
+            std::move(bind).TakeError().WithContext("environment bind group allocation/write"));
     }
     record.residentByteSize =
         environment.GetEnvCubemapData().size() + environment.GetIrradianceData().size() +

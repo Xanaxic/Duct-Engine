@@ -89,6 +89,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
         -> duct::Result<void> override;
     [[nodiscard]] auto BeginFrameGraphBuild(duct::app::EngineContext& engine)
         -> duct::Result<void> override;
+    void AnnotateFrameFailure(Error& error, app::FrameFailureKind kind) override;
     [[nodiscard]] auto AbortFrame(duct::render::FrameAbortReason reason)
         -> duct::Result<void> override;
     [[nodiscard]] auto AbortPreparedFrame(duct::render::FrameAbortReason reason)

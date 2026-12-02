@@ -30,11 +30,18 @@ enum class ViewportPreviewDiagnosticState : std::uint8_t {
     DeviceLost,
 };
 
+struct PreviewEnvironmentUse {
+    render::OutputId output;
+    core::AssetId asset;
+    std::uint64_t deviceGeneration = 0;
+};
+
 struct ViewportPreviewDiagnostic {
     ViewportPreviewDiagnosticState state = ViewportPreviewDiagnosticState::Ready;
     std::string message;
     bool previewEnvironmentInvalidated = false;
     bool rebuildDeferred = false;
+    std::optional<PreviewEnvironmentUse> lastSubmittedEnvironment;
 };
 
 struct ViewportPaneObservation {
@@ -137,6 +144,7 @@ class ViewportController {
         -> Result<render_overlays::EditorSelectionOutlineConfig>;
 
     void RecordPreviewDeviceLost(std::string_view message);
+    void RecordSubmittedPreviewEnvironment(const PreviewEnvironmentUse& use);
     void ClearPreviewDiagnostic() noexcept;
     [[nodiscard]] auto PreviewDiagnostic() const noexcept -> const ViewportPreviewDiagnostic&;
 

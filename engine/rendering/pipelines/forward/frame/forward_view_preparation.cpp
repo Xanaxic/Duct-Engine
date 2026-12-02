@@ -392,6 +392,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         else
             requestedLightmap_ = {};
     }
+    const scene_renderer::RenderSceneFrame* previewUpload = nullptr;
     rhi::TextureHandle whiteTexture;
     for (std::size_t viewIndex = 0; viewIndex < preparedViews.size(); ++viewIndex) {
         auto& settings = frameSettings_->views[viewIndex];
@@ -752,9 +753,17 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 *residency_, &upload, probes, physical);
             if (environment.IsErr()) {
                 ++frameDiagnostics_.hardGpuErrorCount;
-                return Result<void>::Err(std::move(environment).TakeError());
+                auto failure = std::move(environment).TakeError();
+                if (frame.scene.environment.usedFallback)
+                    failure = std::move(failure).WithContext(
+                        "Preview environment preparation: output=" + settings.outputId.value +
+                        " asset=" +
+                        core::FormatGuid(frame.scene.environment.resolvedEnvironment.assetId));
+                return Result<void>::Err(std::move(failure));
             }
             view.environment = std::move(environment).Unwrap();
+            if (view.environment.uploadingGlobalEnvironment && frame.scene.environment.usedFallback)
+                previewUpload = &frame;
         }
         // Count atomic environment copies before admitting mesh and material spans.
         const render_residency::MaterialTextureView materialView{
@@ -931,17 +940,27 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     if (!mainLoading)
         DUCT_TRY(residency_->AdvanceMaterialMips(upload, *device_.resourceRegistry,
                                                  *device_.assetRegistry));
+    const auto uploadFailure = [previewUpload](Error error) {
+        if (previewUpload)
+            error = std::move(error).WithContext(
+                "Frame texture upload (includes preview environment): output=" +
+                previewUpload->view.outputId.value + " asset=" +
+                core::FormatGuid(previewUpload->scene.environment.resolvedEnvironment.assetId));
+        return Result<void>::Err(std::move(error));
+    };
     auto prepared = residency_->PrepareFrameUploadTransaction(upload, synchronousActivation);
     const auto& metrics = residency_->Metrics();
     frameDiagnostics_.materialResidentBytes =
         static_cast<std::size_t>(metrics.current.materialBytes);
     if (prepared.IsErr()) {
         ++frameDiagnostics_.hardGpuErrorCount;
-        return duct::PropagateError(std::move(prepared).TakeError(),
-                                    "Forward upload transaction preparation failed");
+        return uploadFailure(std::move(prepared).TakeError().WithContext(
+            "Forward upload transaction preparation failed"));
     }
     if (upload.GetState() == render_residency::UploadTransactionState::Open) {
-        DUCT_TRY(residency_->SealFrameUploadTransaction(upload, prepared.Unwrap()));
+        auto sealed = residency_->SealFrameUploadTransaction(upload, prepared.Unwrap());
+        if (sealed.IsErr())
+            return uploadFailure(std::move(sealed).TakeError());
         sceneUploads_.emplace(std::move(upload));
     }
     return Result<void>::Ok();

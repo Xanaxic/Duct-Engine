@@ -125,6 +125,7 @@ auto EditorRenderPath::Impl::BeginSceneFrameAfterLayout(app::EngineContext& engi
 }
 
 void EditorRenderPath::Impl::ClearActiveFrame() noexcept {
+    preparedPreviewEnvironment.reset();
     activeToken.reset();
     activeSnapshot.reset();
     activeFrameResource.reset();
@@ -214,11 +215,26 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     }
     std::vector<frame_graph::ResourceHandle> viewportColorResources;
     impl_->preparedSceneLoading = false;
+    const auto observeEnvironment = [&](const render::OutputId& id,
+                                        const std::optional<render::OutputContent>& output) {
+        if (!impl_->preparedPreviewEnvironment && output && !output->fallbackEnvironment.IsNull() &&
+            output->fallbackEnvironment == impl_->previewEnvironment.environmentAssetId) {
+            impl_->preparedPreviewEnvironment =
+                PreviewEnvironmentUse{id, output->fallbackEnvironment};
+        }
+    };
+    if (impl_->thumbnailView) {
+        auto content = impl_->scene->GetOutputContent(impl_->thumbnailView->outputId);
+        if (content.IsErr())
+            return discardFinalizedUiFrameError(std::move(content).TakeError());
+        observeEnvironment(impl_->thumbnailView->outputId, content.Unwrap());
+    }
     for (const auto& view : impl_->renderViews) {
         auto content = impl_->scene->GetOutputContent(view.outputId);
         if (content.IsErr())
             return discardFinalizedUiFrameError(std::move(content).TakeError());
         const auto& output = content.Unwrap();
+        observeEnvironment(view.outputId, output);
         impl_->preparedSceneLoading |=
             output && output->completeness == render::OutputCompleteness::Loading;
         const auto publishedDisplay = impl_->scene->GetPublishedDisplayColor(view.outputId);
@@ -445,7 +461,33 @@ auto EditorRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void>
     return impl_->lifecycle->BeginGraphBuild(*impl_->activeToken);
 }
 
+void EditorRenderPath::AnnotateFrameFailure(Error& error, app::FrameFailureKind kind) {
+    if (!impl_->workbench)
+        return;
+    auto& viewport = impl_->workbench->Domain().Viewport();
+    const auto& diagnostic = viewport.PreviewDiagnostic();
+    const bool terminal = kind != app::FrameFailureKind::SubmissionRejected;
+    if (terminal && diagnostic.previewEnvironmentInvalidated)
+        return;
+    const auto& use = impl_->preparedPreviewEnvironment ? impl_->preparedPreviewEnvironment
+                                                        : diagnostic.lastSubmittedEnvironment;
+    if (!terminal && !impl_->preparedPreviewEnvironment)
+        return;
+    const char* cause = kind == app::FrameFailureKind::DeviceRemoved ? "DeviceRemoved"
+                        : kind == app::FrameFailureKind::SubmissionUntrackable
+                            ? "SubmittedUntrackable"
+                            : "SubmissionRejected";
+    error = std::move(error).WithContext(
+        std::string("Preview environment submission/tracking cause=") + cause +
+        " device=" + std::to_string(impl_->deviceGeneration) +
+        " output=" + (use ? use->output.value : "<none>") + " asset=" +
+        core::FormatGuid(use ? use->asset : impl_->previewEnvironment.environmentAssetId));
+    if (terminal)
+        viewport.RecordPreviewDeviceLost(FormatError(error));
+}
+
 auto EditorRenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<void> {
+    impl_->preparedPreviewEnvironment.reset();
     Result<void> bakeCleanup = Result<void>::Ok();
     if (impl_->workbench)
         if (auto* bake = impl_->workbench->Domain().Lighting()) {
@@ -500,6 +542,7 @@ auto EditorRenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<voi
 }
 
 auto EditorRenderPath::AbortPreparedFrame(render::FrameAbortReason reason) -> Result<void> {
+    impl_->preparedPreviewEnvironment.reset();
     Result<void> bakeCleanup = Result<void>::Ok();
     if (impl_->workbench)
         if (auto* bake = impl_->workbench->Domain().Lighting()) {
@@ -544,6 +587,7 @@ auto EditorRenderPath::NotifySubmittedFrameDeviceLost(std::string_view message) 
     if (impl_->workbench) {
         impl_->workbench->RecordPreviewDeviceLost(message);
     }
+    impl_->preparedPreviewEnvironment.reset();
     if (impl_->scene) {
         impl_->scene->InvalidateFrameInputs();
     }
@@ -558,9 +602,11 @@ auto EditorRenderPath::NotifySubmittedFrameDeviceLost(std::string_view message) 
     }
     auto notify = impl_->lifecycle->NotifyDeviceLost(std::string(message));
     impl_->ClearActiveFrame();
-    if (discard.IsErr()) {
+    if (discard.IsErr() && notify.IsErr())
+        return Result<void>::Err(
+            std::move(discard).TakeError().WithRelated(std::move(notify).TakeError()));
+    if (discard.IsErr())
         return discard;
-    }
     return notify;
 }
 
@@ -610,6 +656,7 @@ auto EditorRenderPath::RetireFrame() -> Result<void> {
     if (pipelineEnd.IsOk())
         impl_->sceneLoading = impl_->preparedSceneLoading;
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
+    auto submittedEnvironment = std::move(impl_->preparedPreviewEnvironment);
     impl_->ClearActiveFrame();
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
     auto track = impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, frameResource);
@@ -628,6 +675,10 @@ auto EditorRenderPath::RetireFrame() -> Result<void> {
         }
         return retire;
     }
+    if (track.IsOk() && submittedEnvironment &&
+        submittedEnvironment->deviceGeneration == impl_->deviceGeneration)
+        impl_->workbench->Domain().Viewport().RecordSubmittedPreviewEnvironment(
+            *submittedEnvironment);
     return track;
 }
 
@@ -668,6 +719,10 @@ auto EditorRenderPath::SubmitPhysicalizedFrame(app::FrameResourceContext frameRe
         DUCT_TRY(bake->FinishFrame(ToRhiFrameResource(frameResource), token,
                                    std::exchange(impl_->lightingPreview, {})));
     impl_->irradiancePreview.reset();
+    if (impl_->preparedPreviewEnvironment && token.IsValid() &&
+        token.frontier.deviceGeneration == impl_->deviceGeneration) {
+        impl_->preparedPreviewEnvironment->deviceGeneration = token.frontier.deviceGeneration;
+    }
     return Result<void>::Ok();
 }
 

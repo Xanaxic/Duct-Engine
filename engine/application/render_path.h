@@ -164,9 +164,13 @@ class IRenderPath {
         -> Result<CloseDecision>;
 };
 
+enum class FrameFailureKind { DeviceRemoved, SubmissionRejected, SubmissionUntrackable };
+
 class IFrameLifecyclePath {
   public:
     virtual ~IFrameLifecyclePath() = default;
+    // The original error is still owned by the transaction; cleanup errors are appended to it.
+    virtual void AnnotateFrameFailure(Error&, FrameFailureKind) {}
 
     [[nodiscard]] virtual auto BeginFrame(EngineContext& engine) -> Result<void> = 0;
     [[nodiscard]] virtual auto BindFrameResourceContext(FrameResourceContext context)

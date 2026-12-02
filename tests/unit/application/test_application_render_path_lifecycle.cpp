@@ -160,6 +160,7 @@ class LogSessionGuard {
 }
 
 struct TestRenderPathFailureConfig {
+    bool loseDeviceBeforeToken = false;
     bool failUiDiscard = false;
     bool failRuntimeEnd = false;
     bool failTick = false;
@@ -198,6 +199,9 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
     }
 
     auto Tick(EngineContext&) -> Result<void> override {
+        if (cleanupFailures_.loseDeviceBeforeToken)
+            return Result<void>::Err(ErrorCode::DeviceLost, "device removed before frame token",
+                                     duct::ErrorSubsystem::Rendering);
         if (cleanupFailures_.failTick) {
             return Result<void>::Err(ErrorCode::BackendFailure, "test tick failed",
                                      duct::ErrorSubsystem::Application);
@@ -266,6 +270,8 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
     void Shutdown(RenderPathShutdownContext) override {}
 
     auto BeginFrame(EngineContext&) -> Result<void> override {
+        if (cleanupFailures_.loseDeviceBeforeToken)
+            return Result<void>::Ok(); // Editor begins its scene token during Tick, after layout.
         auto token = lifecycle_->BeginFrame(FrameBeginDesc{
             .kind = FrameKind::Scene,
             .ownerToken = kOwner,
@@ -305,7 +311,15 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return lifecycle_->BeginGraphBuild(*activeToken_);
     }
 
+    void AnnotateFrameFailure(duct::Error& error, duct::app::FrameFailureKind kind) override {
+        observedFailures.emplace_back(kind, activeToken_.has_value());
+        error = std::move(error).WithContext("test frame failure observed");
+    }
+    std::vector<std::pair<duct::app::FrameFailureKind, bool>> observedFailures;
+
     auto AbortFrame(FrameAbortReason reason) -> Result<void> override {
+        if (!activeToken_ && cleanupFailures_.loseDeviceBeforeToken)
+            return Result<void>::Ok();
         auto aborted = lifecycle_->Abort(*activeToken_, reason);
         activeToken_.reset();
         activeFrameResource_.reset();
@@ -1089,6 +1103,26 @@ TEST(ApplicationRenderPathLifecycle, PhysicalizeFailureDoesNotAbortPhysicalizedR
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
     EXPECT_EQ(path.PhysicalizedAbortAttempts(), 0U);
     EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     UnsubmittedDeviceLossPreservesOriginalErrorWithOrWithoutToken) {
+    for (const bool beforeToken : {true, false}) {
+        MockDevice device;
+        auto runtime = MakeTestRenderRuntime({.loseDeviceBeforeToken = beforeToken,
+                                              .recoverableGraphFailure = ErrorCode::DeviceLost});
+        auto context = MakeProductContext(device);
+        auto failed =
+            duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract, context);
+        ASSERT_TRUE(failed.IsErr());
+        EXPECT_EQ(failed.GetError().Code(), ErrorCode::DeviceLost);
+        ASSERT_EQ(runtime.path->observedFailures.size(), 1U);
+        EXPECT_EQ(runtime.path->observedFailures.front().first,
+                  duct::app::FrameFailureKind::DeviceRemoved);
+        EXPECT_EQ(runtime.path->observedFailures.front().second, !beforeToken);
+        EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+        EXPECT_EQ(runtime.path->PhysicalizedSubmitAttempts(), 0U);
+    }
 }
 
 TEST(ApplicationRenderPathLifecycle, ExecuteFailureAbortsPhysicalizedResourcesOnce) {

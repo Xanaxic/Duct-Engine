@@ -214,7 +214,8 @@ struct RenderSceneSource::Impl::WorldState {
         return gatherError;
     }
 
-    auto ResolveEnvironment(const std::optional<RenderSceneEnvironmentFallback>& fallback,
+    auto ResolveEnvironment(const render::OutputId& output,
+                            const std::optional<RenderSceneEnvironmentFallback>& fallback,
                             bool allowIncompleteAuthoring, const EnvironmentLease* previousLease,
                             std::unique_ptr<EnvironmentLease>& pendingLease)
         -> Result<RenderSceneEnvironmentState> {
@@ -291,7 +292,11 @@ struct RenderSceneSource::Impl::WorldState {
                                                      previousLease, pendingLease);
             if (handleResult.IsErr()) {
                 return Result<RenderSceneEnvironmentState>::Err(
-                    std::move(handleResult).TakeError());
+                    std::move(handleResult)
+                        .TakeError()
+                        .WithContext(
+                            "Preview environment asset resolution: output=" + output.value +
+                            " asset=" + core::FormatGuid(fallback->environmentAssetId)));
             }
             state.resolvedEnvironment.assetId = fallback->environmentAssetId;
             state.resolvedHandle = std::move(handleResult).Unwrap();
@@ -502,8 +507,9 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         const bool allowIncompleteAuthoring =
             request.frameKind == render::FrameKind::SceneWithUiComposite &&
             !request.captureReflectionRadiance;
-        auto environment = world.ResolveEnvironment(
-            request.environmentFallback, allowIncompleteAuthoring, previousLease, pendingLease);
+        auto environment =
+            world.ResolveEnvironment(request.outputId, request.environmentFallback,
+                                     allowIncompleteAuthoring, previousLease, pendingLease);
         if (environment.IsErr()) {
             return Result<void>::Err(std::move(environment).TakeError());
         }

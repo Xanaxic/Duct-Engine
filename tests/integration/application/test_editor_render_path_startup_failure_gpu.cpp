@@ -96,6 +96,52 @@ void VerifyEarlyAbortContract(duct::app::IFrameLifecyclePath& path,
     }
 }
 
+// Faults surround the real Editor physicalization service. A tracked native submission
+// still retires its resources; the failing tracking acknowledgement never reaches RetireFrame.
+struct PreviewFrameFault : duct::app::IFramePhysicalizationPath {
+    duct::app::IFramePhysicalizationPath* real = nullptr;
+    duct::rhi::Backend backend{};
+    bool removeBeforeSubmit = false;
+    bool loseAcknowledgement = false;
+    unsigned injections = 0;
+    unsigned submittedFrames = 0;
+    auto PhysicalizeFrameGraph(duct::frame_graph::Graph& graph,
+                               duct::app::FrameResourceContext frame,
+                               duct::rhi::GpuRetirementToken rollback)
+        -> duct::Result<duct::frame_graph::Physicalization> override {
+        if (removeBeforeSubmit) {
+            ++injections;
+            const auto native =
+                backend == duct::rhi::Backend::Vulkan
+                    ? duct::NativeErrorCode{duct::NativeErrorDomain::Vulkan, -4}
+                    : duct::NativeErrorCode{duct::NativeErrorDomain::HResult, -2005270523};
+            return duct::Result<duct::frame_graph::Physicalization>::Err(
+                duct::Error(duct::ErrorCode::DeviceLost, "injected preview device removal",
+                            duct::ErrorSubsystem::Rendering, native));
+        }
+        return real->PhysicalizeFrameGraph(graph, frame, rollback);
+    }
+    auto SubmitPhysicalizedFrame(duct::app::FrameResourceContext frame,
+                                 duct::rhi::GpuRetirementToken token)
+        -> duct::Result<void> override {
+        DUCT_TRY(real->SubmitPhysicalizedFrame(frame, token));
+        ++submittedFrames;
+        if (loseAcknowledgement) {
+            EXPECT_TRUE(token.IsValid());
+            ++injections;
+            return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
+                                           "injected lost submission acknowledgement",
+                                           duct::ErrorSubsystem::Rendering);
+        }
+        return duct::Result<void>::Ok();
+    }
+    auto AbortPhysicalizedFrame(duct::app::FrameResourceContext frame,
+                                duct::rhi::GpuRetirementToken token)
+        -> duct::Result<void> override {
+        return real->AbortPhysicalizedFrame(frame, token);
+    }
+};
+
 struct EditorRenderPathStartupFailureObservation final {
     bool factoryCalled = false;
     std::optional<duct::tests::TempDir> projectDirectory;
@@ -108,11 +154,13 @@ struct EditorRenderPathStartupFailureObservation final {
 };
 
 struct EditorRenderPathStartupFailureScenario final {
+    PreviewFrameFault* faults = nullptr;
     bool mountEngineResources = true;
     bool writeCorruptDefaultScene = false;
     bool enableVsync = false;
     duct::rhi::Backend backend = duct::rhi::Backend::Vulkan;
     std::function<duct::Result<void>(std::string_view)> uploadStagingReservationProbe{};
+    bool gpuValidation = false;
 };
 
 [[nodiscard]] auto CreateEditorRenderPathFactory(
@@ -151,11 +199,19 @@ struct EditorRenderPathStartupFailureScenario final {
         observation.validationDiagnostics = context.engine.rhiDevice->GetValidationDiagnostics();
         validationDiagnostics.Arm(observation.validationDiagnostics, scenario.backend);
         return duct::editor::EditorRenderPath::Create(std::move(context), {.settings = &settings})
-            .AndThen([&context, &observation](auto renderPath) {
+            .AndThen([&](auto renderPath) {
                 observation.renderPath = renderPath.get();
                 VerifyEarlyAbortContract(*renderPath, context.engine);
-                return duct::app::RenderPathRuntimeContract::CreateManagedPhysicalized(
+                auto result = duct::app::RenderPathRuntimeContract::CreateManagedPhysicalized(
                     std::move(renderPath));
+                if (result.IsOk() && scenario.faults) {
+                    auto& services = std::get<duct::app::ManagedPhysicalizedFrameServices>(
+                        result.Unwrap().Services());
+                    scenario.faults->real = &services.physicalization.get();
+                    scenario.faults->backend = scenario.backend;
+                    services.physicalization = *scenario.faults;
+                }
+                return result;
             });
     };
 }
@@ -208,7 +264,8 @@ struct EditorRenderPathStartupFailureScenario final {
     }
     observation.projectDirectory.emplace(std::move(tempDirResult).Unwrap());
     auto& tempDir = *observation.projectDirectory;
-    auto configPathResult = WriteEngineConfig(tempDir, scenario.enableVsync, scenario.backend);
+    auto configPathResult =
+        WriteEngineConfig(tempDir, scenario.enableVsync, scenario.backend, scenario.gpuValidation);
     if (configPathResult.IsErr()) {
         return duct::Result<duct::app::Application>::Err(std::move(configPathResult).TakeError());
     }
@@ -903,6 +960,211 @@ void ExpectSameViewport(const ViewportReadback& a, const ViewportReadback& b) {
     ASSERT_EQ(a.pixels.size(), b.pixels.size());
 }
 
+void VerifyPreviewEnvironmentLifetimes(duct::rhi::Backend backend) {
+    using namespace duct;
+    auto temporary = tests::TempDir::Create("preview_device_lifetimes");
+    ASSERT_TRUE(temporary.IsOk());
+    auto dir = std::move(temporary).Unwrap();
+    tests::ScopedEnvVar config{"APPDATA"};
+    config.Set(dir.Path().string());
+    enum class Cut { BeforeSubmit, AfterSubmit, FirstUseAbort, Group, Healthy };
+    std::set<std::uint64_t> generations;
+    std::vector<std::byte> reference;
+    for (const auto cut :
+         {Cut::BeforeSubmit, Cut::AfterSubmit, Cut::FirstUseAbort, Cut::Group, Cut::Healthy}) {
+        SCOPED_TRACE(static_cast<int>(cut));
+        editor::SettingsSession settings;
+        PreviewFrameFault fault;
+        EditorRenderPathStartupFailureObservation observation;
+        tests::rendering::RequiredValidationDiagnosticsGuard validation;
+        auto created = CreateEditorRenderPathStartupFailureApplication(
+            settings, {.faults = &fault, .backend = backend, .gpuValidation = true}, observation,
+            validation);
+        ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+        auto app = std::move(created).Unwrap();
+        auto& gpu = *observation.gpuRuntime;
+        auto& device = gpu.GetDevice();
+        const auto generation = device.QueueDeviceGeneration();
+        ASSERT_TRUE(generations.insert(generation).second);
+        auto box = observation.sceneWorld->CreateEntity().Unwrap();
+        ASSERT_TRUE(observation.sceneWorld->SetTransform(box, {.position = {0, 2, -10}}).IsOk());
+        auto& renderer = observation.world->AddComponent<scene::MeshRenderer>(box).Unwrap().get();
+        renderer.meshRef.assetId = scene_renderer::kEditorBoxMeshAssetId;
+        renderer.materials = {{scene_renderer::kEditorBoxMaterialAssetId}};
+        const auto render = [&] {
+            return app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
+        };
+        const auto start = log::SnapshotRecentEntries().nextSequence;
+        const auto ready = [&] {
+            const auto logs = log::ReadRecentDelta(start);
+            return std::ranges::count_if(logs.entries, [&](const auto& e) {
+                return e.entry.message.find("Preview environment resident:") != std::string::npos &&
+                       e.entry.message.find("device=" + std::to_string(generation)) !=
+                           std::string::npos;
+            });
+        };
+        if (cut == Cut::Group) {
+            // Block the real Global descriptor admission. No malformed native descriptors
+            // and no changes to the environment producer or backend validation are needed.
+            std::vector<gpu_runtime::DescriptorAllocation> held;
+            for (;;) {
+                auto slot = gpu.AllocateDescriptor({.scope = gpu_runtime::DescriptorScope::Global,
+                                                    .debugName = "preview test reservation"});
+                if (slot.IsErr()) {
+                    ASSERT_EQ(slot.GetError().Code(), ErrorCode::DescriptorPoolExhausted);
+                    break;
+                }
+                held.push_back(slot.Unwrap());
+            }
+            ASSERT_FALSE(held.empty());
+            auto failed = render();
+            const auto cleanup = device.IssueCompletedRetirementToken(
+                rhi::GpuQueueClass::Graphics, "release preview reservations");
+            ASSERT_TRUE(cleanup.IsOk()) << FormatError(cleanup.GetError());
+            for (auto slot : held)
+                ASSERT_TRUE(gpu.RetireDescriptor(slot, cleanup.Unwrap()).IsOk());
+            gpu.CollectRetired();
+            ASSERT_TRUE(failed.IsErr());
+            const auto details = FormatError(failed.GetError());
+            std::printf("[preview] generation=%llu group_failure=%s\n",
+                        static_cast<unsigned long long>(generation), details.c_str());
+            EXPECT_EQ(failed.GetError().Code(), ErrorCode::DescriptorPoolExhausted);
+            EXPECT_NE(details.find("environment bind group"), std::string::npos) << details;
+            EXPECT_NE(details.find("output="), std::string::npos);
+            EXPECT_NE(details.find(core::FormatGuid(scene_renderer::kDefaultEnvironmentAssetId)),
+                      std::string::npos);
+            EXPECT_EQ(ready(), 0);
+            const auto leaks = gpu.CaptureLeakReport();
+            EXPECT_FALSE(std::ranges::any_of(leaks.descriptorAllocations, [](const auto& d) {
+                return d.debugName == "preview test reservation" ||
+                       d.debugName == "render_residency_environment_bind_group";
+            }));
+            continue;
+        }
+        const auto first = render();
+        ASSERT_TRUE(first.IsOk()) << FormatError(first.GetError());
+        ASSERT_TRUE(std::holds_alternative<app::FramePresented>(first.Unwrap()));
+        // The cold frame spends its upload budget on the environment; the box is not drawn yet.
+        EXPECT_EQ(ready(), 0);
+        if (cut == Cut::FirstUseAbort) {
+            // Even the identical asset ID isn't a fallback use when the scene authors it.
+            auto authored = observation.sceneWorld->CreateEntity().Unwrap();
+            observation.world->AddComponent<scene::EnvironmentComponent>(authored)
+                .Unwrap()
+                .get()
+                .environment.assetId = scene_renderer::kDefaultEnvironmentAssetId;
+            ASSERT_TRUE(render().IsOk());
+            EXPECT_EQ(ready(), 0);
+            ASSERT_TRUE(observation.sceneWorld->DestroyEntity(authored).IsOk());
+            fault.loseAcknowledgement = true;
+            const auto failed = render();
+            ASSERT_TRUE(failed.IsErr());
+            EXPECT_NE(FormatError(failed.GetError()).find("SubmittedUntrackable"),
+                      std::string::npos);
+            EXPECT_EQ(fault.injections, 1U);
+            EXPECT_EQ(ready(), 0);
+            continue;
+        }
+        const auto shaded = render();
+        ASSERT_TRUE(shaded.IsOk()) << FormatError(shaded.GetError());
+        ASSERT_TRUE(std::holds_alternative<app::FramePresented>(shaded.Unwrap()));
+        ASSERT_EQ(ready(), 1);
+        const auto ledger = gpu.CaptureLeakReport();
+        EXPECT_TRUE(std::ranges::any_of(ledger.descriptorAllocations, [](const auto& d) {
+            return d.debugName == "render_residency_environment_bind_group";
+        }));
+        ViewportReadback image;
+        ASSERT_NO_FATAL_FAILURE(ReadEditorViewport(device, image));
+        if (reference.empty())
+            reference = image.pixels;
+        EXPECT_TRUE(std::ranges::equal(image.pixels, reference));
+        if (cut == Cut::Healthy) {
+            ASSERT_TRUE(observation.sceneWorld->DestroyEntity(box).IsOk());
+            ASSERT_TRUE(render().IsOk());
+            ViewportReadback empty;
+            ASSERT_NO_FATAL_FAILURE(ReadEditorViewport(device, empty));
+            ASSERT_EQ(empty.pixels.size(), image.pixels.size());
+            std::size_t litTexels = 0;
+            for (std::size_t i = 0; i < image.pixels.size(); i += 8) {
+                for (std::size_t c = 0; c < 3; ++c) {
+                    std::uint16_t a{}, b{};
+                    std::memcpy(&a, image.pixels.data() + i + 2 * c, 2);
+                    std::memcpy(&b, empty.pixels.data() + i + 2 * c, 2);
+                    const auto value = math::HalfBitsToFloat(a);
+                    if (value > .03F && std::abs(value - math::HalfBitsToFloat(b)) > .02F) {
+                        ++litTexels;
+                        break;
+                    }
+                }
+            }
+            std::printf("[preview] generation=%llu extent=%ux%u lit_foreground=%zu\n",
+                        static_cast<unsigned long long>(generation), image.info.width,
+                        image.info.height, litTexels);
+            EXPECT_GT(litTexels, 100U);
+            // Author the very same HDRI: only the authored path draws its skybox.
+            // Compare background pixels, not the grid or geometry in the lower viewport.
+            auto sky = observation.sceneWorld->CreateEntity().Unwrap();
+            observation.world->AddComponent<scene::EnvironmentComponent>(sky)
+                .Unwrap()
+                .get()
+                .environment.assetId = scene_renderer::kDefaultEnvironmentAssetId;
+            ASSERT_TRUE(render().IsOk());
+            ViewportReadback withSky;
+            ASSERT_NO_FATAL_FAILURE(ReadEditorViewport(device, withSky));
+            ASSERT_NO_FATAL_FAILURE(ExpectSameViewport(empty, withSky));
+            const auto skyRegion = empty.pixels.size() / 4;
+            std::size_t skyPixels = 0;
+            for (std::size_t i = 0; i + 8 <= skyRegion; i += 8) {
+                std::uint16_t a{}, b{};
+                std::memcpy(&a, empty.pixels.data() + i, 2);
+                std::memcpy(&b, withSky.pixels.data() + i, 2);
+                if (std::abs(math::HalfBitsToFloat(a) - math::HalfBitsToFloat(b)) > .05F)
+                    ++skyPixels;
+            }
+            EXPECT_GT(skyPixels, 100U);
+            std::printf("[preview] authored-sky vs no-sky background pixels=%zu\n", skyPixels);
+            EXPECT_EQ(ready(), 1);
+            continue;
+        }
+        const auto before = fault.submittedFrames;
+        fault.removeBeforeSubmit = cut == Cut::BeforeSubmit;
+        fault.loseAcknowledgement = cut == Cut::AfterSubmit;
+        auto failed = render();
+        ASSERT_TRUE(failed.IsErr());
+        const auto details = FormatError(failed.GetError());
+        std::printf("[preview] generation=%llu failure=%s\n",
+                    static_cast<unsigned long long>(generation), details.c_str());
+        EXPECT_NE(details.find(cut == Cut::BeforeSubmit ? "DeviceRemoved" : "SubmittedUntrackable"),
+                  std::string::npos)
+            << details;
+        EXPECT_NE(details.find(core::FormatGuid(scene_renderer::kDefaultEnvironmentAssetId)),
+                  std::string::npos);
+        EXPECT_EQ(failed.GetError().Code(),
+                  cut == Cut::BeforeSubmit ? ErrorCode::DeviceLost : ErrorCode::BackendFailure);
+        if (cut == Cut::BeforeSubmit) {
+            const auto native = failed.GetError().NativeCode();
+            ASSERT_TRUE(native.has_value());
+            EXPECT_EQ(native->domain, backend == rhi::Backend::Vulkan ? NativeErrorDomain::Vulkan
+                                                                      : NativeErrorDomain::HResult);
+            EXPECT_EQ(native->value, backend == rhi::Backend::Vulkan ? -4 : -2005270523);
+            EXPECT_EQ(fault.submittedFrames, before);
+        } else {
+            EXPECT_EQ(fault.submittedFrames, before + 1);
+        }
+        EXPECT_EQ(fault.injections, 1U);
+        EXPECT_EQ(ready(), 1);
+    }
+}
+
+TEST(EditorPreviewResidencyGpu, VulkanConsumesFallbackAcrossDeviceLifetimes) {
+    VerifyPreviewEnvironmentLifetimes(duct::rhi::Backend::Vulkan);
+}
+#if defined(DUCT_TEST_APPLICATION_D3D12_PRESENT_READY)
+TEST(EditorPreviewResidencyGpu, D3D12ConsumesFallbackAcrossDeviceLifetimes) {
+    VerifyPreviewEnvironmentLifetimes(duct::rhi::Backend::D3D12);
+}
+#endif
+
 void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
     auto temporary = duct::tests::TempDir::Create("editor_preview_recovery_gpu");
     ASSERT_TRUE(temporary.IsOk());
@@ -931,7 +1193,8 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
                      }
                  }
                  return duct::Result<void>::Ok();
-             }},
+             },
+         .gpuValidation = true},
         observation, validation);
     ASSERT_TRUE(created.IsOk()) << duct::FormatError(created.GetError());
     auto app = std::move(created).Unwrap();

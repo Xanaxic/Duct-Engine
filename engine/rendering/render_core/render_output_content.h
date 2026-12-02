@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/error.h"
+#include "engine/core/identity/asset_id.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,7 @@ struct OutputContent {
     std::size_t skippedObjectCount = 0;
     std::size_t drawnObjectCount = 0;
     std::optional<Error> failure{};
+    core::AssetId fallbackEnvironment{}; // Default IBL bound by a shaded draw in this graph.
 };
 
 } // namespace duct::render

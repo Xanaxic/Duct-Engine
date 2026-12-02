@@ -407,9 +407,12 @@ struct RenderFrameTransaction::Impl {
             auto lifecycleBegin = lifecycle->BeginFrame(context);
             if (lifecycleBegin.IsErr()) {
                 phase = Phase::Aborted;
-                return Result<void>::Err(std::move(lifecycleBegin)
-                                             .TakeError()
-                                             .WithContext("Render lifecycle BeginFrame failed"));
+                auto error = std::move(lifecycleBegin)
+                                 .TakeError()
+                                 .WithContext("Render lifecycle BeginFrame failed");
+                if (error.Code() == ErrorCode::DeviceLost || device.IsDeviceLost())
+                    lifecycle->AnnotateFrameFailure(error, FrameFailureKind::DeviceRemoved);
+                return Result<void>::Err(std::move(error));
             }
         }
         phase = Phase::PathActive;
@@ -521,6 +524,8 @@ struct RenderFrameTransaction::Impl {
 
     [[nodiscard]] auto FailUntrackableBatch(Error error) -> Result<FrameOutcome> {
         phase = Phase::SubmittedUntrackable;
+        if (lifecycle)
+            lifecycle->AnnotateFrameFailure(error, FrameFailureKind::SubmissionUntrackable);
         for (auto& recorded : recordings) {
             if (recorded.list) {
                 auto discarded = device.DiscardQueueCommandList(*recorded.list);
@@ -991,6 +996,7 @@ struct RenderFrameTransaction::Impl {
                 if (primaryFailure.has_value()) {
                     error = std::move(error).WithRelated(std::move(*primaryFailure));
                 }
+                lifecycle->AnnotateFrameFailure(error, FrameFailureKind::SubmissionUntrackable);
                 auto notify = lifecycle->NotifySubmittedFrameDeviceLost(
                     "RHI reported submission but lifecycle confirmation failed");
                 if (notify.IsErr()) {
@@ -1033,6 +1039,8 @@ struct RenderFrameTransaction::Impl {
                 auto error = std::move(presentResult)
                                  .TakeError()
                                  .WithContext("Render lifecycle Present failed");
+                if (error.Code() == ErrorCode::DeviceLost || device.IsDeviceLost())
+                    lifecycle->AnnotateFrameFailure(error, FrameFailureKind::DeviceRemoved);
                 auto retire = lifecycle->RetireFrame();
                 if (retire.IsErr()) {
                     error = std::move(error).WithRelated(std::move(retire).TakeError().WithContext(
@@ -1054,6 +1062,10 @@ struct RenderFrameTransaction::Impl {
                 if (primaryFailure.has_value()) {
                     error = std::move(error).WithRelated(std::move(*primaryFailure));
                 }
+                lifecycle->AnnotateFrameFailure(
+                    error, error.Code() == ErrorCode::DeviceLost || device.IsDeviceLost()
+                               ? FrameFailureKind::DeviceRemoved
+                               : FrameFailureKind::SubmissionUntrackable);
                 phase = Phase::DeviceLost;
                 return Result<FrameOutcome>::Err(std::move(error));
             }
@@ -1085,9 +1097,14 @@ struct RenderFrameTransaction::Impl {
             if (postFrameFailure.has_value()) {
                 error = std::move(error).WithRelated(std::move(*postFrameFailure));
             }
+            if (lifecycle && (error.Code() == ErrorCode::DeviceLost || device.IsDeviceLost()))
+                lifecycle->AnnotateFrameFailure(error, FrameFailureKind::DeviceRemoved);
             return Result<FrameOutcome>::Err(std::move(error));
         }
         if (postFrameFailure.has_value()) {
+            if (lifecycle &&
+                (postFrameFailure->Code() == ErrorCode::DeviceLost || device.IsDeviceLost()))
+                lifecycle->AnnotateFrameFailure(*postFrameFailure, FrameFailureKind::DeviceRemoved);
             return Result<FrameOutcome>::Err(std::move(*postFrameFailure));
         }
         return Result<FrameOutcome>::Ok(std::move(completion));
@@ -1124,6 +1141,9 @@ struct RenderFrameTransaction::Impl {
                 render::FrameAbortReason::ResizeRequired);
         }
 
+        if (lifecycle && primaryFailure &&
+            (primaryFailure->Code() == ErrorCode::DeviceLost || device.IsDeviceLost()))
+            lifecycle->AnnotateFrameFailure(*primaryFailure, FrameFailureKind::DeviceRemoved);
         Result<void> lifecycleAbort = Result<void>::Ok();
         if (lifecycle != nullptr) {
             lifecycleAbort = lifecycle->AbortFrame(render::FrameAbortReason::ResizeRequired);
@@ -1285,6 +1305,11 @@ struct RenderFrameTransaction::Impl {
             }
         }
 
+        if (lifecycle && (lifecycleReason == render::FrameAbortReason::DeviceLost ||
+                          root.Code() == ErrorCode::DeviceLost || device.IsDeviceLost()))
+            lifecycle->AnnotateFrameFailure(root, FrameFailureKind::DeviceRemoved);
+        else if (lifecycle && phase == Phase::SubmissionAttemptedNoGpuWork)
+            lifecycle->AnnotateFrameFailure(root, FrameFailureKind::SubmissionRejected);
         Result<void> lifecycleAbort = Result<void>::Ok();
         if (lifecycle != nullptr) {
             switch (abortPlan.lifecycle) {
@@ -1367,6 +1392,8 @@ struct RenderFrameTransaction::Impl {
     }
 
     [[nodiscard]] auto FailSubmittedTracking(Error root) -> Result<FrameOutcome> {
+        if (lifecycle)
+            lifecycle->AnnotateFrameFailure(root, FrameFailureKind::SubmissionUntrackable);
         const auto trackingMessage = std::string(root.Message());
         if (lifecycle != nullptr) {
             auto notify = lifecycle->NotifySubmittedFrameDeviceLost(

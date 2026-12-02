@@ -58,6 +58,7 @@ struct PreparedEnvironment {
     bool useImageBasedLighting = false;
     bool drawSkybox = false;
     bool hasGlobalIrradiance = false;
+    bool uploadingGlobalEnvironment = false;
     rhi::CombinedImageSamplerBinding globalIrradiance{};
     std::array<rhi::TextureHandle, 4> globalImages{};
     std::unique_ptr<PreparedLocalReflections> local;

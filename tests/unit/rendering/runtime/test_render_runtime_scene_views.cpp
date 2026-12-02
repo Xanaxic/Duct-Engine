@@ -321,6 +321,31 @@ TEST(RenderRuntimeInstance, PreviewEnvironmentOverrideUsesLightingWithoutInertDi
     EXPECT_TRUE(jobs.Shutdown().IsOk());
 }
 
+TEST(RenderRuntimeInstance, MissingPreviewEnvironmentReportsTheRequestedOutputAndAsset) {
+    SceneRuntimeHarness harness;
+    ASSERT_TRUE(harness.CreateRuntime(true));
+    auto begun = harness.BeginSceneFrame();
+    ASSERT_TRUE(begun.IsOk());
+    auto [token, snapshot] = std::move(begun).Unwrap();
+    ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
+    auto request = MakeExternalViewRequest();
+    request.environmentFallback = MakePreviewEnvironmentFallback();
+    request.environmentFallback->environmentAssetId = {55, 99};
+    duct::render::FrameContext context;
+    auto result = harness.runtime->Extract(snapshot, context, {request});
+    ASSERT_TRUE(result.IsErr());
+    const auto error = duct::FormatError(result.GetError());
+    EXPECT_NE(error.find("Preview environment asset resolution: output=" + request.outputId.value +
+                         " asset=" +
+                         duct::core::FormatGuid(request.environmentFallback->environmentAssetId)),
+              std::string::npos);
+    ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
+    ASSERT_TRUE(
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
+    ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
+    harness.Shutdown();
+}
+
 TEST(RenderRuntimeInstance, WireframeDoesNotPrepareEnvironmentGpuResources) {
     for (const bool fallback : {false, true}) {
         SCOPED_TRACE(fallback);

@@ -154,6 +154,24 @@ TEST(EditorViewportController, ClearPreviewDiagnosticRestoresReady) {
     EXPECT_TRUE(diagnostic.message.empty());
 }
 
+TEST(EditorViewportController, ClearingFailureTextDoesNotPublishOrRebuildAnEnvironment) {
+    duct::editor::ViewportController viewport;
+    viewport.RecordPreviewDeviceLost("removed before the first submission");
+    viewport.RecordPreviewDeviceLost("duplicate cleanup");
+    EXPECT_EQ(viewport.PreviewDiagnostic().message, "removed before the first submission");
+    viewport.ClearPreviewDiagnostic();
+    EXPECT_FALSE(viewport.PreviewDiagnostic().lastSubmittedEnvironment.has_value());
+    const duct::editor::PreviewEnvironmentUse submitted{{"asset.preview"}, {1, 2}, 17};
+    viewport.RecordSubmittedPreviewEnvironment(submitted);
+    viewport.RecordSubmittedPreviewEnvironment({{"another.output"}, {1, 2}, 17});
+    viewport.RecordPreviewDeviceLost("tracking failed");
+    viewport.ClearPreviewDiagnostic();
+    ASSERT_TRUE(viewport.PreviewDiagnostic().lastSubmittedEnvironment.has_value());
+    EXPECT_EQ(viewport.PreviewDiagnostic().lastSubmittedEnvironment->output, submitted.output);
+    EXPECT_EQ(viewport.PreviewDiagnostic().lastSubmittedEnvironment->deviceGeneration, 17U);
+    EXPECT_TRUE(viewport.PreviewDiagnostic().message.empty());
+}
+
 TEST(EditorViewportController, IndirectViewsAreTransientAndSeparateEditorPlayAndSlots) {
     using View = duct::render::IndirectLightingView;
     duct::editor::ViewportController controller;

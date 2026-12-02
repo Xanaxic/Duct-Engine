@@ -100,6 +100,8 @@ struct EditorRenderPath::Impl {
     rhi::ClearColor previewClearColor = ViewportController::BuildPreviewClearColor();
     render_runtime::EnvironmentOverride previewEnvironment =
         ViewportController::BuildPreviewEnvironmentOverride();
+    std::uint64_t deviceGeneration = 0;
+    std::optional<PreviewEnvironmentUse> preparedPreviewEnvironment;
     std::optional<Error> recoverableFrameFailure;
     std::optional<std::string> pendingUiFrameErrorBanner;
     bool uiFrameErrorBannerDrawnThisFrame = false;

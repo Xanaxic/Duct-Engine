@@ -1,4 +1,5 @@
 #include "editor_viewport_controller.h"
+#include "engine/core/log/log.h"
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
@@ -561,16 +562,30 @@ auto ViewportController::BuildSelectionOutlineConfig(const ui_theme::RuntimeStor
 }
 
 void ViewportController::RecordPreviewDeviceLost(std::string_view message) {
-    previewDiagnostic_ = ViewportPreviewDiagnostic{
-        .state = ViewportPreviewDiagnosticState::DeviceLost,
-        .message = std::string(message),
-        .previewEnvironmentInvalidated = true,
-        .rebuildDeferred = true,
-    };
+    if (previewDiagnostic_.previewEnvironmentInvalidated)
+        return;
+    previewDiagnostic_.state = ViewportPreviewDiagnosticState::DeviceLost;
+    previewDiagnostic_.message = message;
+    previewDiagnostic_.previewEnvironmentInvalidated = true;
+    previewDiagnostic_.rebuildDeferred = true;
+}
+
+void ViewportController::RecordSubmittedPreviewEnvironment(const PreviewEnvironmentUse& use) {
+    if (previewDiagnostic_.previewEnvironmentInvalidated ||
+        previewDiagnostic_.lastSubmittedEnvironment)
+        return;
+    previewDiagnostic_.lastSubmittedEnvironment = use;
+    DUCT_LOG_INFO(log::Category{"EditorPreview"},
+                  "Preview environment resident: output=%s asset=%s device=%llu",
+                  use.output.value.c_str(), core::FormatGuid(use.asset).c_str(),
+                  static_cast<unsigned long long>(use.deviceGeneration));
 }
 
 void ViewportController::ClearPreviewDiagnostic() noexcept {
-    previewDiagnostic_ = ViewportPreviewDiagnostic{};
+    previewDiagnostic_.state = ViewportPreviewDiagnosticState::Ready;
+    previewDiagnostic_.message.clear();
+    previewDiagnostic_.previewEnvironmentInvalidated = false;
+    previewDiagnostic_.rebuildDeferred = false;
 }
 
 auto ViewportController::PreviewDiagnostic() const noexcept -> const ViewportPreviewDiagnostic& {

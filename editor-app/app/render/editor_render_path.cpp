@@ -452,6 +452,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
 
     auto path = std::make_unique<EditorRenderPath>();
     path->impl_ = std::make_unique<Impl>();
+    path->impl_->deviceGeneration = context.rhiDevice->QueueDeviceGeneration();
     DUCT_TRY_ASSIGN(path->impl_->lightingTrace, LightingBakeTrace::FromEnvironment());
 
     auto lifecycleResult = render::FrameLifecycle::Create(render::FrameLifecycleDesc{

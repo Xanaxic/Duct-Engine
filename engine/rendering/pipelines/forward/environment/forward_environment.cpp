@@ -74,7 +74,7 @@ auto ResolveEnvironmentBindGroup(resource::AssetRegistry& assets, resource::Regi
     auto brdfHandleResult = EnsureBrdfLutLoaded(assets, resources, brdfLutHandle);
     if (brdfHandleResult.IsErr()) {
         return Result<const render_residency::EnvironmentRecord*>::Err(
-            std::move(brdfHandleResult).TakeError());
+            std::move(brdfHandleResult).TakeError().WithContext("BRDF LUT asset resolution"));
     }
     auto brdfResourceResult = resources.Get(brdfHandleResult.Unwrap());
     if (brdfResourceResult.IsErr()) {
@@ -99,7 +99,7 @@ auto ResolveEnvironmentBindGroup(resource::AssetRegistry& assets, resource::Regi
                                          brdfTextureResult.Unwrap().get(), upload);
     if (environmentEntryResult.IsErr()) {
         return duct::PropagateError(std::move(environmentEntryResult).TakeError(),
-                                    std::string(label) + " GPU upload failed");
+                                    std::string(label) + " residency failed");
     }
     return Result<const render_residency::EnvironmentRecord*>::Ok(
         &environmentEntryResult.Unwrap().get());
@@ -307,6 +307,7 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
     result.globalImages = {global->envCubemap.texture, global->irradianceCubemap.texture,
                            global->prefilterCubemap.texture, global->brdfLut.texture};
     result.bindGroup = global->bindGroup;
+    result.uploadingGlobalEnvironment = global->state == render_residency::State::Uploading;
     result.hasGlobalIrradiance = !global->inert;
     result.globalIrradiance = {global->irradianceCubemap.texture,
                                global->irradianceCubemap.sampler};

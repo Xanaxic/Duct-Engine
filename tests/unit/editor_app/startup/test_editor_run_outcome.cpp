@@ -235,3 +235,32 @@ TEST(EditorRunOutcomeTest, CancellationWithPendingAbortTakesPriorityOverActiveGa
 
     ExpectUserExit(result);
 }
+
+TEST(EditorRunOutcomeTest, OnlyAnActiveStartupGateOwnsPreviewDeviceLoss) {
+    for (const bool duringStartup : {false, true}) {
+        auto startup = CreateStartupFixture();
+        auto writer = startup.transaction->CreateGateWriter(startup.plan).Unwrap();
+        ASSERT_TRUE(writer.BeginGate(startup.plan.front().id).IsOk());
+        if (!duringStartup) {
+            ASSERT_TRUE(writer.CompleteGate().IsOk());
+            ASSERT_TRUE(startup.transaction->MarkReady().IsOk());
+        }
+        const auto cause =
+            duct::Error(duct::ErrorCode::DeviceLost, "native removal",
+                        duct::ErrorSubsystem::Rendering,
+                        duct::NativeErrorCode{duct::NativeErrorDomain::Vulkan, -4})
+                .WithContext("preview environment submission/tracking")
+                .WithRelated(duct::Error(duct::ErrorCode::BackendFailure, "cleanup evidence",
+                                         duct::ErrorSubsystem::Rendering));
+        auto result =
+            duct::editor::detail::ResolveFailedWorkspaceRunOutcome(cause, startup.transaction);
+        ASSERT_EQ(result.IsOk(), duringStartup);
+        if (duringStartup)
+            ASSERT_TRUE(
+                std::holds_alternative<duct::editor::WorkspaceStartupFailed>(result.Unwrap()));
+        const auto& error =
+            duringStartup ? std::get<duct::editor::WorkspaceStartupFailed>(result.Unwrap()).failure
+                          : result.GetError();
+        EXPECT_EQ(duct::FormatError(error), duct::FormatError(cause));
+    }
+}

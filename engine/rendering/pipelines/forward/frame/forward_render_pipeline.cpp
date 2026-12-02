@@ -678,6 +678,14 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
                    content.drawnObjectCount != 0) {
             content.completeness = render::OutputCompleteness::Complete;
         }
+        if (frame.scene.environment.usedFallback && view->environment.useImageBasedLighting &&
+            (view->settings.indirectLightingView == render::IndirectLightingView::Normal ||
+             view->settings.indirectLightingView == render::IndirectLightingView::IndirectOnly) &&
+            !view->sceneLoading && view->camera.hasActiveCamera &&
+            std::holds_alternative<ViewLitShading>(view->settings.shading) &&
+            (!view->draws.opaque.empty() || !view->draws.alphaTest.empty() ||
+             !view->draws.transparent.empty()))
+            content.fallbackEnvironment = frame.scene.environment.resolvedEnvironment.assetId;
         view->content = std::move(content);
     }
     if (build.IsErr()) {
