@@ -125,6 +125,16 @@ if(MSVC OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     endforeach()
 endif()
 
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    # MSVC Debug objects already embed /Z7 debug info. Disabling incremental linking (.ilk) and
+    # using /DEBUG:FASTLINK on non-ASan Debug binaries prevents monotonic multi-GiB PDB/ILK bloat
+    # across test executables and repeated editor links while keeping local debugger support.
+    add_link_options($<$<CONFIG:Debug>:/INCREMENTAL:NO>)
+    if(NOT CMAKE_EXE_LINKER_FLAGS MATCHES "fsanitize=address")
+        add_link_options($<$<CONFIG:Debug>:/DEBUG:FASTLINK>)
+    endif()
+endif()
+
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
 endif()
