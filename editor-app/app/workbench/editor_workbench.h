@@ -73,7 +73,6 @@ enum class WorkbenchShutdownPolicy : std::uint8_t {
 };
 
 struct WorkbenchDesc {
-    bool consoleVisualReview = false;
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
     SettingsSession* settings = nullptr;

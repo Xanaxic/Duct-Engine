@@ -8,6 +8,7 @@ namespace duct::editor {
 struct WorkTrayFonts {
     ui_theme::FontBinding body{};
     ui_theme::FontBinding annotation{};
+    ui_theme::FontBinding mono{};
 };
 
 struct WorkTrayStyle {

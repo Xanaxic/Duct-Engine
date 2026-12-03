@@ -34,7 +34,6 @@ enum class WorkbenchShutdownPolicy : std::uint8_t;
 class SettingsSession;
 
 struct EditorRenderPathDesc {
-    bool consoleVisualReview = false;
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
     SettingsSession* settings = nullptr;

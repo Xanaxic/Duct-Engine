@@ -53,7 +53,6 @@ struct StatusBarModel;
     -> StatusBarModel;
 
 struct ProductSurfaceCreateDesc {
-    bool consoleVisualReview = false;
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
     ProductSettings settings{};

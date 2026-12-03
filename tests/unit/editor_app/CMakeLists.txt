@@ -362,6 +362,7 @@ duct_add_gtest(duct_test_editor_console_service
 duct_add_gtest(duct_test_editor_utility_pane_integration
     SOURCES
         product/test_editor_utility_pane_integration.cpp
+        product/editor_product_path_fixture.cpp
         assets/test_editor_project_assets.cpp
         assets/test_editor_project_asset_file_operations.cpp
         assets/test_editor_project_mesh_placement.cpp
@@ -372,9 +373,12 @@ duct_add_gtest(duct_test_editor_utility_pane_integration
             assets/test_editor_texture_thumbnail.cpp assets/test_editor_asset_thumbnails.cpp
     LIBS duct_test_mock_rhi
         duct_editor_app
+        duct_application
+        duct_resource
         duct_asset_importer_core
         duct_core
     LABELS "unit;editor_app"
+    PROPERTIES ${DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES}
 )
 target_compile_options(duct_test_editor_utility_pane_integration
     PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>"

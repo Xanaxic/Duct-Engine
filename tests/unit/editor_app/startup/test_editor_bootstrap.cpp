@@ -460,32 +460,6 @@ TEST(EditorBootstrap, ReleaseVisualPreviewUsesTypedStartupError) {
     EXPECT_TRUE(plan.managerStartupError->detail.empty());
 }
 
-TEST(EditorBootstrap, ConsoleVisualReviewRequiresDirectDevelopmentWorkspace) {
-    duct::editor::BootstrapDesc desc;
-    desc.consoleVisualReview = true;
-
-    auto missingProject = duct::editor::ResolveBootstrap(desc);
-    ASSERT_TRUE(missingProject.IsErr());
-    EXPECT_EQ(missingProject.GetError().Code(), duct::ErrorCode::InvalidData);
-
-    desc.projectPath = "ConsoleReview.ductproj";
-    desc.pmVisualPreview = true;
-    auto mixedPreviews = duct::editor::ResolveBootstrap(desc);
-    ASSERT_TRUE(mixedPreviews.IsErr());
-    EXPECT_EQ(mixedPreviews.GetError().Code(), duct::ErrorCode::InvalidData);
-
-    desc.pmVisualPreview = false;
-    desc.buildKind = duct::editor::BuildKind::Release;
-    auto release = duct::editor::ResolveBootstrap(desc);
-    ASSERT_TRUE(release.IsErr());
-    EXPECT_EQ(release.GetError().Code(), duct::ErrorCode::InvalidData);
-
-    desc.buildKind = duct::editor::BuildKind::Development;
-    auto development = duct::editor::ResolveBootstrap(desc);
-    ASSERT_TRUE(development.IsOk()) << development.GetError().Message();
-    EXPECT_EQ(development.Unwrap().mode, duct::editor::BootstrapMode::Workspace);
-}
-
 TEST(EditorBootstrap, SceneVisualReviewRequiresDirectDevelopmentWorkspace) {
     duct::editor::BootstrapDesc desc;
     desc.sceneVisualReview = true;

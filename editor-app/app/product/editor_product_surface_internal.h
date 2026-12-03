@@ -8,8 +8,8 @@
 #include "editor-app/app/product/composition/editor_product_main_menu.h"
 #include "editor-app/app/product/composition/editor_scene_product_units.h"
 #include "editor-app/app/product/development/editor_asset_browser_visual_review.h"
-#include "editor-app/app/product/development/editor_console_visual_review.h"
 #include "editor-app/app/product/development/editor_scene_visual_review.h"
+#include "editor-app/app/product/diagnostics/editor_console_session.h"
 #include "editor-app/app/product/diagnostics/editor_output_log_store.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_session.h"
 #include "editor-app/app/product/dispatch/editor_hierarchy_intent_dispatcher.h"
@@ -67,7 +67,7 @@ struct ProductUiState {
     editor_widgets::ColorPickerState quickPropertyColor{};
     AssetBrowserProductState assetBrowser{};
     OutputLogUiState outputLog{};
-    std::optional<ConsoleVisualReview> consoleVisualReview{};
+    ConsoleUiState console{};
     std::optional<SceneVisualReview> sceneVisualReview{};
     std::optional<AssetBrowserVisualReview> assetBrowserVisualReview{};
 };
@@ -110,6 +110,8 @@ struct PendingProductFrame {
     bool assetPathCancelled = false;
     bool dismissPlayError = false;
     bool openPreferences = false;
+    bool openConsole = false;
+    float consoleDeltaSeconds = 0;
     std::optional<settings::DrawResult> settings;
 };
 
@@ -132,6 +134,7 @@ struct ProductSurface::Impl {
     AssetBrowserSession assetBrowserSession{};
     InspectorIntentDispatcher inspectorDispatcher{};
     OutputLogStore outputLogStore{};
+    ConsoleService consoleService{};
     ProfilerModel profilerModel;
     profiler::State profilerState;
     profiler::Overlay overlay;

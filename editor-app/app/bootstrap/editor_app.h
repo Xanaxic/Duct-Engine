@@ -102,7 +102,6 @@ struct WorkspaceLaunchDesc {
     // Created and terminalized by the bootstrap coordinator. RunEditor/Application borrow shared
     // ownership only until Ready/Failed/Aborted and never expose it to EngineContext or Workbench.
     std::shared_ptr<app::StartupTransaction> startupTransaction;
-    bool consoleVisualReview = false;
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
     SettingsSession* settings = nullptr;

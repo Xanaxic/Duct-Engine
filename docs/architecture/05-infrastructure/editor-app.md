@@ -90,8 +90,8 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   capture-sync 可额外携带 typed `--pm-visual-preview-target <id>`；route 从同帧 chrome hit-test
   provider 或 DGUI semantic probe 取得 logical rect，RenderPath 只在该 UI frame 成功 Present 后输出
   app-private target record。target 不兼容 scenario、缺 capture-sync 或 geometry kind 不匹配均显式失败。
-- Workspace Editor 的 `--editor-console-visual-review`、`--editor-scene-visual-review` 与
-  `--editor-asset-browser-visual-review` 是可组合的 app-private development fixtures；三者均要求
+- Workspace Editor 的 `--editor-scene-visual-review` 与
+  `--editor-asset-browser-visual-review` 是可组合的 app-private development fixtures；两者均要求
   `--project`，Release 与 Project Manager preview 明确拒绝。Asset Browser fixture 在正式 Workspace
   composition 中提供足量目录、资产与独立 UI state，使 source/content 两处真实 overflow；其 typed
   intents 只提交给 fixture owner，Import/Create 等 IO capabilities 保持 fail-closed。未启用 fixture 时

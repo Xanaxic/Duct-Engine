@@ -510,8 +510,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     const auto startupVSyncRequest = createContext.rendering.vsync;
     auto workbenchResult = path->impl_->workbench->Initialize(
         context,
-        {.consoleVisualReview = desc.consoleVisualReview,
-         .sceneVisualReview = desc.sceneVisualReview,
+        {.sceneVisualReview = desc.sceneVisualReview,
          .assetBrowserVisualReview = desc.assetBrowserVisualReview,
          .settings = desc.settings,
          .projectRendering = {.current = std::move(createContext.rendering),

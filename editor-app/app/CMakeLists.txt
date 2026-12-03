@@ -135,8 +135,8 @@ set(DUCT_EDITOR_APP_SOURCES
     product/composition/editor_scene_product_units.cpp
     product/composition/editor_workspace_intent_accumulator.h
     product/composition/editor_workspace_intent_accumulator.cpp
-    product/development/editor_console_visual_review.h
-    product/development/editor_console_visual_review.cpp
+    product/diagnostics/editor_console_session.h
+    product/diagnostics/editor_console_session.cpp
     product/development/editor_scene_visual_review.h
     product/development/editor_scene_visual_review.cpp
     product/development/editor_asset_browser_visual_review.h

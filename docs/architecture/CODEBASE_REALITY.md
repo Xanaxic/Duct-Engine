@@ -258,7 +258,7 @@ L0 平台
   线框颜色直接来自线性 ColorRole::ViewportWireframe，不修改 Forward、grid 或 selection 接线；
   extent 变化使用既有 ViewportColor 重建 / retirement，未改渲染路径；
   ToolManager + Duct-owned gizmo/result seam 接线（overlay observation → coordinator session transaction）；Local gizmo 方向来自实体与父级的旋转链，不分解缩放后的矩阵；native seam 显式传递有符号轴向增量，显示矩阵下限不截断手势；uniform 按倍率保持非均匀初值比例，多选沿共享 delta；主实体 Local Scale 直接写入候选，轴向结果正数下限 0.001，重复 preview 不累加；
-  Scene 的 Toolbox/Viewport/Hierarchy/Inspector/Asset Browser/Console/Output Log 已进入正式 pane tree；
+  Scene 的 Toolbox/Viewport/Hierarchy/Inspector/Asset Browser/Console/Output Log 已进入正式 pane tree；Console 在产品提交帧内调用真实 ConsoleService，命令历史属于服务，过滤、补全与滚动状态属于 ProductSurface；
   Output Log 由 `OutputLogStore` 拥有增量 recent-log 历史，经 `GetRecentRevision` /
   `ReadRecentDelta` 同步后再交给 pane surface；
   缺 real service 的能力显式 unavailable/disabled。Materials/Animation 顶部 Workspace Tab 保留既定
@@ -347,7 +347,7 @@ DomainSession 从运行帧取得 Application 控制接口，创建阶段不缓�
 | 层 | planned / 未实现 feature |
 |----|--------------------------|
 | L12 | localization、debugging、真实网络 session/server/socket |
-| L11 | sequencer、Asset Browser 的最终人工验收（项目资产目录、Refresh、Import/Reimport、Rename/Move、Trash/Restore 与多材质 Scene 创建/Undo/Redo/保存重开已接通并有自动化证据；Baked Reflection 按真实 Scene 归组、探针名展示，保存名录由查询 worker 读取，当前作者名由帧内投影叠加）、Material Graph / Animation / Console 的真实 owner、完整 editor world、多场景 tab、Play Mode、viewport box selection、keymap.json IO；Linux 上的 Viewport 相机导航因相对指针模式 fail-closed 而降级为光标可见且在屏幕边缘停住 |
+| L11 | sequencer、Asset Browser 的最终人工验收（项目资产目录、Refresh、Import/Reimport、Rename/Move、Trash/Restore 与多材质 Scene 创建/Undo/Redo/保存重开已接通并有自动化证据；Baked Reflection 按真实 Scene 归组、探针名展示，保存名录由查询 worker 读取，当前作者名由帧内投影叠加）、Material Graph / Animation 的真实 owner、完整 editor world、多场景 tab、Play Mode、viewport box selection、keymap.json IO；Linux 上的 Viewport 相机导航因相对指针模式 fail-closed 而降级为光标可见且在屏幕边缘停住 |
 | L10 | blueprint、material-editor |
 | L9 | runtime-ui |
 | L8 | scripting |

@@ -74,6 +74,7 @@ namespace {
     DUCT_TRY_ASSIGN(style.typography.body, FontForRole(tokens, ui_theme::FontRole::Body));
     DUCT_TRY_ASSIGN(style.typography.annotation,
                     FontForRole(tokens, ui_theme::FontRole::Annotation));
+    DUCT_TRY_ASSIGN(style.typography.mono, FontForRole(tokens, ui_theme::FontRole::Mono));
     return Result<ProductResolvedStyle>::Ok(std::move(style));
 }
 

@@ -82,6 +82,13 @@ struct TextInputDesc {
     bool multiline = false;
 };
 
+struct TextInputEditState {
+    std::size_t cursor = 0;
+    float horizontalScroll = 0;
+    bool hasSelection = false;
+    bool wasAtEnd = false;
+};
+
 struct DynamicTextInputDesc {
     Id id{};
     std::string_view placeholder{};
@@ -90,6 +97,8 @@ struct DynamicTextInputDesc {
     float width = 0.0F;
     bool focus = false;
     bool selectAll = false;
+    bool reloadAtEnd = false;
+    TextInputEditState* editState = nullptr;
 };
 
 using TextInputResult = InteractionResult;
@@ -97,7 +106,10 @@ using TextInputResult = InteractionResult;
 enum class Key : std::uint8_t {
     Escape,
     A,
+    C,
     E,
+    L,
+    GraveAccent,
     N,
     Q,
     R,
@@ -145,6 +157,7 @@ struct InputState {
     PlatformViewportId pointerViewport{};
     bool altDown = false;
     float frameDeltaSeconds = 0.0F;
+    bool popupOpen = false;
 };
 
 enum class StylePreset : std::uint8_t {

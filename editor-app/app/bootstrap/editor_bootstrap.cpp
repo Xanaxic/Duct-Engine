@@ -181,22 +181,6 @@ void LogStartupPresentationDiagnostics(StartupSession& session) {
 } // namespace
 
 auto ResolveBootstrap(const BootstrapDesc& desc) -> Result<BootstrapPlan> {
-    if (desc.consoleVisualReview && desc.pmVisualPreview) {
-        return Result<BootstrapPlan>::Err(
-            ErrorCode::InvalidData,
-            "--editor-console-visual-review cannot be combined with --pm-visual-preview",
-            duct::ErrorSubsystem::Editor);
-    }
-    if (desc.consoleVisualReview && !HasProjectPath(desc)) {
-        return Result<BootstrapPlan>::Err(ErrorCode::InvalidData,
-                                          "--editor-console-visual-review requires --project",
-                                          duct::ErrorSubsystem::Editor);
-    }
-    if (desc.consoleVisualReview && desc.buildKind == BuildKind::Release) {
-        return Result<BootstrapPlan>::Err(
-            ErrorCode::InvalidData, "Console visual review is unavailable in release editor builds",
-            duct::ErrorSubsystem::Editor);
-    }
     if (desc.sceneVisualReview && desc.pmVisualPreview) {
         return Result<BootstrapPlan>::Err(
             ErrorCode::InvalidData,
@@ -484,7 +468,6 @@ auto RunBootstrapCoordinator(const BootstrapDesc& desc, const BootstrapOperation
                 .expectedProjectId = workspace.projectId,
                 .engineResourceRoot = desc.engineResourceRoot,
                 .startupTransaction = startupTransaction,
-                .consoleVisualReview = desc.consoleVisualReview,
                 .sceneVisualReview = desc.sceneVisualReview,
                 .assetBrowserVisualReview = desc.assetBrowserVisualReview,
             });

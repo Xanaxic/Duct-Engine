@@ -44,7 +44,6 @@ Project Manager palette 映射见
 | 调用 | Editor global toolbar | [Settings](settings.md) | 齿轮图标打开统一模态，打开时保持选中 | Button · Utility + Normal | UI Scale 在 Editor / General 与 Project Manager 共享 | 见控件目录的 Editor Settings 模态 |
 | 调用 | Editor Asset Browser | [Filter trigger](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L362) / [Filter menu](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L383) | filter 图标表达 active；共享 SelectPopup 绘制选中/hover 行 | token + 内联透明度 | 选择过滤项；All assets 清除过滤 | catalog 登记的命令型特例，不是普通 select |
 | 调用 | Editor Asset Browser | [Sort](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L402) | DuctSelect 普通 trigger 与 popup | token | 按稳定 identity 提交 Name / Type | 已从 Asset Browser 内联菜单体系移出 |
-| 调用 | Editor Console | [Context](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L290) | 126×26 DuctSelect | token | 打开 popup 后按稳定 context id 提交 | 不再点击循环 |
 | 调用 | Editor Output Log | [Channel](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L394) | 118×26 DuctSelect | token | 打开 popup 后按稳定 channel id 提交 | 不再点击循环 |
 | 定义 | Editor Inspector | [DrawDropdownField](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L245) | inset field、线绘 chevron | token + 内联透明度 | 只绘制，无命中 | surface 局部 helper |
 | 调用 | Editor Inspector | [asset property](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L451) | asset thumbnail 右侧 field + chevron | token | 纯显示 | 不打开浮层 |
@@ -191,7 +190,7 @@ Project Manager palette 映射见
 | 调用 | Project Manager feedback | [Reset Recent List recovery](../../../engine/ui/editor_surfaces/project_manager/pages/project_manager_surface_feedback.cpp#L160) | modal footer PM presenter | token / 产品 style sheet | 打开 Reset confirmation | Reset 为 Destructive Entry；Dismiss 为 Secondary + Normal |
 | 调用 | Editor modal | [Unsaved Changes action row](../../../editor-app/app/workbench/document/editor_dirty_document_dialog.cpp) | canvas `DuctButton` in structured footer | token / 产品 style sheet | Save/Discard/Cancel | Primary + Normal / Secondary + Destructive Commit / Secondary + Normal；Discard 无二次确认；Enter 映射 Save |
 | 调用 | Workspace empty | [restore actions](../../../engine/ui/editor_surfaces/editor_workspace_empty_surface.cpp#L190) | 中央中性 action presenter | token / 产品 style sheet | Restore Scene / Restore All | 语义为 Primary / Secondary + Normal；两者都保留迁移前中性视觉族 |
-| 调用 | Console / Output / Asset | [console action](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L120) / [output action](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L171) / [asset command](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L39) | 各 surface 的 catalog 登记 toolbar presenter | token / 产品 style sheet | 执行、清空、toggle、导航、导入等 | toolbar 为 Utility + Normal；Console Execute 为 Primary + Normal，但保留紧凑中性 command 视觉；selected 正交表达 |
+| 调用 | Console / Output / Asset | [console action](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L120) / [output action](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L171) / [asset command](../../../engine/ui/editor_surfaces/asset_browser/editor_asset_browser_surface_toolbar.cpp#L39) | 各 surface 的 catalog 登记 toolbar presenter | token / 产品 style sheet | 执行、清空、toggle、导航、导入等 | toolbar 为 Utility + Normal；selected 正交表达 |
 
 ### 2.12 可选择行 / 树节点 / 卡片 / 网格项
 
@@ -556,10 +555,7 @@ Reset Workspace 使用 `BeginModal + DuctStructuredModal` 与 canvas footer `Duc
 Feedback 五个 Project Manager modal 使用 `DuctStructuredModal` shell。被替代的 PM 自绘 modal
 结构与局部 modal 关闭钮绘制已经删除；footer 的区域视觉由共享语义驱动的 PM presenter 保留。
 
-Console 的正常产品服务投影仍明确返回 `Unavailable`。开发参数
-`--editor-console-visual-review --project <path>` 只在正式 `EditorProductSurface` 布局中注入 app-private
-确定性样例状态，便于审查真实 Console surface；Release 构建和无项目启动拒绝该参数。该入口不安装
-command service，也不改变产品 readiness 结论。
+Console 通过正式 `ProductSurface` 运行：原生面板发出类型化意图，真实 `ConsoleService` 在活动的 `DomainSession` 帧内执行。
 
 同样，`--editor-scene-visual-review --project <path>` 只为人工验收向正式 Workspace 的 Hierarchy
 与 Inspector surface 提供 app-private 确定性模型。fixture 只持有 Hierarchy 审查交互以及 Inspector
@@ -599,7 +595,7 @@ preview 组合均明确拒绝该参数。
 - 检查 Primary / Secondary / Utility 与 Destructive Entry / Commit 对应视觉族的 hover / pressed /
   disabled，确认迁移前的区域视觉语言已经恢复，语义映射没有回退。
 
-正式 `duct_editor.exe` 已通过 Console visual-review 参数进入真实 Editor 布局并保持响应。人工审查
+当时的 `duct_editor.exe` 曾通过 Console 审查 fixture 进入正式布局并保持响应。人工审查
 暴露的 D3D12 transient texture 状态复用错误已在 12.5 所列修复中关闭；同一正式 D3D12 项目入口受控
 运行 15 秒保持存活，随后仅由验证脚本按精确 PID 停止。该启动事实不等于用户视觉验收。
 
@@ -626,7 +622,7 @@ bdd7e390 fix(editor): scale minimum window with UI
 ```
 
 - Output Log 的 Error / Warning 数字改为真实模型计数；折叠行显示完整错误的首行根因，不再把多行
-  `FormatError` 垂直居中后裁掉首行。Console visual-review 仍只是正式布局内的确定性审查数据入口。
+  `FormatError` 垂直居中后裁掉首行。当时的 Console fixture 仅提供确定性的审查数据。
 - SDL 无 mouse focus 时产生的 zero-window pointer event 作为明确的 unowned input 丢弃，不再由
   Platform 与 GameLoop 重复报警；zero-window keyboard/window/text event 仍显式报错并携带事件类型。
 - Toolbox 展开事务先验证目标 geometry 与持久化，再原子提交状态；native geometry 尚未追上目标宽度的

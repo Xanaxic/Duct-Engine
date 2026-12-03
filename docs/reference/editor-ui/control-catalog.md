@@ -88,8 +88,7 @@ Identity 右下用 20 px 的色点胶囊替代独立 Layer 行；同层显示实
 - Output Log Channel；
 - Inspector Enum；
 - Scene Context Bar Grid Size 与 Angle Step；
-- Scene Context Deck Choices；
-- Console Context。
+- Scene Context Deck Choices。
 
 ### 特殊语义
 
@@ -947,9 +946,8 @@ Output Log 的 Error／Warning／Info／Debug 是内容筛选状态，其标记�
 - **Asset Browser toolbar**：保留迁移前的工具条视觉。Add 常驻中性 raised surface 并保留橙色
   Add 图标；Import 为同权重的 raised 命令按钮；Refresh 为搜索旁图标；导航为安静工具动作；
   Filter/Grid/List 的 selected 使用原底部橙色标记。
-- **Console/Output toolbar**：保留迁移前的文字工具条视觉。静止无常驻按钮块，hover 轻微提亮，
-  selected 使用 raised surface 与 2px 底部标记；Output severity 的标记使用对应状态色。Console
-  Execute 保留紧凑的中性 command 按钮，不套 Project Manager 橙色大按钮。
+- **Console toolbar**：30px 高，作用域胶囊只筛选记录并影响补全排序；错误计数、Wrap、Clear 与带清空按钮的搜索并列。命令与多行结果用 Mono；回车提示在 30px 输入栏尾部，补全浮层在托盘前景。
+- **Output toolbar**：静止无常驻按钮块，hover 轻微提亮，选中使用 raised surface 与 2px 状态色标记。
 - **Workspace Empty**：保留迁移前的中性 control/hover 表达。
 - **modal header 关闭钮**：保留小型安静按钮；静止无常驻皮肤，hover 只做中性提亮，不能使用
   Danger hover。
@@ -1068,7 +1066,7 @@ Details 为 SurfacePanel；Frames / Timeline 标题和 Hotspots 表头为 Surfac
 标准控件继续走既有家族：Pause / Resume 使用
 `Button::ConsoleToolbar`（IconAndText，高 22，图标 14）：Pause 为 Utility + Normal、中性样式；
 Resume 为 Primary + Normal、selected，Accent 实心填充（hover 为 AccentHovered），文字与图标 SurfaceChrome。
-分别使用已登记的 EditorPause / EditorPlay 图标；既有 Console Execute 的未选中 Primary 及 Output 的 Utility 样式保持原 recipe。
+分别使用已登记的 EditorPause / EditorPlay 图标；Output 的 Utility 样式保持原 recipe。
 右侧 Mode / Backend / 帧计数为 Annotation / TextSecondary 的只读文本，无 Tag 或分辨率。
 实例与帧导航使用 `Button::ConsoleToolbar`（Utility）；GPU / CPU 页签使用 Pane Tab；轨道筛选使用 Select；搜索使用
 Work Tray SearchField，尾部始终显示当前/总数（无命中为 0/0）与导航，匹配限当前显示帧并自动选中首个；Ctrl+F 请求输入焦点；表格、轨道与 Details

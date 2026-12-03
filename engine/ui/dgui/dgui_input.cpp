@@ -148,6 +148,15 @@ auto ConsumeItemKey(const Context& context, Key key, bool repeat) -> Result<KeyP
     case Key::DownArrow:
         native = ImGuiKey_DownArrow;
         break;
+    case Key::RightArrow:
+        native = ImGuiKey_RightArrow;
+        break;
+    case Key::L:
+        native = ImGuiKey_L;
+        break;
+    case Key::R:
+        native = ImGuiKey_R;
+        break;
     default:
         return Result<KeyPressResult>::Err(
             ErrorCode::InvalidData, "Unsupported DGUI item command key", ErrorSubsystem::Editor);

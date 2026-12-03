@@ -181,10 +181,6 @@ auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::BootstrapDesc
             outArgs.pmVisualPreview = true;
             continue;
         }
-        if (arg == DUCT_NATIVE_ARG("--editor-console-visual-review")) {
-            outArgs.consoleVisualReview = true;
-            continue;
-        }
         if (arg == DUCT_NATIVE_ARG("--editor-scene-visual-review")) {
             outArgs.sceneVisualReview = true;
             continue;

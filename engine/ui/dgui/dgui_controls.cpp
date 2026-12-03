@@ -1413,6 +1413,15 @@ auto TextInput(const Context& context, const DynamicTextInputDesc& desc)
     if (desc.focus) {
         ImGui::SetKeyboardFocusHere();
     }
+    const auto id = ImGui::GetID("##dgui.dynamic_text_input");
+    const auto* previousEdit = desc.editState ? ImGui::GetInputTextState(id) : nullptr;
+    const bool wasAtEnd =
+        previousEdit && !previousEdit->HasSelection() &&
+        static_cast<std::size_t>(previousEdit->GetCursorPos()) == desc.value->size();
+    if (desc.reloadAtEnd && ImGui::GetActiveID() == id) {
+        if (auto* state = ImGui::GetInputTextState(id))
+            state->ReloadUserBufAndMoveToEnd();
+    }
     const bool changed =
         desc.placeholder.empty()
             ? ImGui::InputText("##dgui.dynamic_text_input", desc.value->data(),
@@ -1423,6 +1432,15 @@ auto TextInput(const Context& context, const DynamicTextInputDesc& desc)
                                        desc.value->capacity() + 1U, flags, ResizeDynamicTextInput,
                                        &callbackData);
     const InteractionResult interaction = detail::CaptureActivatedNativeInteraction(changed);
+    if (desc.editState) {
+        *desc.editState = {.cursor = desc.value->size()};
+        if (const auto* state = ImGui::GetInputTextState(id); state && interaction.active) {
+            *desc.editState = {.cursor = static_cast<std::size_t>(state->GetCursorPos()),
+                               .horizontalScroll = state->Scroll.x,
+                               .hasSelection = state->HasSelection(),
+                               .wasAtEnd = wasAtEnd};
+        }
+    }
     DUCT_TRY(activeIdScope.End());
     return Result<TextInputResult>::Ok(interaction);
 }
@@ -1436,6 +1454,15 @@ auto KeyPressed(const Context& context, Key key, bool repeat) -> Result<KeyPress
         break;
     case Key::A:
         nativeKey = ImGuiKey_A;
+        break;
+    case Key::C:
+        nativeKey = ImGuiKey_C;
+        break;
+    case Key::L:
+        nativeKey = ImGuiKey_L;
+        break;
+    case Key::GraveAccent:
+        nativeKey = ImGuiKey_GraveAccent;
         break;
     case Key::E:
         nativeKey = ImGuiKey_E;
@@ -1535,6 +1562,8 @@ auto QueryInputState(const Context& context) -> Result<InputState> {
         .pointerViewport = PlatformViewportId{io.MouseHoveredViewport},
         .altDown = io.KeyAlt,
         .frameDeltaSeconds = io.DeltaTime,
+        .popupOpen =
+            ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel),
     });
 }
 

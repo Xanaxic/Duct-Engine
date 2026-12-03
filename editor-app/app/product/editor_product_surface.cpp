@@ -6,7 +6,6 @@
 #include "editor-app/app/product/composition/editor_product_main_menu.h"
 #include "editor-app/app/product/composition/editor_scene_product_units.h"
 #include "editor-app/app/product/development/editor_asset_browser_visual_review.h"
-#include "editor-app/app/product/development/editor_console_visual_review.h"
 #include "editor-app/app/product/development/editor_scene_visual_review.h"
 #include "editor-app/app/product/diagnostics/editor_output_log_store.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_session.h"
@@ -373,10 +372,6 @@ auto ProductSurface::Create(ProductSurfaceCreateDesc desc) -> Result<ProductSurf
     auto impl = std::make_unique<Impl>(*desc.paneRegistry, *desc.workspaceSession,
                                        *desc.paneFrameContext, desc.paneKeys);
     impl->settings = std::move(desc.settings);
-    if (desc.consoleVisualReview) {
-        DUCT_TRY_ASSIGN(auto review, ConsoleVisualReview::Create());
-        impl->state.consoleVisualReview.emplace(std::move(review));
-    }
     if (desc.sceneVisualReview) {
         DUCT_TRY_ASSIGN(auto review, SceneVisualReview::Create());
         impl->state.sceneVisualReview.emplace(std::move(review));
@@ -537,6 +532,13 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     auto next = std::move(frameData.first);
     auto controls = std::move(frameData.second);
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(desc.dguiFrame->Context()));
+    next.consoleDeltaSeconds = desc.frameDeltaSeconds;
+    if (productInteractionEnabled && impl_->state.activePage == WorkspacePage::Scene &&
+        input.applicationFocused && !input.textInputActive && !input.popupOpen) {
+        DUCT_TRY_ASSIGN(const auto grave,
+                        dgui::KeyPressed(desc.dguiFrame->Context(), dgui::Key::GraveAccent, false));
+        next.openConsole = grave.pressed;
+    }
     // Native cancellation produces no button-up to commit. End the product gesture before
     // taking feedback for either the main window or any floating window.
     if (!input.applicationFocused || !input.pointerPositionValid ||
@@ -879,22 +881,19 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                 AssetBrowserPaneFrame{.availability = unavailable(reason),
                                       .surface = {.availability = unavailable(reason)}};
         }
-        std::vector<ConsoleTranscriptEntryModel> consoleTranscript;
-        if (impl_->state.consoleVisualReview.has_value()) {
-            consoleTranscript = impl_->state.consoleVisualReview->BuildTranscriptModel();
-            paneFrame.console = ConsolePaneFrame{
-                .availability = ready,
-                .surface = {.model = impl_->state.consoleVisualReview->Model(consoleTranscript),
-                            .fonts = {.body = desc.style->typography.body,
-                                      .annotation = desc.style->typography.annotation},
-                            .style = productUnitsStyle.workTray,
-                            .availability = ready,
-                            .input = input}};
-        } else {
-            const auto availability = unavailable("Console requires a product command service.");
-            paneFrame.console = ConsolePaneFrame{.availability = availability,
-                                                 .surface = {.availability = availability}};
-        }
+        ConsolePaneProjection consoleProjection;
+        bool consoleStats = impl_->state.statsOverlay;
+        paneFrame.console = ConsolePaneFrame{
+            .availability = ready,
+            .surface = {.model = consoleProjection.Build(
+                            impl_->state.console, impl_->consoleService,
+                            {desc.domain, desc.engine->rhiDevice, desc.services, &consoleStats}),
+                        .fonts = {.body = desc.style->typography.body,
+                                  .annotation = desc.style->typography.annotation,
+                                  .mono = desc.style->typography.mono},
+                        .style = productUnitsStyle.workTray,
+                        .availability = ready,
+                        .input = input}};
         if (next.outputLog == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidState, "Output Log projection is missing",
                                      ErrorSubsystem::Editor);
@@ -903,7 +902,8 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             .availability = ready,
             .surface = {.model = next.outputLog->Model(),
                         .fonts = {.body = desc.style->typography.body,
-                                  .annotation = desc.style->typography.annotation},
+                                  .annotation = desc.style->typography.annotation,
+                                  .mono = desc.style->typography.mono},
                         .style = productUnitsStyle.workTray,
                         .availability = ready,
                         .input = input}};

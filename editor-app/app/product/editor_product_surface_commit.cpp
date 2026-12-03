@@ -145,7 +145,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                               pending.assetPathCancelled, assetServices);
 
     const bool workspaceGeometryRequired =
-        !pending.workspaceIntents.empty() || pending.resetConfirmed ||
+        !pending.workspaceIntents.empty() || pending.resetConfirmed || pending.openConsole ||
         std::ranges::any_of(pending.menuIntents, [](const auto& intent) {
             return std::holds_alternative<ShowWorkspacePaneIntent>(intent) ||
                    std::holds_alternative<HideWorkspacePaneIntent>(intent);
@@ -194,6 +194,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         if (applied.IsErr())
             DUCT_LOG_ERROR_OBJECT(kLogCategory, applied.GetError());
     }
+    next.console.focusPane = false;
+    next.console.toastSeconds =
+        std::max(0.0F, next.console.toastSeconds - pending.consoleDeltaSeconds);
     const bool sceneEditing = desc.domain->CommandRouter().CanExecute().executable;
     if (pending.dismissPlayError) {
         desc.domain->DismissPlaySessionError();
@@ -343,14 +346,10 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                           "Copying Output Log to the clipboard"));
             }
         }
-        if (!pending.paneIntents.console.empty()) {
-            if (!next.consoleVisualReview.has_value()) {
-                return Result<void>::Err(ErrorCode::InvalidState,
-                                         "Console intents have no visual-review owner",
-                                         ErrorSubsystem::Editor);
-            }
-            DUCT_TRY(next.consoleVisualReview->Apply(pending.paneIntents.console));
-        }
+        ApplyConsoleIntents(
+            next.console, impl_->consoleService,
+            {desc.domain, desc.engine->rhiDevice, desc.services, &next.statsOverlay},
+            desc.engine->platform, pending.paneIntents.console);
     }
 
     const workspace::Session::ApplyIntentDesc workspaceApply{
@@ -399,6 +398,52 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     }
 
     const bool mainMenuOwnerRemainsActive = next.activePage == pending.mainMenuPage;
+    if (mainMenuOwnerRemainsActive && next.activePage == WorkspacePage::Scene &&
+        pending.openConsole) {
+        const auto pane = impl_->paneKeys.console;
+        const auto& accepted = impl_->workspaceSession->AcceptedState();
+        const auto nodes = accepted.layout.nodes.Nodes();
+        const auto group = std::ranges::find_if(nodes, [&](const auto& node) {
+            const auto* panes = std::get_if<workspace::PaneGroup>(&node.content);
+            return panes && std::ranges::find(panes->tabs, pane) != panes->tabs.end();
+        });
+        if (group == nodes.end()) {
+            DUCT_TRY(impl_->workspaceSession->Apply(
+                workspace::ShowPaneIntent{.pane = pane,
+                                          .baseRevision = impl_->workspaceSession->Revision(),
+                                          .geometryGeneration =
+                                              pending.workspaceGeometry.generation,
+                                          .sizeTier = workspaceSizeTier},
+                workspaceApply));
+        } else {
+            const auto& strip = accepted.anchors.bottomStrip;
+            const auto groupId = group->id;
+            const bool activate = std::get<workspace::PaneGroup>(group->content).activePane != pane;
+            if (strip.collapsed && strip.root) {
+                DUCT_TRY_ASSIGN(const bool inStrip, workspace::SubtreeContainsNode(
+                                                        accepted.layout, *strip.root, groupId));
+                if (inStrip) {
+                    DUCT_TRY(impl_->workspaceSession->Apply(
+                        workspace::SetBottomStripCollapsedIntent{
+                            .collapsed = false,
+                            .baseRevision = impl_->workspaceSession->Revision(),
+                            .geometryGeneration = pending.workspaceGeometry.generation,
+                            .sizeTier = workspaceSizeTier},
+                        workspaceApply));
+                }
+            }
+            if (activate) {
+                DUCT_TRY(impl_->workspaceSession->Apply(
+                    workspace::ActivatePaneTabIntent{.paneGroup = groupId,
+                                                     .pane = pane,
+                                                     .baseRevision =
+                                                         impl_->workspaceSession->Revision()},
+                    workspaceApply));
+            }
+        }
+        next.console.focusInputRequested = true;
+        next.console.focusPane = true;
+    }
     for (const auto& intent : pending.menuIntents) {
         if (!mainMenuOwnerRemainsActive) {
             break;
@@ -509,7 +554,10 @@ auto ProductSurface::PublishInputFocus(InputSession& session,
                 location.active = location.active && !collapsed;
             }
         }
-        if (observation.focusRequested && location.window == host.windowId)
+        const auto* pane = std::get_if<PaneStableKey>(&location.target);
+        const bool consoleFocus = impl_->state.console.focusPane && location.active && pane &&
+                                  *pane == impl_->paneKeys.console;
+        if ((observation.focusRequested || consoleFocus) && location.window == host.windowId)
             requests.push_back({location.target, location.window});
         if (std::ranges::find(locations, location.target, &FocusLocation::target) ==
             locations.end())
@@ -609,7 +657,8 @@ auto ProductSurface::IsGroupedHierarchy() const noexcept -> bool {
 }
 
 auto ProductSurface::HasPendingInputActivation() const -> bool {
-    return (impl_->state.hierarchy.nameEdit && impl_->state.hierarchy.nameEdit->focusRequested) ||
+    return impl_->state.console.focusInputRequested ||
+           (impl_->state.hierarchy.nameEdit && impl_->state.hierarchy.nameEdit->focusRequested) ||
            (impl_->assetBrowserSession.NameEdit() &&
             impl_->assetBrowserSession.NameEdit()->focusRequested);
 }

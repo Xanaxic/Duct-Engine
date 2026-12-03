@@ -674,8 +674,7 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
     impl_->workspaceSession.emplace(std::move(workspaceSession));
     DUCT_TRY_ASSIGN(
         auto productSurface,
-        ProductSurface::Create({.consoleVisualReview = impl_->desc.consoleVisualReview,
-                                .sceneVisualReview = impl_->desc.sceneVisualReview,
+        ProductSurface::Create({.sceneVisualReview = impl_->desc.sceneVisualReview,
                                 .assetBrowserVisualReview = impl_->desc.assetBrowserVisualReview,
                                 .settings = std::move(impl_->productSettings),
                                 .paneRegistry = &*impl_->paneRegistry,

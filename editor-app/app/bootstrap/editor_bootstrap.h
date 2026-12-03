@@ -49,7 +49,6 @@ struct BootstrapDesc {
     std::optional<project_manager::VisualTarget> pmVisualPreviewTarget;
     // Dev-only fixture injected into the formal Editor surface. Product Console readiness remains
     // unavailable because no command service is installed by this option.
-    bool consoleVisualReview = false;
     // Dev-only hierarchy fixture for manual visual review. It is app-private and never enters the
     // normal SceneWorld, project, or persistence path.
     bool sceneVisualReview = false;

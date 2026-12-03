@@ -1,14 +1,16 @@
 #include "editor-app/app/product/development/editor_asset_browser_visual_review.h"
-#include "editor-app/app/product/development/editor_console_visual_review.h"
 #include "editor-app/app/product/development/editor_scene_visual_review.h"
+#include "editor-app/app/product/diagnostics/editor_console_session.h"
 #include "editor-app/app/product/diagnostics/editor_output_log_store.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_session.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
+#include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_surface.h"
 #include "editor-app/app/product/editor_project_assets.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "editor-app/app/product/projection/editor_output_log_projector.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/guid.h"
@@ -19,6 +21,7 @@
 
 #include "tests/shared/temp_dir.h"
 #include "tests/support/ui_layout_scale_test_support.h"
+#include "tests/unit/editor_app/product/editor_product_path_fixture.h"
 
 #include <gtest/gtest.h>
 
@@ -524,41 +527,82 @@ TEST(EditorUtilityPaneIntegration, OutputLogProjectsRealEntriesAndPreservesPause
     EXPECT_FALSE(state.selectedEntrySequence.has_value());
 }
 
-TEST(EditorUtilityPaneIntegration, ConsoleVisualReviewOwnsFixtureInteractionsOnly) {
-    auto created = ConsoleVisualReview::Create();
-    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
-    auto review = std::move(created).Unwrap();
-
-    auto initialTranscript = review.BuildTranscriptModel();
-    auto initial = review.Model(initialTranscript);
-    ASSERT_TRUE(ValidateConsoleModel(initial).IsOk());
-    EXPECT_EQ(initial.activeContextId, "editor");
-    EXPECT_FALSE(initial.transcript.empty());
-
-    const std::array<ConsoleIntent, 4> interactions{
-        SetConsoleContextIntent{.stableId = "render"},
-        SetConsoleDraftIntent{.draft = "reload.shaders"},
-        ExecuteConsoleCommandIntent{},
-        SetConsolePausedIntent{.paused = true},
+TEST(EditorUtilityPaneIntegration, ConsoleExecutesLiteralInputAndRelaxesConflictingFilters) {
+    ConsoleService service;
+    ConsoleUiState state;
+    bool statsOverlay = true;
+    const ConsoleExecutionContext context{.statsOverlay = &statsOverlay};
+    const auto send = [&](ConsoleIntent intent) {
+        ApplyConsoleIntents(state, service, context, nullptr, {&intent, 1});
     };
-    ASSERT_TRUE(review.Apply(interactions).IsOk());
+    send(SetConsoleScopeIntent{.scope = ConsolePaneScope::Scene});
+    send(SetConsoleSearchIntent{.search = "unmatched"});
+    send(ToggleConsoleErrorsIntent{});
+    send(SetConsoleDraftIntent{.draft = "view.stats "});
+    EXPECT_EQ(state.popup, ConsolePopupMode::Completion);
+    send(ConsoleKeyIntent{ConsoleKey::Enter});
+    ASSERT_EQ(service.Transcript().size(), 1U);
+    EXPECT_EQ(service.Transcript().back().command, "view.stats");
+    EXPECT_TRUE(statsOverlay);
+    EXPECT_EQ(state.scope, ConsolePaneScope::All);
+    EXPECT_FALSE(state.errorsOnly);
+    EXPECT_TRUE(state.search.empty());
 
-    auto updatedTranscript = review.BuildTranscriptModel();
-    auto updated = review.Model(updatedTranscript);
-    ASSERT_TRUE(ValidateConsoleModel(updated).IsOk());
-    EXPECT_EQ(updated.activeContextId, "render");
-    EXPECT_TRUE(updated.paused);
-    EXPECT_TRUE(updated.draft.empty());
-    ASSERT_FALSE(updated.transcript.empty());
-    EXPECT_EQ(updated.transcript.back().context, "Render");
-    EXPECT_EQ(updated.transcript.back().command, "reload.shaders");
+    send(ConsoleKeyIntent{ConsoleKey::Tab});
+    ConsolePaneProjection projection;
+    EXPECT_GT(projection.Build(state, service, context).candidates.size(), 1U);
+    send(ConsoleKeyIntent{ConsoleKey::Escape});
+    send(SetConsoleDraftIntent{.draft = "draft"});
+    send(ConsoleKeyIntent{ConsoleKey::Up});
+    EXPECT_EQ(state.draft, "view.stats ");
+    send(ConsoleKeyIntent{ConsoleKey::Down});
+    EXPECT_EQ(state.draft, "draft");
+    send(ConsoleKeyIntent{ConsoleKey::Reverse});
+    send(SetConsoleDraftIntent{.draft = "stats"});
+    EXPECT_EQ(projection.Build(state, service, context).candidates.size(), 1U);
+    send(ConsoleKeyIntent{ConsoleKey::Escape});
+    EXPECT_EQ(state.draft, "draft");
+    send(ClearConsoleIntent{});
+    EXPECT_TRUE(service.Transcript().empty());
+    EXPECT_EQ(service.History().size(), 1U);
 
-    const std::array<ConsoleIntent, 1> invalid{
-        SetConsoleContextIntent{.stableId = "missing"},
+    send(SetConsoleDraftIntent{.draft = "view.stats "});
+    send(ConsoleKeyIntent{ConsoleKey::Up});
+    ASSERT_TRUE(state.popupNavigated);
+    send(ConsoleKeyIntent{ConsoleKey::Enter});
+    EXPECT_EQ(state.draft, "view.stats true");
+    EXPECT_FALSE(state.popupNavigated);
+    EXPECT_TRUE(service.Transcript().empty());
+}
+
+using product_test::EditorWorkbenchProductPathTest;
+
+TEST_F(EditorWorkbenchProductPathTest, ConsoleGraveOpensRealServiceAndExecutesInTheDomainFrame) {
+    constexpr auto grave = static_cast<platform::KeyCode>(0x60);
+    using K = platform::KeyCode;
+    const auto tap = [&](K key) {
+        Key(key, true);
+        RunFrame(true);
+        Key(key, false);
+        RunFrame(true);
     };
-    EXPECT_TRUE(review.Apply(invalid).IsErr());
-    auto afterRejectedTranscript = review.BuildTranscriptModel();
-    EXPECT_EQ(review.Model(afterRejectedTranscript).activeContextId, "render");
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    selectionToInstall = {*sceneWorld.GetSceneId(entity)};
+    RunFrame(true);
+    tap(grave);
+    const auto pane = ContentRect("scene.console");
+    ASSERT_GT(pane.Width(), 0.0F);
+    RunFrame(true);
+    Text("cam.fov 75");
+    RunFrame(true);
+    tap(K::Return);
+    EXPECT_NEAR(
+        math::RadiansToDegrees(workbench.Domain().Viewport().ActiveCamera().horizontalFovRadians),
+        75.0F, .001F);
+    Click({pane.min.x + 40.0F, pane.max.y - 50.0F});
+    SettleInput();
+    tap(K::Delete);
+    EXPECT_TRUE(sceneWorld.GetSceneId(entity).has_value());
 }
 
 TEST(EditorUtilityPaneIntegration, SceneVisualReviewOwnsFixtureInteractionsOnly) {

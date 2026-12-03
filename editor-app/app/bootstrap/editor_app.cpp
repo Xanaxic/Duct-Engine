@@ -257,14 +257,12 @@ auto RunEditor(const WorkspaceLaunchDesc& launchDesc) -> duct::Result<WorkspaceR
                                       ? EditorRenderPathStartupGates()
                                       : std::span<const app::StartupGateSpec>{};
     desc.renderPathFactory =
-        [consoleVisualReview = launchDesc.consoleVisualReview,
-         sceneVisualReview = launchDesc.sceneVisualReview,
+        [sceneVisualReview = launchDesc.sceneVisualReview,
          assetBrowserVisualReview = launchDesc.assetBrowserVisualReview,
          startupTransaction = launchDesc.startupTransaction, settings = launchDesc.settings](
             app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
         return EditorRenderPath::Create(std::move(context),
-                                        {.consoleVisualReview = consoleVisualReview,
-                                         .sceneVisualReview = sceneVisualReview,
+                                        {.sceneVisualReview = sceneVisualReview,
                                          .assetBrowserVisualReview = assetBrowserVisualReview,
                                          .settings = settings,
                                          .startupTransaction = startupTransaction})

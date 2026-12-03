@@ -218,6 +218,9 @@ auto ScenePaneFrameContext::DrawConsole(const PaneDrawContext& context) const ->
     desc.rect = ContentRect(context.contentRect);
     desc.availability = pane.availability;
     desc.interactionEnabled = context.interactionEnabled;
+    desc.focused = context.presentation.focused;
+    desc.foregroundCanvas = &context.foregroundCanvas;
+    DUCT_TRY_ASSIGN(desc.input, dgui::QueryInputState(context.dguiContext));
     DUCT_TRY_ASSIGN(auto result,
                     ::duct::editor::DrawConsole(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.console, std::move(result.intents));
