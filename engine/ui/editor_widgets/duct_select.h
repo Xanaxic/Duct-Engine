@@ -20,7 +20,10 @@ struct SelectOptionDesc {
     bool disabled = false;
     // Non-interactive section heading immediately before this option.
     std::string_view sectionLabel{};
+    std::optional<dgui::Color> swatchColor{};
 };
+
+enum class SelectTriggerStyle { Standard, CompactInset, LayerChip };
 
 struct SelectDesc {
     dgui::Id id{};
@@ -30,6 +33,10 @@ struct SelectDesc {
     ui_theme::FontRole fontRole = ui_theme::FontRole::Ui;
     bool disabled = false;
     bool inset = false;
+    SelectTriggerStyle triggerStyle = SelectTriggerStyle::Standard;
+    std::string_view placeholder{};
+    float popupMinWidth = 0.0F;
+    std::optional<dgui::Rect> popupBounds{};
 };
 
 struct SelectResult {
@@ -46,6 +53,8 @@ struct SelectTriggerDesc {
     bool open = false;
     bool disabled = false;
     bool inset = false;
+    SelectTriggerStyle triggerStyle = SelectTriggerStyle::Standard;
+    std::optional<dgui::Color> swatchColor{};
 };
 
 enum class SelectPopupRegion {
@@ -65,6 +74,8 @@ struct SelectPopupDesc {
     bool openRequested = false;
     bool closeRequested = false;
     bool interactionEnabled = true;
+    float minWidth = 0.0F;
+    std::optional<dgui::Rect> bounds{};
 };
 
 struct SelectPopupResult {

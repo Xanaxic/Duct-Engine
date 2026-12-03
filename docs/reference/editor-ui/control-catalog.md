@@ -68,7 +68,7 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox、公共文�
 - trigger 显示当前值，右侧显示向下 chevron；
 - 使用普通控件的背景、边框、文字、hover、pressed、open、focus、disabled 与 selection 主题语义，不使用功能专属颜色；
 - popup 外壳与 option row 由 `editor_widgets::SelectPopup` 统一绘制，普通 Select 与候选项入口共用；
-- 普通外壳使用 SurfacePopup 底色；采用近黑表单样式的 Select（Settings、Project Manager、Inspector）收起和展开均用 SurfaceInset。两种外壳共用 SurfacePopupBorder 的 1 logical px 边框、圆角 2、内边距 4；
+- 普通外壳使用 SurfacePopup 底色；采用近黑表单样式的 Select（Settings、Project Manager）收起和展开均用 SurfaceInset。两种外壳共用 SurfacePopupBorder 的 1 logical px 边框、圆角 2、内边距 4；
 - popup 宽度取 trigger（或锚点）宽度与最长标签宽度加两侧各 8 的行边距、两侧各 4 的外壳内边距中的较大值；
 - option row 高 24，文字左右边距 8，字体沿用调用方的 fontRole，文字使用 TextPrimary；
 - 候选项可单独 disabled：行命中禁用，不产生提交，文字和图标使用 TextDisabled；整个
@@ -77,6 +77,9 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox、公共文�
 - 选中、hover、按下分别使用 SurfaceSelected、SurfaceRaisedHover、SurfaceActive；高亮位于外壳内边距以内，上下各缩 1，圆角 2；
 - 所有尺寸随 UI Scale 缩放；选项行使用 canvas 绘制与 HitTarget 命中，不继承 ImGui 默认 Header 色；
 - 宽度可以由所在布局决定，但不得因调用位置不同重新发明圆角、颜色、option row 或 popup shell。
+
+Inspector 在同一 Select 家族内使用两种紧凑样式：属性下拉与 NumberField 共用 20 logical px、2 px 圆角内凹底，悬停提亮、展开或焦点才描边；普通枚举按候选标签自然宽度对齐值列，资源字段保持整列。2–3 个不超过 10 字符的短标签用分段控件。
+Identity 右下用 20 px 的色点胶囊替代独立 Layer 行；同层显示实心图层色点，跨层显示空心圆与 Mixed。弹窗走 SelectPopup，选项带 7 px 色点、最小宽 140 px、限在面板横向范围。
 
 普通下拉选择框适用于：
 

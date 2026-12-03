@@ -620,6 +620,22 @@ auto ClassifyDrop(DrawContext& context, const Rect& viewport, float start,
     return {.placement = std::move(drop)};
 }
 
+void ResetPointerGesture(GestureState& gesture) {
+    gesture.phase = Phase::Idle;
+    gesture.lead = {};
+    gesture.origin = {};
+    gesture.sources.clear();
+    gesture.autoExpanded.clear();
+    gesture.brushed.clear();
+    gesture.brushLast = {};
+    gesture.hover = {};
+    gesture.hoverSeconds = 0.0F;
+    gesture.value = false;
+    gesture.cascade = false;
+    gesture.selectedOnPress = false;
+    gesture.doublePress = false;
+}
+
 void CancelGesture(DrawContext& context) {
     for (auto row : context.gesture.autoExpanded) {
         if (FindRow(context.desc.model.rows, row)) {
@@ -627,7 +643,7 @@ void CancelGesture(DrawContext& context) {
                 SetRowExpandedIntent{.key = row.key, .expanded = false});
         }
     }
-    context.gesture = {};
+    ResetPointerGesture(context.gesture);
 }
 
 void BrushRow(DrawContext& context, const RowModel& row) {
@@ -701,7 +717,7 @@ auto UpdateGesture(DrawContext& context, const Rect& viewport, float start,
                 }
                 FinishRowClick(context, row, gesture.doublePress);
             }
-            gesture = {};
+            ResetPointerGesture(gesture);
         }
     }
     if (gesture.phase == Phase::Drag) {
@@ -711,14 +727,14 @@ auto UpdateGesture(DrawContext& context, const Rect& viewport, float start,
             if (drop && context.desc.model.activeTab != Tab::Scene) {
                 context.result.intents.emplace_back(DropGroupMembersIntent{
                     .group = drop->target, .sources = std::move(drop->move.sources)});
-                gesture = {};
+                ResetPointerGesture(gesture);
             } else if (drop) {
                 if (drop->inside) {
                     context.result.intents.emplace_back(
                         SetRowExpandedIntent{.key = drop->move.parent, .expanded = true});
                 }
                 context.result.intents.emplace_back(std::move(drop->move));
-                gesture = {};
+                ResetPointerGesture(gesture);
             } else {
                 CancelGesture(context);
                 if (target.blockedKey.IsValid()) {
@@ -764,7 +780,7 @@ auto UpdateGesture(DrawContext& context, const Rect& viewport, float start,
             }
         }
         if (input.primaryPointerReleased)
-            gesture = {};
+            ResetPointerGesture(gesture);
     }
     return Result<std::optional<Drop>>::Ok({});
 }
@@ -978,7 +994,7 @@ auto DrawRowLabel(DrawContext& context, const Rect& rect, std::string_view text,
                 gesture.cascade = eyePressed && input.shiftDown;
                 BrushRow(context, row);
                 if (input.primaryPointerReleased)
-                    gesture = {};
+                    ResetPointerGesture(gesture);
             }
         } else if (input.primaryPointerPressed && rowInteraction.hovered) {
             if (Contains(arrowHit, input.pointerPosition) || !row.selectable ||
@@ -1208,9 +1224,9 @@ void FinalizeGroupClick(DrawContext& context) {
 }
 
 auto GroupIcon(DrawContext& context, const Rect& cell, ui_theme::EditorIconRole role,
-               std::string_view id, bool enabled, float pulse = 0.0F)
+               std::string_view id, bool enabled, bool interactive, float pulse = 0.0F)
     -> Result<dgui::InteractionResult> {
-    DUCT_TRY_ASSIGN(auto hit, Hit(context, id, cell, enabled));
+    DUCT_TRY_ASSIGN(auto hit, Hit(context, id, cell, interactive && enabled));
     const auto& style = context.desc.style;
     if (pulse > 0.0F || hit.hovered) {
         DUCT_TRY(Fill(context, cell,
@@ -1349,18 +1365,18 @@ auto DrawGroupHeader(DrawContext& context, const Rect& rowRect, const RowModel& 
     };
     using Role = ui_theme::EditorIconRole;
     DUCT_TRY_ASSIGN(auto add, GroupIcon(context, cell(0), Role::EditorAssetAdd, id + ".add",
-                                        allow && group.canAdd));
+                                        group.canAdd, allow));
     DUCT_TRY_ASSIGN(auto minus, GroupIcon(context, cell(1), Role::EditorMinus, id + ".minus",
-                                          allow && group.canRemove));
+                                          group.canRemove, allow));
     DUCT_TRY_ASSIGN(auto select, GroupIcon(context, cell(2), Role::EditorSelectionSet,
-                                           id + ".select", allow && group.memberCount > 0));
+                                           id + ".select", group.memberCount > 0, allow));
     DUCT_TRY_ASSIGN(auto eye,
                     GroupIcon(context, cell(3),
                               row.visible ? Role::EditorVisibility : Role::EditorVisibilityOff,
-                              id + ".eye", allow && row.visibilityActionEnabled));
+                              id + ".eye", row.visibilityActionEnabled, allow));
     DUCT_TRY_ASSIGN(auto lock,
                     GroupIcon(context, cell(4), row.locked ? Role::EditorLock : Role::EditorUnlock,
-                              id + ".lock", allow && row.lockActionEnabled, row.lockPulseAlpha));
+                              id + ".lock", row.lockActionEnabled, allow, row.lockPulseAlpha));
     if (add.pressed)
         context.result.intents.emplace_back(GroupActionIntent{row.key, GroupAction::AddSelected});
     if (minus.pressed)
@@ -1530,7 +1546,8 @@ auto DrawSelectionBar(DrawContext& context, const Rect& panel) -> Result<void> {
                                     style.textSecondary));
     const Rect clear{Max(bar).x - Scaled(context, 24), bar.y, Scaled(context, 18), height};
     DUCT_TRY_ASSIGN(auto hit, GroupIcon(context, clear, ui_theme::EditorIconRole::ChromeClose,
-                                        "editor.scene.hierarchy.selection.clear", true));
+                                        "editor.scene.hierarchy.selection.clear", true,
+                                        context.gesture.phase == Phase::Idle));
     if (hit.pressed)
         context.result.intents.emplace_back(DeselectAllIntent{});
     const std::string count =

@@ -40,11 +40,6 @@ struct ResolvedSelectStyle {
         return Result<void>::Err(ErrorCode::InvalidData, "Select requires at least one option",
                                  ErrorSubsystem::Editor);
     }
-    if (!selectedOption.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Select requires a selected option identity",
-                                 ErrorSubsystem::Editor);
-    }
     if (static_cast<std::size_t>(fontRole) >= ui_theme::kFontRoleCount) {
         return Result<void>::Err(ErrorCode::InvalidData, "Select font role is out of range",
                                  ErrorSubsystem::Editor);
@@ -72,7 +67,7 @@ struct ResolvedSelectStyle {
             }
         }
     }
-    if (!selectedFound) {
+    if (selectedOption.IsValid() && !selectedFound) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Select selected option is not present in its options",
                                  ErrorSubsystem::Editor);
@@ -86,6 +81,10 @@ struct ResolvedSelectStyle {
                                  "Select requires a stable id and finite ordered geometry",
                                  ErrorSubsystem::Editor);
     }
+    if (!desc.selectedOption.IsValid() && desc.placeholder.empty())
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Select requires a selected option or placeholder",
+                                 ErrorSubsystem::Editor);
     return ValidateOptions(desc.options, desc.selectedOption, desc.fontRole);
 }
 
@@ -120,12 +119,6 @@ struct ResolvedSelectStyle {
     });
 }
 
-[[nodiscard]] auto SelectedLabel(const SelectDesc& desc) noexcept -> std::string_view {
-    const auto selected = std::ranges::find(desc.options, desc.selectedOption.value,
-                                            [](const auto& option) { return option.id.value; });
-    return selected->label;
-}
-
 } // namespace
 
 auto DrawSelectTrigger(const dgui::Context& context, dgui::Canvas& canvas,
@@ -140,8 +133,33 @@ auto DrawSelectTrigger(const dgui::Context& context, dgui::Canvas& canvas,
     const auto& interaction = desc.interaction;
     const bool highlighted =
         !desc.disabled && (interaction.hovered || interaction.active || desc.open);
-    const float radius = context.Style().metrics.radiusSm;
-    if (desc.inset) {
+    const bool chip = desc.triggerStyle == SelectTriggerStyle::LayerChip;
+    const bool compact = desc.triggerStyle == SelectTriggerStyle::CompactInset;
+    DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
+    const float scale = layoutScale.Value();
+    float radius = context.Style().metrics.radiusSm;
+    if (compact) {
+        radius = 2 * scale;
+        DUCT_TRY(DrawInsetSurface(context, canvas,
+                                  {.rect = desc.rect, .rounding = radius, .scale = layoutScale}));
+        if (!desc.disabled && (interaction.hovered || interaction.active))
+            DUCT_TRY(
+                canvas.AddRectFilled(desc.rect.min, desc.rect.max, style.surfaceHover, radius));
+        if (desc.open || interaction.focused)
+            DUCT_TRY(
+                canvas.AddRect(desc.rect.min, desc.rect.max, style.borderStrong, radius, scale));
+    } else if (chip) {
+        radius = 3 * scale;
+        DUCT_TRY_ASSIGN(auto fill,
+                        ResolveColor(context, highlighted ? ui_theme::ColorRole::SurfaceRaisedHover
+                                                          : ui_theme::ColorRole::SurfaceRaised));
+        DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, radius));
+        if (highlighted || interaction.focused)
+            DUCT_TRY(
+                canvas.AddRect(desc.rect.min, desc.rect.max,
+                               desc.open || interaction.focused ? style.borderStrong : style.border,
+                               radius, scale));
+    } else if (desc.inset) {
         DUCT_TRY(DrawFormFieldSurface(context, canvas, desc.rect, radius,
                                       highlighted || interaction.focused,
                                       ui_theme::ColorRole::SurfaceInset));
@@ -152,25 +170,46 @@ auto DrawSelectTrigger(const dgui::Context& context, dgui::Canvas& canvas,
         DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, stroke, radius, 1.0F));
     }
 
-    const float padding = context.Style().metrics.padSm;
+    const float padding = chip ? 5 * scale : context.Style().metrics.padSm;
     const float iconEdge =
-        std::max(1.0F, std::min(style.font.sizePx,
-                                desc.rect.Height() - context.Style().metrics.padXs * 2.0F));
+        chip || compact
+            ? 9 * scale
+            : std::max(1.0F, std::min(style.font.sizePx,
+                                      desc.rect.Height() - context.Style().metrics.padXs * 2.0F));
     const dgui::Rect iconRect{
         .min = {.x = desc.rect.max.x - padding - iconEdge,
                 .y = desc.rect.min.y + (desc.rect.Height() - iconEdge) * 0.5F},
         .max = {.x = desc.rect.max.x - padding,
                 .y = desc.rect.min.y + (desc.rect.Height() + iconEdge) * 0.5F},
     };
-    const dgui::Vec2 textMin{
+    dgui::Vec2 textMin{
         .x = desc.rect.min.x + padding,
         .y = desc.rect.min.y + (desc.rect.Height() - style.font.sizePx) * 0.5F,
     };
-    const dgui::Vec2 textMax{.x = iconRect.min.x - context.Style().metrics.gapXs,
+    const dgui::Vec2 textMax{.x = iconRect.min.x -
+                                  (chip ? 5 * scale : context.Style().metrics.gapXs),
                              .y = desc.rect.max.y};
     const auto textColor = desc.disabled ? style.textDisabled : style.text;
-    const auto iconColor = desc.disabled ? style.textDisabled : style.textSecondary;
-    DUCT_TRY(canvas.AddTextClipped(style.font, textMin, textColor, desc.label, textMin, textMax));
+    const auto iconColor = desc.disabled || ((compact || chip) && !highlighted)
+                               ? style.textDisabled
+                               : style.textSecondary;
+    if (chip) {
+        const dgui::Vec2 center{desc.rect.min.x + 9.5F * scale,
+                                desc.rect.min.y + desc.rect.Height() * 0.5F};
+        if (desc.swatchColor)
+            DUCT_TRY(canvas.AddCircleFilled(center, 3.5F * scale, *desc.swatchColor));
+        else
+            DUCT_TRY(canvas.AddCircle(center, 3.5F * scale, style.textDisabled, 16, 1.2F * scale));
+        textMin.x = desc.rect.min.x + 18 * scale;
+        DUCT_TRY_ASSIGN(auto label, canvas.ElideText(style.font, desc.label,
+                                                     std::max(0.0F, textMax.x - textMin.x),
+                                                     dgui::TextElideMode::End));
+        DUCT_TRY(
+            canvas.AddTextClipped(style.font, textMin, textColor, label.text, textMin, textMax));
+    } else {
+        DUCT_TRY(
+            canvas.AddTextClipped(style.font, textMin, textColor, desc.label, textMin, textMax));
+    }
     DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronDown, iconRect.min, iconRect.max,
                             iconColor));
     return Result<void>::Ok();
@@ -190,14 +229,19 @@ auto Select(const dgui::Context& context, dgui::Canvas& canvas, const SelectDesc
     DUCT_TRY_ASSIGN(
         auto trigger,
         canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
-    DUCT_TRY(DrawSelectTrigger(context, canvas,
-                               {.rect = desc.rect,
-                                .label = SelectedLabel(desc),
-                                .fontRole = desc.fontRole,
-                                .interaction = trigger,
-                                .open = wasOpen,
-                                .disabled = desc.disabled,
-                                .inset = desc.inset}));
+    const auto selected = std::ranges::find(desc.options, desc.selectedOption.value,
+                                            [](const auto& option) { return option.id.value; });
+    DUCT_TRY(DrawSelectTrigger(
+        context, canvas,
+        {.rect = desc.rect,
+         .label = selected == desc.options.end() ? desc.placeholder : selected->label,
+         .fontRole = desc.fontRole,
+         .interaction = trigger,
+         .open = wasOpen,
+         .disabled = desc.disabled,
+         .inset = desc.inset,
+         .triggerStyle = desc.triggerStyle,
+         .swatchColor = selected == desc.options.end() ? std::nullopt : selected->swatchColor}));
     DUCT_TRY_ASSIGN(
         auto popup,
         SelectPopup(context, canvas,
@@ -209,7 +253,9 @@ auto Select(const dgui::Context& context, dgui::Canvas& canvas, const SelectDesc
                      .region = desc.inset ? SelectPopupRegion::Inset : SelectPopupRegion::Ordinary,
                      .openRequested = !desc.disabled && !wasOpen && trigger.pressed,
                      .closeRequested = desc.disabled || (wasOpen && trigger.pressed),
-                     .interactionEnabled = !desc.disabled}));
+                     .interactionEnabled = !desc.disabled,
+                     .minWidth = desc.popupMinWidth,
+                     .bounds = desc.popupBounds}));
     return Result<SelectResult>::Ok({.trigger = trigger,
                                      .committedOption = popup.committedOption,
                                      .popupVisible = popup.visible});
@@ -218,6 +264,8 @@ auto Select(const dgui::Context& context, dgui::Canvas& canvas, const SelectDesc
 auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
                  const SelectPopupDesc& desc) -> Result<SelectPopupResult> {
     if (!desc.id.IsValid() || !dgui::IsFiniteNonEmptyRect(desc.anchor) ||
+        !std::isfinite(desc.minWidth) || desc.minWidth < 0.0F ||
+        (desc.bounds && !dgui::IsFiniteNonEmptyRect(*desc.bounds)) ||
         hostCanvas.HostFrameSerial() == 0 ||
         hostCanvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<SelectPopupResult>::Err(
@@ -271,6 +319,8 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
     const float rounding = viewport ? viewportStyle.rounding : 2.0F * scale;
     const float iconSize = 18.0F * scale;
     const float iconGap = 8.0F * scale;
+    const float swatchRadius = 3.5F * scale;
+    const float swatchAdvance = 12 * scale;
     float labelWidth = 0.0F;
     ui_theme::FontBinding sectionFont{};
     dgui::Color sectionText = 0;
@@ -295,20 +345,27 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
         }
         DUCT_TRY_ASSIGN(auto measured, hostCanvas.MeasureText(font, option.label));
         const bool hasIcon = option.iconRole.has_value();
-        const float contentWidth =
-            option.iconOnly ? iconSize : measured.x + (hasIcon ? iconSize + iconGap : 0.0F);
+        const float contentWidth = option.iconOnly
+                                       ? iconSize
+                                       : measured.x + (hasIcon ? iconSize + iconGap : 0.0F) +
+                                             (option.swatchColor ? swatchAdvance : 0.0F);
         labelWidth = std::max(labelWidth, contentWidth);
     }
-    const float width =
+    const float naturalWidth =
         layout ? 64.0F * scale
-               : std::ceil(std::max(viewport ? viewportStyle.minWidth : desc.anchor.Width(),
-                                    labelWidth + rowPad +
-                                        (viewport ? viewportStyle.endInset : rowPad) +
-                                        2.0F * shellPad));
+               : std::ceil(std::max(
+                     {viewport ? viewportStyle.minWidth : desc.anchor.Width(), desc.minWidth,
+                      labelWidth + rowPad + (viewport ? viewportStyle.endInset : rowPad) +
+                          2.0F * shellPad}));
+    const float width = desc.bounds ? std::min(naturalWidth, desc.bounds->Width()) : naturalWidth;
+    const float x =
+        desc.bounds ? std::clamp(desc.anchor.min.x, desc.bounds->min.x, desc.bounds->max.x - width)
+        : layout    ? desc.anchor.max.x - width
+                    : desc.anchor.min.x;
     const float height = std::ceil(rowHeight * static_cast<float>(desc.options.size()) +
                                    2.0F * shellPad + sectionsHeight);
     DUCT_TRY(dgui::SetNextWindowPosition(
-        context, {.x = layout ? desc.anchor.max.x - width : desc.anchor.min.x,
+        context, {.x = x,
                   .y = desc.anchor.max.y +
                        (viewport ? viewportStyle.anchorGap : context.Style().metrics.gapXs)}));
     DUCT_TRY(dgui::SetNextWindowSize(context, {.x = width, .y = height}));
@@ -387,6 +444,12 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
                         2.0F * scale, disabled ? disabledText : accent));
                 }
                 float textX = row.min.x + rowPad;
+                if (option.swatchColor && !option.iconOnly) {
+                    DUCT_TRY(
+                        canvas.AddCircleFilled({textX + swatchRadius, row.min.y + rowHeight * 0.5F},
+                                               swatchRadius, *option.swatchColor));
+                    textX += swatchAdvance;
+                }
                 if (option.iconRole) {
                     const float iconX =
                         option.iconOnly ? row.min.x + (row.Width() - iconSize) * 0.5F : textX;

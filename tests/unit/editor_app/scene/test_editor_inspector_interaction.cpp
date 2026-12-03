@@ -392,6 +392,7 @@ TEST_F(InspectorInteractionFixture, LayerSelectorRoutesMixedAndLockedSelectionTh
     const auto& identity = mixed.Unwrap().Model().identity;
     ASSERT_EQ(identity.layers.size(), 2U);
     EXPECT_EQ(identity.typeLabel, "2 objects");
+    EXPECT_EQ(identity.layers[1].colorSrgb, (std::array<std::uint8_t, 3>{1, 2, 3}));
     EXPECT_FALSE(identity.selectedLayer);
     EXPECT_TRUE(identity.locked);
     EXPECT_EQ(mixed.Unwrap().Model().sections.front().title, "Camera Component");
@@ -1313,7 +1314,10 @@ TEST_F(InspectorInteractionFixture, SkyModeReplacesOnlyEnvironmentSourceRows) {
     ASSERT_EQ(slot.choices.size(), 1U);
     EXPECT_EQ(slot.choices.front().label, "None");
     EXPECT_TRUE(std::get<inspector::TextRowModel>(find("Environment").rows.back()).warning);
-    const auto mode = std::get<inspector::EnumRowModel>(find("Environment").rows[1]).key;
+    const auto& skyMode = std::get<inspector::EnumRowModel>(find("Environment").rows[1]);
+    EXPECT_EQ(skyMode.presentation, inspector::EnumPresentation::Segments);
+    EXPECT_EQ(skyMode.options.front().label, "HDRI");
+    const auto mode = skyMode.key;
     const auto exposure = std::get<inspector::EnumRowModel>(find("Exposure").rows[0]).key;
     sky.skyMode = scene::SkyMode::Physical;
     ASSERT_TRUE(Reproject().IsOk());
@@ -2573,8 +2577,7 @@ TEST_P(SpotAngleRepairTest, DiskValuesStayInvalidUntilBothFieldsAreRepairedAndUn
             return coordinator_.EndFrame();
         };
         ASSERT_TRUE(draw().IsOk());
-        // The Layer selector adds one row above the Spot Light section.
-        dgui::test::QueueMousePosition(155, 160);
+        dgui::test::QueueMousePosition(155, 134);
         ASSERT_TRUE(draw().IsOk());
         dgui::test::QueuePrimaryMouseButton(true);
         ASSERT_TRUE(draw().IsOk());

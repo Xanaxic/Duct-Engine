@@ -836,13 +836,15 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 stored.access = inspector::PropertyAccess::ReadOnly;
                 break;
             }
-            if (environment && property.name == "exposureMode") {
-                stored.label = "Mode";
+            if (stored.enumOptions.size() >= 2 && stored.enumOptions.size() <= 3 &&
+                std::ranges::all_of(stored.enumOptions,
+                                    [](const auto& option) { return option.label.size() <= 10; })) {
                 stored.enumPresentation = inspector::EnumPresentation::Segments;
             }
+            if (environment && property.name == "exposureMode")
+                stored.label = "Mode";
             if (componentType->typeHash == scene::MeshRenderer::StaticTypeHash() &&
                 property.name == "mobility") {
-                stored.enumPresentation = inspector::EnumPresentation::Segments;
                 for (auto& option : stored.enumOptions) {
                     option.hint =
                         option.rawValue == core::MakeEnumRawValue(scene::MeshMobility::Static)
@@ -1170,7 +1172,8 @@ void InspectorProjection::RebuildViews() {
     layerOptions_.reserve(layers_.size());
     for (const auto& layer : layers_) {
         layerKeys_.push_back(core::FormatGuid(layer.id));
-        layerOptions_.push_back({.id = layerKeys_.back(), .name = layer.name});
+        layerOptions_.push_back(
+            {.id = layerKeys_.back(), .name = layer.name, .colorSrgb = layer.colorSrgb});
     }
     sectionViews_.clear();
     quickProperties_.clear();

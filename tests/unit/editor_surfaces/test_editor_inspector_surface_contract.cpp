@@ -1,6 +1,7 @@
 #include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -118,6 +119,82 @@ struct InspectorFixture : duct::tests::ui_draw::Context {
 } // namespace
 
 namespace duct::editor::test {
+
+TEST(EditorInspectorInteraction, InlineLayerChipKeepsIdentityLabelsClearAndCommitsLayer) {
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    InspectorFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    fixture.observedTarget = "editor.inspector.layer";
+    dgui::Runtime runtime;
+    const std::array layers{
+        inspector::LayerOption{.id = "default", .name = "Default"},
+        inspector::LayerOption{.id = "arch", .name = "Architecture", .colorSrgb = {20, 100, 140}},
+    };
+    const std::array rows{
+        inspector::RowModel{inspector::TextRowModel{.label = "Position", .value = "0"}}};
+    const std::array sections{inspector::SectionModel{
+        .key = UiKey{1}, .title = "Transform", .bodySurfaceHeight = 24, .rows = rows}};
+    inspector::Model model{.identity = {.name = "Exceptional Entrance Environment",
+                                        .typeLabel = "Very Long Entity Type Label",
+                                        .status = "Locked by Architecture",
+                                        .locked = true,
+                                        .layers = layers,
+                                        .selectedLayer = 1,
+                                        .layerEditable = true},
+                           .sections = sections};
+    const auto draw = [&] {
+        return DrawInspector(runtime, fixture, model, {{10, 10}, {230, 265}});
+    };
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(fixture.observedRect);
+    const auto single = *fixture.observedRect;
+    EXPECT_FLOAT_EQ(single.max.x, 218);
+    EXPECT_FLOAT_EQ(single.Height(), 20);
+    const auto vertices = dgui::test::WindowDrawListVertices("inspector");
+    ASSERT_TRUE(vertices);
+    const auto swatch = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(20, 100, 140));
+    EXPECT_TRUE(std::ranges::any_of(*vertices, [&](const auto& v) {
+        return v.col == swatch && v.pos.x > single.min.x && v.pos.x < single.max.x;
+    }));
+    const auto type = dgui::test::FindWindowGlyphRect("inspector", 'V', fixture.fonts.body.sizePx);
+    ASSERT_TRUE(type);
+    EXPECT_LT(type->max.x + 8, single.min.x);
+
+    model.identity.selectedLayer.reset();
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(fixture.observedRect);
+    const auto mixed = *fixture.observedRect;
+    EXPECT_FLOAT_EQ(mixed.max.x, single.max.x);
+    EXPECT_FLOAT_EQ(mixed.min.y, single.min.y);
+    EXPECT_LT(mixed.Width(), single.Width());
+    dgui::test::QueueMousePosition((mixed.min.x + mixed.max.x) * 0.5F, mixed.min.y + 10);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(draw().IsOk());
+
+    const ImGuiWindow* popup = nullptr;
+    for (const auto* window : GImGui->Windows) {
+        if (window->Active && (window->Flags & ImGuiWindowFlags_Popup) != 0)
+            popup = window;
+    }
+    ASSERT_NE(popup, nullptr);
+    EXPECT_GE(popup->Size.x, 140);
+    EXPECT_LE(popup->Pos.x + popup->Size.x, 230);
+    dgui::test::QueueMousePosition(popup->Pos.x + 30, popup->Pos.y + 40);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    const auto selected = draw();
+    ASSERT_TRUE(selected.IsOk());
+    const auto& intents = selected.Unwrap().intents;
+    const auto change = std::ranges::find_if(intents, [](const auto& intent) {
+        return std::holds_alternative<inspector::SetEntityLayerIntent>(intent);
+    });
+    ASSERT_NE(change, intents.end());
+    EXPECT_EQ(std::get<inspector::SetEntityLayerIntent>(*change).index, 1U);
+}
 
 TEST(EditorInspectorInteraction, WarningIconTracksTheFirstTextLineAtBothScales) {
     for (float scale : {1.0F, 1.25F}) {
@@ -336,8 +413,8 @@ TEST(EditorInspectorContract, DisabledResourceAndEditableEnumShareTriggerChromeA
     const auto background =
         frame.Context().ResolveColor(ui_theme::ColorRole::SurfaceInset).Unwrap();
     const auto border = frame.Context().ResolveColor(ui_theme::ColorRole::Border).Unwrap();
+    const auto insetBorder = dgui::WithAlpha(border, 96);
     const auto text = frame.Context().ResolveColor(ui_theme::ColorRole::TextPrimary).Unwrap();
-    const auto icon = frame.Context().ResolveColor(ui_theme::ColorRole::TextSecondary).Unwrap();
     const auto disabled = frame.Context().ResolveColor(ui_theme::ColorRole::TextDisabled).Unwrap();
     ASSERT_TRUE(frame.End().IsOk());
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
@@ -345,16 +422,18 @@ TEST(EditorInspectorContract, DisabledResourceAndEditableEnumShareTriggerChromeA
     for (const auto& record : records) {
         EXPECT_NE(std::ranges::find(record.precedingColors, background),
                   record.precedingColors.end());
-        EXPECT_NE(std::ranges::find(record.precedingColors, border), record.precedingColors.end());
+        EXPECT_EQ(std::ranges::find(record.precedingColors, border), record.precedingColors.end());
+        EXPECT_NE(std::ranges::find(record.precedingColors, insetBorder),
+                  record.precedingColors.end());
     }
     EXPECT_EQ(records[0].textColor, disabled);
     EXPECT_EQ(records[0].followingIconColor, disabled);
     EXPECT_EQ(records[1].textColor, text);
-    EXPECT_EQ(records[1].followingIconColor, icon);
+    EXPECT_EQ(records[1].followingIconColor, disabled);
     EXPECT_TRUE(drawn.Unwrap().intents.empty());
 }
 
-TEST(EditorInspectorContract, SingleFieldsMatchTheVectorCellAndSelectUsesTheFullValueColumn) {
+TEST(EditorInspectorContract, PropertyFieldsShareValueAlignmentAndEnumUsesNaturalWidth) {
     dgui::test::ImGuiContextGuard guard(360, 280);
     InspectorFixture fixture;
     ASSERT_TRUE(fixture.Initialize().IsOk());
@@ -398,8 +477,9 @@ TEST(EditorInspectorContract, SingleFieldsMatchTheVectorCellAndSelectUsesTheFull
     }
     EXPECT_FLOAT_EQ(bounds[3].min.x, x.min.x);
     EXPECT_FLOAT_EQ(bounds[6].min.x, x.min.x);
-    EXPECT_FLOAT_EQ(bounds[6].max.x, bounds[5].max.x);
-    EXPECT_GT(bounds[6].Width(), x.Width());
+    EXPECT_FLOAT_EQ(bounds[6].Width(), 96);
+    EXPECT_FLOAT_EQ(bounds[6].Height(), x.Height());
+    EXPECT_LT(bounds[6].max.x, bounds[5].max.x);
 }
 
 TEST(EditorInspectorContract, RejectsDuplicateSectionIds) {

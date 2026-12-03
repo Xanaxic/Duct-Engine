@@ -120,6 +120,47 @@ TEST(DuctSelect, TriggerOpensPopupWithoutCyclingSelection) {
     EXPECT_FALSE(opened.Unwrap().committedOption.has_value());
 }
 
+TEST(DuctSelect, CompactInsetUsesInsetChromeAndPopupDrawsOptionSwatches) {
+    using namespace duct;
+    dgui::test::ImGuiContextGuard guard(320.0F, 220.0F);
+    tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    auto options = kOptions;
+    options[0].swatchColor = 0xFF5B8AD3U;
+    auto desc = MakeDesc();
+    desc.options = options;
+    desc.rect.max.y = 50;
+    desc.triggerStyle = editor_widgets::SelectTriggerStyle::CompactInset;
+    const auto themeColor = [&](ui_theme::ColorRole role) {
+        return dgui::PackColor(fixture.theme.Current()->colors[static_cast<std::size_t>(role)]);
+    };
+    ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
+    const auto trigger = dgui::test::WindowDrawListColors("ordinary select");
+    EXPECT_NE(std::ranges::find(trigger, themeColor(ui_theme::ColorRole::SurfaceInset)),
+              trigger.end());
+    EXPECT_EQ(std::ranges::find(trigger, themeColor(ui_theme::ColorRole::BorderStrong)),
+              trigger.end());
+
+    dgui::test::QueueMousePosition(80, 40);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
+    ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
+    const auto* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    const auto vertices = dgui::test::WindowDrawListVertices(popup->Name);
+    ASSERT_TRUE(vertices);
+    const auto label = dgui::test::FindWindowGlyphRect(
+        popup->Name, 'D',
+        fixture.theme.Current()->fonts[static_cast<std::size_t>(ui_theme::FontRole::Ui)].sizePx);
+    ASSERT_TRUE(label);
+    EXPECT_TRUE(std::ranges::any_of(*vertices, [&](const auto& vertex) {
+        return vertex.col == *options[0].swatchColor && vertex.pos.x < label->min.x;
+    }));
+}
+
 TEST(DuctSelect, OptionCommitsBorrowedIdentityExactlyOnce) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 220.0F);
     duct::tests::ui_draw::Context fixture;

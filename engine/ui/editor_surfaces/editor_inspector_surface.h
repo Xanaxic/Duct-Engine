@@ -203,6 +203,7 @@ struct SectionModel {
 struct LayerOption {
     std::string_view id{};
     std::string_view name{};
+    std::array<std::uint8_t, 3> colorSrgb{0x80, 0x80, 0x80};
 };
 
 struct IdentityModel {

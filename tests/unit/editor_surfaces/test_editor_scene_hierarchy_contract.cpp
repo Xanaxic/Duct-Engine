@@ -676,6 +676,56 @@ TEST(EditorSceneHierarchyInteraction, GroupControlsKeepSelectionAndDropOntoTheTa
     EXPECT_EQ(color->paletteIndex, 2U);
 }
 
+TEST(EditorSceneHierarchyInteraction, MemberPressPreservesGroupActionOpacity) {
+    for (const auto tab : {hierarchy::Tab::Layers, hierarchy::Tab::Sets}) {
+        SCOPED_TRACE(static_cast<int>(tab));
+        dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+        HierarchyFixture fixture;
+        ASSERT_TRUE(fixture.Initialize().IsOk());
+        dgui::Runtime runtime;
+        const std::array rows{
+            hierarchy::RowModel{
+                .key = UiKey{1},
+                .label = "Group",
+                .kind = tab == hierarchy::Tab::Layers ? hierarchy::RowKind::Layer
+                                                      : hierarchy::RowKind::SelectionSet,
+                .expandable = true,
+                .expanded = true,
+                .selectable = false,
+                .group = hierarchy::GroupRow{.memberCount = 1, .canAdd = true, .canRemove = true}},
+            hierarchy::RowModel{.key = UiKey{2},
+                                .label = "Member",
+                                .depth = 1,
+                                .selected = true,
+                                .entity = core::SceneEntityId{1, 2},
+                                .groupKey = UiKey{1}},
+        };
+        const hierarchy::Model model{.activeTab = tab, .rows = rows};
+        const auto draw = [&] {
+            return DrawHierarchy(runtime, fixture, {{10, 10}, {344, 350}}, 1, &model);
+        };
+        const auto expectActionsVisible = [&] {
+            const auto vertices = dgui::test::WindowDrawListVertices("hierarchy");
+            ASSERT_TRUE(vertices);
+            for (const float x : {246.0F, 265.0F, 284.0F, 303.0F, 322.0F}) {
+                const auto icon = [&](const auto& v) {
+                    return v.pos.x >= x && v.pos.x <= x + 13 && v.pos.y >= 74 && v.pos.y <= 87 &&
+                           v.col == dgui::WithAlpha(0xFFFFFFFFU, 166);
+                };
+                EXPECT_TRUE(std::ranges::any_of(*vertices, icon)) << x;
+            }
+        };
+        ASSERT_TRUE(draw().IsOk());
+        expectActionsVisible();
+        dgui::test::QueueMousePosition(110, 104);
+        dgui::test::QueuePrimaryMouseButton(true);
+        ASSERT_TRUE(draw().IsOk());
+        ASSERT_EQ(fixture.gesture.phase, hierarchy::GestureState::Phase::Press);
+        ASSERT_TRUE(draw().IsOk());
+        expectActionsVisible();
+    }
+}
+
 TEST(EditorSceneHierarchyInteraction, SearchClearsFromItsInlineButtonAndFocusedEscape) {
     dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
     HierarchyFixture fixture;

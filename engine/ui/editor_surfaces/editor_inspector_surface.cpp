@@ -20,6 +20,7 @@
 #include "engine/ui/editor_widgets/duct_segmented_control.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_tooltip.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -61,7 +62,6 @@ struct PropertyInteraction {
 
 constexpr float kHeaderHeight = 27.0F;
 constexpr float kIdentityHeight = 60.0F;
-constexpr float kLayerIdentityHeight = 26.0F;
 constexpr float kSectionHeaderHeight = 26.0F;
 constexpr float kSectionGap = 8.0F;
 constexpr float kScrollbarGutterWidth = 11.0F;
@@ -410,11 +410,11 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
              ToDguiRect(Rect{.x = fieldX,
                              .y = y + Scaled(context, 8.0F),
                              .width = section.x + section.width - fieldX - Scaled(context, 12.0F),
-                             .height = Scaled(context, 23.0F)}),
+                             .height = Scaled(context, 20.0F)}),
          .label = row.value,
          .fontRole = ui_theme::FontRole::Body,
          .disabled = true,
-         .inset = true});
+         .triggerStyle = editor_widgets::SelectTriggerStyle::CompactInset});
     if (field.IsErr()) {
         return field;
     }
@@ -464,9 +464,9 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
         DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
     const float left = showLabel ? alignedLeft : section.x + inset;
     const Rect group{.x = left,
-                     .y = y + Scaled(context, 1.0F),
+                     .y = y + Scaled(context, 2.0F),
                      .width = std::max(right - left, 0.0F),
-                     .height = Scaled(context, 22.0F)};
+                     .height = Scaled(context, 20.0F)};
     if (group.width <= 2.0F * inset)
         return Result<void>::Ok();
     const bool editable = context.desc.interactionEnabled && row.access == PropertyAccess::Editable;
@@ -910,8 +910,8 @@ template <typename Row>
 [[nodiscard]] auto PropertySelectRect(const DrawContext& context, const Rect& section, float y)
     -> Rect {
     const float label = LabelWidth(context);
-    return {section.x + label + Scaled(context, 12.0F), y + Scaled(context, 1.0F),
-            section.width - label - Scaled(context, 24.0F), Scaled(context, 22.0F)};
+    return {section.x + label + Scaled(context, 12.0F), y + Scaled(context, 2.0F),
+            section.width - label - Scaled(context, 24.0F), Scaled(context, 20.0F)};
 }
 
 template <typename Option>
@@ -935,16 +935,18 @@ template <typename Option>
         }
     }
     const std::string controlId = PropertyId("editor.inspector.enum.", key);
-    DUCT_TRY_ASSIGN(auto selection,
-                    editor_widgets::Select(context.dguiContext, context.canvas,
-                                           {.id = {.value = controlId},
-                                            .rect = ToDguiRect(field),
-                                            .options = options,
-                                            .selectedOption = options[selected].id,
-                                            .fontRole = ui_theme::FontRole::Body,
-                                            .disabled = !context.desc.interactionEnabled ||
-                                                        access != PropertyAccess::Editable,
-                                            .inset = true}));
+    DUCT_TRY_ASSIGN(
+        auto selection,
+        editor_widgets::Select(
+            context.dguiContext, context.canvas,
+            {.id = {.value = controlId},
+             .rect = ToDguiRect(field),
+             .options = options,
+             .selectedOption = options[selected].id,
+             .fontRole = ui_theme::FontRole::Body,
+             .disabled = !context.desc.interactionEnabled || access != PropertyAccess::Editable,
+             .inset = true,
+             .triggerStyle = editor_widgets::SelectTriggerStyle::CompactInset}));
     if (!selection.committedOption)
         return Result<std::optional<std::size_t>>::Ok(std::nullopt);
     const auto chosen = std::ranges::find(options, selection.committedOption->value,
@@ -961,9 +963,19 @@ template <typename Option>
                                const EnumRowModel& row) -> Result<void> {
     const auto selected = std::ranges::find(row.options, row.rawValue, &EnumOptionModel::rawValue);
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
+    auto field = PropertySelectRect(context, section, y);
+    if (field.width <= 0.0F)
+        return Result<void>::Ok();
+    float widest = 0.0F;
+    for (const auto& option : row.options) {
+        DUCT_TRY_ASSIGN(auto size, Measure(context, context.desc.fonts.body, option.label));
+        widest = std::max(widest, size.x);
+    }
+    field.width = std::clamp(widest + Scaled(context, 30),
+                             std::min(field.width, Scaled(context, 96)), field.width);
     DUCT_TRY_ASSIGN(
         auto chosen,
-        DrawPropertySelect(context, row.key, PropertySelectRect(context, section, y), row.options,
+        DrawPropertySelect(context, row.key, field, row.options,
                            static_cast<std::size_t>(std::distance(row.options.begin(), selected)),
                            row.access));
     if (chosen)
@@ -1175,88 +1187,96 @@ struct SectionLayout {
 
 [[nodiscard]] auto DrawIdentity(DrawContext& context, const Rect& panel, float y) -> Result<void> {
     const auto& identity = context.desc.model.identity;
-    const Rect rect{
-        .x = panel.x, .y = y, .width = panel.width, .height = Scaled(context, kIdentityHeight)};
-    auto background = Fill(context, rect, context.desc.style.panel);
-    if (background.IsErr()) {
-        return background;
-    }
-    auto icon = context.canvas.AddIcon(
-        identity.icon, {.x = panel.x + Scaled(context, 11.0F), .y = y + Scaled(context, 16.0F)},
-        {.x = panel.x + Scaled(context, 29.0F), .y = y + Scaled(context, 34.0F)},
-        context.desc.style.textSecondary);
-    if (icon.IsErr()) {
-        return icon;
-    }
-    auto name = Text(context, context.desc.fonts.body,
-                     {.x = panel.x + Scaled(context, 38.0F), .y = y + Scaled(context, 10.0F)},
-                     identity.name, context.desc.style.text);
-    if (name.IsErr()) {
-        return name;
-    }
-    auto type = Text(context, context.desc.fonts.body,
-                     {.x = panel.x + Scaled(context, 38.0F), .y = y + Scaled(context, 31.0F)},
-                     identity.typeLabel, context.desc.style.textMuted);
-    if (type.IsErr()) {
-        return type;
+    const auto& style = context.desc.style;
+    const auto& font = context.desc.fonts.body;
+    const Rect rect{panel.x, y, panel.width, Scaled(context, kIdentityHeight)};
+    DUCT_TRY(Fill(context, rect, style.panel));
+    DUCT_TRY(context.canvas.AddIcon(
+        identity.icon, {panel.x + Scaled(context, 11), y + Scaled(context, 16)},
+        {panel.x + Scaled(context, 29), y + Scaled(context, 34)}, style.textSecondary));
+
+    const float right = panel.x + panel.width - Scaled(context, 12);
+    const float left = panel.x + Scaled(context, 38);
+    const float nameY = y + Scaled(context, 10);
+    const float typeY = y + Scaled(context, 31);
+    const float gap = Scaled(context, 8);
+    const auto drawLabel = [&](float x, float baseline, float width, std::string_view label,
+                               dgui::Color color) -> Result<void> {
+        if (width <= 0.0F || label.empty())
+            return Result<void>::Ok();
+        DUCT_TRY_ASSIGN(auto elided,
+                        context.canvas.ElideText(font, label, width, dgui::TextElideMode::End));
+        return Text(context, font, {x, baseline}, elided.text, color);
+    };
+
+    float nameEnd = right;
+    if (identity.locked) {
+        const float iconTop = nameY + (font.sizePx - Scaled(context, 14)) * 0.5F;
+        DUCT_TRY(context.canvas.AddIcon(ui_theme::EditorIconRole::EditorLock,
+                                        {right - Scaled(context, 14), iconTop},
+                                        {right, iconTop + Scaled(context, 14)}, style.textMuted));
+        nameEnd -= Scaled(context, 18);
     }
     if (!identity.status.empty() && identity.status != "Editable") {
-        DUCT_TRY_ASSIGN(auto size, Measure(context, context.desc.fonts.body, identity.status));
-        DUCT_TRY(
-            Text(context, context.desc.fonts.body,
-                 {panel.x + panel.width - Scaled(context, identity.locked ? 30.0F : 12.0F) - size.x,
-                  y + Scaled(context, 10)},
-                 identity.status, context.desc.style.textSecondary));
+        DUCT_TRY_ASSIGN(auto size, Measure(context, font, identity.status));
+        const float width = std::min(size.x, std::max(0.0F, (nameEnd - left) * 0.5F));
+        DUCT_TRY(drawLabel(nameEnd - width, nameY, width, identity.status, style.textSecondary));
+        nameEnd -= width + gap;
+    } else if (identity.locked) {
+        nameEnd -= gap;
     }
-    if (!identity.locked) {
-        return Result<void>::Ok();
-    }
-    return context.canvas.AddIcon(
-        ui_theme::EditorIconRole::EditorLock,
-        {.x = panel.x + panel.width - Scaled(context, 23.0F), .y = y + Scaled(context, 15.0F)},
-        {.x = panel.x + panel.width - Scaled(context, 9.0F), .y = y + Scaled(context, 29.0F)},
-        context.desc.style.textMuted);
-}
+    DUCT_TRY(drawLabel(left, nameY, nameEnd - left, identity.name, style.text));
 
-auto DrawIdentityLayer(DrawContext& context, const Rect& panel, float y) -> Result<void> {
-    const auto& identity = context.desc.model.identity;
-    const Rect line{panel.x, y, panel.width, Scaled(context, kLayerIdentityHeight)};
-    const float left = Scaled(context, 68.0F);
-    const float right = Scaled(context, 12.0F);
-    if (line.width <= left + right)
-        return Result<void>::Ok();
-    DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, line, "Layer",
-                                context.desc.style.textMuted, 12.0F));
+    float typeEnd = right;
+    const float maxChipWidth = std::min(Scaled(context, 148), panel.width * 0.5F);
+    const float minChipWidth = Scaled(context, 60);
+    if (!identity.layers.empty() && maxChipWidth >= minChipWidth) {
+        if (identity.selectedLayer && *identity.selectedLayer >= identity.layers.size())
+            return Result<void>::Err(ErrorCode::InvalidData, "Inspector layer selection is invalid",
+                                     ErrorSubsystem::Editor);
+        const auto label = identity.selectedLayer ? identity.layers[*identity.selectedLayer].name
+                                                  : std::string_view{"Mixed"};
+        DUCT_TRY_ASSIGN(auto textSize, Measure(context, font, label));
+        const float chipWidth =
+            std::clamp(textSize.x + Scaled(context, 37), minChipWidth, maxChipWidth);
+        const float chipHeight = Scaled(context, 20);
+        const float chipX = right - chipWidth;
+        const Rect chip{chipX, typeY + (font.sizePx - chipHeight) * 0.5F, chipWidth, chipHeight};
+        typeEnd = chipX - gap;
 
-    std::vector<editor_widgets::SelectOptionDesc> options;
-    options.reserve(identity.layers.size() + 1);
-    for (const auto& layer : identity.layers)
-        options.push_back({.id = {.value = layer.id}, .label = layer.name});
-    if (!identity.selectedLayer)
-        options.push_back({.id = {.value = "mixed"}, .label = "Mixed", .disabled = true});
-    const auto index = identity.selectedLayer.value_or(options.size() - 1);
-    if (index >= options.size())
-        return Result<void>::Err(ErrorCode::InvalidData, "Inspector layer selection is invalid",
-                                 ErrorSubsystem::Editor);
-    DUCT_TRY_ASSIGN(
-        auto selected,
-        editor_widgets::Select(
-            context.dguiContext, context.canvas,
-            {.id = {.value = "editor.inspector.layer"},
-             .rect = ToDguiRect({line.x + left, y, line.width - left - right, Scaled(context, 22)}),
-             .options = options,
-             .selectedOption = options[index].id,
-             .fontRole = ui_theme::FontRole::Body,
-             .disabled = !context.desc.interactionEnabled || !identity.layerEditable,
-             .inset = true}));
-    if (selected.committedOption) {
-        const auto chosen =
-            std::ranges::find(identity.layers, selected.committedOption->value, &LayerOption::id);
-        if (chosen != identity.layers.end())
-            context.result.intents.emplace_back(SetEntityLayerIntent{
-                .index = static_cast<std::size_t>(chosen - identity.layers.begin())});
+        std::vector<editor_widgets::SelectOptionDesc> options;
+        options.reserve(identity.layers.size());
+        for (const auto& layer : identity.layers) {
+            const auto& rgb = layer.colorSrgb;
+            options.push_back({.id = {.value = layer.id},
+                               .label = layer.name,
+                               .swatchColor = dgui::PackColor(
+                                   ui_theme::MakeLinearColorFromSrgb8(rgb[0], rgb[1], rgb[2]))});
+        }
+        DUCT_TRY_ASSIGN(
+            auto selected,
+            editor_widgets::Select(
+                context.dguiContext, context.canvas,
+                {.id = {.value = "editor.inspector.layer"},
+                 .rect = ToDguiRect(chip),
+                 .options = options,
+                 .selectedOption =
+                     identity.selectedLayer ? options[*identity.selectedLayer].id : dgui::Id{},
+                 .fontRole = ui_theme::FontRole::Body,
+                 .disabled = !context.desc.interactionEnabled || !identity.layerEditable,
+                 .triggerStyle = editor_widgets::SelectTriggerStyle::LayerChip,
+                 .placeholder = "Mixed",
+                 .popupMinWidth = Scaled(context, 140),
+                 .popupBounds = ToDguiRect(panel)}));
+        if (selected.committedOption) {
+            const auto chosen = std::ranges::find(identity.layers, selected.committedOption->value,
+                                                  &LayerOption::id);
+            if (chosen != identity.layers.end())
+                context.result.intents.emplace_back(SetEntityLayerIntent{
+                    .index = static_cast<std::size_t>(chosen - identity.layers.begin())});
+        }
     }
-    return Result<void>::Ok();
+    return drawLabel(left, typeY, typeEnd - left, identity.typeLabel, style.textMuted);
 }
 
 [[nodiscard]] auto ValidateRow(const RowModel& row) -> Result<void> {
@@ -1539,10 +1559,6 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     }
     DUCT_TRY(DrawIdentity(context, panel, y));
     y += Scaled(context, kIdentityHeight);
-    if (!desc.model.identity.layers.empty()) {
-        DUCT_TRY(DrawIdentityLayer(context, panel, y));
-        y += Scaled(context, kLayerIdentityHeight);
-    }
 
     const Rect viewport{.x = panel.x,
                         .y = y,
