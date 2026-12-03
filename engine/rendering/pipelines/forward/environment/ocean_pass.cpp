@@ -50,6 +50,19 @@ enum ProgramId {
     Mips,
     SlopeMips,
     FoamMips,
+    CapillaryInit,
+    CapillaryEvolve,
+    CapillaryHorizontal,
+    CapillaryVertical,
+    CapillaryAssemble,
+    CapillarySlopeMips,
+    CapillaryMomentMips,
+    MacroClear,
+    MacroVerticesBuild,
+    MacroScatter,
+    MacroMips,
+    MacroSunTrace,
+    MacroSkyTrace,
     ProgramCount
 };
 enum FieldId {
@@ -63,6 +76,15 @@ enum FieldId {
     Birth,
     FoamA,
     FoamB,
+    CapillarySpectrum,
+    CapillaryA,
+    CapillaryB,
+    CapillarySlope,
+    CapillaryMoments,
+    MacroGrid,
+    MacroVertices,
+    MacroSun,
+    MacroSky,
     FieldCount
 };
 constexpr std::array<float, 4> kFoamLengths{4096, 1024, 256, 64};
@@ -75,7 +97,7 @@ struct Simulation {
     float choppiness, depth, repeatTime, spreadBlend;
     float shortWaveFade;
     std::int32_t seed;
-    float unused0 = 0, unused1 = 0;
+    float capillaryWindSpeed = 0, unused = 0;
 };
 struct FoamSourceConstants {
     std::array<math::float4, 4> origins;
@@ -134,6 +156,16 @@ struct Program {
     ShaderHandle shader{};
 };
 
+struct MacroConstants {
+    math::float4 anchor, observer, settings;
+};
+static_assert(sizeof(MacroConstants) == 48);
+struct MacroTraceConstants {
+    MacroConstants surface;
+    math::float4 sun;
+};
+static_assert(sizeof(MacroTraceConstants) == 64);
+
 struct WorldOcean {
     std::array<TextureHandle, FieldCount> textures{};
     std::array<BindGroupHandle, ProgramCount> groups{};
@@ -146,6 +178,8 @@ struct WorldOcean {
     unsigned foamMask = 0, acceptedFoamMask = 0;
     unsigned size = 0;
     double time = 0.0, acceptedTime = 0.0;
+    math::float3 capillaryTail{};
+    MacroConstants macro{};
     bool initialized = false, recorded = false;
 };
 
@@ -160,9 +194,10 @@ struct DrawConstants {
     math::float4 optics, water, bubbles, whitecap, lighting, projection, absorption, shading,
         foamOptics;
     std::array<math::float4, 4> foamGrid;
-    math::float4 skyIrradianceHeight, skySunAndMediumRange, background;
+    math::float4 skyIrradianceHeight, skySunAndMediumRange, background, capillary;
+    MacroConstants macro;
 };
-static_assert(sizeof(DrawConstants) == 256);
+static_assert(sizeof(DrawConstants) == 320);
 
 struct DetailCopy {
     std::uint64_t offset;
@@ -191,19 +226,96 @@ auto Storage(BindGroupHandle group, unsigned binding, TextureHandle texture, uns
             .storageTexture = {.texture = texture, .baseMipLevel = mip, .access = access}};
 }
 
+// C4 uses a four-metre period independently of the macro FFT size.
+auto FieldSide(unsigned field, unsigned n) -> unsigned {
+    switch (field) {
+    case MacroGrid:
+    case MacroSun:
+        return 256;
+    case MacroSky:
+        return 128;
+    case MacroVertices:
+        return 513;
+    default:
+        return field >= CapillarySpectrum ? std::min(n, 512U) : n;
+    }
+}
+
+auto CapillaryTail(const Simulation& sim) -> math::float3 {
+    if (sim.capillaryWindSpeed <= 0.0F)
+        return {};
+    const double km = std::sqrt(1025.0 * 9.81 / 0.074);
+    const double cm = std::sqrt(2.0 * 9.81 / km);
+    const double wind = sim.capillaryWindSpeed;
+    const double r = wind * std::sqrt(0.001 * (0.8 + 0.065 * wind)) / cm;
+    const double alpha = std::max(0.0, 0.01 * (1.0 + (r <= 1.0 ? 1.0 : 3.0) * std::log(r)));
+    const double cp = 9.81 / (22.0 * std::pow(wind * sim.fetch / (9.81 * 9.81), -0.33));
+    const double nyquist = math::kPi * sim.size / 4.0;
+    const double lower = std::log(0.8 * nyquist), upper = std::log(16.0 * km);
+    const double interval = (upper - lower) / 512.0;
+    double along = 0.0, across = 0.0;
+    // Integrate k^2 P2 d^2k in log(k); angular second moments are analytic.
+    for (unsigned i = 0; i < 512; ++i) {
+        const double k = std::exp(lower + (i + 0.5) * interval);
+        const double u = std::clamp((k / nyquist - 0.8) / 0.2, 0.0, 1.0);
+        const double missing = u * u * (3.0 - 2.0 * u);
+        const double c = std::sqrt(9.81 / k * (1.0 + k * k / (km * km)));
+        const double t = k / km - 1.0;
+        const double power = 0.5 * alpha * cm / c * std::exp(-0.25 * t * t);
+        const double delta = std::tanh(std::log(2.0) / 4.0 + 4.0 * std::pow(c / cp, 2.5) +
+                                       0.13 * r * std::pow(cm / c, 2.5));
+        along += missing * power * (0.5 + delta * 0.25) * interval;
+        across += missing * power * (0.5 - delta * 0.25) * interval;
+    }
+    const double x = std::cos(sim.windDirection), z = std::sin(sim.windDirection);
+    return {float(along * x * x + across * z * z), float((along - across) * x * z),
+            float(along * z * z + across * x * x)};
+}
+
 auto Layers(unsigned field) -> unsigned {
-    return field == FieldA || field == FieldB ? 8 : 4;
+    return field == MacroGrid                   ? 5
+           : field >= CapillarySpectrum         ? 1
+           : field == FieldA || field == FieldB ? 8
+                                                : 4;
 }
 
 auto FieldFormat(unsigned field) -> Format {
-    if (field == Slope)
+    if (field == MacroGrid)
+        return Format::R32_UInt;
+    if (field == MacroVertices)
+        return Format::R32G32B32A32_SFloat;
+    if (field == MacroSun || field == MacroSky)
+        return Format::R16_SFloat;
+    if (field == Slope || field == CapillarySlope)
         return Format::R16G16_SFloat;
-    return field <= FieldB || field == FoamA || field == FoamB ? Format::R32G32B32A32_SFloat : kHdr;
+    return field <= FieldB || field == FoamA || field == FoamB ||
+                   (field >= CapillarySpectrum && field <= CapillaryB)
+               ? Format::R32G32B32A32_SFloat
+               : kHdr;
+}
+
+auto MipProgram(unsigned field) -> ProgramId {
+    switch (field) {
+    case MacroGrid:
+        return MacroMips;
+    case CapillarySlope:
+        return CapillarySlopeMips;
+    case CapillaryMoments:
+        return CapillaryMomentMips;
+    case Slope:
+        return SlopeMips;
+    case FoamA:
+    case FoamB:
+        return FoamMips;
+    default:
+        return Mips;
+    }
 }
 
 auto MipCount(unsigned field, unsigned n) -> unsigned {
     return field == Displacement || field == Slope || field == Derivatives || field == FoamA ||
-                   field == FoamB
+                   field == FoamB || field == CapillarySlope || field == CapillaryMoments ||
+                   field == MacroGrid
                ? std::bit_width(n)
                : 1;
 }
@@ -230,7 +342,7 @@ struct OceanPass::State {
     ShaderHandle vertex{}, horizonVertex{};
     BindGroupLayoutHandle surfaceGroup{};
     PipelineHandle surfaceLayout{};
-    SamplerHandle point{}, linear{};
+    SamplerHandle point{}, linear{}, capillarySampler{}, visibilitySampler{};
     BufferHandle vertices{}, indices{}, detailStaging{};
     TextureHandle detail{};
     std::vector<DetailCopy> detailCopies;
@@ -278,45 +390,71 @@ struct OceanPass::State {
 
     auto MakeFields(WorldOcean& world, unsigned n) -> Result<void> {
         for (unsigned i = 0; i < FieldCount; ++i) {
-            DUCT_TRY_ASSIGN(world.textures[i],
-                            gpu->CreateTexture({.width = n,
-                                                .height = n,
-                                                .mipLevels = MipCount(i, n),
-                                                .arrayLayers = Layers(i),
-                                                .format = FieldFormat(i),
-                                                .usage = kUsage,
-                                                .debugName = "ocean_fft_image"}));
+            DUCT_TRY_ASSIGN(
+                world.textures[i],
+                gpu->CreateTexture({.width = FieldSide(i, n),
+                                    .height = FieldSide(i, n),
+                                    .mipLevels = MipCount(i, FieldSide(i, n)),
+                                    .arrayLayers = Layers(i),
+                                    .format = FieldFormat(i),
+                                    .usage = kUsage,
+                                    .debugName = i < CapillarySpectrum ? "ocean_fft_image"
+                                                                       : "ocean_capillary_image"}));
         }
         const auto allocate = [&](ProgramId program) {
             return gpu->AllocateBindGroup({.layout = programs[program].group,
                                            .kind = gpu_runtime::DescriptorKind::StorageTexture,
                                            .debugName = "ocean_compute_bindings"});
         };
-        for (const auto i :
-             {Init, Evolve, Pack, Horizontal, Vertical, Assemble, FoamInitialize, FoamSource}) {
+        for (const auto i : {Init, Evolve, Pack, Horizontal, Vertical, Assemble, FoamInitialize,
+                             FoamSource, CapillaryInit, CapillaryEvolve, CapillaryHorizontal,
+                             CapillaryVertical, CapillaryAssemble, MacroClear, MacroVerticesBuild,
+                             MacroScatter, MacroSunTrace, MacroSkyTrace}) {
             DUCT_TRY_ASSIGN(world.groups[i], allocate(i));
         }
         const auto& g = world.groups;
         const auto& t = world.textures;
-        const std::array writes{Storage(g[Init], 0, t[Spectrum]),
-                                Sample(g[Evolve], 0, t[Spectrum], point),
-                                Storage(g[Evolve], 1, t[Animated]),
-                                Sample(g[Pack], 0, t[Animated], point),
-                                Storage(g[Pack], 1, t[FieldA]),
-                                Sample(g[Horizontal], 0, t[FieldA], point),
-                                Storage(g[Horizontal], 1, t[FieldB]),
-                                Sample(g[Vertical], 0, t[FieldB], point),
-                                Storage(g[Vertical], 1, t[FieldA]),
-                                Sample(g[Assemble], 0, t[FieldA], point),
-                                Storage(g[Assemble], 1, t[Displacement]),
-                                Storage(g[Assemble], 2, t[Slope]),
-                                Storage(g[Assemble], 3, t[Derivatives]),
-                                Sample(g[FoamInitialize], 0, t[Birth], point),
-                                Storage(g[FoamInitialize], 2, t[FoamB]),
-                                Sample(g[FoamSource], 0, t[Displacement], linear),
-                                Sample(g[FoamSource], 1, t[Derivatives], linear),
-                                Storage(g[FoamSource], 2, t[Birth]),
-                                Sample(g[FoamSource], 3, t[Slope], linear)};
+        const std::array writes{
+            Storage(g[Init], 0, t[Spectrum]),
+            Sample(g[Evolve], 0, t[Spectrum], point),
+            Storage(g[Evolve], 1, t[Animated]),
+            Sample(g[Pack], 0, t[Animated], point),
+            Storage(g[Pack], 1, t[FieldA]),
+            Sample(g[Horizontal], 0, t[FieldA], point),
+            Storage(g[Horizontal], 1, t[FieldB]),
+            Sample(g[Vertical], 0, t[FieldB], point),
+            Storage(g[Vertical], 1, t[FieldA]),
+            Sample(g[Assemble], 0, t[FieldA], point),
+            Storage(g[Assemble], 1, t[Displacement]),
+            Storage(g[Assemble], 2, t[Slope]),
+            Storage(g[Assemble], 3, t[Derivatives]),
+            Sample(g[FoamInitialize], 0, t[Birth], point),
+            Storage(g[FoamInitialize], 2, t[FoamB]),
+            Sample(g[FoamSource], 0, t[Displacement], linear),
+            Sample(g[FoamSource], 1, t[Derivatives], linear),
+            Storage(g[FoamSource], 2, t[Birth]),
+            Sample(g[FoamSource], 3, t[Slope], linear),
+            Storage(g[CapillaryInit], 0, t[CapillarySpectrum]),
+            Sample(g[CapillaryEvolve], 0, t[CapillarySpectrum], point),
+            Storage(g[CapillaryEvolve], 1, t[CapillaryA]),
+            Sample(g[CapillaryHorizontal], 0, t[CapillaryA], point),
+            Storage(g[CapillaryHorizontal], 1, t[CapillaryB]),
+            Sample(g[CapillaryVertical], 0, t[CapillaryB], point),
+            Storage(g[CapillaryVertical], 1, t[CapillaryA]),
+            Sample(g[CapillaryAssemble], 0, t[CapillaryA], point),
+            Storage(g[CapillaryAssemble], 1, t[CapillarySlope]),
+            Storage(g[CapillaryAssemble], 2, t[CapillaryMoments]),
+            Storage(g[MacroClear], 0, t[MacroGrid]),
+            Sample(g[MacroVerticesBuild], 0, t[Displacement], linear),
+            Storage(g[MacroVerticesBuild], 1, t[MacroVertices]),
+            Sample(g[MacroScatter], 0, t[MacroVertices], point),
+            Storage(g[MacroScatter], 1, t[MacroGrid], 0, StorageTextureAccess::ReadWrite),
+            Sample(g[MacroSunTrace], 0, t[MacroGrid], point),
+            Sample(g[MacroSunTrace], 1, t[MacroVertices], point),
+            Storage(g[MacroSunTrace], 2, t[MacroSun]),
+            Sample(g[MacroSkyTrace], 0, t[MacroGrid], point),
+            Sample(g[MacroSkyTrace], 1, t[MacroVertices], point),
+            Storage(g[MacroSkyTrace], 2, t[MacroSky])};
         DUCT_TRY(gpu->UpdateBindGroup(writes));
         for (unsigned i = 0; i < 2; ++i) {
             DUCT_TRY_ASSIGN(world.foamGroups[i], allocate(FoamStep));
@@ -326,10 +464,11 @@ struct OceanPass::State {
                                   Storage(group, 2, t[FoamA + (i ^ 1)])};
             DUCT_TRY(gpu->UpdateBindGroup(step));
         }
-        for (const auto field : {Displacement, Slope, Derivatives, FoamA, FoamB}) {
-            const auto program = field == Slope ? SlopeMips : field >= FoamA ? FoamMips : Mips;
+        for (const auto field : {Displacement, Slope, Derivatives, FoamA, FoamB, CapillarySlope,
+                                 CapillaryMoments, MacroGrid}) {
+            const auto program = MipProgram(field);
             auto& groups = world.mipGroups[field];
-            groups.resize(MipCount(field, n) - 1);
+            groups.resize(MipCount(field, FieldSide(field, n)) - 1);
             for (unsigned level = 0; level < groups.size(); ++level) {
                 DUCT_TRY_ASSIGN(groups[level], allocate(program));
                 const std::array mip{
@@ -450,34 +589,33 @@ struct OceanPass::State {
 
     auto Downsample(fg::Builder& graph, const WorldOcean& world, FieldId field, std::string name)
         -> Result<void> {
-        const auto program = programs[field == Slope   ? SlopeMips
-                                      : field >= FoamA ? FoamMips
-                                                       : Mips];
-        DUCT_TRY(graph.BeginPass(std::move(name), fg::PassType::Compute,
-                                 [program, &world, field](auto& ctx) -> Result<void> {
-                                     auto& cmd = ctx.commandList;
-                                     const auto& levels = world.mipGroups[field];
-                                     const ResourceBarrierDesc hazard{
-                                         .texture = {.kind = RenderingAttachmentTargetKind::Texture,
-                                                     .texture = world.textures[field]},
-                                         .before = ResourceState::ShaderWrite,
-                                         .after = ResourceState::ShaderWrite};
-                                     for (unsigned i = 0; i < levels.size(); ++i) {
-                                         const auto groups = std::max(1U, world.size >> (i + 4));
-                                         if (i != 0)
-                                             DUCT_TRY(cmd.TransitionResources({&hazard, 1}));
-                                         DUCT_TRY(Dispatch(cmd, program, levels[i], {}, groups,
-                                                           groups, 4));
-                                     }
-                                     return Result<void>::Ok();
-                                 },
-                                 {.preferredQueue = GpuQueueClass::Graphics}));
+        const auto program = programs[MipProgram(field)];
+        DUCT_TRY(graph.BeginPass(
+            std::move(name), fg::PassType::Compute,
+            [program, &world, field](auto& ctx) -> Result<void> {
+                auto& cmd = ctx.commandList;
+                const auto& levels = world.mipGroups[field];
+                const ResourceBarrierDesc hazard{
+                    .texture = {.kind = RenderingAttachmentTargetKind::Texture,
+                                .texture = world.textures[field]},
+                    .before = ResourceState::ShaderWrite,
+                    .after = ResourceState::ShaderWrite};
+                for (unsigned i = 0; i < levels.size(); ++i) {
+                    const auto groups = std::max(1U, FieldSide(field, world.size) >> (i + 4));
+                    if (i != 0)
+                        DUCT_TRY(cmd.TransitionResources({&hazard, 1}));
+                    DUCT_TRY(Dispatch(cmd, program, levels[i], {}, groups, groups,
+                                      field == MacroGrid ? 1U : Layers(field)));
+                }
+                return Result<void>::Ok();
+            },
+            {.preferredQueue = GpuQueueClass::Graphics}));
         return graph.ReadWriteStorage(world.resources[field]);
     }
 
     auto Simulate(fg::Builder& graph, WorldOcean& world, render::WorldId id,
-                  const scene::OceanComponent& ocean, math::float3 camera, float seaLevel, float dt)
-        -> Result<void> {
+                  const scene::OceanComponent& ocean, math::float3 camera, float seaLevel, float dt,
+                  math::float4 sun) -> Result<void> {
         if (world.recorded)
             return Result<void>::Ok();
         const unsigned n = world.size;
@@ -492,13 +630,14 @@ struct OceanPass::State {
         for (unsigned i = 0; i < FieldCount; ++i) {
             if (!world.initialized && steps == 1 && i == FoamA)
                 continue;
-            const bool initialized =
-                i < FoamA ? world.initialized : (world.acceptedFoamMask & (1U << (i - FoamA))) != 0;
+            const bool initialized = i != FoamA && i != FoamB
+                                         ? world.initialized
+                                         : (world.acceptedFoamMask & (1U << (i - FoamA))) != 0;
             r[i] = graph.ImportTexture(
                 "ocean_fft_image", world.textures[i],
-                {.width = n,
-                 .height = n,
-                 .mipLevels = MipCount(i, n),
+                {.width = FieldSide(i, n),
+                 .height = FieldSide(i, n),
+                 .mipLevels = MipCount(i, FieldSide(i, n)),
                  .arrayLayers = Layers(i),
                  .usage = kUsage,
                  .format = FieldFormat(i),
@@ -525,7 +664,9 @@ struct OceanPass::State {
             const auto display = name;
             return graph.BeginPass(
                 std::move(name) + suffix, fg::PassType::Compute,
-                [program = programs[index], group, constants, x, y, z](auto& ctx) {
+                [program = programs[index], index, group, constants, x, y, z](auto& ctx) {
+                    if (index == MacroClear)
+                        return Dispatch(ctx.commandList, program, group, {}, x, y, z);
                     return Dispatch(ctx.commandList, program, group,
                                     std::as_bytes(std::span{&constants, 1}), x, y, z);
                 },
@@ -566,6 +707,70 @@ struct OceanPass::State {
         DUCT_TRY(Downsample(graph, world, Displacement, "ocean_displacement_mips" + suffix));
         DUCT_TRY(Downsample(graph, world, Slope, "ocean_slope_mips" + suffix));
         DUCT_TRY(Downsample(graph, world, Derivatives, "ocean_derivative_mips" + suffix));
+
+        const unsigned micro = FieldSide(CapillarySpectrum, n);
+        auto capillary = SpectrumParameters(ocean, micro, world.time);
+        capillary.time = static_cast<float>(std::fmod(world.time, 200.0));
+        // The macro spectrum's wind is tuned jointly with its significant-height scale.
+        capillary.capillaryWindSpeed = std::max(0.0F, 2.5F + 1.6F * ocean.seaState);
+        if (!world.initialized || world.spectrum != world.acceptedSpectrum) {
+            world.capillaryTail = CapillaryTail(capillary);
+            DUCT_TRY(pass(CapillaryInit, world.groups[CapillaryInit], "ocean_capillary_init",
+                          capillary, micro / 8, micro / 8, 1));
+            DUCT_TRY(write(CapillarySpectrum));
+        }
+        DUCT_TRY(pass(CapillaryEvolve, world.groups[CapillaryEvolve], "ocean_capillary_evolve",
+                      capillary, micro / 8, micro / 8, 1));
+        DUCT_TRY(read(CapillarySpectrum));
+        DUCT_TRY(write(CapillaryA));
+        DUCT_TRY(pass(CapillaryHorizontal, world.groups[CapillaryHorizontal],
+                      "ocean_capillary_fft_h", capillary, 1, micro, 1));
+        DUCT_TRY(read(CapillaryA));
+        DUCT_TRY(write(CapillaryB));
+        capillary.axis = 1;
+        DUCT_TRY(pass(CapillaryVertical, world.groups[CapillaryVertical], "ocean_capillary_fft_v",
+                      capillary, 1, micro, 1));
+        DUCT_TRY(read(CapillaryB));
+        DUCT_TRY(write(CapillaryA));
+        DUCT_TRY(pass(CapillaryAssemble, world.groups[CapillaryAssemble],
+                      "ocean_capillary_assemble", capillary, micro / 8, micro / 8, 1));
+        DUCT_TRY(read(CapillaryA));
+        DUCT_TRY(write(CapillarySlope));
+        DUCT_TRY(write(CapillaryMoments));
+        DUCT_TRY(Downsample(graph, world, CapillarySlope, "ocean_capillary_slope_mips" + suffix));
+        DUCT_TRY(
+            Downsample(graph, world, CapillaryMoments, "ocean_capillary_moment_mips" + suffix));
+
+        world.macro = {{std::floor(camera.x / 4.0F) * 4.0F - 512.0F,
+                        std::floor(camera.z / 4.0F) * 4.0F - 512.0F, seaLevel, ocean.waveScale},
+                       {camera.x, camera.y, camera.z, ocean.lodAltitudeBlend},
+                       {ocean.fadeDistanceScale, ocean.waveOcclusionStrength,
+                        ocean.quality == scene::OceanQuality::Ultra ? 16.0F : 8.0F, 0.0F}};
+        DUCT_TRY(pass(MacroClear, world.groups[MacroClear], "ocean_macro_clear", world.macro, 32,
+                      32, 1));
+        DUCT_TRY(write(MacroGrid));
+        constexpr unsigned verticesGroups = (513 + 7) / 8;
+        DUCT_TRY(pass(MacroVerticesBuild, world.groups[MacroVerticesBuild], "ocean_macro_vertices",
+                      world.macro, verticesGroups, verticesGroups, 1));
+        DUCT_TRY(read(Displacement));
+        DUCT_TRY(write(MacroVertices));
+        DUCT_TRY(pass(MacroScatter, world.groups[MacroScatter], "ocean_macro_scatter", world.macro,
+                      64, 64, 1));
+        DUCT_TRY(read(MacroVertices));
+        DUCT_TRY(graph.ReadWriteStorage(r[MacroGrid]));
+        DUCT_TRY(Downsample(graph, world, MacroGrid, "ocean_macro_max_mips" + suffix));
+
+        const MacroTraceConstants trace{world.macro, sun};
+        DUCT_TRY(
+            pass(MacroSunTrace, world.groups[MacroSunTrace], "ocean_macro_sun", trace, 32, 32, 1));
+        DUCT_TRY(read(MacroGrid));
+        DUCT_TRY(read(MacroVertices));
+        DUCT_TRY(write(MacroSun));
+        DUCT_TRY(
+            pass(MacroSkyTrace, world.groups[MacroSkyTrace], "ocean_macro_sky", trace, 16, 32, 1));
+        DUCT_TRY(read(MacroGrid));
+        DUCT_TRY(read(MacroVertices));
+        DUCT_TRY(write(MacroSky));
 
         world.foamIndex = world.acceptedFoamIndex;
         world.foamMask = world.acceptedFoamMask;
@@ -646,7 +851,20 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
                                    "scene_renderer.ocean_foam",
                                    "scene_renderer.ocean_mips",
                                    "scene_renderer.ocean_mips_slope",
-                                   "scene_renderer.ocean_mips_foam"};
+                                   "scene_renderer.ocean_mips_foam",
+                                   "scene_renderer.ocean_capillary_init",
+                                   "scene_renderer.ocean_capillary_evolve",
+                                   "scene_renderer.ocean_capillary_fft",
+                                   "scene_renderer.ocean_capillary_fft",
+                                   "scene_renderer.ocean_capillary_assemble",
+                                   "scene_renderer.ocean_capillary_mips_slope",
+                                   "scene_renderer.ocean_capillary_mips_moments",
+                                   "scene_renderer.ocean_macro_clear",
+                                   "scene_renderer.ocean_macro_vertices",
+                                   "scene_renderer.ocean_macro_scatter",
+                                   "scene_renderer.ocean_macro_mips",
+                                   "scene_renderer.ocean_macro_sun",
+                                   "scene_renderer.ocean_macro_sky"};
         const auto package = [&](const char* name, shader::Stage stage,
                                  const char* variant = "default") {
             return shaders.FindVariantStage(
@@ -659,11 +877,14 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
             const auto layout = shader::BuildPipelineLayoutDescriptor(p.reflection);
             DUCT_TRY_ASSIGN(const auto group, FindLayoutGroup(layout, "PostprocessInput"));
             DUCT_TRY_ASSIGN(program.group, CreateBindGroupLayout(device, *group, names[i]));
-            const unsigned size = i <= Assemble     ? sizeof(Simulation)
-                                  : i == FoamSource ? sizeof(FoamSourceConstants)
-                                  : (i == FoamStep || i == FoamInitialize)
-                                      ? sizeof(FoamStepConstants)
-                                      : 0;
+            const unsigned size =
+                i == MacroScatter || i == MacroVerticesBuild ? sizeof(MacroConstants)
+                : i == MacroSunTrace || i == MacroSkyTrace   ? sizeof(MacroTraceConstants)
+                : i <= Assemble || (i >= CapillaryInit && i <= CapillaryAssemble)
+                    ? sizeof(Simulation)
+                : i == FoamSource                        ? sizeof(FoamSourceConstants)
+                : (i == FoamStep || i == FoamInitialize) ? sizeof(FoamStepConstants)
+                                                         : 0;
             const PushConstantRange push{.stages = ShaderStageMask::Compute, .size = size};
             DUCT_TRY_ASSIGN(program.layout, device.CreatePipelineLayout(
                                                 {.bindGroupLayouts = {&program.group, 1},
@@ -747,6 +968,18 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
                                 .maxAnisotropy = std::min(
                                     8.0F, device.GetFeatureProfile().limits.maxSamplerAnisotropy),
                                 .debugName = "ocean_surface_wrap"}));
+        DUCT_TRY_ASSIGN(s.capillarySampler,
+                        gpu.AcquireSampler({.minFilter = FilterMode::Linear,
+                                            .magFilter = FilterMode::Linear,
+                                            .mipFilter = FilterMode::Linear,
+                                            .maxLod = 9,
+                                            .debugName = "ocean_capillary_trilinear"}));
+        DUCT_TRY_ASSIGN(s.visibilitySampler,
+                        gpu.AcquireSampler({.minFilter = FilterMode::Linear,
+                                            .magFilter = FilterMode::Linear,
+                                            .addressU = AddressMode::ClampToEdge,
+                                            .addressV = AddressMode::ClampToEdge,
+                                            .debugName = "ocean_macro_bilinear"}));
         constexpr unsigned kLine = kOceanPatchCells + 1;
         std::array<math::float2, kLine * kLine> vertices{};
         for (unsigned z = 0; z < kLine; ++z)
@@ -783,7 +1016,8 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
                        FrameResourceContext frame, const scene_renderer::RenderOceanData& ocean,
                        const scene_renderer::RenderViewData& camera, unsigned height,
                        float maxIblMip, float deltaSeconds, const PhysicalSkyReads& sky,
-                       bool drawSkybox, ClearColor clearColor) -> Result<OceanDrawBatch> {
+                       bool drawSkybox, ClearColor clearColor, math::float4 sun)
+    -> Result<OceanDrawBatch> {
     auto& s = *state_;
     const bool perspective = camera.projectionMatrix.m[3][3] == 0.0F;
     auto frustum = math::BuildFrustumFromViewProjection(camera.viewProjectionMatrix);
@@ -809,7 +1043,7 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
         world.acceptedTime = time;
     }
     DUCT_TRY(s.Simulate(graph, world, id, ocean.settings, camera.cameraPosition, ocean.seaLevel,
-                        deltaSeconds));
+                        deltaSeconds, sun));
     if (patches.empty() && !perspective)
         return Result<OceanDrawBatch>::Ok({});
     DUCT_TRY(s.RecordDetail(graph));
@@ -860,7 +1094,11 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
             // with an already-resident 2D image; no placeholder allocation.
             Sample(slot.group, 6, sky.viewTexture.IsValid() ? sky.viewTexture : s.detail,
                    sky.viewTexture.IsValid() ? sky.viewSampler : s.linear),
-            Sample(slot.group, 7, world.textures[Derivatives], s.linear)};
+            Sample(slot.group, 7, world.textures[Derivatives], s.linear),
+            Sample(slot.group, 8, world.textures[CapillarySlope], s.capillarySampler),
+            Sample(slot.group, 9, world.textures[CapillaryMoments], s.capillarySampler),
+            Sample(slot.group, 10, world.textures[MacroSun], s.visibilitySampler),
+            Sample(slot.group, 11, world.textures[MacroSky], s.visibilitySampler)};
         DUCT_TRY(s.gpu->UpdateBindGroup(writes));
         slot.capacity = capacity;
         slot.displacement = d;
@@ -886,7 +1124,9 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
         {sky.viewIrradiance.x, sky.viewIrradiance.y, sky.viewIrradiance.z, sky.viewHeightKm},
         {sky.sunDirection.x, sky.sunDirection.y, sky.sunDirection.z,
          kOceanHorizonMediumRangeMetres},
-        {clearColor.r, clearColor.g, clearColor.b, drawSkybox ? 1.0F : 0.0F}};
+        {clearColor.r, clearColor.g, clearColor.b, drawSkybox ? 1.0F : 0.0F},
+        {world.capillaryTail.x, world.capillaryTail.y, world.capillaryTail.z, o.capillaryStrength},
+        world.macro};
     DUCT_TRY(
         s.gpu->GetDevice().WriteBuffer(slot.uniform, 0, std::as_bytes(std::span{&constants, 1})));
     OceanDrawBatch batch{.displacement = world.resources[Displacement],
@@ -894,6 +1134,10 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
                          .derivatives = world.resources[Derivatives],
                          .foam = world.resources[FoamA + world.foamIndex],
                          .detail = s.detailResource,
+                         .capillarySlope = world.resources[CapillarySlope],
+                         .capillaryMoments = world.resources[CapillaryMoments],
+                         .macroSun = world.resources[MacroSun],
+                         .macroSky = world.resources[MacroSky],
                          .group = slot.group,
                          .count = static_cast<unsigned>(patches.size()),
                          .horizon = perspective};
@@ -1033,7 +1277,7 @@ auto OceanPass::Destroy(GpuRetirementToken token) -> Result<void> {
             DUCT_TRY(s.gpu->RetireBuffer(*buffer, token));
         buffer->Reset();
     }
-    for (auto sampler : {s.point, s.linear})
+    for (auto sampler : {s.point, s.linear, s.capillarySampler, s.visibilitySampler})
         if (sampler.IsValid())
             DUCT_TRY(s.gpu->ReleaseSampler(sampler, token));
     for (const auto& pipelines : {s.surface, s.horizon})

@@ -36,6 +36,8 @@ struct OceanComponent {
     float waveScale = 1.0F;
     float choppiness = 1.0F;
     float normalStrength = 1.0F;
+    float capillaryStrength = 0.40F;
+    float waveOcclusionStrength = 1.0F;
 
     float swellIntensity = 0.3F;
     float swellDirectionOffsetDeg = 40.0F;

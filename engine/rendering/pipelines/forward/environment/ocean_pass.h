@@ -32,6 +32,10 @@ struct OceanDrawBatch {
     frame_graph::ResourceHandle derivatives = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle foam = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle detail = frame_graph::kInvalidResourceHandle;
+    frame_graph::ResourceHandle capillarySlope = frame_graph::kInvalidResourceHandle;
+    frame_graph::ResourceHandle capillaryMoments = frame_graph::kInvalidResourceHandle;
+    frame_graph::ResourceHandle macroSun = frame_graph::kInvalidResourceHandle;
+    frame_graph::ResourceHandle macroSky = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle patches = frame_graph::kInvalidResourceHandle;
     rhi::BindGroupHandle group{};
     unsigned count = 0;
@@ -52,7 +56,7 @@ class OceanPass {
                 rhi::FrameResourceContext frame, const scene_renderer::RenderOceanData& ocean,
                 const scene_renderer::RenderViewData& camera, unsigned height, float maxIblMip,
                 float deltaSeconds, const PhysicalSkyReads& sky, bool drawSkybox,
-                rhi::ClearColor clearColor) -> Result<OceanDrawBatch>;
+                rhi::ClearColor clearColor, math::float4 sun) -> Result<OceanDrawBatch>;
     auto Record(rhi::CommandList& commands, const OceanDrawBatch& batch, bool froxel,
                 rhi::BindGroupHandle frame, rhi::BindGroupHandle environment) -> Result<void>;
     auto ReleaseUnusedPrograms() -> Result<void>;

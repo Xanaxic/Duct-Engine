@@ -75,6 +75,9 @@ DUCT_PROPERTY(fadeDistanceScale, "Fade Distance Scale")
 DUCT_PROPERTY(lodDistanceFactor, "LOD Distance Factor")
 DUCT_PROPERTY(lodAltitudeBlend, "Altitude Blend")
 DUCT_ENUM_PROPERTY(debugView, "Shading Debug", "duct::scene::OceanDebugView")
+DUCT_VERSION(2)
+DUCT_PROPERTY(capillaryStrength, "Capillary Strength")
+DUCT_PROPERTY(waveOcclusionStrength, "Wave Occlusion")
 DUCT_REFLECT_END()
 
 namespace duct::scene {
@@ -87,6 +90,10 @@ constexpr std::array kScalarFields{
     OceanScalarField{&OceanComponent::waveScale, "waveScale", "Wave Scale", 0.5F, 3},
     OceanScalarField{&OceanComponent::choppiness, "choppiness", "Choppiness", 0, 2},
     OceanScalarField{&OceanComponent::normalStrength, "normalStrength", "Normal Strength", 0, 3},
+    OceanScalarField{&OceanComponent::capillaryStrength, "capillaryStrength", "Capillary Strength",
+                     0, 2},
+    OceanScalarField{&OceanComponent::waveOcclusionStrength, "waveOcclusionStrength",
+                     "Wave Occlusion", 0, 1},
     OceanScalarField{&OceanComponent::swellIntensity, "swellIntensity", "Swell Intensity", 0, 1},
     OceanScalarField{&OceanComponent::swellDirectionOffsetDeg, "swellDirectionOffsetDeg",
                      "Swell Direction", -180, 180},

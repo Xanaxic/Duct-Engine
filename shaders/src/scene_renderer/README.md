@@ -46,6 +46,28 @@ displacement Jacobian. Ocean surface and foam birth combine them using the same 
 fade, wave scale and choppiness as the displaced mesh. No finite differences of a
 quantized displacement map are needed for the surface normal or foam transport area.
 
+C4 is a slope-only 4 m Elfouhaily band. High and Ultra resolve it at 512² (2 cm
+wavelengths are outside the taper); Low resolves it at 256² and represents the
+removed tail statistically. Its RG first moment and RGB second moment are both
+box-filtered from mip zero and sampled together with an isotropic LOD based on
+the longer axis of the rest-space pixel footprint, in metres. The resolved
+slope fades between 1.5 and 8 cm footprints. The free short-wave spectrum and
+its statistical tail use a surface wind of max(0, 2.5 + 1.6 × sea state) m/s;
+only the shared transition uses the O1 wind fit. The Beckmann distribution receives twice the missing
+slope covariance in its shading tangent basis, with foam damping applied to
+both resolved and unresolved slopes. Wave scale also affects both, as a linear
+gain on slope and a squared gain on covariance. The O1 displacement bands remain unchanged.
+
+The macro visibility grid covers 1024 m about the first active view of a world.
+It bounds displaced C0+C1 triangles from a 2048 m rest patch. Leaf bounds also
+keep the candidate rest-index rectangle for geometric tracing. Scatter and
+both visibility passes read the same FP32 vertex cache. The sun field is
+sampled every 4 m over the rest patch's central 1024 m; the sky field uses
+8 m samples and integrates 8 or 16 world-space azimuths. Visibility queries
+that exhaust the budget use only proven triangle heights. Views bilinearly
+sample the two fields and apply their own distance fade. Wave occlusion affects
+direct sun and diffuse sky light, not the horizon reflection compensation.
+
 The displaced surface and the infinite continuation share the observer's Physical Sky
 View LUT (or HDRI base cube) and the same horizon color and medium path. The horizon uses
 the plane intersection up to 25 km, not the camera's geometry far plane; Physical Sky's

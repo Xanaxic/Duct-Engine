@@ -932,11 +932,32 @@ TEST_F(ForwardProductTest, OceanGraphAndResourcesFollowTheActiveScene) {
     ASSERT_EQ(oceanImages.size(), 10);
     frame_graph::Graph stable;
     ASSERT_NO_FATAL_FAILURE(renderFrame(stable));
-    EXPECT_EQ(oceanDeclarations(stable), oceanDeclarations(wet) - 2);
+    EXPECT_EQ(oceanDeclarations(stable), oceanDeclarations(wet) - 3);
     ASSERT_NE(find("ocean_foam_source/"), passes.end());
     ASSERT_NE(find("ocean_foam_step_0/"), passes.end());
     ASSERT_NE(find("ocean_foam_mips/"), passes.end());
     ASSERT_NE(find("ocean_surface/"), passes.end());
+    for (const auto* pass : {"ocean_capillary_assemble/", "ocean_capillary_slope_mips/",
+                             "ocean_capillary_moment_mips/", "ocean_macro_vertices/",
+                             "ocean_macro_max_mips/", "ocean_macro_sun/", "ocean_macro_sky/"}) {
+        const auto output = find(pass);
+        ASSERT_NE(output, passes.end()) << pass;
+        EXPECT_LT(std::distance(passes.begin(), output),
+                  std::distance(passes.begin(), find("ocean_surface/")));
+    }
+    const auto surface = find("ocean_surface/");
+    for (const auto* name : {"ocean_macro_sun/", "ocean_macro_sky/"}) {
+        const auto visibility = find(name);
+        ASSERT_LT(visibility, surface);
+        ASSERT_LT(find("ocean_macro_max_mips/"), visibility);
+        EXPECT_TRUE(std::ranges::any_of(visibility->uses, [&](const auto& written) {
+            return written.state == rhi::ResourceState::ShaderWrite &&
+                   std::ranges::any_of(surface->uses, [&](const auto& read) {
+                       return written.resource == read.resource &&
+                              read.state == rhi::ResourceState::ShaderRead;
+                   });
+        })) << name;
+    }
     EXPECT_LT(std::distance(passes.begin(), find("ocean_foam_mips/")),
               std::distance(passes.begin(), find("ocean_surface/")));
 
@@ -1068,6 +1089,7 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
     using namespace duct::render_pipeline_forward;
     pipeline->Shutdown();
     device.SetWireframeFillForTest(true);
+    device.SetMaxSamplerAnisotropyForTest(8.0F);
     auto created = PipelineInstance::Create(
         {.device = MakeForwardDeviceServices(device, *gpu, assets, resources),
          .shaderLibrary = *library,
@@ -1110,6 +1132,12 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
     EXPECT_EQ(std::ranges::count_if(
                   passes, [](const auto& pass) { return pass.name.starts_with("ocean_surface/"); }),
               2);
+    for (const auto* name : {"ocean_macro_sun/", "ocean_macro_sky/"}) {
+        EXPECT_EQ(std::ranges::count_if(
+                      passes, [&](const auto& pass) { return pass.name.starts_with(name); }),
+                  1)
+            << name;
+    }
     EXPECT_TRUE(std::ranges::any_of(
         passes, [](const auto& pass) { return pass.name.starts_with("local_light_clusters/"); }));
     const auto& commands = device.RecordedCommands();
@@ -1127,6 +1155,26 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
         }
         if (slot == 1) {
             const auto& writes = device.GetBindGroupWrites(group);
+            const auto mean = std::ranges::find(writes, 8U, &rhi::BindGroupWrite::binding);
+            const auto moments = std::ranges::find(writes, 9U, &rhi::BindGroupWrite::binding);
+            ASSERT_NE(mean, writes.end());
+            ASSERT_NE(moments, writes.end());
+            EXPECT_EQ(mean->image.sampler, moments->image.sampler);
+            const auto& capillarySampler = device.GetSamplerDesc(mean->image.sampler);
+            EXPECT_FLOAT_EQ(capillarySampler.maxAnisotropy, 1.0F);
+            EXPECT_EQ(capillarySampler.mipFilter, rhi::FilterMode::Linear);
+            const auto displacement = std::ranges::find(writes, 1U, &rhi::BindGroupWrite::binding);
+            ASSERT_NE(displacement, writes.end());
+            EXPECT_FLOAT_EQ(device.GetSamplerDesc(displacement->image.sampler).maxAnisotropy, 8.0F);
+            for (const auto& [slotIndex, size] : {std::pair{10U, 256U}, std::pair{11U, 128U}}) {
+                const auto field =
+                    std::ranges::find(writes, slotIndex, &rhi::BindGroupWrite::binding);
+                ASSERT_NE(field, writes.end());
+                const auto desc = device.GetTextureDesc(field->image.texture);
+                EXPECT_EQ(desc.width, size) << slotIndex;
+                EXPECT_EQ(desc.height, size) << slotIndex;
+                EXPECT_EQ(desc.format, rhi::Format::R16_SFloat) << slotIndex;
+            }
             const auto ubo = std::ranges::find(writes, 5U, &rhi::BindGroupWrite::binding);
             ASSERT_NE(ubo, writes.end());
             const auto& storage = device.GetMockBuffer(ubo->buffer.buffer).storage;

@@ -7,7 +7,11 @@ ConstantBuffer<OceanSimulation> simulation : register(b0, space1);
 #ifdef __spirv__
 [[vk::binding(0, 0), vk::combinedImageSampler]]
 #endif
+#ifdef DUCT_CAPILLARY_FFT
+Texture2D<float4> axisInput : register(t0, space0);
+#else
 Texture2DArray<float4> axisInput : register(t0, space0);
+#endif
 #ifdef __spirv__
 [[vk::binding(0, 0), vk::combinedImageSampler]]
 #endif
@@ -15,7 +19,11 @@ SamplerState pointSampler : register(s0, space0);
 #ifdef __spirv__
 [[vk::binding(1, 0), vk::image_format("rgba32f")]]
 #endif
+#ifdef DUCT_CAPILLARY_FFT
+RWTexture2D<float4> axisOutput : register(u1, space0);
+#else
 RWTexture2DArray<float4> axisOutput : register(u1, space0);
+#endif
 
 groupshared float4 values[1024];
 
@@ -30,7 +38,11 @@ void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
     const uint n = simulation.size;
     for (uint i = lane; i < n; i += 256) {
         const uint reversed = reversebits(i) >> (32 - simulation.logSize);
+#ifdef DUCT_CAPILLARY_FFT
+        values[reversed] = axisInput.Load(int3(Coordinate(i, group.y, 0).xy, 0));
+#else
         values[reversed] = axisInput.SampleLevel(pointSampler, float3((float2(Coordinate(i, group.y, group.z).xy) + 0.5) / n, group.z), 0);
+#endif
     }
     GroupMemoryBarrierWithGroupSync();
 
@@ -50,5 +62,9 @@ void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
         GroupMemoryBarrierWithGroupSync();
     }
     for (uint i = lane; i < n; i += 256)
+#ifdef DUCT_CAPILLARY_FFT
+        axisOutput[Coordinate(i, group.y, 0).xy] = values[i] / float(n);
+#else
         axisOutput[Coordinate(i, group.y, group.z)] = values[i] / float(n);
+#endif
 }

@@ -40,7 +40,54 @@ Texture2D<float4> foamDetail : register(t4, space1);
 [[vk::binding(4, 1), vk::combinedImageSampler]]
 #endif
 SamplerState foamDetailSampler : register(s4, space1);
+#ifdef __spirv__
+[[vk::binding(8, 1), vk::combinedImageSampler]]
+#endif
+Texture2D<float2> capillarySlope : register(t8, space1);
+#ifdef __spirv__
+[[vk::binding(8, 1), vk::combinedImageSampler]]
+#endif
+SamplerState capillarySlopeSampler : register(s8, space1);
+#ifdef __spirv__
+[[vk::binding(9, 1), vk::combinedImageSampler]]
+#endif
+Texture2D<float4> capillaryMoments : register(t9, space1);
+#ifdef __spirv__
+[[vk::binding(9, 1), vk::combinedImageSampler]]
+#endif
+SamplerState capillaryMomentsSampler : register(s9, space1);
 #include "ocean_atmosphere.hlsli"
+#include "ocean_capillary_spectrum.hlsli"
+#ifdef __spirv__
+[[vk::binding(10, 1), vk::combinedImageSampler]]
+#endif
+Texture2D<float> macroSunVisibility : register(t10, space1);
+#ifdef __spirv__
+[[vk::binding(10, 1), vk::combinedImageSampler]]
+#endif
+SamplerState macroSunSampler : register(s10, space1);
+#ifdef __spirv__
+[[vk::binding(11, 1), vk::combinedImageSampler]]
+#endif
+Texture2D<float> macroSkyVisibility : register(t11, space1);
+#ifdef __spirv__
+[[vk::binding(11, 1), vk::combinedImageSampler]]
+#endif
+SamplerState macroSkySampler : register(s11, space1);
+
+float2 MacroVisibility(float3 position, float2 rest) {
+    const float2 worldGrid = (position.xz - ocean.macroAnchor.xy) / 1024.0;
+    const float inside = min(min(worldGrid.x, worldGrid.y),
+                             min(1.0 - worldGrid.x, 1.0 - worldGrid.y));
+    const float strength = ocean.macroSettings.y * smoothstep(0.0, 0.22, inside)
+                          * (1.0 - smoothstep(120.0, 340.0, length(position - cameraPosition.xyz)));
+    if (strength <= 0.0) return 1.0;
+    const float2 uv = (rest - ocean.macroAnchor.xy) / 1024.0;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    const float sun = macroSunVisibility.SampleLevel(macroSunSampler, uv, 0);
+    const float sky = macroSkyVisibility.SampleLevel(macroSkySampler, uv, 0);
+    return lerp(1.0, float2(sun, sky), strength);
+}
 
 static const float kWaterEta = 1.333;
 static const float kF0 = 0.02037;
@@ -122,9 +169,14 @@ float BeckmannLambda(float cosine, float2 tangent, float3 spread) {
     return (1.0 - 1.259 * a + 0.396 * a * a) / max(3.535 * a + 2.181 * a * a, 1e-6);
 }
 
-float SunGlint(float3 N, float3 L, float3 V, float3 nx, float3 ny) {
+float3 GlintTangent(float3 N) {
+    const float3 axis = float3(N.y, -N.x, 0.0);
+    return normalize(dot(axis, axis) > 1e-8 ? axis : float3(0.0, N.z, -N.y));
+}
+
+float SunGlint(float3 N, float3 L, float3 V, float3 nx, float3 ny, float3 extraSpread) {
     float3 H = normalize(L + V + float3(0.0, 1e-6, 0.0));
-    float3 T = normalize(float3(N.y, -N.x, 0.0));
+    float3 T = GlintTangent(N);
     float3 B = cross(N, T);
     float nh = max(dot(N, H), 0.01);
     float2 slope = float2(dot(H, T), dot(H, B)) / nh;
@@ -137,7 +189,7 @@ float SunGlint(float3 N, float3 L, float3 V, float3 nx, float3 ny) {
     float3 spread = (alpha * alpha) * float3(1, 0, 1)
         + float3(dx.x * dx.x + dy.x * dy.x,
                dx.x * dx.y + dy.x * dy.y,
-               dx.y * dx.y + dy.y * dy.y) / 6.0;
+               dx.y * dx.y + dy.y * dy.y) / 6.0 + extraSpread;
     float det = max(spread.x * spread.z - spread.y * spread.y, 1e-12);
     float exponent = (spread.z * slope.x * slope.x - 2.0 * spread.y * slope.x * slope.y
                       + spread.x * slope.y * slope.y) / det;
@@ -211,8 +263,10 @@ WaterSurface FitWaterSurface(float2 rest, float radius, float distanceToEye) {
     return surface;
 }
 
-float3 DisplacedSurfaceNormal(float2 rest, float2 restDx, float2 restDy, float distance) {
-    float3 tx = float3(1, 0, 0), tz = float3(0, 0, 1);
+void DisplacedSurfaceTangents(float2 rest, float2 restDx, float2 restDy, float distance,
+                              out float3 tx, out float3 tz) {
+    tx = float3(1, 0, 0);
+    tz = float3(0, 0, 1);
     [unroll] for (uint c = 0; c < 4; ++c) {
         const float fade = CascadeFade(c, distance, ocean.shading.z);
         if (fade <= 1e-3) continue;
@@ -226,7 +280,9 @@ float3 DisplacedSurfaceNormal(float2 rest, float2 restDx, float2 restDy, float d
         tx += float3(dWeight * jacobian.x, weight * slope.x, dWeight * jacobian.z);
         tz += float3(dWeight * jacobian.z, weight * slope.y, dWeight * jacobian.y);
     }
-    const float3 normal = cross(tz, tx);
+}
+
+float3 GeometricWaterNormal(float3 normal) {
     return dot(normal, normal) > 1e-12 ? normalize(normal) : float3(0, 1, 0);
 }
 
@@ -241,6 +297,64 @@ float3 VisibleWaterNormal(float3 normal, float3 view) {
     // it. The floor on tangent length keeps the antipode continuous too.
     return normalize(tangent * sqrt(saturate(1.0 - target * target))
                      + view * (target * max(length(tangent), minimum)));
+}
+
+float3 WaterShadingNormal(float3 geometric, float3 view) {
+    const float3 n = GeometricWaterNormal(geometric);
+    return VisibleWaterNormal(normalize(float3(n.x * ocean.optics.w, n.y, n.z * ocean.optics.w)), view);
+}
+
+float3 PositiveCovariance(float3 m) {
+    const float mid = 0.5 * (m.x + m.z);
+    const float2 d = float2(0.5 * (m.x - m.z), m.y);
+    const float r = length(d);
+    const float hi = max(mid + r, 0.0), lo = max(mid - r, 0.0);
+    const float2 axis = r > 1e-8 ? d * ((hi - lo) / (2.0 * r)) : float2(0.0, 0.0);
+    const float mean = 0.5 * (hi + lo);
+    return float3(mean + axis.x, axis.y, mean - axis.x);
+}
+
+float3 ApplyCapillary(float2 rest, float2 dx, float2 dy, float distance, float foam,
+                      float3 tx, float3 tz, float3 V, inout float3 N) {
+    if (ocean.capillary.w == 0.0) return 0.0;
+    const float4 a = float4(tx.xz, tz.xz);
+    const float sum2 = dot(a, a);
+    const float det = a.x * a.w - a.y * a.z;
+    const float sigmaMax = sqrt(max(0.0, 0.5 * (sum2 + sqrt(max(sum2 * sum2 - 4.0 * det * det, 0.0)))));
+    const float sigmaMin = sigmaMax > 0.0 ? abs(det) / sigmaMax : 0.0;
+    if (sigmaMin < 0.15) return 0.0;
+    const float footprint = max(length(dx), length(dy));
+    const float keep = (1.0 - smoothstep(0.015, 0.08, footprint))
+                     * (1.0 - smoothstep(40.0, 140.0, distance));
+    uint resolution, height;
+    capillarySlope.GetDimensions(resolution, height);
+    const float lod = log2(max(footprint * resolution / kCapillaryLength, 1.0));
+    const float2 uv = rest / kCapillaryLength;
+    const float2 mean = capillarySlope.SampleLevel(capillarySlopeSampler, uv, lod);
+    const float3 Q = capillaryMoments.SampleLevel(capillaryMomentsSampler, uv, lod).xyz;
+    const float transmission = (1.0 - foam) * ocean.capillary.w * ocean.optics.y
+                             * smoothstep(0.15, 0.25, sigmaMin);
+    const float2 s = transmission * keep * mean;
+    const float3 C = cross(tz, tx);
+    const float3 dX = cross(tz, float3(0, 1, 0));
+    const float3 dZ = cross(float3(0, 1, 0), tx);
+    const float3 resolved = C + s.x * dX + s.y * dZ;
+    N = WaterShadingNormal(resolved, V);
+    const float3 T = GlintTangent(N), B = cross(N, T);
+    // Differentiate the complete normal map, including normalStrength and
+    // the grazing projection. Express both columns in the actual BRDF basis.
+    const float h = 0.001;
+    const float3 Nx = (WaterShadingNormal(resolved + h * dX, V) -
+                       WaterShadingNormal(resolved - h * dX, V)) / (2.0 * h);
+    const float3 Nz = (WaterShadingNormal(resolved + h * dZ, V) -
+                       WaterShadingNormal(resolved - h * dZ, V)) / (2.0 * h);
+    const float2 mt = -float2(dot(T, Nx), dot(T, Nz));
+    const float2 mb = -float2(dot(B, Nx), dot(B, Nz));
+    const float3 covariance = PositiveCovariance(Q - keep * keep * float3(mean.x * mean.x,
+                                      mean.x * mean.y, mean.y * mean.y)) + ocean.capillary.xyz;
+    const float2x2 missing = float2x2(covariance.x, covariance.y, covariance.y, covariance.z);
+    return 2.0 * transmission * transmission * PositiveCovariance(float3(
+        dot(mt, mul(missing, mt)), dot(mt, mul(missing, mb)), dot(mb, mul(missing, mb))));
 }
 
 // First exit of a ray through y = gradient.x*x + gradient.y*z + xz'Hxz/2.
@@ -443,10 +557,10 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
     const float3 worldDx = ddx(vWorldPos), worldDy = ddy(vWorldPos);
     const float radius = clamp(2.0 * max(length(restDx), length(restDy)), 1.5, 12.0);
 
-    float3 N = DisplacedSurfaceNormal(rest, restDx, restDy, cascadeDistance);
-    N = VisibleWaterNormal(normalize(float3(N.x * ocean.optics.w, N.y, N.z * ocean.optics.w)), V);
+    float3 tx, tz;
+    DisplacedSurfaceTangents(rest, restDx, restDy, cascadeDistance, tx, tz);
+    float3 N = WaterShadingNormal(cross(tz, tx), V);
     const float3 dnX = ddx(N), dnY = ddy(N);
-    const float F = FresnelWater(dot(N, V));
 
     const bool shadeSurface = horizonBlend < 1.0 || ocean.foamOptics.w != 0.0;
     float rawFoam = 0.0, rawFoamOld = 0.0, foamAge = 0.0;
@@ -468,15 +582,21 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
         return float4(OceanHorizonColor(uv, ray, pixelAngle), 1.0);
 
     // A below-horizon sun cannot light either the sea or its foam.
-    const float3 sun = lightColorAmbient.xyz * lightDirectionIntensity.w * smoothstep(-0.015, 0.035, L.y);
+    const float2 macroVisibility = MacroVisibility(vWorldPos, rest);
+    const float3 sun = lightColorAmbient.xyz * lightDirectionIntensity.w
+                       * smoothstep(-0.015, 0.035, L.y) * macroVisibility.x;
     const float foam = 1.0 - (1.0 - activeCoverage) * (1.0 - residualCoverage);
     const float agedRatio = residualCoverage / max(activeCoverage + residualCoverage, 1e-4);
 
+    const float3 extraSpread = ApplyCapillary(rest, restDx, restDy, distanceToEye, foam, tx, tz, V, N);
+    const float F = FresnelWater(dot(N, V));
     // Keep the directional covariance of the footprint in the direct glint.
-    const float variance = min(0.04, 0.25 * (dot(dnX, dnX) + dot(dnY, dnY)));
+    const float macroVariance = min(0.04, 0.25 * (dot(dnX, dnX) + dot(dnY, dnY)));
+    // Average the two tangent-axis variances; the Beckmann spread is twice covariance.
+    const float capillaryVariance = 0.25 * (extraSpread.x + extraSpread.z);
     const float alpha = max(ocean.optics.z * ocean.optics.z, 0.025);
-    const float alpha2 = clamp(alpha * alpha + variance, 0.000625, 1.0);
-    const float3 specular = sun * SunGlint(N, L, V, dnX, dnY);
+    const float alpha2 = clamp(alpha * alpha + macroVariance + capillaryVariance, 0.000625, 1.0);
+    const float3 specular = sun * SunGlint(N, L, V, dnX, dnY, extraSpread);
     const float3 R = reflect(-V, N);
     const float reflectionMip = pow(alpha2, 0.25) * ocean.projection.w;
     const float3 skyIrradiance = irradianceCubemap.SampleLevel(irradianceCubemapSampler, float3(0, 1, 0), 0).rgb;
@@ -490,7 +610,7 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
     }
     float lightPath;
     float3 directScatter;
-    float3 scatter = WaterScattering(surface, V, L, sun, skyIrradiance, lightPath, directScatter);
+    float3 scatter = WaterScattering(surface, V, L, sun, skyIrradiance * macroVisibility.y, lightPath, directScatter);
     const float3 horizon = HorizonRadiance(ray.direction.xz, 0.0);
     const float skyVisibility = smoothstep(-0.16, 0.18, R.y);
     float3 reflectedWater = scatter * 0.55 + horizon * 0.25;
@@ -498,7 +618,7 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
         reflectedWater = lerp(reflectedWater, EnvironmentRadiance(R, reflectionMip), skyVisibility);
     const float3 reflection = F * reflectedWater * ocean.lighting.x;
     const float bubbleCoverage = submergedCoverage + 0.15 * (1.0 - exp(-activeFoam));
-    scatter += (sun * 0.15 + skyIrradiance * 0.3) * (bubbleCoverage * 0.32) * ocean.bubbles.rgb;
+    scatter += (sun * 0.15 + skyIrradiance * (0.3 * macroVisibility.y)) * (bubbleCoverage * 0.32) * ocean.bubbles.rgb;
     float3 color = (1.0 - F) * scatter + specular + reflection;
 
     [branch] if (hasFoam && foam > 0.0) {
@@ -506,7 +626,7 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
         const float ageTint = lerp(0.85, ocean.foamOptics.y, smoothstep(0.0, 3.0, foamAge));
         const float3 foamAlbedo = ocean.whitecap.rgb * lerp(1.0, ageTint, agedRatio);
         const float3 foamSky = irradianceCubemap.SampleLevel(irradianceCubemapSampler, Nfoam, 0).rgb;
-        const float3 foamLit = foamAlbedo * (foamSky * ocean.lighting.x + sun * max(dot(Nfoam, L), 0.0) / kPi);
+        const float3 foamLit = foamAlbedo * (foamSky * (ocean.lighting.x * macroVisibility.y) + sun * max(dot(Nfoam, L), 0.0) / kPi);
         color = lerp(color, foamLit, foam);
     }
 

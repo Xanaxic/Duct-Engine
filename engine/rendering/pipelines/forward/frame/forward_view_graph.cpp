@@ -836,6 +836,14 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             DUCT_TRY(builder.Read(ocean->detail, rhi::ResourceState::ShaderRead,
                                   frame_graph::FrameAccessStage::FragmentShader,
                                   frame_graph::FrameQueueIntent::Graphics));
+            DUCT_TRY(builder.Read(ocean->capillarySlope, rhi::ResourceState::ShaderRead,
+                                  FragmentShader, graphics));
+            DUCT_TRY(builder.Read(ocean->capillaryMoments, rhi::ResourceState::ShaderRead,
+                                  FragmentShader, graphics));
+            DUCT_TRY(builder.Read(ocean->macroSun, rhi::ResourceState::ShaderRead, FragmentShader,
+                                  graphics));
+            DUCT_TRY(builder.Read(ocean->macroSky, rhi::ResourceState::ShaderRead, FragmentShader,
+                                  graphics));
             if (ocean->count != 0)
                 DUCT_TRY(builder.Read(ocean->patches, rhi::ResourceState::ShaderRead, VertexShader,
                                       graphics));
@@ -880,12 +888,20 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY(oceanPass_.Ensure(*device_.gpuRuntime, *localShaderLibrary_,
                                    *device_.resourceRegistry, materialBindings_->FrameLayout(),
                                    environment_->Layout(), sceneColorFormat, sceneDepthFormat));
+        // View masking suppresses lighting in that view, not the world's shared sun field.
+        const auto& light = frame.scene.lighting;
+        const auto& direction = light.directionTowardLight;
+        const math::float4 oceanSun =
+            (light.hasDirectionalLight || light.directionalLightHidden) && light.intensity > 0.0F
+                ? math::float4{direction.x, direction.y, direction.z, 0.0F}
+                : math::float4{};
         DUCT_TRY_ASSIGN(const auto ocean,
                         oceanPass_.Append(builder, frame.view.worldId, view.settings.outputId.value,
                                           *context.frameResource, frame.scene.ocean, view.camera,
                                           renderHeight, view.environment.maxPrefilterLod,
                                           frameSettings_->deltaSeconds, skyReads,
-                                          view.environment.drawSkybox, view.settings.clearColor));
+                                          view.environment.drawSkybox, view.settings.clearColor,
+                                          oceanSun));
         view.drawsOcean = ocean.count != 0 || ocean.horizon;
         if (view.drawsOcean)
             DUCT_TRY(appendLayer(

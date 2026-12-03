@@ -12,6 +12,7 @@
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/name_tag.h"
+#include "engine/scene/components/ocean.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/components/transform.h"
@@ -1060,6 +1061,7 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
                                  record.typeHash == SpotLight::StaticTypeHash();
         const bool rectangleLight = record.typeHash == RectangleLight::StaticTypeHash();
         const bool meshRenderer = record.typeHash == MeshRenderer::StaticTypeHash();
+        const bool ocean = record.typeHash == OceanComponent::StaticTypeHash();
         const bool environment = record.typeHash == EnvironmentComponent::StaticTypeHash();
         const bool directionalLight = record.typeHash == DirectionalLight::StaticTypeHash();
         if (environment && record.schemaVersion == 5) {
@@ -1077,6 +1079,7 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
                      (*entry)->schemaVersion == 7) ||
                     (environment && record.schemaVersion >= 1 && record.schemaVersion <= 7 &&
                      (*entry)->schemaVersion == 8) ||
+                    (ocean && record.schemaVersion == 1 && (*entry)->schemaVersion == 2) ||
                     (meshRenderer && record.schemaVersion >= 1 && record.schemaVersion <= 2 &&
                      (*entry)->schemaVersion == 3))) {
             auto readRes = (*entry)->readPayload(world, entity, *registry_, record.payload);

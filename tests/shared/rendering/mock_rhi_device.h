@@ -246,6 +246,9 @@ class MockDevice final : public duct::rhi::Device {
                         std::span<std::uint64_t> output) -> duct::Result<bool> override;
     MockDevice();
     void EnableIndexedMaterials() noexcept;
+    void SetMaxSamplerAnisotropyForTest(float level) noexcept {
+        featureProfile_.limits.maxSamplerAnisotropy = level;
+    }
 
     [[nodiscard]] auto GetBackend() const noexcept -> duct::rhi::Backend override;
 

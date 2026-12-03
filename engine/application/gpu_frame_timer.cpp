@@ -5,11 +5,14 @@
 #include "engine/core/log/log.h"
 #include "engine/core/profiler/profiler.h"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iomanip>
+#include <utility>
 
 #ifdef DUCT_ENABLE_PROFILING
 #include <client/TracyProfiler.hpp>
@@ -291,26 +294,46 @@ auto GpuFrameTimer::PrepareFrame(rhi::FrameResourceContext frame) -> Result<void
             const auto frameTicks =
                 rhi::TimestampDeltaTicks(ticks_[0], ticks_[count - 1], caps.validBits);
             completed.frameGpuNs = static_cast<double>(frameTicks) * caps.periodNs;
-            auto unattributedTicks = frameTicks;
+            std::array<std::pair<std::uint64_t, std::uint64_t>, kPassCapacity> intervals;
+            std::size_t intervalCount = 0;
             for (std::size_t index = 0; index < slot.passes.size(); ++index) {
                 const auto begin = 1 + 2 * index;
-                const auto passTicks =
-                    rhi::TimestampDeltaTicks(ticks_[begin], ticks_[begin + 1], caps.validBits);
-                if (passTicks > unattributedTicks) {
+                const auto start =
+                    rhi::TimestampDeltaTicks(ticks_[0], ticks_[begin], caps.validBits);
+                const auto end =
+                    rhi::TimestampDeltaTicks(ticks_[0], ticks_[begin + 1], caps.validBits);
+                if (start > frameTicks || end > frameTicks) {
                     return Result<void>::Err(ErrorCode::BackendFailure,
                                              "GPU pass times exceed the measured frame range",
                                              ErrorSubsystem::Rendering);
                 }
-                unattributedTicks -= passTicks;
-                const auto passNs = static_cast<double>(passTicks) * caps.periodNs;
+                // Native Vulkan has returned inverted markers inside a valid frame.
+                // Omit that sample; modulo subtraction would turn it into a counter wrap.
+                if (end < start) {
+                    completed.truncated = true;
+                    continue;
+                }
+                intervals[intervalCount++] = {start, end};
+                const auto passNs = static_cast<double>(end - start) * caps.periodNs;
                 completed.passes.push_back({
                     .name = slot.passes[index].name,
                     .gpuNs = passNs,
-                    .startNs = rhi::TimestampDeltaNs(ticks_[0], ticks_[begin], caps.validBits,
-                                                     caps.periodNs),
+                    .startNs = static_cast<double>(start) * caps.periodNs,
                     .owner = slot.passes[index].owner,
                     .displayName = slot.passes[index].displayName,
                 });
+            }
+            // Marker intervals can overlap within a graphics frame. Attribute the union, not
+            // the sum, while retaining each pass's measured duration in the capture.
+            const auto measured = std::span(intervals).first(intervalCount);
+            std::ranges::sort(measured);
+            auto unattributedTicks = frameTicks;
+            std::uint64_t lastEnd = 0;
+            for (const auto& [start, end] : measured) {
+                if (end > lastEnd) {
+                    unattributedTicks -= end - std::max(start, lastEnd);
+                    lastEnd = end;
+                }
             }
             completed.unattributedGpuNs = static_cast<double>(unattributedTicks) * caps.periodNs;
             GpuBatchTiming main{.durationNs = completed.frameGpuNs};

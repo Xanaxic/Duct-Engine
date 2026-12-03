@@ -2551,6 +2551,34 @@ TEST_F(GpuFrameTimerReadback, RejectsPassTicksExceedingFrameWithoutPublishingInv
     EXPECT_EQ(timer_->Latest().frameSerial, 0U);
 }
 
+TEST_F(GpuFrameTimerReadback, InvertedPassMarkersDoNotDiscardTheOtherSamples) {
+    ASSERT_NO_FATAL_FAILURE(RecordFrame(1.0, 64, {"inverted", "valid"}));
+    device_.timestampTicks = {100, 320, 300, 400, 500, 600};
+    const auto next = timer_->BeginFrame({0, 1, 2}, commands_);
+    ASSERT_TRUE(next.IsOk()) << duct::FormatError(next.GetError());
+    const auto& frame = timer_->Latest();
+    EXPECT_TRUE(frame.truncated);
+    EXPECT_DOUBLE_EQ(frame.frameGpuNs, 500.0);
+    EXPECT_DOUBLE_EQ(frame.unattributedGpuNs, 400.0);
+    ASSERT_EQ(frame.passes.size(), 1U);
+    EXPECT_EQ(frame.passes.front().name, "valid");
+    EXPECT_DOUBLE_EQ(frame.passes.front().gpuNs, 100.0);
+}
+
+TEST_F(GpuFrameTimerReadback, OverlappingNativeMarkersAttributeTheUnion) {
+    ASSERT_NO_FATAL_FAILURE(RecordFrame(1.0, 64, {"first", "second"}));
+    device_.timestampTicks = {100, 250, 500, 150, 525, 600};
+    const auto next = timer_->BeginFrame({0, 1, 2}, commands_);
+    ASSERT_TRUE(next.IsOk()) << duct::FormatError(next.GetError());
+    const auto& frame = timer_->Latest();
+    EXPECT_FALSE(frame.truncated);
+    EXPECT_DOUBLE_EQ(frame.frameGpuNs, 500.0);
+    EXPECT_DOUBLE_EQ(frame.unattributedGpuNs, 125.0);
+    ASSERT_EQ(frame.passes.size(), 2U);
+    EXPECT_DOUBLE_EQ(frame.passes[0].gpuNs, 250.0);
+    EXPECT_DOUBLE_EQ(frame.passes[1].gpuNs, 375.0);
+}
+
 TEST(GpuFrameTimer, RetiredSlotKeepsOwnerStartAndOriginalCalibrationAcrossRollover) {
     MockDevice device;
     device.EnableTimestamps(2.5, 8);

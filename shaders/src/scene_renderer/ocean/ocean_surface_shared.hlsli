@@ -33,6 +33,8 @@ struct OceanDraw {
     float4 skyIrradianceHeight; // Physical Sky irradiance RGB and observer altitude (km)
     float4 skySunAndMediumRange; // Physical Sky sun direction, horizon medium range in metres
     float4 background;  // Linear clear RGB, skybox drawn
+    float4 capillary;    // Unresolved spectral tail covariance, slope strength
+    float4 macroAnchor, macroObserver, macroSettings;
 };
 
 #ifdef __spirv__
