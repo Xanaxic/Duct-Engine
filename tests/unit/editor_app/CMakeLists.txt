@@ -348,6 +348,17 @@ duct_add_gtest(duct_test_editor_box_placement
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_console_service
+    SOURCES product/test_editor_console_service.cpp
+    LIBS
+        duct_editor_app
+        duct_test_mock_rhi
+        duct_scene
+        duct_ecs
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_utility_pane_integration
     SOURCES
         product/test_editor_utility_pane_integration.cpp
