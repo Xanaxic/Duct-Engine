@@ -1014,6 +1014,12 @@ auto SceneSnapshotOperations::CaptureEntity(const World& scene, Entity entity,
 
     SubtreeSnapshot::EntitySnapshot snapshot;
     snapshot.id = *sceneId;
+    snapshot.layer = scene.GetEntityLayer(*sceneId);
+    for (const auto& set : scene.selectionSets_) {
+        const auto member = std::ranges::find(set.members, *sceneId);
+        if (member != set.members.end())
+            snapshot.selectionSets.emplace_back(set.id, member - set.members.begin());
+    }
     DUCT_TRY(CaptureParentMetadata(scene, entity, snapshot));
     if (const auto* name = scene.world_->TryGetComponent<Name>(entity); name != nullptr) {
         snapshot.name = name->value;
@@ -1120,6 +1126,9 @@ auto SceneSnapshotOperations::CloneTo(const World& scene, World& destination)
     // The validated source forest has unique IDs/tags and no external parents. The empty
     // destination admits the entire forest; one transaction owns all roots and their rollback.
     DUCT_TRY(RestoreBatch(destination, snapshots, ids, nullptr));
+    destination.layers_ = scene.layers_;
+    destination.entityLayers_ = scene.entityLayers_;
+    destination.selectionSets_ = scene.selectionSets_;
     destination.lightmaps_ = scene.lightmaps_;
     destination.lightmapBakeSettings_ = scene.lightmapBakeSettings_;
     destination.bakedLightmapAssetId_ = scene.bakedLightmapAssetId_;
@@ -1521,6 +1530,10 @@ auto SceneSnapshotOperations::CleanupDestroyedEntities(World& scene, const Destr
     for (const auto id : context.removedIds) {
         scene.idToEntity_.erase(id);
         unknownStore.byEntity.erase(id);
+        scene.entityLayers_.erase(id);
+    }
+    for (auto& set : scene.selectionSets_) {
+        std::erase_if(set.members, [&](auto id) { return !scene.idToEntity_.contains(id); });
     }
     for (const auto& tag : context.removedTags) {
         scene.tagIndex_.erase(tag);
@@ -1606,12 +1619,36 @@ auto World::RestoreSubtree(const SubtreeSnapshot& snapshot) -> duct::Result<void
     for (const auto& entity : snapshot.entities) {
         ids.emplace(entity.id, SubtreeEntityIdentity{entity.id, true});
     }
-    return detail::SceneSnapshotOperations::RestoreSubtree(*this, snapshot, ids, nullptr);
+    DUCT_TRY(detail::SceneSnapshotOperations::RestoreSubtree(*this, snapshot, ids, nullptr));
+    for (const auto& entity : snapshot.entities) {
+        if (!entity.layer.IsNull() && FindLayer(entity.layer))
+            entityLayers_.emplace(entity.id, entity.layer);
+    }
+    for (auto& set : selectionSets_) {
+        std::vector<std::pair<std::size_t, core::SceneEntityId>> restored;
+        for (const auto& entity : snapshot.entities) {
+            for (const auto& [setId, index] : entity.selectionSets) {
+                if (setId == set.id)
+                    restored.emplace_back(index, entity.id);
+            }
+        }
+        std::ranges::sort(restored, {}, &decltype(restored)::value_type::first);
+        for (const auto& [index, entity] : restored) {
+            const auto at = static_cast<std::ptrdiff_t>(std::min(index, set.members.size()));
+            set.members.insert(set.members.begin() + at, entity);
+        }
+    }
+    return Result<void>::Ok();
 }
 
 auto World::RestoreSubtreeWithIds(const SubtreeSnapshot& snapshot, const SubtreeIdentityMap& ids,
                                   const SubtreePlacement& placement) -> duct::Result<void> {
-    return detail::SceneSnapshotOperations::RestoreSubtree(*this, snapshot, ids, &placement);
+    DUCT_TRY(detail::SceneSnapshotOperations::RestoreSubtree(*this, snapshot, ids, &placement));
+    for (const auto& entity : snapshot.entities) {
+        if (!entity.layer.IsNull() && FindLayer(entity.layer))
+            entityLayers_.emplace(ids.at(entity.id).id, entity.layer);
+    }
+    return Result<void>::Ok();
 }
 
 auto World::DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<void> {

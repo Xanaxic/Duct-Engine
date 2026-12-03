@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor-app/app/product/interaction/editor_scene_lock_source.h"
+
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "engine/core/error/result.h"
 #include "engine/core/identity/scene_entity_id.h"
@@ -66,7 +68,7 @@ struct InspectorProjectorInput {
     const InspectorUiState* uiState = nullptr;
     std::optional<UiKey> editingProperty{};
     bool readOnly = false;
-    std::optional<core::SceneEntityId> lockSource{};
+    std::optional<SceneLockSource> lockSource{};
     std::function<LightingProbeState(core::SceneEntityId)> reflectionStatus;
     std::string lightingActivity;
     std::function<LightingVolumeState(core::SceneEntityId)> irradianceStatus;

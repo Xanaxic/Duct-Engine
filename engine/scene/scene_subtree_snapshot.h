@@ -3,10 +3,12 @@
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/ecs/component_snapshot.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
+#include "engine/scene/scene_groups.h"
 
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace duct::scene {
@@ -51,6 +53,8 @@ class SubtreeSnapshot final {
         std::optional<std::string> name{};
         std::optional<std::string> tag{};
         std::vector<ComponentSnapshot> components{};
+        SceneLayerId layer{};
+        std::vector<std::pair<SelectionSetId, std::size_t>> selectionSets{};
         bool hasUnknownComponents = false;
         std::vector<UnknownComponentRecord> unknownComponents{};
     };

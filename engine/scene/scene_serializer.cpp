@@ -46,6 +46,7 @@ constexpr std::uint32_t kSceneVersionWithoutLightmap = 6;
 constexpr std::uint32_t kSceneVersionWithLightmap = 7;
 constexpr std::uint32_t kSceneVersionWithLightmapSettings = 8;
 constexpr std::uint32_t kSceneVersionWithLightmapQuality = 9;
+constexpr std::uint32_t kSceneVersionWithGroups = 10;
 
 // The metadata envelope carries only Hierarchy / Name / Tag; component
 // presence lives in the record stream.
@@ -186,6 +187,7 @@ struct EntityTable {
     std::unordered_map<core::SceneEntityId, std::uint32_t, core::SceneEntityIdHash> indices;
     core::AssetId bakedLightmapAssetId;
     LightmapBakeSettings lightmapSettings;
+    std::uint32_t version;
 };
 
 auto ReadEntityTable(std::span<const std::byte> data, std::size_t& offset) -> Result<EntityTable> {
@@ -339,7 +341,156 @@ auto ReadEntityTable(std::span<const std::byte> data, std::size_t& offset) -> Re
     offset += metadataSize;
 
     return Result<EntityTable>::Ok({std::move(sceneIds), std::move(entityMetadata),
-                                    std::move(idToRecord), bakedLightmapAssetId, lightmapSettings});
+                                    std::move(idToRecord), bakedLightmapAssetId, lightmapSettings,
+                                    version});
+}
+
+struct SceneGroups {
+    std::vector<SceneLayer> layers{{.name = "Default"}};
+    std::unordered_map<core::SceneEntityId, SceneLayerId, core::SceneEntityIdHash> assignments;
+    std::vector<SelectionSet> sets;
+};
+
+auto InvalidGroups(std::string_view message) -> Error {
+    return Error(ErrorCode::InvalidData, std::string{message}, ErrorSubsystem::Serialization);
+}
+
+template <typename Id>
+auto ReadGroupId(std::span<const std::byte> data, std::size_t& offset) -> Result<Id> {
+    DUCT_TRY_ASSIGN(auto hi, ReadU64(data, offset));
+    DUCT_TRY_ASSIGN(auto lo, ReadU64(data, offset));
+    return Result<Id>::Ok({hi, lo});
+}
+
+template <typename Id> void AppendGroupId(std::vector<std::byte>& data, Id id) {
+    AppendU64(data, id.hi);
+    AppendU64(data, id.lo);
+}
+
+auto ReadLayerFlags(std::span<const std::byte> data, std::size_t& offset, SceneLayer& layer)
+    -> Result<void> {
+    DUCT_TRY_ASSIGN(auto flags, ReadU8(data, offset));
+    if ((flags & ~3U) != 0)
+        return Result<void>::Err(InvalidGroups("Unknown scene layer flags"));
+    layer.hidden = (flags & 1U) != 0;
+    layer.locked = (flags & 2U) != 0;
+    return Result<void>::Ok();
+}
+
+auto LayerFlags(const SceneLayer& layer) -> std::uint8_t {
+    return static_cast<std::uint8_t>((layer.hidden ? 1 : 0) | (layer.locked ? 2 : 0));
+}
+
+auto ReadGroupName(std::span<const std::byte> data, std::size_t& offset) -> Result<std::string> {
+    DUCT_TRY_ASSIGN(auto name, ReadString(data, offset));
+    if (name.find_first_not_of(" \t\r\n\f\v") == std::string::npos)
+        return Result<std::string>::Err(InvalidGroups("Scene group name is blank"));
+    return Result<std::string>::Ok(std::move(name));
+}
+
+auto ReadGroups(std::span<const std::byte> data, std::size_t& offset, const EntityTable& table)
+    -> Result<SceneGroups> {
+    SceneGroups groups;
+    DUCT_TRY(ReadLayerFlags(data, offset, groups.layers.front()));
+    for (auto& channel : groups.layers.front().colorSrgb) {
+        DUCT_TRY_ASSIGN(channel, ReadU8(data, offset));
+    }
+    std::unordered_set<SceneLayerId, SceneLayerIdHash> layerIds;
+    DUCT_TRY_ASSIGN(auto layerCount, ReadU32(data, offset));
+    for (std::uint32_t i = 0; i < layerCount; ++i) {
+        SceneLayer layer;
+        DUCT_TRY_ASSIGN(layer.id, ReadGroupId<SceneLayerId>(data, offset));
+        if (layer.id.IsNull() || !layerIds.insert(layer.id).second)
+            return Result<SceneGroups>::Err(InvalidGroups("Invalid or duplicate scene layer ID"));
+        DUCT_TRY_ASSIGN(layer.name, ReadGroupName(data, offset));
+        for (auto& channel : layer.colorSrgb) {
+            DUCT_TRY_ASSIGN(channel, ReadU8(data, offset));
+        }
+        DUCT_TRY(ReadLayerFlags(data, offset, layer));
+        groups.layers.push_back(std::move(layer));
+    }
+
+    DUCT_TRY_ASSIGN(auto assignmentCount, ReadU32(data, offset));
+    if (assignmentCount > table.ids.size())
+        return Result<SceneGroups>::Err(InvalidGroups("Too many scene layer assignments"));
+    for (std::uint32_t i = 0; i < assignmentCount; ++i) {
+        DUCT_TRY_ASSIGN(auto entity, ReadSceneEntityId(data, offset));
+        DUCT_TRY_ASSIGN(auto layer, ReadGroupId<SceneLayerId>(data, offset));
+        if (!table.indices.contains(entity) || !layerIds.contains(layer) ||
+            !groups.assignments.emplace(entity, layer).second)
+            return Result<SceneGroups>::Err(InvalidGroups("Invalid or duplicate layer assignment"));
+    }
+
+    std::unordered_set<SelectionSetId, SelectionSetIdHash> setIds;
+    DUCT_TRY_ASSIGN(auto setCount, ReadU32(data, offset));
+    for (std::uint32_t i = 0; i < setCount; ++i) {
+        SelectionSet set;
+        DUCT_TRY_ASSIGN(set.id, ReadGroupId<SelectionSetId>(data, offset));
+        if (set.id.IsNull() || !setIds.insert(set.id).second)
+            return Result<SceneGroups>::Err(InvalidGroups("Invalid or duplicate selection set ID"));
+        DUCT_TRY_ASSIGN(set.name, ReadGroupName(data, offset));
+        DUCT_TRY_ASSIGN(auto memberCount, ReadU32(data, offset));
+        if (memberCount > table.ids.size() ||
+            memberCount > (data.size() - offset) / kSceneEntityIdSerializedSize)
+            return Result<SceneGroups>::Err(InvalidGroups("Invalid selection set member count"));
+        std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> members;
+        for (std::uint32_t j = 0; j < memberCount; ++j) {
+            DUCT_TRY_ASSIGN(auto member, ReadSceneEntityId(data, offset));
+            if (!table.indices.contains(member) || !members.insert(member).second)
+                return Result<SceneGroups>::Err(
+                    InvalidGroups("Invalid or duplicate selection set member"));
+            set.members.push_back(member);
+        }
+        groups.sets.push_back(std::move(set));
+    }
+    return Result<SceneGroups>::Ok(std::move(groups));
+}
+
+auto AppendGroupCount(std::vector<std::byte>& data, std::size_t count) -> Result<void> {
+    if (count > std::numeric_limits<std::uint32_t>::max())
+        return Result<void>::Err(InvalidGroups("Too many scene group records"));
+    AppendU32(data, static_cast<std::uint32_t>(count));
+    return Result<void>::Ok();
+}
+
+auto AppendGroups(std::vector<std::byte>& data, const World& world,
+                  std::span<const EntitySaveRecord> records) -> Result<void> {
+    const auto layers = world.GetLayers();
+    const auto& defaultLayer = layers.front();
+    AppendU8(data, LayerFlags(defaultLayer));
+    for (auto channel : defaultLayer.colorSrgb)
+        AppendU8(data, channel);
+    DUCT_TRY(AppendGroupCount(data, layers.size() - 1));
+    for (const auto& layer : layers.subspan(1)) {
+        AppendGroupId(data, layer.id);
+        DUCT_TRY(AppendString(data, layer.name));
+        for (auto channel : layer.colorSrgb)
+            AppendU8(data, channel);
+        AppendU8(data, LayerFlags(layer));
+    }
+
+    const auto assignmentCount = std::ranges::count_if(records, [&](const auto& entity) {
+        return !world.GetEntityLayer(entity.sceneId).IsNull();
+    });
+    DUCT_TRY(AppendGroupCount(data, static_cast<std::size_t>(assignmentCount)));
+    for (const auto& entity : records) {
+        const auto layer = world.GetEntityLayer(entity.sceneId);
+        if (!layer.IsNull()) {
+            AppendSceneEntityId(data, entity.sceneId);
+            AppendGroupId(data, layer);
+        }
+    }
+
+    const auto sets = world.GetSelectionSets();
+    DUCT_TRY(AppendGroupCount(data, sets.size()));
+    for (const auto& set : sets) {
+        AppendGroupId(data, set.id);
+        DUCT_TRY(AppendString(data, set.name));
+        DUCT_TRY(AppendGroupCount(data, set.members.size()));
+        for (auto member : set.members)
+            AppendSceneEntityId(data, member);
+    }
+    return Result<void>::Ok();
 }
 
 struct ParsedComponentRecord {
@@ -708,6 +859,7 @@ auto Serializer::Save(const World& sceneWorld) const -> duct::Result<std::vector
         data.insert(data.end(), record.payload.begin(), record.payload.end());
     }
 
+    DUCT_TRY(AppendGroups(data, sceneWorld, records));
     return duct::Result<std::vector<std::byte>>::Ok(std::move(data));
 }
 
@@ -864,7 +1016,11 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
         }
     }
 
-    // Reject trailing garbage; the file must end after the last record.
+    SceneGroups groups;
+    if (table.version >= kSceneVersionWithGroups) {
+        DUCT_TRY_ASSIGN(groups, ReadGroups(data, offset, table));
+    }
+    // The last supported section must end at EOF.
     if (offset != data.size()) {
         return duct::Result<LoadReport>::Err(duct::ErrorCode::InvalidData,
                                              "Trailing data after scene records",
@@ -1018,6 +1174,9 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
 
     sceneWorld.SetBakedLightmapAssetId(table.bakedLightmapAssetId);
     DUCT_TRY(sceneWorld.SetLightmapBakeSettings(table.lightmapSettings));
+    sceneWorld.layers_ = std::move(groups.layers);
+    sceneWorld.entityLayers_ = std::move(groups.assignments);
+    sceneWorld.selectionSets_ = std::move(groups.sets);
     return duct::Result<LoadReport>::Ok(std::move(report));
 }
 

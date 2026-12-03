@@ -175,7 +175,7 @@ TEST(EditorScenePanelIntegration, DeleteAndCutPreserveLockedDescendantsAndIdenti
         ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
         EXPECT_EQ(harness.sceneWorld.FindBySceneId(parentId), parent);
         EXPECT_EQ(harness.sceneWorld.FindBySceneId(childId), child);
-        EXPECT_EQ(harness.sceneEdit->TakeLockPulse(), childId);
+        EXPECT_EQ(harness.sceneEdit->TakeLockPulse(), SceneLockSource{childId});
         EXPECT_FALSE(harness.editContext.commandStack.CanUndo());
     }
 }

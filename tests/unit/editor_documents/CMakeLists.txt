@@ -52,6 +52,12 @@ duct_add_gtest(duct_test_delete_entity_command
     LABELS unit
 )
 
+duct_add_gtest(duct_test_scene_group_commands
+    SOURCES test_scene_group_commands.cpp
+    LIBS duct_editor_documents
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_reparent_entity_command
     SOURCES test_reparent_entity_command.cpp
     LIBS

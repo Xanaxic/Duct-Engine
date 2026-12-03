@@ -160,11 +160,16 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
         const bool locallyHidden = input.hidden && input.hidden->contains(record.id);
         const bool locallyLocked = input.locked && input.locked->contains(record.id);
         const auto lockSource = locallyLocked ? std::optional{record.id} : inheritedLock;
+        const auto* layer =
+            input.sceneWorld->FindLayer(input.sceneWorld->GetEntityLayer(record.id));
+        const bool layerHidden = layer && layer->hidden;
+        const bool layerLocked = layer && layer->locked;
         std::string label = input.sceneWorld->GetName(record.handle);
         if (label.empty()) {
             label = FallbackEntityLabel(record.id);
         }
-        const auto* edit = !input.readOnly && !lockSource && input.uiState->nameEdit &&
+        const auto* edit = !input.readOnly && !lockSource && !layerLocked &&
+                                   input.uiState->nameEdit &&
                                    input.uiState->nameEdit->entity == record.id
                                ? &*input.uiState->nameEdit
                                : nullptr;
@@ -180,8 +185,8 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
                 std::find(input.frame.selectedEntities.begin(), input.frame.selectedEntities.end(),
                           record.id) != input.frame.selectedEntities.end(),
             .primary = input.frame.primarySelection == record.id,
-            .visible = !locallyHidden && !inheritedHidden,
-            .locked = lockSource.has_value(),
+            .visible = !locallyHidden && !inheritedHidden && !layerHidden,
+            .locked = lockSource.has_value() || layerLocked,
             .selectable = !input.readOnly,
             .visibilityActionEnabled = input.capabilities.visibility && !input.readOnly,
             .lockActionEnabled = input.capabilities.locking && !input.readOnly,
@@ -189,8 +194,8 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
             .editingName = edit ? edit->draft : std::string{},
             .editingFocus = edit && edit->focusRequested,
             .locallyHidden = locallyHidden,
-            .inheritedHidden = inheritedHidden && !locallyHidden,
-            .inheritedLocked = inheritedLock.has_value() && !locallyLocked,
+            .inheritedHidden = (inheritedHidden || layerHidden) && !locallyHidden,
+            .inheritedLocked = (inheritedLock.has_value() || layerLocked) && !locallyLocked,
             .lockSource = lockSource,
             .lockPulseAlpha =
                 input.uiState->pulsingLock == record.id ? input.uiState->pulseSeconds * 2.0F : 0.0F,

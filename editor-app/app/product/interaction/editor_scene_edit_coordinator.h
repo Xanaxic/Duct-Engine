@@ -3,6 +3,7 @@
 #include "engine/ui/editor_documents/create_entity_command.h"
 
 #include "editor-app/app/product/interaction/editor_scene_interaction_session.h"
+#include "editor-app/app/product/interaction/editor_scene_lock_source.h"
 #include "editor-app/app/product/interaction/editor_selection_controller.h"
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 
@@ -102,11 +103,11 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto EffectiveLockedSceneIds() const
         -> const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>&;
     [[nodiscard]] auto FindLockSource(core::SceneEntityId id) const
-        -> std::optional<core::SceneEntityId>;
+        -> std::optional<SceneLockSource>;
     [[nodiscard]] auto FindSubtreeLockSource(std::span<const core::SceneEntityId> ids) const
-        -> std::optional<core::SceneEntityId>;
+        -> std::optional<SceneLockSource>;
     void PulseLockSource(core::SceneEntityId id);
-    [[nodiscard]] auto TakeLockPulse() -> std::optional<core::SceneEntityId>;
+    [[nodiscard]] auto TakeLockPulse() -> std::optional<SceneLockSource>;
     [[nodiscard]] auto CanTransformSelection() const -> bool;
     [[nodiscard]] auto SetEntitiesVisible(std::span<const core::SceneEntityId> ids, bool visible)
         -> Result<void>;
@@ -116,6 +117,31 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto MoveHierarchyEntities(std::span<const core::SceneEntityId> ids,
                                              std::optional<core::SceneEntityId> parent,
                                              std::size_t index) -> Result<void>;
+    [[nodiscard]] auto CreateLayer(std::string name, std::array<std::uint8_t, 3> colorSrgb)
+        -> Result<scene::SceneLayerId>;
+    [[nodiscard]] auto DeleteLayer(scene::SceneLayerId id) -> Result<void>;
+    [[nodiscard]] auto RenameLayer(scene::SceneLayerId id, std::string name) -> Result<void>;
+    [[nodiscard]] auto SetLayerColor(scene::SceneLayerId id, std::array<std::uint8_t, 3> colorSrgb)
+        -> Result<void>;
+    [[nodiscard]] auto SetLayerFlags(scene::SceneLayerId id, bool hidden, bool locked)
+        -> Result<void>;
+    [[nodiscard]] auto AssignEntitiesLayer(std::span<const core::SceneEntityId> entities,
+                                           scene::SceneLayerId layer) -> Result<void>;
+    [[nodiscard]] auto CreateSelectionSet(std::string name,
+                                          std::span<const core::SceneEntityId> members)
+        -> Result<scene::SelectionSetId>;
+    [[nodiscard]] auto DeleteSelectionSet(scene::SelectionSetId id) -> Result<void>;
+    [[nodiscard]] auto RenameSelectionSet(scene::SelectionSetId id, std::string name)
+        -> Result<void>;
+    [[nodiscard]] auto AddSelectionSetMembers(scene::SelectionSetId id,
+                                              std::span<const core::SceneEntityId> members)
+        -> Result<void>;
+    [[nodiscard]] auto RemoveSelectionSetMembers(scene::SelectionSetId id,
+                                                 std::span<const core::SceneEntityId> members)
+        -> Result<void>;
+    [[nodiscard]] auto UnhideAllLayers() -> Result<void>;
+    [[nodiscard]] auto UnlockAllLayers() -> Result<void>;
+
     [[nodiscard]] auto HasSelectedSceneEntities() const -> bool;
     [[nodiscard]] auto CanUnhideAll() const -> bool;
     [[nodiscard]] auto Hide() -> Result<void>;
@@ -186,7 +212,10 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto BlockLocked(core::SceneEntityId id) -> bool;
     mutable std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> effectiveHidden_;
     mutable std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> effectiveLocked_;
-    std::optional<core::SceneEntityId> pendingLockPulse_;
+    [[nodiscard]] auto ExecuteGroupCommand(std::unique_ptr<editor_framework::ICommand> command,
+                                           bool changesLayerLock = false) -> Result<void>;
+    [[nodiscard]] auto ClearLayerFlag(bool scene::SceneLayer::* flag) -> Result<void>;
+    std::optional<SceneLockSource> pendingLockPulse_;
     [[nodiscard]] auto Instantiate(editor_documents::InstantiatedEntities entities) -> Result<void>;
     [[nodiscard]] auto ExecuteSceneCommand(std::unique_ptr<editor_framework::ICommand> command)
         -> Result<void>;

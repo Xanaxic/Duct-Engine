@@ -286,11 +286,14 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
     if (input.lockSource) {
         projection.identityLocked_ = true;
         projection.identityStatus_ = "Locked";
-        if (*input.lockSource != selectedId) {
-            if (const auto handle = input.sceneWorld->FindBySceneId(*input.lockSource)) {
+        if (const auto* layerId = std::get_if<scene::SceneLayerId>(&*input.lockSource)) {
+            if (const auto* layer = input.sceneWorld->FindLayer(*layerId))
+                projection.identityStatus_ = "Layer: " + layer->name;
+        } else if (const auto id = std::get<core::SceneEntityId>(*input.lockSource);
+                   id != selectedId) {
+            if (const auto handle = input.sceneWorld->FindBySceneId(id)) {
                 const auto name = input.sceneWorld->GetName(*handle);
-                projection.identityStatus_ =
-                    name.empty() ? FallbackEntityLabel(*input.lockSource) : name;
+                projection.identityStatus_ = name.empty() ? FallbackEntityLabel(id) : name;
             }
         }
     }

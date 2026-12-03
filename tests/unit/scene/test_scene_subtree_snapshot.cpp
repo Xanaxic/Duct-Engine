@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -1118,4 +1119,46 @@ TEST(SceneSubtreeSnapshot, LocalLightShadowFieldsSurviveSubtreeRestoreAndPlayClo
         check.operator()<scene::SpotLight>();
         check.operator()<scene::RectangleLight>();
     }
+}
+
+TEST(SceneSubtreeSnapshot, CloneAndDeleteUndoRetainGroupsButCopyDoesNotJoinSets) {
+    using namespace duct;
+    ecs::World storage;
+    scene::World world(storage);
+    ASSERT_TRUE(world.InitializeSnapshotCodecs().IsOk());
+    const auto other = world.CreateEntity().Unwrap();
+    const auto root = world.CreateEntity().Unwrap();
+    const auto child = world.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.SetParent(child, root).IsOk());
+    const auto rootId = *world.GetSceneId(root);
+    const auto childId = *world.GetSceneId(child);
+    const auto otherId = *world.GetSceneId(other);
+    const auto layer = world.CreateLayer("Lighting", {4, 5, 6}).Unwrap();
+    ASSERT_TRUE(world.SetEntityLayer(rootId, layer).IsOk());
+    ASSERT_TRUE(world.SetLayerFlags(layer, true, true).IsOk());
+    const std::array members{childId, otherId, rootId};
+    const auto set = world.CreateSelectionSet("Rig", members).Unwrap();
+
+    ecs::World cloneStorage;
+    scene::World clone(cloneStorage);
+    ASSERT_TRUE(world.CloneTo(clone).IsOk());
+    EXPECT_EQ(clone.GetEntityLayer(rootId), layer);
+    EXPECT_TRUE(clone.FindLayer(layer)->hidden);
+    EXPECT_TRUE(clone.FindLayer(layer)->locked);
+    EXPECT_EQ(clone.FindSelectionSet(set)->members, (std::vector{childId, otherId, rootId}));
+
+    auto snapshot = world.CaptureSubtree(root);
+    ASSERT_TRUE(snapshot.IsOk());
+    ASSERT_TRUE(world.DestroyEntity(root).IsOk());
+    EXPECT_EQ(world.FindSelectionSet(set)->members, (std::vector{otherId}));
+    ASSERT_TRUE(world.RestoreSubtree(snapshot.Unwrap()).IsOk());
+    EXPECT_EQ(world.GetEntityLayer(rootId), layer);
+    EXPECT_EQ(world.FindSelectionSet(set)->members, (std::vector{childId, otherId, rootId}));
+
+    const auto duplicateRootId = core::GenerateSceneEntityIdV4();
+    const scene::SubtreeIdentityMap copy{{rootId, {duplicateRootId}},
+                                         {childId, {core::GenerateSceneEntityIdV4()}}};
+    ASSERT_TRUE(world.RestoreSubtreeWithIds(snapshot.Unwrap(), copy, {}).IsOk());
+    EXPECT_EQ(world.GetEntityLayer(duplicateRootId), layer);
+    EXPECT_EQ(world.FindSelectionSet(set)->members, (std::vector{childId, otherId, rootId}));
 }

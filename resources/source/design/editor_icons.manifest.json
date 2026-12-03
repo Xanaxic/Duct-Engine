@@ -1318,6 +1318,22 @@
       ]
     },
     {
+      "role": "EditorMinus",
+      "displayName": "Editor Minus",
+      "class": "icon",
+      "source": "icons/20/icon-minus-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
       "role": "EditorAssetImport",
       "displayName": "Editor Asset Import",
       "class": "icon",

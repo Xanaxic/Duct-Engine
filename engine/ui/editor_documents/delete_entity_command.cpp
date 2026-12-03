@@ -55,6 +55,13 @@ auto DeleteEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> Resul
     }
     const auto root = rootResult.Unwrap();
 
+    // Earlier members of a compound delete may have changed the set's member positions.
+    if (!world.GetSelectionSets().empty()) {
+        DUCT_TRY_ASSIGN(auto current, world.CaptureSubtree(root));
+        DUCT_TRY(world.DestroyEntity(root));
+        snapshot_ = std::move(current);
+        return Result<void>::Ok();
+    }
     return world.DestroyEntity(root);
 }
 

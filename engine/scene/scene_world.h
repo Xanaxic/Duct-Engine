@@ -6,6 +6,7 @@
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/scene_groups.h"
 #include "engine/scene/scene_lightmaps.h"
 #include "engine/scene/scene_subtree_snapshot.h"
 
@@ -13,6 +14,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -46,6 +48,41 @@ struct SubtreePlacement {
 class World {
   public:
     explicit World(duct::ecs::World& world);
+
+    [[nodiscard]] auto GetLayers() const noexcept -> std::span<const SceneLayer>;
+    [[nodiscard]] auto FindLayer(SceneLayerId id) const noexcept -> const SceneLayer*;
+    [[nodiscard]] auto CreateLayer(std::string name, std::array<std::uint8_t, 3> colorSrgb)
+        -> Result<SceneLayerId>;
+    [[nodiscard]] auto InsertLayerAt(SceneLayer layer, std::size_t index) -> Result<void>;
+    [[nodiscard]] auto RemoveLayer(SceneLayerId id) -> Result<void>;
+    [[nodiscard]] auto RenameLayer(SceneLayerId id, std::string name) -> Result<void>;
+    [[nodiscard]] auto SetLayerColor(SceneLayerId id, std::array<std::uint8_t, 3> colorSrgb)
+        -> Result<void>;
+    [[nodiscard]] auto SetLayerFlags(SceneLayerId id, bool hidden, bool locked) -> Result<void>;
+    [[nodiscard]] auto GetEntityLayer(core::SceneEntityId entity) const noexcept -> SceneLayerId;
+    [[nodiscard]] auto SetEntityLayer(core::SceneEntityId entity, SceneLayerId layer)
+        -> Result<void>;
+
+    [[nodiscard]] auto GetSelectionSets() const noexcept -> std::span<const SelectionSet>;
+    [[nodiscard]] auto FindSelectionSet(SelectionSetId id) const noexcept -> const SelectionSet*;
+    [[nodiscard]] auto CreateSelectionSet(std::string name,
+                                          std::span<const core::SceneEntityId> members)
+        -> Result<SelectionSetId>;
+    [[nodiscard]] auto InsertSelectionSetAt(SelectionSet set, std::size_t index) -> Result<void>;
+    [[nodiscard]] auto RemoveSelectionSet(SelectionSetId id) -> Result<void>;
+    [[nodiscard]] auto RenameSelectionSet(SelectionSetId id, std::string name) -> Result<void>;
+    [[nodiscard]] auto AddSelectionSetMembers(SelectionSetId id,
+                                              std::span<const core::SceneEntityId> members)
+        -> Result<void>;
+    [[nodiscard]] auto RemoveSelectionSetMembers(SelectionSetId id,
+                                                 std::span<const core::SceneEntityId> members)
+        -> Result<void>;
+    [[nodiscard]] auto SetSelectionSetMembers(SelectionSetId id,
+                                              std::span<const core::SceneEntityId> members)
+        -> Result<void>;
+
+    // Transfer authored data together with the matching ECS state during document replacement.
+    void SwapAuthoredSceneState(World& other) noexcept;
 
     [[nodiscard]] auto InitializeSnapshotCodecs() -> duct::Result<void>;
 
@@ -156,6 +193,7 @@ class World {
 
   private:
     friend class detail::SceneSnapshotOperations;
+    friend class Serializer;
 
     [[nodiscard]] auto SetParentInternal(duct::ecs::EntityHandle child,
                                          duct::ecs::EntityHandle parent,
@@ -163,6 +201,10 @@ class World {
         -> duct::Result<void>;
 
     std::vector<duct::ecs::EntityHandle> rootOrder_;
+    std::vector<SceneLayer> layers_{{.name = "Default"}};
+    std::unordered_map<core::SceneEntityId, SceneLayerId, core::SceneEntityIdHash> entityLayers_;
+    std::vector<SelectionSet> selectionSets_;
+
     duct::ecs::World* world_ = nullptr;
     std::shared_ptr<const LightmapSet> lightmaps_;
     LightmapBakeSettings lightmapBakeSettings_{};

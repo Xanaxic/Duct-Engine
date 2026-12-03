@@ -1,8 +1,10 @@
 #include "engine/platform/window_chrome.h"
+#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -45,6 +47,24 @@ class RecordingFontResolver final : public IFontResolver {
             spec.sizePx});
     }
 };
+
+TEST(UiTheme, EditorMinusResolvesInThemeAndBothIconAtlases) {
+    using namespace duct::ui_theme;
+    using namespace duct::ui_runtime;
+    const auto role = EditorIconRole::EditorMinus;
+    const auto info = std::ranges::find(kEditorIconRoles, role, &EditorIconRoleInfo::role);
+    ASSERT_NE(info, kEditorIconRoles.end());
+    EXPECT_EQ(info->displayName, "Editor Minus");
+    for (const float scale : {1.0F, 2.0F}) {
+        const auto entry =
+            std::ranges::find_if(kGeneratedEditorIconManifestEntries, [&](const auto& candidate) {
+                return candidate.role == role && candidate.scale == scale;
+            });
+        ASSERT_NE(entry, kGeneratedEditorIconManifestEntries.end());
+        EXPECT_EQ(entry->rect.width, scale == 1.0F ? 20U : 40U);
+        EXPECT_EQ(entry->rect.height, entry->rect.width);
+    }
+}
 
 TEST(UiTheme, EditorSourceUsesTheFormalSurfaceRamp) {
     const SourceTokens source = MakeEditorGraphiteSource();

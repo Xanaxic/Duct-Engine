@@ -246,27 +246,13 @@ auto SceneDocumentController::OpenScene(const std::optional<std::filesystem::pat
     DUCT_TRY(desc_.documents->CanReplaceDocument(activeValue.handle, *documentValue));
     DUCT_TRY(desc_.sceneEdit->NotifyDocumentChanging());
 
-    ecs::World previousWorld = std::move(desc_.sceneWorld->GetWorld());
-    desc_.sceneWorld->GetWorld() = std::move(loadedWorld);
-    // Indices built on the temporary wrapper are dropped with it; indices are only
-    // rebuilt here, on the world adopted into the active SceneWorld.
-    auto rebuilt = desc_.sceneWorld->RebuildIndices();
-    if (rebuilt.IsErr()) {
-        desc_.sceneWorld->GetWorld() = std::move(previousWorld);
-        (void)desc_.sceneWorld->RebuildIndices();
-        return Result<OpenSceneDocumentResult>::Err(std::move(rebuilt).TakeError());
-    }
-
+    desc_.sceneWorld->SwapAuthoredSceneState(loadedSceneWorld);
     auto replaced = desc_.documents->ReplaceDocument(activeValue.handle, std::move(documentValue));
     if (replaced.IsErr()) {
-        desc_.sceneWorld->GetWorld() = std::move(previousWorld);
-        (void)desc_.sceneWorld->RebuildIndices();
+        desc_.sceneWorld->SwapAuthoredSceneState(loadedSceneWorld);
         return Result<OpenSceneDocumentResult>::Err(std::move(replaced).TakeError());
     }
 
-    // The SceneWorld wrapper survives the ECS replacement; its in-memory lightmap does not.
-    DUCT_TRY(desc_.sceneWorld->SetLightmaps(nullptr));
-    desc_.sceneWorld->SetBakedLightmapAssetId(loadedSceneWorld.GetBakedLightmapAssetId());
     // Publish the new borrowed document and its generation at the replacement commit, not when
     // the asynchronous Open dialog starts. Cancelled/failed loads keep the prior generation.
     desc_.sceneEdit->SetActiveDocument(desc_.documents->GetActiveDocument());

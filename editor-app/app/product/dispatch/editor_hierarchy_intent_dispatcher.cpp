@@ -293,7 +293,7 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             }
         } else if (const auto* locked = std::get_if<hierarchy::SetRowLockedIntent>(&intent)) {
             const auto source = sceneEdit.FindLockSource(address.entity);
-            if (!source || *source == address.entity) {
+            if (!source || *source == SceneLockSource{address.entity}) {
                 DUCT_TRY(sceneEdit.SetEntityLocked(address.entity, locked->locked));
             }
         }

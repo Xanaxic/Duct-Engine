@@ -291,8 +291,9 @@ auto ProductSurface::Impl::BuildPendingFrame(const ProductSurfaceDrawDesc& desc)
     const bool sceneReadOnly = !desc.domain->CommandRouter().CanExecute().executable;
     tree.pulseSeconds = std::max(0.0F, tree.pulseSeconds - desc.frameDeltaSeconds);
     if (auto source = sceneEdit.TakeLockPulse(); displayedWorld && source) {
-        if (auto handle = displayedWorld->FindBySceneId(*source)) {
-            tree.pulsingLock = source;
+        const auto* entity = std::get_if<core::SceneEntityId>(&*source);
+        if (auto handle = entity ? displayedWorld->FindBySceneId(*entity) : std::nullopt) {
+            tree.pulsingLock = *entity;
             tree.pulseSeconds = 0.5F;
             tree.sceneRootExpanded = true;
             tree.filter.clear();

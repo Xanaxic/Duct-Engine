@@ -19,8 +19,10 @@
 #include "engine/ui/editor_documents/rename_entity_command.h"
 #include "engine/ui/editor_documents/reparent_entity_command.h"
 #include "engine/ui/editor_documents/scene_entity_selection.h"
+#include "engine/ui/editor_documents/scene_group_commands.h"
 #include "engine/ui/editor_documents/set_trivial_reflected_property_command.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_composite_command.h"
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_tools/editor_tool.h"
@@ -353,9 +355,10 @@ auto SceneEditCoordinator::LockedSceneIds() const noexcept
 namespace {
 using SceneIds = std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>;
 
-void CollectEffective(const scene::World* world, const SceneIds& locals, SceneIds& effective) {
+void CollectEffective(const scene::World* world, const SceneIds& locals, SceneIds& effective,
+                      bool scene::SceneLayer::* flag) {
     effective.clear();
-    if (!world || locals.empty()) {
+    if (!world) {
         return;
     }
     std::vector<ecs::EntityHandle> pending;
@@ -372,43 +375,62 @@ void CollectEffective(const scene::World* world, const SceneIds& locals, SceneId
             pending.insert(pending.end(), children.begin(), children.end());
         }
     }
+    std::unordered_set<scene::SceneLayerId, scene::SceneLayerIdHash> flagged;
+    for (const auto& layer : world->GetLayers()) {
+        if (layer.*flag)
+            flagged.insert(layer.id);
+    }
+    if (!flagged.empty()) {
+        world->GetWorld().ForEachEntityWith<const scene::SceneId>(
+            [&](ecs::EntityHandle, const scene::SceneId& identity) {
+                if (flagged.contains(world->GetEntityLayer(identity.value)))
+                    effective.insert(identity.value);
+            });
+    }
 }
 } // namespace
 
 auto SceneEditCoordinator::EffectiveHiddenSceneIds() const -> const SceneIds& {
-    CollectEffective(editContext_->sceneWorld, hidden_, effectiveHidden_);
+    CollectEffective(editContext_->sceneWorld, hidden_, effectiveHidden_,
+                     &scene::SceneLayer::hidden);
     return effectiveHidden_;
 }
 
 auto SceneEditCoordinator::EffectiveHiddenSceneIds(const scene::World& world) const
     -> const SceneIds& {
-    CollectEffective(&world, hidden_, effectiveHidden_);
+    CollectEffective(&world, hidden_, effectiveHidden_, &scene::SceneLayer::hidden);
     return effectiveHidden_;
 }
 
 auto SceneEditCoordinator::EffectiveLockedSceneIds() const -> const SceneIds& {
-    CollectEffective(editContext_->sceneWorld, locked_, effectiveLocked_);
+    CollectEffective(editContext_->sceneWorld, locked_, effectiveLocked_,
+                     &scene::SceneLayer::locked);
     return effectiveLocked_;
 }
 
 auto SceneEditCoordinator::FindLockSource(core::SceneEntityId id) const
-    -> std::optional<core::SceneEntityId> {
+    -> std::optional<SceneLockSource> {
     const auto* world = editContext_->sceneWorld;
-    if (!world || locked_.empty()) {
+    if (!world)
         return std::nullopt;
-    }
-    for (auto entity = world->FindBySceneId(id); entity; entity = world->GetParent(*entity)) {
-        if (auto source = world->GetSceneId(*entity); source && locked_.contains(*source)) {
-            return source;
+    const auto handle = world->FindBySceneId(id);
+    if (!handle)
+        return std::nullopt;
+    if (!locked_.empty()) {
+        for (auto entity = handle; entity; entity = world->GetParent(*entity)) {
+            if (auto source = world->GetSceneId(*entity); source && locked_.contains(*source))
+                return SceneLockSource{*source};
         }
     }
-    return std::nullopt;
+    const auto* layer = world->FindLayer(world->GetEntityLayer(id));
+    return layer && layer->locked ? std::optional{SceneLockSource{layer->id}} : std::nullopt;
 }
 
 auto SceneEditCoordinator::FindSubtreeLockSource(std::span<const core::SceneEntityId> ids) const
-    -> std::optional<core::SceneEntityId> {
+    -> std::optional<SceneLockSource> {
     const auto* world = editContext_->sceneWorld;
-    if (!world || locked_.empty()) {
+    if (!world ||
+        (locked_.empty() && std::ranges::none_of(world->GetLayers(), &scene::SceneLayer::locked))) {
         return std::nullopt;
     }
     for (auto id : ids) {
@@ -423,8 +445,9 @@ auto SceneEditCoordinator::FindSubtreeLockSource(std::span<const core::SceneEnti
         while (!pending.empty()) {
             const auto current = pending.back();
             pending.pop_back();
-            if (auto source = world->GetSceneId(current); source && locked_.contains(*source)) {
-                return source;
+            if (auto entityId = world->GetSceneId(current)) {
+                if (auto source = FindLockSource(*entityId))
+                    return source;
             }
             const auto children = world->GetChildren(current);
             pending.insert(pending.end(), children.begin(), children.end());
@@ -437,7 +460,7 @@ void SceneEditCoordinator::PulseLockSource(core::SceneEntityId id) {
     pendingLockPulse_ = FindLockSource(id);
 }
 
-auto SceneEditCoordinator::TakeLockPulse() -> std::optional<core::SceneEntityId> {
+auto SceneEditCoordinator::TakeLockPulse() -> std::optional<SceneLockSource> {
     return std::exchange(pendingLockPulse_, std::nullopt);
 }
 
@@ -706,6 +729,119 @@ auto SceneEditCoordinator::ExecuteSceneCommand(std::unique_ptr<editor_framework:
         return Result<void>::Ok();
     return activeDocument_->CommandStack().Execute(std::move(command),
                                                    activeDocument_->CommandContext());
+}
+
+auto SceneEditCoordinator::ExecuteGroupCommand(std::unique_ptr<editor_framework::ICommand> command,
+                                               bool changesLayerLock) -> Result<void> {
+    if (activeDocument_ && editContext_->sceneWorld && changesLayerLock &&
+        interaction_->Kind() == InteractionKind::GizmoTransform) {
+        DUCT_TRY(CancelActive(InteractionCancelReason::TargetInvalidated));
+    }
+    if (!CanEditScene()) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Scene groups require an editable scene",
+                                 ErrorSubsystem::Editor);
+    }
+    return ExecuteSceneCommand(std::move(command));
+}
+
+auto SceneEditCoordinator::CreateLayer(std::string name, std::array<std::uint8_t, 3> colorSrgb)
+    -> Result<scene::SceneLayerId> {
+    const auto id = scene::GenerateSceneLayerIdV4();
+    DUCT_TRY(ExecuteGroupCommand(std::make_unique<editor_documents::CreateLayerCommand>(
+        scene::SceneLayer{id, std::move(name), colorSrgb})));
+    return Result<scene::SceneLayerId>::Ok(id);
+}
+
+auto SceneEditCoordinator::DeleteLayer(scene::SceneLayerId id) -> Result<void> {
+    return ExecuteGroupCommand(std::make_unique<editor_documents::DeleteLayerCommand>(id), true);
+}
+
+auto SceneEditCoordinator::RenameLayer(scene::SceneLayerId id, std::string name) -> Result<void> {
+    return ExecuteGroupCommand(
+        std::make_unique<editor_documents::RenameLayerCommand>(id, std::move(name)));
+}
+
+auto SceneEditCoordinator::SetLayerColor(scene::SceneLayerId id,
+                                         std::array<std::uint8_t, 3> colorSrgb) -> Result<void> {
+    return ExecuteGroupCommand(
+        std::make_unique<editor_documents::SetLayerColorCommand>(id, colorSrgb));
+}
+
+auto SceneEditCoordinator::SetLayerFlags(scene::SceneLayerId id, bool hidden, bool locked)
+    -> Result<void> {
+    const auto* world = editContext_->sceneWorld;
+    const auto* layer = world ? world->FindLayer(id) : nullptr;
+    return ExecuteGroupCommand(
+        std::make_unique<editor_documents::SetLayerFlagsCommand>(id, hidden, locked),
+        layer && layer->locked != locked);
+}
+
+auto SceneEditCoordinator::AssignEntitiesLayer(std::span<const core::SceneEntityId> entities,
+                                               scene::SceneLayerId layer) -> Result<void> {
+    return ExecuteGroupCommand(
+        std::make_unique<editor_documents::AssignEntitiesLayerCommand>(entities, layer), true);
+}
+
+auto SceneEditCoordinator::CreateSelectionSet(std::string name,
+                                              std::span<const core::SceneEntityId> members)
+    -> Result<scene::SelectionSetId> {
+    const auto id = scene::GenerateSelectionSetIdV4();
+    DUCT_TRY(ExecuteGroupCommand(std::make_unique<editor_documents::CreateSelectionSetCommand>(
+        scene::SelectionSet{id, std::move(name), {members.begin(), members.end()}})));
+    return Result<scene::SelectionSetId>::Ok(id);
+}
+
+auto SceneEditCoordinator::DeleteSelectionSet(scene::SelectionSetId id) -> Result<void> {
+    return ExecuteGroupCommand(std::make_unique<editor_documents::DeleteSelectionSetCommand>(id));
+}
+
+auto SceneEditCoordinator::RenameSelectionSet(scene::SelectionSetId id, std::string name)
+    -> Result<void> {
+    return ExecuteGroupCommand(
+        std::make_unique<editor_documents::RenameSelectionSetCommand>(id, std::move(name)));
+}
+
+auto SceneEditCoordinator::AddSelectionSetMembers(scene::SelectionSetId id,
+                                                  std::span<const core::SceneEntityId> members)
+    -> Result<void> {
+    return ExecuteGroupCommand(std::make_unique<editor_documents::ModifySelectionSetMembersCommand>(
+        id, members, editor_documents::SelectionSetMemberEdit::Add));
+}
+
+auto SceneEditCoordinator::RemoveSelectionSetMembers(scene::SelectionSetId id,
+                                                     std::span<const core::SceneEntityId> members)
+    -> Result<void> {
+    return ExecuteGroupCommand(std::make_unique<editor_documents::ModifySelectionSetMembersCommand>(
+        id, members, editor_documents::SelectionSetMemberEdit::Remove));
+}
+
+auto SceneEditCoordinator::ClearLayerFlag(bool scene::SceneLayer::* flag) -> Result<void> {
+    if (!editContext_->sceneWorld) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Scene groups require a scene",
+                                 ErrorSubsystem::Editor);
+    }
+    const bool unlock = flag == &scene::SceneLayer::locked;
+    std::vector<std::unique_ptr<editor_framework::ICommand>> commands;
+    for (const auto& layer : editContext_->sceneWorld->GetLayers()) {
+        if (layer.*flag) {
+            commands.push_back(std::make_unique<editor_documents::SetLayerFlagsCommand>(
+                layer.id, unlock && layer.hidden, !unlock && layer.locked));
+        }
+    }
+    if (commands.empty())
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(auto command,
+                    editor_framework::CompositeCommand::Create(
+                        unlock ? "Unlock All Layers" : "Unhide All Layers", std::move(commands)));
+    return ExecuteGroupCommand(std::move(command), unlock);
+}
+
+auto SceneEditCoordinator::UnhideAllLayers() -> Result<void> {
+    return ClearLayerFlag(&scene::SceneLayer::hidden);
+}
+
+auto SceneEditCoordinator::UnlockAllLayers() -> Result<void> {
+    return ClearLayerFlag(&scene::SceneLayer::locked);
 }
 
 auto SceneEditCoordinator::ResetTransform(editor_documents::ResetTransformComponent component)
@@ -1126,6 +1262,12 @@ auto SceneEditCoordinator::ObserveGizmo(const GizmoObservation& observation,
     lastOwnerFacts_ = ownerFacts;
     ownerFactsObserved_ = true;
     if (!CanTransformSelection()) {
+        if (observation.started) {
+            for (const auto id : SelectedSceneIds()) {
+                if (BlockLocked(id))
+                    break;
+            }
+        }
         return interaction_->Kind() == InteractionKind::GizmoTransform
                    ? CancelActive(InteractionCancelReason::TargetInvalidated)
                    : Result<void>::Ok();
@@ -1262,8 +1404,16 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
                                              const inspector::OwnerObservation& quickObservation)
     -> Result<void> {
     const auto primary = PrimarySceneEntity();
-    if (interaction_->Kind() == InteractionKind::GizmoTransform ||
-        (primary && FindLockSource(*primary))) {
+    if (interaction_->Kind() == InteractionKind::GizmoTransform)
+        return Result<void>::Ok();
+    if (auto locked = primary ? FindLockSource(*primary) : std::nullopt) {
+        if (std::ranges::any_of(intents, [](const auto& intent) {
+                return std::holds_alternative<inspector::EditPropertyIntent>(intent) ||
+                       std::holds_alternative<inspector::InvokeActionIntent>(intent) ||
+                       std::holds_alternative<inspector::AssignAssetIntent>(intent);
+            })) {
+            pendingLockPulse_ = locked;
+        }
         return Result<void>::Ok();
     }
 

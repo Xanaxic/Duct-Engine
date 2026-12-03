@@ -30,6 +30,8 @@ add_library(duct_scene STATIC
     transform_dirty.cpp
     scene_world.h
     scene_world.cpp
+    scene_groups.h
+    scene_groups.cpp
     scene_subtree_snapshot.h
     scene_subtree_snapshot.cpp
     scene_serializer.h
@@ -98,6 +100,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     transform_dirty.cpp
     scene_world.h
     scene_world.cpp
+    scene_groups.h
+    scene_groups.cpp
     scene_subtree_snapshot.h
     scene_subtree_snapshot.cpp
     scene_serializer.h

@@ -382,17 +382,155 @@ TEST_F(EditorScenePanelIntegration, EffectiveFlagsInheritOnlyDownwardAndPreserve
 
     ASSERT_TRUE(sceneEdit.SetEntityLocked(childId, true).IsOk());
     EXPECT_EQ(sceneEdit.FindLockSource(parentId), std::nullopt);
-    EXPECT_EQ(sceneEdit.FindSubtreeLockSource(std::span{&parentId, 1}), childId);
+    EXPECT_EQ(sceneEdit.FindSubtreeLockSource(std::span{&parentId, 1}), SceneLockSource{childId});
     ASSERT_TRUE(sceneEdit.SetEntityLocked(parentId, true).IsOk());
     ASSERT_TRUE(sceneEdit.SetEntityVisible(parentId, false).IsOk());
-    EXPECT_EQ(sceneEdit.FindLockSource(childId), childId);
-    EXPECT_EQ(sceneEdit.FindLockSource(peerId), parentId);
+    EXPECT_EQ(sceneEdit.FindLockSource(childId), SceneLockSource{childId});
+    EXPECT_EQ(sceneEdit.FindLockSource(peerId), SceneLockSource{parentId});
     EXPECT_TRUE(sceneEdit.EffectiveHiddenSceneIds().contains(peerId));
     EXPECT_FALSE(sceneEdit.HiddenSceneIds().contains(peerId));
 
     ASSERT_TRUE(sceneEdit.SetEntityLocked(parentId, false).IsOk());
     EXPECT_TRUE(sceneEdit.EffectiveLockedSceneIds().contains(childId));
     EXPECT_FALSE(sceneEdit.EffectiveLockedSceneIds().contains(peerId));
+}
+
+TEST_F(EditorScenePanelIntegration, LayerFlagsAreIndependentAndProtectAuthoredSceneEdits) {
+    ecs::World world;
+    scene::World sceneWorld(world);
+    const auto parent = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    const auto destination = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetName(parent, "Rig").IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
+    const auto parentId = *sceneWorld.GetSceneId(parent);
+    const auto childId = *sceneWorld.GetSceneId(child);
+    const auto destinationId = *sceneWorld.GetSceneId(destination);
+    const std::array selected{parentId};
+
+    auto reflection = editor_framework::ReflectionContext::Create();
+    ASSERT_TRUE(reflection.IsOk());
+    scene::Serializer serializer(reflection.Unwrap().Types());
+    editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
+    SceneInteractionSession interaction;
+    SelectionController selection;
+    SceneEditCoordinator edit(editContext, interaction, selection);
+    auto document =
+        SceneDocument::Create(SceneDocumentSource::Unsaved("Groups.ductscene"), sceneWorld,
+                              serializer, editContext.commandStack, std::nullopt, 1, false);
+    ASSERT_TRUE(document.IsOk());
+    edit.SetActiveDocument(document.Unwrap().get());
+    ASSERT_TRUE(edit.RequestSelection({.targets = {parentId}}).IsOk());
+
+    const auto created = edit.CreateLayer("Lights", {1, 2, 3});
+    ASSERT_TRUE(created.IsOk());
+    const auto layer = created.Unwrap();
+    ASSERT_TRUE(edit.AssignEntitiesLayer(selected, layer).IsOk());
+
+    const auto frame = MakeFrame(selected, parentId);
+    InspectorUiState inspectorState;
+    auto editable = InspectorProjection::Project({.sceneWorld = &sceneWorld,
+                                                  .reflection = &reflection.Unwrap(),
+                                                  .frame = frame,
+                                                  .uiState = &inspectorState});
+    ASSERT_TRUE(editable.IsOk());
+    const auto* row = FindInspectorRow(editable.Unwrap().Model(), "Position");
+    ASSERT_NE(row, nullptr);
+    const auto position = std::get<inspector::Float3RowModel>(*row).key;
+
+    ASSERT_TRUE(edit.ObserveGizmo({.entityId = parentId,
+                                   .candidate = {.position = {3.0F, 2.0F, 1.0F}},
+                                   .available = true,
+                                   .usingGizmo = true,
+                                   .changed = true,
+                                   .started = true})
+                    .IsOk());
+    ASSERT_TRUE(interaction.IsActive());
+    ASSERT_TRUE(edit.SetLayerFlags(layer, true, true).IsOk());
+    EXPECT_FALSE(interaction.IsActive());
+    EXPECT_EQ(world.GetComponent<scene::Transform>(parent).Unwrap().get().position, math::float3{});
+    EXPECT_TRUE(edit.HiddenSceneIds().empty());
+    EXPECT_TRUE(edit.LockedSceneIds().empty());
+    EXPECT_TRUE(edit.EffectiveHiddenSceneIds().contains(parentId));
+    EXPECT_FALSE(edit.EffectiveHiddenSceneIds().contains(childId));
+    EXPECT_TRUE(edit.EffectiveLockedSceneIds().contains(parentId));
+    EXPECT_FALSE(edit.EffectiveLockedSceneIds().contains(childId));
+    EXPECT_EQ(edit.FindLockSource(parentId), SceneLockSource{layer});
+    EXPECT_EQ(edit.FindLockSource(childId), std::nullopt);
+
+    ASSERT_TRUE(edit.SetEntityLocked(parentId, true).IsOk());
+    EXPECT_EQ(edit.FindLockSource(parentId), SceneLockSource{parentId});
+    EXPECT_EQ(edit.FindLockSource(childId), SceneLockSource{parentId});
+    ASSERT_TRUE(edit.SetEntityLocked(parentId, false).IsOk());
+
+    HierarchyUiState treeState;
+    auto tree = HierarchyProjection::Project({.sceneWorld = &sceneWorld,
+                                              .frame = frame,
+                                              .uiState = &treeState,
+                                              .hidden = &edit.HiddenSceneIds(),
+                                              .locked = &edit.LockedSceneIds()});
+    ASSERT_TRUE(tree.IsOk());
+    const auto rows = tree.Unwrap().Model().rows;
+    ASSERT_EQ(rows.size(), 4U);
+    EXPECT_TRUE(rows[1].locked);
+    EXPECT_FALSE(rows[1].visible);
+    EXPECT_FALSE(rows[2].locked);
+    EXPECT_TRUE(rows[2].visible);
+
+    auto inspector = InspectorProjection::Project({.sceneWorld = &sceneWorld,
+                                                   .reflection = &reflection.Unwrap(),
+                                                   .frame = frame,
+                                                   .uiState = &inspectorState,
+                                                   .readOnly = true,
+                                                   .lockSource = edit.FindLockSource(parentId)});
+    ASSERT_TRUE(inspector.IsOk());
+    EXPECT_EQ(inspector.Unwrap().Model().identity.status, "Layer: Lights");
+    EXPECT_TRUE(inspector.Unwrap().Model().identity.locked);
+    const auto* lockedRow = FindInspectorRow(inspector.Unwrap().Model(), "Position");
+    ASSERT_NE(lockedRow, nullptr);
+    EXPECT_EQ(std::get<inspector::Float3RowModel>(*lockedRow).access,
+              inspector::PropertyAccess::ReadOnly);
+    const std::array beginEdit{inspector::Intent{inspector::EditPropertyIntent{
+        .key = position, .phase = inspector::PropertyEditPhase::Begin}}};
+    ASSERT_TRUE(edit.DispatchInspector(
+                        beginEdit,
+                        {.paneDrawn = true, .observedKey = position, .pointerInsideControl = true},
+                        editable.Unwrap(), reflection.Unwrap())
+                    .IsOk());
+    EXPECT_FALSE(interaction.IsActive());
+    EXPECT_EQ(edit.TakeLockPulse(), SceneLockSource{layer});
+    EXPECT_FALSE(edit.CanTransformSelection());
+    ASSERT_TRUE(
+        edit.ObserveGizmo(
+                {.entityId = parentId, .available = true, .usingGizmo = true, .started = true})
+            .IsOk());
+    EXPECT_FALSE(interaction.IsActive());
+    EXPECT_EQ(edit.TakeLockPulse(), SceneLockSource{layer});
+    ASSERT_TRUE(edit.RenameEntity(parentId, "Blocked").IsOk());
+    EXPECT_EQ(edit.TakeLockPulse(), SceneLockSource{layer});
+    EXPECT_EQ(sceneWorld.GetName(parent), "Rig");
+    ASSERT_TRUE(edit.MoveHierarchyEntities(selected, destinationId, 0).IsOk());
+    EXPECT_EQ(edit.TakeLockPulse(), SceneLockSource{layer});
+    EXPECT_FALSE(sceneWorld.GetParent(parent));
+    const std::array movable{destinationId};
+    ASSERT_TRUE(edit.MoveHierarchyEntities(movable, parentId, 0).IsOk());
+    EXPECT_EQ(edit.TakeLockPulse(), SceneLockSource{layer});
+    EXPECT_FALSE(sceneWorld.GetParent(destination));
+    ASSERT_TRUE(edit.DeleteSelected().IsOk());
+    EXPECT_EQ(edit.TakeLockPulse(), SceneLockSource{layer});
+    ASSERT_TRUE(edit.Cut().IsOk());
+    EXPECT_EQ(edit.TakeLockPulse(), SceneLockSource{layer});
+    EXPECT_TRUE(sceneWorld.FindBySceneId(parentId));
+
+    ASSERT_TRUE(edit.UnlockAllLayers().IsOk());
+    EXPECT_TRUE(sceneWorld.FindLayer(layer)->hidden);
+    EXPECT_FALSE(edit.FindLockSource(parentId));
+    ASSERT_TRUE(edit.UnhideAllLayers().IsOk());
+    EXPECT_TRUE(edit.EffectiveHiddenSceneIds().empty());
+    ASSERT_TRUE(editContext.commandStack.Undo(document.Unwrap()->CommandContext()).IsOk());
+    EXPECT_TRUE(sceneWorld.FindLayer(layer)->hidden);
+    ASSERT_TRUE(editContext.commandStack.Undo(document.Unwrap()->CommandContext()).IsOk());
+    EXPECT_EQ(edit.FindLockSource(parentId), SceneLockSource{layer});
 }
 
 TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOrCancelsEdits) {

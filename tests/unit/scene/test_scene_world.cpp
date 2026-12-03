@@ -5,10 +5,93 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 
+#include <array>
 #include <gtest/gtest.h>
 #include <string>
 
 using namespace duct;
+
+TEST(SceneWorld, GroupsValidateMembershipAndRemoveStaleReferences) {
+    ecs::World storage;
+    scene::World world(storage);
+    const auto a = world.CreateEntity().Unwrap();
+    const auto b = world.CreateEntity().Unwrap();
+    const auto aId = *world.GetSceneId(a);
+    const auto bId = *world.GetSceneId(b);
+    const auto defaultId = scene::kDefaultSceneLayerId;
+    ASSERT_EQ(world.GetLayers().size(), 1U);
+    EXPECT_EQ(world.GetLayers().front().name, "Default");
+    EXPECT_EQ(world.GetLayers().front().id, defaultId);
+    EXPECT_EQ(world.GetEntityLayer(aId), defaultId);
+    EXPECT_TRUE(world.RemoveLayer(defaultId).IsErr());
+    EXPECT_TRUE(world.RenameLayer(defaultId, "Root").IsErr());
+    EXPECT_TRUE(world.CreateLayer(" \t", {}).IsErr());
+
+    const auto stage = world.CreateLayer("Stage", {4, 5, 6}).Unwrap();
+    ASSERT_TRUE(world.RenameLayer(stage, "Lighting").IsOk());
+    ASSERT_TRUE(world.SetLayerColor(stage, {13, 14, 15}).IsOk());
+    ASSERT_TRUE(world.SetLayerFlags(stage, true, false).IsOk());
+    ASSERT_TRUE(world.SetEntityLayer(aId, stage).IsOk());
+    ASSERT_TRUE(world.SetEntityLayer(bId, stage).IsOk());
+    EXPECT_TRUE(world.SetEntityLayer(aId, scene::GenerateSceneLayerIdV4()).IsErr());
+    EXPECT_EQ(world.GetEntityLayer(aId), stage);
+
+    const std::array initial{bId, aId, bId};
+    const auto set = world.CreateSelectionSet("Actors", initial).Unwrap();
+    ASSERT_TRUE(world.RenameSelectionSet(set, "All Actors").IsOk());
+    EXPECT_EQ(world.FindSelectionSet(set)->members, (std::vector{bId, aId}));
+    const std::array remove{bId};
+    ASSERT_TRUE(world.RemoveSelectionSetMembers(set, remove).IsOk());
+    ASSERT_TRUE(world.AddSelectionSetMembers(set, initial).IsOk());
+    EXPECT_EQ(world.FindSelectionSet(set)->members, (std::vector{aId, bId}));
+    const std::array bad{aId, core::SceneEntityId{99, 99}};
+    EXPECT_TRUE(world.SetSelectionSetMembers(set, bad).IsErr());
+    EXPECT_EQ(world.FindSelectionSet(set)->members, (std::vector{aId, bId}));
+
+    ASSERT_TRUE(world.DestroyEntity(a).IsOk());
+    EXPECT_EQ(world.GetEntityLayer(aId), defaultId);
+    EXPECT_EQ(world.FindSelectionSet(set)->members, (std::vector{bId}));
+    ASSERT_TRUE(world.RemoveLayer(stage).IsOk());
+    EXPECT_EQ(world.GetEntityLayer(bId), defaultId);
+    ASSERT_TRUE(world.RemoveSelectionSet(set).IsOk());
+    EXPECT_TRUE(world.FindBySceneId(bId));
+}
+
+TEST(SceneWorld, SwappingLoadedSceneTransfersGroupsAndRootOrderTogether) {
+    ecs::World activeStorage;
+    ecs::World loadedStorage;
+    scene::World active(activeStorage);
+    scene::World loaded(loadedStorage);
+    const auto previous = active.CreateEntity().Unwrap();
+    const auto previousId = *active.GetSceneId(previous);
+    const auto priorLayer = active.CreateLayer("Previous", {}).Unwrap();
+    ASSERT_TRUE(active.SetEntityLayer(previousId, priorLayer).IsOk());
+
+    const auto first = loaded.CreateEntity().Unwrap();
+    const auto second = loaded.CreateEntity().Unwrap();
+    ASSERT_TRUE(loaded.ClearParentAt(second, 0).IsOk());
+    const auto firstId = *loaded.GetSceneId(first);
+    const auto secondId = *loaded.GetSceneId(second);
+    const auto newLayer = loaded.CreateLayer("Lighting", {}).Unwrap();
+    ASSERT_TRUE(loaded.SetEntityLayer(firstId, newLayer).IsOk());
+    const std::array members{secondId, firstId};
+    const auto set = loaded.CreateSelectionSet("Rig", members).Unwrap();
+
+    active.SwapAuthoredSceneState(loaded);
+    EXPECT_FALSE(active.FindBySceneId(previousId));
+    ASSERT_TRUE(active.FindBySceneId(firstId));
+    ASSERT_TRUE(active.FindBySceneId(secondId));
+    EXPECT_EQ(active.GetRootEntities(), (std::vector{second, first}));
+    EXPECT_EQ(active.GetEntityLayer(firstId), newLayer);
+    ASSERT_NE(active.FindSelectionSet(set), nullptr);
+    EXPECT_EQ(active.FindSelectionSet(set)->members, (std::vector{secondId, firstId}));
+
+    active.SwapAuthoredSceneState(loaded);
+    EXPECT_TRUE(active.FindBySceneId(previousId));
+    EXPECT_FALSE(active.FindLayer(newLayer));
+    EXPECT_EQ(active.GetEntityLayer(previousId), priorLayer);
+    EXPECT_TRUE(active.GetSelectionSets().empty());
+}
 
 TEST(SceneWorld, ConstructorCreatesDirtyQueue) {
     ecs::World world;

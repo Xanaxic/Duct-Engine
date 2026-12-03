@@ -264,7 +264,7 @@ void AppendU64Le(std::vector<std::byte>& data, std::uint64_t value) {
 
 void AppendHeader(std::vector<std::byte>& data, std::uint32_t entityCount) {
     AppendU32Le(data, kSceneMagic);
-    AppendU32Le(data, scene::kSceneFormatVersion);
+    AppendU32Le(data, 9); // Hand-written component-only fixture.
     AppendU32Le(data, entityCount);
     AppendU64Le(data, 0);
     AppendU64Le(data, 0);
@@ -423,8 +423,7 @@ auto FindRecord(const std::vector<std::byte>& data, core::SceneEntityId entity,
     return std::nullopt;
 }
 
-// Appends one component record (unknown or known) to a serialized v7 file,
-// computing the payload CRC. Preserves every existing byte.
+// Inserts a component record before the group segment, computing its payload CRC.
 auto AppendRecord(std::vector<std::byte> data, core::SceneEntityId entity, std::uint64_t typeHash,
                   std::uint32_t schemaVersion, std::vector<std::byte> payload)
     -> std::vector<std::byte> {
@@ -432,13 +431,17 @@ auto AppendRecord(std::vector<std::byte> data, core::SceneEntityId entity, std::
     std::size_t offset = kSceneHeaderBytes + static_cast<std::size_t>(header.entityCount) * 16;
     const auto metadataSize = ReadU32Le(data, offset);
     const std::size_t recordCountPos = offset + 4 + metadataSize;
+    const auto count = ReadU32Le(data, recordCountPos);
+    auto recordsEnd = recordCountPos + 4;
+    for (std::uint32_t i = 0; i < count; ++i)
+        recordsEnd += 36 + ReadU32Le(data, recordsEnd + 28);
 
     std::vector<std::byte> result;
     result.insert(result.end(), data.begin(),
                   data.begin() + static_cast<std::ptrdiff_t>(recordCountPos));
     AppendU32Le(result, ReadU32Le(data, recordCountPos) + 1U);
     result.insert(result.end(), data.begin() + static_cast<std::ptrdiff_t>(recordCountPos + 4),
-                  data.end());
+                  data.begin() + static_cast<std::ptrdiff_t>(recordsEnd));
 
     AppendSceneEntityIdLe(result, entity);
     AppendU64Le(result, typeHash);
@@ -446,6 +449,7 @@ auto AppendRecord(std::vector<std::byte> data, core::SceneEntityId entity, std::
     AppendU32Le(result, static_cast<std::uint32_t>(payload.size()));
     AppendU32Le(result, duct::core::Crc32(std::span<const std::byte>{payload}));
     result.insert(result.end(), payload.begin(), payload.end());
+    result.insert(result.end(), data.begin() + static_cast<std::ptrdiff_t>(recordsEnd), data.end());
     return result;
 }
 
@@ -499,7 +503,9 @@ TEST(SceneSerializer, LightmapSettingsRoundTripAndEarlierScenesUseDefaults) {
     ASSERT_TRUE(source.SetLightmapBakeSettings(authored).IsOk());
     const auto saved = serializer.Save(source);
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
-    const auto& v9 = saved.Unwrap();
+    auto v9 = saved.Unwrap();
+    v9.resize(v9.size() - 16); // Default flags/color and three empty group counts.
+    WriteU32Le(v9, 4, 9);
     ASSERT_GE(v9.size(), kSceneHeaderBytes);
     EXPECT_EQ(ReadU32Le(v9, 4), 9U);
     EXPECT_EQ(ReadU32Le(v9, 36), 0U);
@@ -618,7 +624,7 @@ TEST(SceneSerializer, SaveLoadParentChild) {
     ASSERT_TRUE(gotParent.value() == loadedParents[0]);
 }
 
-TEST(SceneSerializer, VersionNineRoundTripPreservesRootAndChildOrder) {
+TEST(SceneSerializer, CurrentFormatRoundTripPreservesRootAndChildOrder) {
     core::TypeRegistry types;
     ecs::World sourceWorld;
     scene::World source(sourceWorld);
@@ -633,7 +639,7 @@ TEST(SceneSerializer, VersionNineRoundTripPreservesRootAndChildOrder) {
 
     const auto saved = serializer.Save(source);
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
-    EXPECT_EQ(ReadU32Le(saved.Unwrap(), 4), 9U);
+    EXPECT_EQ(ReadU32Le(saved.Unwrap(), 4), 10U);
     ecs::World targetWorld;
     scene::World target(targetWorld);
     ASSERT_TRUE(serializer.Load(target, saved.Unwrap()).IsOk());
@@ -642,6 +648,102 @@ TEST(SceneSerializer, VersionNineRoundTripPreservesRootAndChildOrder) {
     };
     EXPECT_EQ(target.GetRootEntities(), (std::vector{load(parent), load(first)}));
     EXPECT_EQ(target.GetChildren(load(parent)), (std::vector{load(b), load(a)}));
+}
+
+TEST(SceneSerializer, GroupsRoundTripDeterministicallyAndRejectMalformedReferences) {
+    core::TypeRegistry types;
+    scene::Serializer serializer(types);
+    ecs::World storage;
+    scene::World world(storage);
+    const auto a = *world.GetSceneId(world.CreateEntity().Unwrap());
+    const auto b = *world.GetSceneId(world.CreateEntity().Unwrap());
+    const auto baseline = serializer.Save(world);
+    ASSERT_TRUE(baseline.IsOk());
+    constexpr std::size_t kEmptyGroupsBytes = 16;
+    const auto groupStart = baseline.Unwrap().size() - kEmptyGroupsBytes;
+
+    const scene::SceneLayerId lights{11, 12};
+    const scene::SceneLayerId props{21, 22};
+    const scene::SelectionSetId stage{31, 32};
+    const scene::SelectionSetId actors{41, 42};
+    ASSERT_TRUE(world.InsertLayerAt({lights, "A", {1, 2, 3}, true, false}, 1).IsOk());
+    ASSERT_TRUE(world.InsertLayerAt({props, "B", {4, 5, 6}, false, true}, 1).IsOk());
+    ASSERT_TRUE(world.SetLayerColor(scene::kDefaultSceneLayerId, {7, 8, 9}).IsOk());
+    ASSERT_TRUE(world.SetLayerFlags(scene::kDefaultSceneLayerId, false, true).IsOk());
+    ASSERT_TRUE(world.SetEntityLayer(b, lights).IsOk());
+    ASSERT_TRUE(world.SetEntityLayer(a, props).IsOk());
+    ASSERT_TRUE(world.InsertSelectionSetAt({stage, "C", {b, a}}, 0).IsOk());
+    ASSERT_TRUE(world.InsertSelectionSetAt({actors, "D", {a}}, 1).IsOk());
+    const auto saved = serializer.Save(world);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+
+    ecs::World loadedStorage;
+    scene::World loaded(loadedStorage);
+    ASSERT_TRUE(serializer.LoadForEditing(loaded, saved.Unwrap()).IsOk());
+    ASSERT_EQ(loaded.GetLayers().size(), 3U);
+    EXPECT_EQ(loaded.GetLayers()[0].colorSrgb, (std::array<std::uint8_t, 3>{7, 8, 9}));
+    EXPECT_TRUE(loaded.GetLayers()[0].locked);
+    EXPECT_EQ(loaded.GetLayers()[1].id, props);
+    EXPECT_EQ(loaded.GetLayers()[2].id, lights);
+    EXPECT_TRUE(loaded.FindLayer(lights)->hidden);
+    EXPECT_TRUE(loaded.FindLayer(props)->locked);
+    EXPECT_EQ(loaded.GetEntityLayer(a), props);
+    EXPECT_EQ(loaded.GetEntityLayer(b), lights);
+    ASSERT_EQ(loaded.GetSelectionSets().size(), 2U);
+    EXPECT_EQ(loaded.GetSelectionSets()[0].id, stage);
+    EXPECT_EQ(loaded.GetSelectionSets()[1].id, actors);
+    EXPECT_EQ(loaded.GetSelectionSets()[0].members, (std::vector{b, a}));
+    const auto resaved = serializer.Save(loaded);
+    ASSERT_TRUE(resaved.IsOk());
+    EXPECT_EQ(resaved.Unwrap(), saved.Unwrap());
+    const auto names = scene::ReadEntityNames(saved.Unwrap());
+    ASSERT_TRUE(names.IsOk());
+    EXPECT_EQ(names.Unwrap().size(), 2U);
+
+    constexpr std::size_t kLayerBytes = 16 + 4 + 1 + 3 + 1;
+    const auto layers = groupStart + 4 + 4;
+    const auto assignments = layers + 2 * kLayerBytes + 4;
+    const auto sets = assignments + 2 * 32 + 4;
+    const auto firstMembers = sets + 16 + 4 + 1 + 4;
+    const auto secondSet = firstMembers + 2 * 16;
+    const auto& bytes = saved.Unwrap();
+    EXPECT_EQ(ReadSceneEntityIdLe(bytes, assignments), a);
+
+    const auto rejected = [&](std::vector<std::byte> corrupted) {
+        ecs::World targetStorage;
+        scene::World target(targetStorage);
+        const auto result = serializer.Load(target, corrupted);
+        EXPECT_TRUE(result.IsErr());
+        if (result.IsErr())
+            EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+        EXPECT_EQ(target.EntityCount(), 0U);
+        EXPECT_EQ(target.GetLayers().size(), 1U);
+        EXPECT_TRUE(target.GetSelectionSets().empty());
+    };
+    for (const auto flags : {groupStart, layers + kLayerBytes - 1}) {
+        SCOPED_TRACE(flags);
+        auto corrupted = bytes;
+        corrupted[flags] = std::byte{0x80};
+        rejected(std::move(corrupted));
+    }
+    for (const auto reference : {assignments, assignments + 16, firstMembers}) {
+        SCOPED_TRACE(reference);
+        auto corrupted = bytes;
+        std::fill_n(corrupted.begin() + static_cast<std::ptrdiff_t>(reference), 16, std::byte{});
+        rejected(std::move(corrupted));
+    }
+    for (const auto& [first, duplicate] :
+         {std::pair{layers, layers + kLayerBytes}, std::pair{assignments, assignments + 32},
+          std::pair{sets, secondSet}, std::pair{firstMembers, firstMembers + 16}}) {
+        SCOPED_TRACE(duplicate);
+        auto corrupted = bytes;
+        std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(first), 16,
+                    corrupted.begin() + static_cast<std::ptrdiff_t>(duplicate));
+        rejected(std::move(corrupted));
+    }
+    auto trailing = bytes;
+    trailing.push_back(std::byte{0x40});
+    rejected(std::move(trailing));
 }
 
 TEST(SceneSerializer, SaveLoadTag) {
@@ -1387,7 +1489,10 @@ TEST(SceneSerializer, FailedLoadLeavesWorldEmpty) {
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
-    data.pop_back(); // Truncate the last record payload.
+    const auto id = ReadSceneEntityIdLe(data, kSceneHeaderBytes);
+    const auto record = FindRecord(data, id, scene::Transform::StaticTypeHash());
+    ASSERT_TRUE(record);
+    data.resize(record->payloadOffset + record->payloadSize - 1); // Truncate the component payload.
 
     ecs::World loadWorld;
     scene::World loadSceneWorld(loadWorld);
@@ -2107,7 +2212,9 @@ TEST(SceneSerializer, CorruptedRecordPayloadCrcRejected) {
     ASSERT_TRUE(saved.IsOk());
     auto data = AppendRecord(std::move(saved).Unwrap(), id.value(), 0xDEADBEEFU, 1U,
                              {std::byte{0x01}, std::byte{0x02}, std::byte{0x03}});
-    data.back() ^= std::byte{0xFF}; // corrupt the last payload byte
+    const auto record = FindRecord(data, *id, 0xDEADBEEFU);
+    ASSERT_TRUE(record);
+    data[record->payloadOffset] ^= std::byte{0xFF};
 
     ecs::World world2;
     scene::World sceneWorld2(world2);
@@ -2436,7 +2543,7 @@ TEST(SceneSerializer, GoldenCurrentLayoutRoundtrip) {
     scene::Serializer serializer(typeRegistry);
 
     // A fixed SceneEntityId so the on-disk layout is fully deterministic. This
-    // golden locks the v7 header + id-table + record layout against drift.
+    // golden locks the header, identity table, records and empty v10 group segment.
     const core::SceneEntityId kFixedId{0x0011223344556677ULL, 0x8899AABBCCDDEEFFULL};
 
     std::vector<std::byte> seed;
@@ -2471,7 +2578,7 @@ TEST(SceneSerializer, GoldenCurrentLayoutRoundtrip) {
     ASSERT_TRUE(reSaveResult.IsOk());
     auto golden = reSaveResult.Unwrap();
 
-    // Header layout: magic "SCN0", current version 9, entityCount 1, null baked Lightmap.
+    // Header layout: magic "SCN0", current version 10, entityCount 1, null baked Lightmap.
     EXPECT_EQ(ReadU32Le(golden, 0), kSceneMagic);
     EXPECT_EQ(ReadU32Le(golden, 4), scene::kSceneFormatVersion);
     EXPECT_EQ(ReadU32Le(golden, 8), 1u);
@@ -2491,6 +2598,8 @@ TEST(SceneSerializer, GoldenCurrentLayoutRoundtrip) {
     auto records = ParseRecords(golden);
     ASSERT_EQ(records.size(), 1u);
     EXPECT_EQ(records[0].entity, kFixedId);
+    const auto groups = MakeBytes({0, 128, 128, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+    EXPECT_TRUE(std::ranges::equal(std::span{golden}.last(groups.size()), groups));
     EXPECT_EQ(records[0].typeHash, scene::Transform::StaticTypeHash());
     EXPECT_EQ(records[0].schemaVersion,
               typeRegistry.GetComponentType(scene::Transform::StaticTypeHash())

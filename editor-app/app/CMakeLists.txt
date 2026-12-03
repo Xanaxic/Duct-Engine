@@ -109,6 +109,7 @@ set(DUCT_EDITOR_APP_SOURCES
     product/interaction/editor_selection_controller.cpp
     product/interaction/editor_scene_edit_coordinator.h
     product/interaction/editor_scene_edit_coordinator.cpp
+    product/interaction/editor_scene_lock_source.h
     product/editor_product_frame_snapshot.h
     product/projection/editor_product_frame_snapshot.cpp
     product/editor_product_style_sheet.h
