@@ -48,6 +48,15 @@ enum class RowKind : std::uint8_t {
 enum class Sort : std::uint8_t { Manual, Name, Type };
 enum class FilterMode : std::uint8_t { All, Hidden, Locked };
 
+struct GroupRow {
+    std::size_t memberCount = 0;
+    dgui::Color color = 0;
+    std::optional<std::size_t> paletteIndex{};
+    bool editable = false;
+    bool canAdd = false;
+    bool canRemove = false;
+};
+
 struct RowModel {
     UiKey key{};
     std::string_view label{};
@@ -72,6 +81,17 @@ struct RowModel {
     bool inheritedLocked = false;
     std::optional<core::SceneEntityId> lockSource{};
     float lockPulseAlpha = 0.0F;
+    std::optional<GroupRow> group{};
+    UiKey groupKey{};
+    bool focused = false;
+    bool removable = false;
+    bool filterCollapsed = false;
+};
+
+struct SelectionSummary {
+    std::string_view name{};
+    ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorObject;
+    std::size_t count = 0;
 };
 
 struct Model {
@@ -82,6 +102,8 @@ struct Model {
     float scrollOffset = 0.0F;
     Sort sort = Sort::Manual;
     FilterMode filterMode = FilterMode::All;
+    SelectionSummary selection{};
+    std::span<const dgui::Color> layerPalette{};
 };
 
 struct Fonts {
@@ -124,6 +146,10 @@ struct GestureState {
     bool cascade = false;
     bool selectedOnPress = false;
     bool doublePress = false;
+    RowRef contextRow{};
+    RowRef paletteRow{};
+    RowRef pendingGroupClick{};
+    float groupClickSeconds = 0.0F;
 };
 
 struct Desc {
@@ -212,6 +238,23 @@ struct ExpandAllIntent {
     bool expanded = true;
 };
 struct DeselectAllIntent {};
+struct NewGroupIntent {};
+struct FocusRowIntent {
+    UiKey key{};
+};
+enum class GroupAction { AddSelected, RemoveSelected, SelectMembers, Delete, RemoveMember, Reveal };
+struct GroupActionIntent {
+    UiKey key{};
+    GroupAction action = GroupAction::SelectMembers;
+};
+struct SetLayerColorIntent {
+    UiKey key{};
+    std::size_t paletteIndex = 0;
+};
+struct DropGroupMembersIntent {
+    UiKey group{};
+    std::vector<UiKey> sources;
+};
 struct FrameRowIntent {
     UiKey key{};
 };
@@ -222,7 +265,8 @@ using Intent =
                  OpenEmptyContextMenuIntent, BeginRenameIntent, SetRenameDraftIntent,
                  CommitRenameIntent, CancelRenameIntent, MoveRowsIntent, PulseLockSourceIntent,
                  SetSortIntent, SetFilterModeIntent, ClearFlagsIntent, ExpandAllIntent,
-                 DeselectAllIntent, FrameRowIntent>;
+                 DeselectAllIntent, FrameRowIntent, NewGroupIntent, FocusRowIntent,
+                 GroupActionIntent, SetLayerColorIntent, DropGroupMembersIntent>;
 
 struct DrawResult {
     std::vector<Intent> intents;

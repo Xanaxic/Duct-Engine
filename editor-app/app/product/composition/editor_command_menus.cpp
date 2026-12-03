@@ -320,9 +320,13 @@ constexpr Description kViewportSelected[]{
     kSeparator,   kTransformGroup, kAlignGroup, kParentGroup, kPivotGroup,    kSeparator, kHide,
     kIsolate,     kFrameSelected,  kSeparator,  kDelete,
 };
+constexpr Description kNewSetFromSelection{"New Set from Selection",
+                                           "duct.command.hierarchy.new_set"};
 constexpr Description kHierarchyRow[]{
-    kCreateChildGroup, kSeparator, kCut,  kCopy, kPaste,         kDuplicate, kRename, kSeparator,
-    kParentGroup,      kSeparator, kHide, kLock, kFrameSelected, kSeparator, kDelete,
+    kCreateChildGroup, kSeparator, kCut,       kCopy,          kPaste,
+    kDuplicate,        kRename,    kSeparator, kParentGroup,   kNewSetFromSelection,
+    kSeparator,        kHide,      kLock,      kFrameSelected, kSeparator,
+    kDelete,
 };
 constexpr Description kHierarchyEmpty[]{kCreateGroup, kPaste, kSelectAll};
 constexpr Description kViewportEmptyDescription{"Viewport Empty", {}, false, kViewportEmpty};

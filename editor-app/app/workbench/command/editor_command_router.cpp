@@ -268,6 +268,20 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
             },
             [this](editor_framework::CommandInvokeContext&) { return DeleteSceneEdit(); })));
 
+    DUCT_TRY(registerCommand(
+        {.stableName = "duct.command.hierarchy.new_set", .displayName = "New Set from Selection"},
+        std::make_unique<LambdaCommandHandler>(
+            *this,
+            [this](const editor_framework::CommandInvokeContext&) {
+                const bool selected = desc_.sceneEdit->HasSelectedSceneEntities();
+                return Result<CommandAvailability>::Ok(
+                    {.executable = selected, .reason = selected ? "" : "Select an object"});
+            },
+            [this](editor_framework::CommandInvokeContext&) -> Result<void> {
+                return desc_.sceneEdit->CreateSelectionSetFromSelection().AndThen(
+                    [](scene::SelectionSetId) { return Result<void>::Ok(); });
+            })));
+
     struct SelectionCommand {
         std::string_view stableName;
         std::string_view displayName;

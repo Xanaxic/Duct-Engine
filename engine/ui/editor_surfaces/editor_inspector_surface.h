@@ -200,12 +200,20 @@ struct SectionModel {
     std::span<const RowModel> rows{};
 };
 
+struct LayerOption {
+    std::string_view id{};
+    std::string_view name{};
+};
+
 struct IdentityModel {
     std::string_view name{};
     std::string_view typeLabel{};
     std::string_view status{};
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorObject;
     bool locked = false;
+    std::span<const LayerOption> layers{};
+    std::optional<std::size_t> selectedLayer{};
+    bool layerEditable = false;
 };
 
 struct Model {
@@ -286,8 +294,12 @@ struct AssignAssetIntent {
     std::optional<AssetDragPayload> drop;
 };
 
+struct SetEntityLayerIntent {
+    std::size_t index = 0;
+};
+
 using Intent = std::variant<SetSectionExpandedIntent, EditPropertyIntent, InvokeActionIntent,
-                            SetScrollIntent, AssignAssetIntent>;
+                            SetScrollIntent, AssignAssetIntent, SetEntityLayerIntent>;
 
 struct OwnerObservation {
     bool paneDrawn = false;

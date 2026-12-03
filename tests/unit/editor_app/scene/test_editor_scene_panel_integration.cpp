@@ -21,6 +21,7 @@
 #include "engine/ui/editor_framework/editor_builtin_actions.h"
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
+#include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
 #include "engine/ui/editor_surfaces/editor_surface_availability.h"
 #include "engine/ui/editor_tools/create_tool.h"
@@ -393,6 +394,107 @@ TEST_F(EditorScenePanelIntegration, EffectiveFlagsInheritOnlyDownwardAndPreserve
     ASSERT_TRUE(sceneEdit.SetEntityLocked(parentId, false).IsOk());
     EXPECT_TRUE(sceneEdit.EffectiveLockedSceneIds().contains(childId));
     EXPECT_FALSE(sceneEdit.EffectiveLockedSceneIds().contains(peerId));
+}
+
+TEST_F(EditorScenePanelIntegration, GroupActionsAndLockLocationPreserveSceneEntities) {
+    ecs::World storage;
+    scene::World world(storage);
+    editContext_.sceneWorld = &world;
+    core::TypeRegistry types;
+    scene::Serializer serializer(types);
+    auto document =
+        SceneDocument::Create(SceneDocumentSource::Unsaved("Group interaction.ductscene"), world,
+                              serializer, editContext_.commandStack, std::nullopt, 1, false);
+    ASSERT_TRUE(document.IsOk());
+    sceneEdit_.SetActiveDocument(document.Unwrap().get());
+    const auto a = world.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.SetName(a, "West Sconce").IsOk());
+    const auto aId = *world.GetSceneId(a);
+    ASSERT_TRUE(sceneEdit_.RequestSelection({.targets = {aId}}).IsOk());
+    constexpr HierarchyCapabilities capabilities{
+        .layers = true, .selectionSets = true, .visibility = true, .locking = true};
+    HierarchyUiState state;
+    const auto project = [&] {
+        const auto selected = sceneEdit_.SelectedSceneIds();
+        return HierarchyProjection::Project(
+            {.sceneWorld = &world,
+             .frame = MakeFrame(selected, sceneEdit_.PrimarySceneEntity()),
+             .uiState = &state,
+             .capabilities = capabilities,
+             .hidden = &sceneEdit_.HiddenSceneIds(),
+             .locked = &sceneEdit_.LockedSceneIds()});
+    };
+    const auto apply = [&](hierarchy::Intent intent) {
+        auto model = project();
+        ASSERT_TRUE(model.IsOk()) << model.GetError().Message();
+        const auto next = DispatchHierarchyIntents(state, model.Unwrap(), std::span{&intent, 1},
+                                                   sceneEdit_, world, capabilities);
+        ASSERT_TRUE(next.IsOk()) << next.GetError().Message();
+    };
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::SelectTabIntent{hierarchy::Tab::Layers}));
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::NewGroupIntent{}));
+    ASSERT_EQ(world.GetLayers().size(), 2U);
+    const auto layer = world.GetLayers()[1].id;
+    ASSERT_TRUE(state.nameEdit);
+    EXPECT_EQ(state.nameEdit->draft, "New Layer");
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::SetRenameDraftIntent{"Lighting"}));
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::CommitRenameIntent{}));
+    const auto key = [&](std::string_view name) {
+        auto model = project();
+        return model.IsOk() ? FindHierarchyKey(model.Unwrap().Model(), name) : UiKey{};
+    };
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::FocusRowIntent{key("Lighting")}));
+    ASSERT_NO_FATAL_FAILURE(
+        apply(hierarchy::GroupActionIntent{key("Lighting"), hierarchy::GroupAction::AddSelected}));
+    EXPECT_EQ(world.GetEntityLayer(aId), layer);
+    auto assigned = project();
+    ASSERT_TRUE(assigned.IsOk());
+    const auto& rows = assigned.Unwrap().Model().rows;
+    ASSERT_EQ(rows.size(), 3U);
+    EXPECT_FALSE(rows[1].group->canAdd);
+    EXPECT_TRUE(rows[1].group->canRemove);
+    EXPECT_EQ(assigned.Unwrap().Model().selection.name, "West Sconce");
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::SetLayerColorIntent{key("Lighting"), 3}));
+    EXPECT_EQ(world.FindLayer(layer)->colorSrgb, scene::kDefaultLayerPaletteSrgb[3]);
+    ASSERT_NO_FATAL_FAILURE(
+        apply(hierarchy::SetRowExpandedIntent{.key = key("Lighting"), .expanded = false}));
+    EXPECT_EQ(sceneEdit_.PrimarySceneEntity(), aId);
+
+    ASSERT_TRUE(sceneEdit_.SetLayerFlags(layer, false, true).IsOk());
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::SelectTabIntent{hierarchy::Tab::Scene}));
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::PulseLockSourceIntent{key("West Sconce")}));
+    const auto lock = sceneEdit_.TakeLockPulse();
+    ASSERT_EQ(lock, SceneLockSource{layer});
+    LocateHierarchyLock(state, world, *lock);
+    EXPECT_EQ(state.activeTab, hierarchy::Tab::Layers);
+    EXPECT_FLOAT_EQ(state.pulseSeconds, 0.5F);
+    const auto pulsing = project();
+    ASSERT_TRUE(pulsing.IsOk());
+    EXPECT_FLOAT_EQ(pulsing.Unwrap().Model().rows[1].lockPulseAlpha, 1.0F);
+
+    ASSERT_NO_FATAL_FAILURE(
+        apply(hierarchy::GroupActionIntent{key("West Sconce"), hierarchy::GroupAction::Delete}));
+    EXPECT_EQ(world.GetEntityLayer(aId), scene::kDefaultSceneLayerId);
+    EXPECT_TRUE(world.FindBySceneId(aId));
+    EXPECT_EQ(sceneEdit_.PrimarySceneEntity(), aId);
+
+    editor_framework::Services services;
+    ASSERT_TRUE(router_.ExecuteByName("duct.command.hierarchy.new_set", services).IsOk());
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::SelectTabIntent{hierarchy::Tab::Sets}));
+    ASSERT_EQ(world.GetSelectionSets().size(), 1U);
+    const auto set = world.GetSelectionSets()[0].id;
+    EXPECT_EQ(world.FindSelectionSet(set)->members, (std::vector{aId}));
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::GroupActionIntent{
+        key("Selection Set"), hierarchy::GroupAction::RemoveSelected}));
+    EXPECT_TRUE(world.FindSelectionSet(set)->members.empty());
+    ASSERT_NO_FATAL_FAILURE(apply(
+        hierarchy::GroupActionIntent{key("Selection Set"), hierarchy::GroupAction::AddSelected}));
+    ASSERT_NO_FATAL_FAILURE(
+        apply(hierarchy::GroupActionIntent{key("West Sconce"), hierarchy::GroupAction::Delete}));
+    EXPECT_TRUE(world.FindSelectionSet(set)->members.empty());
+    EXPECT_TRUE(world.FindBySceneId(aId));
+    ASSERT_TRUE(editContext_.commandStack.Undo(document.Unwrap()->CommandContext()).IsOk());
+    EXPECT_EQ(world.FindSelectionSet(set)->members, (std::vector{aId}));
 }
 
 TEST_F(EditorScenePanelIntegration, LayerFlagsAreIndependentAndProtectAuthoredSceneEdits) {

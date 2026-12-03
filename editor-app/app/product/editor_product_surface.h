@@ -124,6 +124,7 @@ class ProductSurface final {
     void QueuePreferences();
     [[nodiscard]] auto HasModal() const -> bool;
     [[nodiscard]] auto HasPendingInputActivation() const -> bool;
+    [[nodiscard]] auto IsGroupedHierarchy() const noexcept -> bool;
 
   private:
     struct Impl;

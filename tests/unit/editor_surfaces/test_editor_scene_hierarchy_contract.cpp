@@ -511,7 +511,7 @@ TEST(EditorSceneHierarchyInteraction,
 
 class HierarchySearchHighlight : public ::testing::TestWithParam<float> {};
 
-TEST_P(HierarchySearchHighlight, DrawsOnlyTheMatchingLabelSegmentInAccent) {
+TEST_P(HierarchySearchHighlight, DrawsOnlyTheMatchingLabelSegmentInNeutralHighlight) {
     const float scale = GetParam();
     dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
     HierarchyFixture fixture;
@@ -526,19 +526,155 @@ TEST_P(HierarchySearchHighlight, DrawsOnlyTheMatchingLabelSegmentInAccent) {
     const auto inMatchRow = [&](const auto& v) {
         return v.pos.y >= rowTop && v.pos.y < rowTop + 23 * scale;
     };
-    for (const auto color : {0xFFB0B0B0U, 0xFF0080FFU, dgui::WithAlpha(0xFF0080FFU, 46)}) {
+    for (const auto color : {0xFFB0B0B0U, 0xFFFFFFFFU, dgui::WithAlpha(0xFFFFFFFFU, 34)}) {
         EXPECT_TRUE(std::ranges::any_of(
             *vertices, [&](const auto& v) { return v.col == color && inMatchRow(v); }));
     }
     EXPECT_EQ(std::ranges::count_if(*vertices,
                                     [&](const auto& v) {
-                                        return v.col == dgui::WithAlpha(0xFF0080FFU, 46) &&
+                                        return v.col == dgui::WithAlpha(0xFFFFFFFFU, 34) &&
                                                !inMatchRow(v);
                                     }),
               0);
 }
 
 INSTANTIATE_TEST_SUITE_P(UiScale, HierarchySearchHighlight, ::testing::Values(1.0F, 1.25F, 1.5F));
+
+TEST(EditorSceneHierarchyInteraction, GroupsFilterByHeaderOrMatchingMember) {
+    const std::array rows{
+        hierarchy::RowModel{.key = UiKey{1},
+                            .label = "Lights",
+                            .kind = hierarchy::RowKind::Layer,
+                            .expandable = true,
+                            .group = hierarchy::GroupRow{.memberCount = 2}},
+        hierarchy::RowModel{
+            .key = UiKey{2}, .label = "West Sconce", .depth = 1, .groupKey = UiKey{1}},
+        hierarchy::RowModel{.key = UiKey{3}, .label = "Sun", .depth = 1, .groupKey = UiKey{1}},
+        hierarchy::RowModel{.key = UiKey{4},
+                            .label = "Empty",
+                            .kind = hierarchy::RowKind::Layer,
+                            .group = hierarchy::GroupRow{}},
+    };
+    hierarchy::Model model{.activeTab = hierarchy::Tab::Layers, .rows = rows};
+    EXPECT_EQ(hierarchy::ProjectRows(model).Unwrap(), (std::vector<std::size_t>{0, 3}));
+    model.filter = "light";
+    EXPECT_EQ(hierarchy::ProjectRows(model).Unwrap(), (std::vector<std::size_t>{0, 1, 2}));
+    model.filter = "sCONCE";
+    EXPECT_EQ(hierarchy::ProjectRows(model).Unwrap(), (std::vector<std::size_t>{0, 1}));
+    model.filter = "not found";
+    EXPECT_TRUE(hierarchy::ProjectRows(model).Unwrap().empty());
+}
+
+TEST(EditorSceneHierarchyInteraction, GroupControlsKeepSelectionAndDropOntoTheTargetHeader) {
+    dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+    HierarchyFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const std::array rows{
+        hierarchy::RowModel{.key = UiKey{1},
+                            .label = "Lights",
+                            .kind = hierarchy::RowKind::Layer,
+                            .expandable = true,
+                            .expanded = true,
+                            .selectable = false,
+                            .group = hierarchy::GroupRow{.memberCount = 1,
+                                                         .editable = true,
+                                                         .canAdd = true,
+                                                         .canRemove = true},
+                            .focused = true},
+        hierarchy::RowModel{.key = UiKey{2},
+                            .label = "West Sconce",
+                            .depth = 1,
+                            .selected = true,
+                            .entity = core::SceneEntityId{1, 2},
+                            .groupKey = UiKey{1},
+                            .removable = true},
+        hierarchy::RowModel{.key = UiKey{3},
+                            .label = "Other",
+                            .kind = hierarchy::RowKind::Layer,
+                            .expandable = true,
+                            .expanded = true,
+                            .selectable = false,
+                            .group = hierarchy::GroupRow{.memberCount = 1, .editable = true}},
+        hierarchy::RowModel{.key = UiKey{4},
+                            .label = "Sun",
+                            .depth = 1,
+                            .entity = core::SceneEntityId{3, 4},
+                            .groupKey = UiKey{3}},
+    };
+    constexpr std::array<dgui::Color, 6> palette{0xFFB3937EU, 0xFF7FC2A7U, 0xFFD99C7AU,
+                                                 0xFF6B7BC2U, 0xFFC1A2E1U, 0xFFD7CBC3U};
+    const hierarchy::Model model{.activeTab = hierarchy::Tab::Layers,
+                                 .rows = rows,
+                                 .selection = {.name = "West Sconce", .count = 1},
+                                 .layerPalette = palette};
+    const auto draw = [&] {
+        return DrawHierarchy(runtime, fixture, {{10, 10}, {344, 350}}, 1, &model);
+    };
+    const auto click = [&](float x, float y) {
+        dgui::test::QueueMousePosition(x, y);
+        dgui::test::QueuePrimaryMouseButton(true);
+        EXPECT_TRUE(draw().IsOk());
+        dgui::test::QueuePrimaryMouseButton(false);
+        return draw();
+    };
+    ASSERT_TRUE(draw().IsOk());
+    const auto vertices = dgui::test::WindowDrawListVertices("hierarchy");
+    ASSERT_TRUE(vertices);
+    const auto accent = dgui::PackColor(
+        fixture.theme.Current()->colors[static_cast<std::size_t>(ui_theme::ColorRole::Accent)]);
+    const auto hasAccentVertex = [&](float x, float y) {
+        return std::ranges::any_of(*vertices, [&](const auto& vertex) {
+            return vertex.col == accent && vertex.pos.x == x && vertex.pos.y == y;
+        });
+    };
+    EXPECT_TRUE(hasAccentVertex(74, 35)); // Layers tab underline.
+    EXPECT_TRUE(hasAccentVertex(10, 69)); // Focused group row indicator.
+
+    ASSERT_TRUE(click(110, 80).IsOk());
+    fixture.gesture.groupClickSeconds = 0.0F;
+    const auto folded = draw();
+    ASSERT_TRUE(folded.IsOk());
+    ASSERT_NE(FindIntent<hierarchy::SetRowExpandedIntent>(folded.Unwrap()), nullptr);
+    EXPECT_EQ(FindIntent<hierarchy::SelectRowIntent>(folded.Unwrap()), nullptr);
+
+    for (const auto [x, action] : {std::pair{252.0F, hierarchy::GroupAction::AddSelected},
+                                   std::pair{272.0F, hierarchy::GroupAction::RemoveSelected},
+                                   std::pair{328.0F, hierarchy::GroupAction::RemoveMember}}) {
+        const auto result =
+            click(x, action == hierarchy::GroupAction::RemoveMember ? 103.0F : 80.0F);
+        ASSERT_TRUE(result.IsOk());
+        const auto* picked = FindIntent<hierarchy::GroupActionIntent>(result.Unwrap());
+        ASSERT_NE(picked, nullptr) << x;
+        EXPECT_EQ(picked->action, action);
+    }
+
+    dgui::test::QueueMousePosition(105, 103);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(106, 147);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    const auto dropped = draw();
+    ASSERT_TRUE(dropped.IsOk());
+    const auto* move = FindIntent<hierarchy::DropGroupMembersIntent>(dropped.Unwrap());
+    ASSERT_NE(move, nullptr);
+    EXPECT_EQ(move->group, UiKey{3});
+    EXPECT_EQ(move->sources, (std::vector{UiKey{2}}));
+
+    auto cleared = click(327, 338);
+    ASSERT_TRUE(cleared.IsOk());
+    EXPECT_NE(FindIntent<hierarchy::DeselectAllIntent>(cleared.Unwrap()), nullptr);
+
+    ASSERT_TRUE(click(42, 80).IsOk());
+    ASSERT_TRUE(draw().IsOk());
+    const auto recolored = click(92, 110);
+    ASSERT_TRUE(recolored.IsOk());
+    const auto* color = FindIntent<hierarchy::SetLayerColorIntent>(recolored.Unwrap());
+    ASSERT_NE(color, nullptr);
+    EXPECT_EQ(color->key, UiKey{1});
+    EXPECT_EQ(color->paletteIndex, 2U);
+}
 
 TEST(EditorSceneHierarchyInteraction, SearchClearsFromItsInlineButtonAndFocusedEscape) {
     dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);

@@ -83,6 +83,8 @@ struct DrawContext {
     GestureState& gesture;
     bool suppressContext = false;
     bool searchActive = false;
+    std::optional<dgui::Vec2> groupMenuAt{};
+    std::optional<Rect> paletteAnchor{};
 };
 
 constexpr float kHeaderHeight = 27.0F;
@@ -93,6 +95,8 @@ constexpr float kSearchHeight = 22.0F;
 constexpr float kRowsTop = 59.0F;
 constexpr float kRowHeight = 23.0F;
 constexpr float kScrollbarReserve = 8.0F;
+constexpr float kSelectionBarHeight = 22.0F;
+constexpr float kGroupActionWidth = 19.0F;
 using Phase = GestureState::Phase;
 
 constexpr std::array<std::string_view, 3> kTabLabels{"Scene", "Layers", "Sets"};
@@ -121,9 +125,9 @@ constexpr std::array<std::string_view, 3> kTabIds{
     case Tab::Scene:
         return kind != RowKind::Layer && kind != RowKind::SelectionSet;
     case Tab::Layers:
-        return kind == RowKind::Layer;
+        return kind != RowKind::SceneRoot && kind != RowKind::SelectionSet;
     case Tab::Sets:
-        return kind == RowKind::SelectionSet;
+        return kind != RowKind::SceneRoot && kind != RowKind::Layer;
     }
     return false;
 }
@@ -242,7 +246,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
     const bool hasHidden = std::ranges::any_of(rows, &RowModel::locallyHidden);
     const bool hasLocks = std::ranges::any_of(
         rows, [](const auto& row) { return row.locked && !row.inheritedLocked; });
-    const std::array items{
+    const std::array sceneItems{
         Item{.id = "expand", .label = "Expand All"},
         Item{.id = "collapse", .label = "Collapse All"},
         Item{.kind = editor_widgets::CommandMenuItemKind::Separator},
@@ -253,6 +257,25 @@ constexpr std::array<std::string_view, 3> kTabIds{
         Item{.id = "name", .label = "Sort: Name (A-Z)", .checked = sort == Sort::Name},
         Item{.id = "type", .label = "Sort: Type", .checked = sort == Sort::Type},
     };
+    const std::array layerItems{
+        sceneItems[0],
+        sceneItems[1],
+        Item{.kind = editor_widgets::CommandMenuItemKind::Separator},
+        Item{.id = "show",
+             .label = "Unhide All Layers",
+             .disabled = !std::ranges::any_of(
+                 rows, [](const auto& row) { return row.group && !row.visible; })},
+        Item{.id = "unlock",
+             .label = "Unlock All Layers",
+             .disabled = !std::ranges::any_of(
+                 rows, [](const auto& row) { return row.group && row.locked; })},
+        Item{.id = "new", .label = "New Layer"},
+    };
+    const std::array setItems{sceneItems[0], sceneItems[1], Item{.id = "new", .label = "New Set"}};
+    const std::span<const Item> items =
+        context.desc.model.activeTab == Tab::Layers ? std::span<const Item>{layerItems}
+        : context.desc.model.activeTab == Tab::Sets ? std::span<const Item>{setItems}
+                                                    : std::span<const Item>{sceneItems};
     DUCT_TRY_ASSIGN(auto menu, editor_widgets::CommandMenu(
                                    context.dguiContext, context.canvas,
                                    {
@@ -263,7 +286,9 @@ constexpr std::array<std::string_view, 3> kTabIds{
                                        .interactionEnabled = context.desc.interactionEnabled,
                                    }));
     if (auto id = menu.activatedId) {
-        if (*id == "expand" || *id == "collapse") {
+        if (*id == "new") {
+            context.result.intents.emplace_back(NewGroupIntent{});
+        } else if (*id == "expand" || *id == "collapse") {
             context.result.intents.emplace_back(ExpandAllIntent{.expanded = *id == "expand"});
         } else if (*id == "show" || *id == "unlock") {
             context.result.intents.emplace_back(ClearFlagsIntent{.visibility = *id == "show"});
@@ -329,6 +354,20 @@ constexpr std::array<std::string_view, 3> kTabIds{
     }
     const Rect filterRect{panel.x + panel.width - Scaled(context, 29.0F), search.y,
                           Scaled(context, 22.0F), search.height};
+    if (context.desc.model.activeTab != Tab::Scene) {
+        DUCT_TRY_ASSIGN(auto add, Hit(context, "editor.scene.hierarchy.group.new", filterRect));
+        if (add.hovered)
+            DUCT_TRY(
+                Fill(context, filterRect, context.desc.style.raisedHover, Scaled(context, 3.0F)));
+        const float inset = Scaled(context, 4.5F);
+        DUCT_TRY(context.canvas.AddIcon(
+            ui_theme::EditorIconRole::EditorAssetAdd, {filterRect.x + inset, filterRect.y + inset},
+            {Max(filterRect).x - inset, Max(filterRect).y - inset},
+            add.hovered ? context.desc.style.text : context.desc.style.textSecondary));
+        if (add.pressed)
+            context.result.intents.emplace_back(NewGroupIntent{});
+        return Result<void>::Ok();
+    }
     DUCT_TRY_ASSIGN(auto hit, Hit(context, "editor.scene.hierarchy.filter.mode", filterRect));
     const auto filterMode = context.desc.model.filterMode;
     const bool active = filterMode != FilterMode::All;
@@ -416,6 +455,19 @@ auto StartDrag(DrawContext& context) -> bool {
     const auto lead = FindRow(rows, gesture.lead);
     if (!lead)
         return false;
+    if (context.desc.model.activeTab != Tab::Scene) {
+        gesture.sources.push_back(gesture.lead);
+        if (!gesture.selectedOnPress) {
+            std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> included;
+            included.insert(gesture.lead.entity);
+            for (const auto& row : rows) {
+                if (row.selectable && row.selected && included.insert(row.entity).second)
+                    gesture.sources.push_back(Ref(row));
+            }
+        }
+        gesture.phase = Phase::Drag;
+        return true;
+    }
     for (std::size_t index = 0; index < rows.size();) {
         const auto& row = rows[index];
         if (row.selectable && (gesture.selectedOnPress ? index == *lead : row.selected)) {
@@ -449,6 +501,32 @@ struct DropTarget {
 auto ClassifyDrop(DrawContext& context, const Rect& viewport, float start,
                   std::span<const std::size_t> projected) -> DropTarget {
     const auto rows = context.desc.model.rows;
+    if (context.desc.model.activeTab != Tab::Scene) {
+        const auto pointer = context.desc.input.pointerPosition;
+        if (!context.desc.input.pointerHoverAllowed || !Contains(viewport, pointer))
+            return {};
+        const float local = std::max(0.0F, (pointer.y - start) / Scaled(context, kRowHeight));
+        const auto index = static_cast<std::size_t>(local);
+        if (index >= projected.size())
+            return {};
+        const auto& row = rows[projected[index]];
+        const auto target = row.group ? row.key : row.groupKey;
+        const auto belongs = [&](const RowRef& source) {
+            return std::ranges::any_of(rows, [&](const RowModel& candidate) {
+                return candidate.groupKey == target &&
+                       (source.entity.IsNull() ? candidate.key == source.key
+                                               : candidate.entity == source.entity);
+            });
+        };
+        Drop drop{.inside = true, .target = target};
+        for (const auto source : context.gesture.sources) {
+            if (!FindRow(rows, source))
+                return {};
+            if (!belongs(source))
+                drop.move.sources.push_back(source.key);
+        }
+        return drop.move.sources.empty() ? DropTarget{} : DropTarget{.placement = std::move(drop)};
+    }
     for (const auto source : context.gesture.sources) {
         const auto index = FindRow(rows, source);
         if (!index)
@@ -630,7 +708,11 @@ auto UpdateGesture(DrawContext& context, const Rect& viewport, float start,
         auto target = ClassifyDrop(context, viewport, start, projected);
         auto& drop = target.placement;
         if (input.primaryPointerReleased) {
-            if (drop) {
+            if (drop && context.desc.model.activeTab != Tab::Scene) {
+                context.result.intents.emplace_back(DropGroupMembersIntent{
+                    .group = drop->target, .sources = std::move(drop->move.sources)});
+                gesture = {};
+            } else if (drop) {
                 if (drop->inside) {
                     context.result.intents.emplace_back(
                         SetRowExpandedIntent{.key = drop->move.parent, .expanded = true});
@@ -777,7 +859,7 @@ auto DrawRowLabel(DrawContext& context, const Rect& rect, std::string_view text,
     DUCT_TRY_ASSIGN(auto measured, context.canvas.MeasureText(font, text));
     const dgui::Vec2 origin{rect.x + Scaled(context, inset),
                             rect.y + (rect.height - measured.y) * 0.5F};
-    const auto accent = context.desc.style.accent;
+    const auto highlight = context.desc.style.text;
     auto drawPart = [&](std::size_t begin, std::size_t end, bool marked) -> Result<void> {
         if (begin == end)
             return Result<void>::Ok();
@@ -789,10 +871,10 @@ auto DrawRowLabel(DrawContext& context, const Rect& rect, std::string_view text,
         const auto part = text.substr(begin, end - begin);
         if (marked) {
             DUCT_TRY_ASSIGN(auto size, context.canvas.MeasureText(font, part));
-            DUCT_TRY(Fill(context, {x, origin.y, size.x, measured.y}, dgui::WithAlpha(accent, 46),
-                          Scaled(context, 2.0F)));
+            DUCT_TRY(Fill(context, {x, origin.y, size.x, measured.y},
+                          dgui::WithAlpha(highlight, 34), Scaled(context, 2.0F)));
         }
-        return context.canvas.AddText(font, {x, origin.y}, marked ? accent : color, part);
+        return context.canvas.AddText(font, {x, origin.y}, marked ? highlight : color, part);
     };
     std::size_t start = 0;
     do {
@@ -808,13 +890,14 @@ auto DrawRowLabel(DrawContext& context, const Rect& rect, std::string_view text,
 [[nodiscard]] auto DrawRow(DrawContext& context, const Rect& rowRect, const RowModel& row,
                            bool ghost, bool into) -> Result<void> {
     const bool sceneRoot = row.kind == RowKind::SceneRoot;
+    const float memberTail = row.removable ? Scaled(context, kGroupActionWidth) : 0.0F;
     const Rect rowContent{rowRect.x, rowRect.y,
-                          rowRect.width - (sceneRoot ? 0.0F : Scaled(context, 44.0F)),
+                          rowRect.width - (sceneRoot ? 0.0F : Scaled(context, 44.0F) + memberTail),
                           rowRect.height};
-    const Rect eyeHit{Max(rowRect).x - Scaled(context, 44.0F), rowRect.y, Scaled(context, 19.0F),
-                      rowRect.height};
-    const Rect lockHit{Max(rowRect).x - Scaled(context, 25.0F), rowRect.y, Scaled(context, 19.0F),
-                       rowRect.height};
+    const Rect eyeHit{Max(rowRect).x - Scaled(context, 44.0F) - memberTail, rowRect.y,
+                      Scaled(context, 19.0F), rowRect.height};
+    const Rect lockHit{Max(rowRect).x - Scaled(context, 25.0F) - memberTail, rowRect.y,
+                       Scaled(context, 19.0F), rowRect.height};
     const Rect eyeRect{eyeHit.x + Scaled(context, 3.0F), rowRect.y + Scaled(context, 5.0F),
                        Scaled(context, 13.0F), Scaled(context, 13.0F)};
     const Rect lockRect{lockHit.x + Scaled(context, 3.0F), eyeRect.y, eyeRect.width,
@@ -852,7 +935,8 @@ auto DrawRowLabel(DrawContext& context, const Rect& rect, std::string_view text,
     const auto& style = context.desc.style;
     const bool hovered =
         rowInteraction.hovered || eyeInteraction.hovered || lockInteraction.hovered;
-    if (hovered && !row.selected && gesture.phase != Phase::Drag) {
+    if ((hovered || (context.desc.focused && row.focused && row.groupKey.IsValid())) &&
+        !row.selected && gesture.phase != Phase::Drag) {
         DUCT_TRY_ASSIGN(auto hover,
                         context.dguiContext.ResolveColor(ui_theme::ColorRole::SurfaceControlHover));
         DUCT_TRY(Fill(context, rowRect, hover));
@@ -871,8 +955,14 @@ auto DrawRowLabel(DrawContext& context, const Rect& rect, std::string_view text,
     if (!context.suppressContext && gesture.phase == Phase::Idle) {
         if (row.selectable && (rowInteraction.contextPressed || eyeInteraction.contextPressed ||
                                lockInteraction.contextPressed)) {
-            context.result.intents.emplace_back(
-                OpenRowContextMenuIntent{.key = row.key, .position = input.pointerPosition});
+            if (context.desc.model.activeTab == Tab::Scene) {
+                context.result.intents.emplace_back(
+                    OpenRowContextMenuIntent{.key = row.key, .position = input.pointerPosition});
+            } else {
+                gesture.contextRow = Ref(row);
+                context.groupMenuAt = input.pointerPosition;
+                context.result.intents.emplace_back(FocusRowIntent{.key = row.key});
+            }
         }
         const bool eyePressed = input.primaryPointerPressed && eyeInteraction.hovered;
         const bool lockPressed = input.primaryPointerPressed && lockInteraction.hovered;
@@ -1038,6 +1128,22 @@ auto DrawRowLabel(DrawContext& context, const Rect& rect, std::string_view text,
     }
     if (sceneRoot)
         return Result<void>::Ok();
+    if (row.removable) {
+        const Rect remove{Max(rowRect).x - Scaled(context, 6.0F) - memberTail, rowRect.y,
+                          memberTail, rowRect.height};
+        DUCT_TRY_ASSIGN(auto hit, Hit(context, rowId + ".remove", remove));
+        if (hit.hovered)
+            DUCT_TRY(Fill(context, remove, style.raisedHover, Scaled(context, 2.0F)));
+        const float pad = Scaled(context, 4.5F);
+        DUCT_TRY(
+            context.canvas.AddIcon(ui_theme::EditorIconRole::ChromeClose,
+                                   {remove.x + pad, remove.y + Scaled(context, 6.5F)},
+                                   {Max(remove).x - pad, Max(remove).y - Scaled(context, 6.5F)},
+                                   alpha(hit.hovered ? style.text : style.textSecondary)));
+        if (hit.pressed && gesture.phase == Phase::Idle)
+            context.result.intents.emplace_back(
+                GroupActionIntent{.key = row.key, .action = GroupAction::RemoveMember});
+    }
     auto eye = context.canvas.AddIcon(row.visible ? ui_theme::EditorIconRole::EditorVisibility
                                                   : ui_theme::EditorIconRole::EditorVisibilityOff,
                                       Min(eyeRect), Max(eyeRect),
@@ -1072,9 +1178,376 @@ auto DrawRowLabel(DrawContext& context, const Rect& rect, std::string_view text,
                                                                   : 46));
 }
 
+auto GroupExpanded(const Model& model, const RowModel& row) -> bool {
+    return model.filter.empty() ? row.expanded : row.expandable && !row.filterCollapsed;
+}
+
+void FlushGroupClick(DrawContext& context) {
+    if (const auto index = FindRow(context.desc.model.rows, context.gesture.pendingGroupClick)) {
+        const auto& row = context.desc.model.rows[*index];
+        if (row.group && row.expandable) {
+            context.result.intents.emplace_back(SetRowExpandedIntent{
+                .key = row.key, .expanded = !GroupExpanded(context.desc.model, row)});
+        }
+    }
+    context.gesture.pendingGroupClick = {};
+    context.gesture.groupClickSeconds = 0.0F;
+}
+
+void FinalizeGroupClick(DrawContext& context) {
+    auto& gesture = context.gesture;
+    if (!gesture.pendingGroupClick.key.IsValid())
+        return;
+    if (!context.desc.interactionEnabled || !context.desc.input.applicationFocused) {
+        gesture.pendingGroupClick = {};
+        return;
+    }
+    gesture.groupClickSeconds -= context.desc.input.frameDeltaSeconds;
+    if (gesture.groupClickSeconds <= 0.0F)
+        FlushGroupClick(context);
+}
+
+auto GroupIcon(DrawContext& context, const Rect& cell, ui_theme::EditorIconRole role,
+               std::string_view id, bool enabled, float pulse = 0.0F)
+    -> Result<dgui::InteractionResult> {
+    DUCT_TRY_ASSIGN(auto hit, Hit(context, id, cell, enabled));
+    const auto& style = context.desc.style;
+    if (pulse > 0.0F || hit.hovered) {
+        DUCT_TRY(Fill(context, cell,
+                      pulse > 0.0F
+                          ? dgui::WithAlpha(style.accent, static_cast<std::uint8_t>(51.0F * pulse))
+                          : style.raisedHover,
+                      Scaled(context, 2.0F)));
+    }
+    const float size = Scaled(context, 13.0F);
+    const dgui::Vec2 min{cell.x + (cell.width - size) * 0.5F, cell.y + (cell.height - size) * 0.5F};
+    DUCT_TRY(context.canvas.AddIcon(role, min, {min.x + size, min.y + size},
+                                    pulse > 0.0F ? style.accent
+                                                 : dgui::WithAlpha(style.text, hit.hovered ? 255
+                                                                               : enabled   ? 166
+                                                                                           : 56)));
+    return Result<dgui::InteractionResult>::Ok(hit);
+}
+
+auto DrawGroupHeader(DrawContext& context, const Rect& rowRect, const RowModel& row, bool into)
+    -> Result<void> {
+    const auto& group = *row.group;
+    const bool expanded = GroupExpanded(context.desc.model, row);
+    const auto& style = context.desc.style;
+    const auto& input = context.desc.input;
+    const bool layer = row.kind == RowKind::Layer;
+    const std::string id = "editor.scene.hierarchy.group." + std::to_string(row.key.Value());
+    const float cellWidth = Scaled(context, kGroupActionWidth);
+    const float actionsX = Max(rowRect).x - Scaled(context, 6.0F) - 5.0F * cellWidth;
+    const Rect arrow{rowRect.x + Scaled(context, 8), rowRect.y, Scaled(context, 16),
+                     rowRect.height};
+    const Rect identity{Max(arrow).x, rowRect.y, Scaled(context, 19), rowRect.height};
+    const Rect title{Max(identity).x, rowRect.y, std::max(0.0F, actionsX - Max(identity).x),
+                     rowRect.height};
+    if (title.width <= 0.0F)
+        return Result<void>::Ok();
+    const bool idle = context.gesture.phase == Phase::Idle && !context.suppressContext;
+    const bool allow = idle && !row.editing;
+    const bool editColor = layer && group.editable;
+    const Rect titleControl =
+        editColor ? title : Rect{identity.x, title.y, title.width + identity.width, title.height};
+    DUCT_TRY_ASSIGN(auto chrome, editor_widgets::Row(context.dguiContext, context.canvas,
+                                                     {.id = {.value = id},
+                                                      .rect = ToDguiRect(rowRect),
+                                                      .primaryActionRect = ToDguiRect(titleControl),
+                                                      .kind = editor_widgets::RowKind::Tree,
+                                                      .selected = row.focused && !into,
+                                                      .interactionEnabled =
+                                                          allow && context.desc.interactionEnabled,
+                                                      .scale = context.scale}));
+    const auto& titleHit = chrome.interaction;
+    DUCT_TRY_ASSIGN(auto arrowHit, Hit(context, id + ".arrow", arrow, allow && row.expandable));
+    if (into) {
+        DUCT_TRY(Fill(context, rowRect, dgui::WithAlpha(style.accent, 30)));
+        DUCT_TRY(context.canvas.AddRect(Min(rowRect), Max(rowRect),
+                                        dgui::WithAlpha(style.accent, 217), 0.0F,
+                                        Scaled(context, 1)));
+    }
+    if (row.expandable) {
+        const float size = Scaled(context, 10);
+        const dgui::Vec2 start{arrow.x + (arrow.width - size) * 0.5F,
+                               arrow.y + (arrow.height - size) * 0.5F};
+        DUCT_TRY(context.canvas.AddIcon(expanded ? ui_theme::EditorIconRole::EditorChevronDown
+                                                 : ui_theme::EditorIconRole::EditorChevronRight,
+                                        start, {start.x + size, start.y + size}, style.textMuted));
+    }
+
+    DUCT_TRY_ASSIGN(auto colorHit, Hit(context, id + ".color", identity, allow && editColor));
+    if (layer) {
+        const dgui::Vec2 center{identity.x + identity.width * 0.5F,
+                                identity.y + identity.height * 0.5F};
+        if (colorHit.hovered)
+            DUCT_TRY(
+                context.canvas.AddCircleFilled(center, Scaled(context, 5.5F), style.raisedHover));
+        DUCT_TRY(context.canvas.AddCircleFilled(center, Scaled(context, 3.5F), group.color));
+    } else {
+        const float size = Scaled(context, 15);
+        const dgui::Vec2 start{identity.x + (identity.width - size) * 0.5F,
+                               identity.y + (identity.height - size) * 0.5F};
+        DUCT_TRY(context.canvas.AddIcon(ui_theme::EditorIconRole::EditorSelectionSet, start,
+                                        {start.x + size, start.y + size}, style.textSecondary));
+    }
+
+    if (row.editing) {
+        DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, Min(title)));
+        DUCT_TRY_ASSIGN(auto inputStyle,
+                        dgui::StyleScope::Begin(
+                            context.dguiContext,
+                            {.preset = dgui::StylePreset::TransparentInput,
+                             .padding = {0, (title.height - context.desc.fonts.body.sizePx) * 0.5F},
+                             .secondColor = style.text,
+                             .thirdColor = style.textMuted}));
+        std::string draft{row.editingName};
+        DUCT_TRY_ASSIGN(auto field,
+                        dgui::TextInput(context.dguiContext, {.id = {.value = id},
+                                                              .value = &draft,
+                                                              .font = context.desc.fonts.body,
+                                                              .width = title.width,
+                                                              .focus = row.editingFocus,
+                                                              .selectAll = row.editingFocus}));
+        DUCT_TRY(inputStyle.End());
+        if (field.edited && draft != row.editingName)
+            context.result.intents.emplace_back(SetRenameDraftIntent{.name = std::move(draft)});
+        DUCT_TRY_ASSIGN(auto escape,
+                        dgui::ConsumeItemKey(context.dguiContext, dgui::Key::Escape, false));
+        if (escape.pressed)
+            context.result.intents.emplace_back(CancelRenameIntent{});
+        else if (field.deactivated)
+            context.result.intents.emplace_back(CommitRenameIntent{});
+    } else {
+        const std::string count = std::to_string(group.memberCount);
+        DUCT_TRY_ASSIGN(auto countSize,
+                        context.canvas.MeasureText(context.desc.fonts.annotation, count));
+        const float badgeWidth = countSize.x + Scaled(context, 8);
+        const float badgeHeight = Scaled(context, 14);
+        const Rect badge{Max(title).x - badgeWidth - Scaled(context, 5),
+                         title.y + (title.height - badgeHeight) * 0.5F, badgeWidth, badgeHeight};
+        const float available = badge.x - title.x - Scaled(context, 5);
+        if (available > 0.0F) {
+            DUCT_TRY_ASSIGN(auto name,
+                            context.canvas.ElideText(context.desc.fonts.body, row.label, available,
+                                                     dgui::TextElideMode::End));
+            DUCT_TRY(DrawRowLabel(
+                context, title, name.text, context.desc.model.filter,
+                row.focused || titleHit.hovered ? style.text : style.textSecondary, 1.0F));
+            DUCT_TRY_ASSIGN(auto raised,
+                            context.dguiContext.ResolveColor(ui_theme::ColorRole::SurfaceRaised));
+            DUCT_TRY(Fill(context, badge, raised, Scaled(context, 3)));
+            DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.annotation, badge, count,
+                                        style.textSecondary, 4));
+        }
+    }
+
+    const auto cell = [&](int index) {
+        return Rect{actionsX + static_cast<float>(index) * cellWidth, rowRect.y, cellWidth,
+                    rowRect.height};
+    };
+    using Role = ui_theme::EditorIconRole;
+    DUCT_TRY_ASSIGN(auto add, GroupIcon(context, cell(0), Role::EditorAssetAdd, id + ".add",
+                                        allow && group.canAdd));
+    DUCT_TRY_ASSIGN(auto minus, GroupIcon(context, cell(1), Role::EditorMinus, id + ".minus",
+                                          allow && group.canRemove));
+    DUCT_TRY_ASSIGN(auto select, GroupIcon(context, cell(2), Role::EditorSelectionSet,
+                                           id + ".select", allow && group.memberCount > 0));
+    DUCT_TRY_ASSIGN(auto eye,
+                    GroupIcon(context, cell(3),
+                              row.visible ? Role::EditorVisibility : Role::EditorVisibilityOff,
+                              id + ".eye", allow && row.visibilityActionEnabled));
+    DUCT_TRY_ASSIGN(auto lock,
+                    GroupIcon(context, cell(4), row.locked ? Role::EditorLock : Role::EditorUnlock,
+                              id + ".lock", allow && row.lockActionEnabled, row.lockPulseAlpha));
+    if (add.pressed)
+        context.result.intents.emplace_back(GroupActionIntent{row.key, GroupAction::AddSelected});
+    if (minus.pressed)
+        context.result.intents.emplace_back(
+            GroupActionIntent{row.key, GroupAction::RemoveSelected});
+    if (select.pressed)
+        context.result.intents.emplace_back(GroupActionIntent{row.key, GroupAction::SelectMembers});
+    if (eye.pressed)
+        context.result.intents.emplace_back(
+            SetRowVisibleIntent{.key = row.key, .visible = !row.visible});
+    if (lock.pressed)
+        context.result.intents.emplace_back(
+            SetRowLockedIntent{.key = row.key, .locked = !row.locked});
+    if (colorHit.pressed) {
+        context.gesture.paletteRow = Ref(row);
+        context.paletteAnchor = identity;
+    }
+    if (titleHit.contextPressed || arrowHit.contextPressed || colorHit.contextPressed) {
+        FlushGroupClick(context);
+        context.gesture.contextRow = Ref(row);
+        context.groupMenuAt = input.pointerPosition;
+        context.result.intents.emplace_back(FocusRowIntent{row.key});
+    } else if (arrowHit.pressed) {
+        context.gesture.pendingGroupClick = {};
+        context.result.intents.emplace_back(FocusRowIntent{row.key});
+        context.result.intents.emplace_back(
+            SetRowExpandedIntent{.key = row.key, .expanded = !expanded});
+    } else if (titleHit.hovered && input.primaryPointerPressed) {
+        context.result.intents.emplace_back(FocusRowIntent{row.key});
+        if (titleHit.doublePressed && context.gesture.pendingGroupClick == Ref(row)) {
+            context.gesture.pendingGroupClick = {};
+            if (group.memberCount > 0)
+                context.result.intents.emplace_back(
+                    GroupActionIntent{row.key, GroupAction::SelectMembers});
+        } else {
+            FlushGroupClick(context);
+            context.gesture.pendingGroupClick = Ref(row);
+            context.gesture.groupClickSeconds = 0.30F;
+        }
+    }
+    return Result<void>::Ok();
+}
+
+auto DrawGroupPopups(DrawContext& context) -> Result<void> {
+    const auto rows = context.desc.model.rows;
+    if (const auto index = FindRow(rows, context.gesture.contextRow)) {
+        const auto& row = rows[*index];
+        using Item = editor_widgets::CommandMenuItem;
+        const bool layer = context.desc.model.activeTab == Tab::Layers;
+        const std::array groupItems{
+            Item{.id = "select",
+                 .label = "Select Members",
+                 .disabled = !row.group || row.group->memberCount == 0},
+            Item{.id = "add",
+                 .label = layer ? "Assign Selected" : "Add Selected",
+                 .disabled = !row.group || !row.group->canAdd},
+            Item{.id = "remove",
+                 .label = "Remove Selected",
+                 .disabled = !row.group || !row.group->canRemove},
+            Item{.id = "rename",
+                 .label = "Rename",
+                 .shortcut = "F2",
+                 .disabled = !row.group || !row.group->editable},
+            Item{.id = "delete",
+                 .label = layer ? "Delete Layer" : "Delete Set",
+                 .disabled = !row.group || !row.group->editable},
+        };
+        const std::array memberItems{
+            Item{.id = "remove-member",
+                 .label = layer ? "Move to Default" : "Remove from Set",
+                 .disabled = !row.removable},
+            Item{.id = "reveal", .label = "Reveal in Scene"},
+        };
+        DUCT_TRY_ASSIGN(auto menu, editor_widgets::CommandMenu(
+                                       context.dguiContext, context.canvas,
+                                       {.popupId = "editor.scene.hierarchy.group.context",
+                                        .origin = context.groupMenuAt.value_or(dgui::Vec2{}),
+                                        .items = row.group ? std::span<const Item>{groupItems}
+                                                           : std::span<const Item>{memberItems},
+                                        .openRequested = context.groupMenuAt.has_value(),
+                                        .interactionEnabled = context.desc.interactionEnabled}));
+        if (auto action = menu.activatedId) {
+            if (*action == "rename") {
+                context.result.intents.emplace_back(BeginRenameIntent{row.key});
+            } else {
+                const auto value = *action == "select"          ? GroupAction::SelectMembers
+                                   : *action == "add"           ? GroupAction::AddSelected
+                                   : *action == "remove"        ? GroupAction::RemoveSelected
+                                   : *action == "delete"        ? GroupAction::Delete
+                                   : *action == "remove-member" ? GroupAction::RemoveMember
+                                                                : GroupAction::Reveal;
+                context.result.intents.emplace_back(GroupActionIntent{row.key, value});
+            }
+        }
+    }
+
+    constexpr std::string_view paletteId = "editor.scene.hierarchy.group.palette";
+    const auto index = FindRow(rows, context.gesture.paletteRow);
+    if (!index || !rows[*index].group || !rows[*index].group->editable)
+        return Result<void>::Ok();
+    const auto palette = context.desc.model.layerPalette;
+    const float cell = Scaled(context, 20.0F);
+    const float pad = Scaled(context, 8.0F);
+    const dgui::Vec2 size{cell * static_cast<float>(palette.size()) + 2 * pad, cell + 2 * pad};
+    if (context.paletteAnchor)
+        DUCT_TRY(dgui::OpenPopup(context.dguiContext, paletteId));
+    // The swatches are canvas items; they do not contribute to the native popup's size.
+    DUCT_TRY(dgui::SetNextWindowSize(context.dguiContext, size));
+    DUCT_TRY_ASSIGN(
+        auto popupStyle,
+        dgui::StyleScope::Begin(context.dguiContext, {.preset = dgui::StylePreset::Popup,
+                                                      .padding = {pad, pad},
+                                                      .firstColor = context.desc.style.header,
+                                                      .secondColor = context.desc.style.border,
+                                                      .popupRounding = Scaled(context, 4.0F)}));
+    DUCT_TRY_ASSIGN(
+        auto popup,
+        dgui::PopupScope::Begin(context.dguiContext,
+                                {.stableId = paletteId,
+                                 .initialSize = size,
+                                 .anchor = context.paletteAnchor
+                                               ? std::optional{ToDguiRect(*context.paletteAnchor)}
+                                               : std::nullopt,
+                                 .noResize = true,
+                                 .noMove = true,
+                                 .noScrollbar = true}));
+    if (!popup.IsVisible())
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(auto canvas, context.canvas.CreateForActiveWindow());
+    const auto origin = canvas.CursorScreenPosition();
+    for (std::size_t i = 0; i < palette.size(); ++i) {
+        const float x = origin.x + static_cast<float>(i) * cell;
+        const dgui::Rect rect{
+            {x + Scaled(context, 2), origin.y + Scaled(context, 2)},
+            {x + cell - Scaled(context, 2), origin.y + cell - Scaled(context, 2)}};
+        const auto id = std::string(paletteId) + "." + std::to_string(i);
+        DUCT_TRY_ASSIGN(auto hit, canvas.HitTarget({.id = {.value = id},
+                                                    .rect = rect,
+                                                    .disabled = !context.desc.interactionEnabled}));
+        DUCT_TRY(canvas.AddRectFilled(rect.min, rect.max, palette[i], Scaled(context, 2)));
+        if (rows[*index].group->paletteIndex == i || hit.hovered)
+            DUCT_TRY(
+                canvas.AddRect(rect.min, rect.max, context.desc.style.text, Scaled(context, 2)));
+        if (hit.pressed) {
+            context.result.intents.emplace_back(SetLayerColorIntent{rows[*index].key, i});
+            DUCT_TRY(dgui::CloseCurrentPopup(context.dguiContext));
+            break;
+        }
+    }
+    return popup.End();
+}
+
+auto DrawSelectionBar(DrawContext& context, const Rect& panel) -> Result<void> {
+    const float height = Scaled(context, kSelectionBarHeight);
+    const Rect bar{panel.x, Max(panel).y - height, panel.width, height};
+    const auto& style = context.desc.style;
+    DUCT_TRY(Fill(context, bar, style.header));
+    DUCT_TRY(
+        context.canvas.AddLine(Min(bar), {Max(bar).x, bar.y}, style.border, Scaled(context, 1)));
+    const auto& selection = context.desc.model.selection;
+    if (selection.count == 0)
+        return TextVerticalCenter(context, context.desc.fonts.annotation, bar, "No selection",
+                                  style.textMuted, 8);
+    const float size = Scaled(context, 13);
+    const dgui::Vec2 start{bar.x + Scaled(context, 8), bar.y + (height - size) * 0.5F};
+    DUCT_TRY(context.canvas.AddIcon(selection.icon, start, {start.x + size, start.y + size},
+                                    style.textSecondary));
+    const Rect clear{Max(bar).x - Scaled(context, 24), bar.y, Scaled(context, 18), height};
+    DUCT_TRY_ASSIGN(auto hit, GroupIcon(context, clear, ui_theme::EditorIconRole::ChromeClose,
+                                        "editor.scene.hierarchy.selection.clear", true));
+    if (hit.pressed)
+        context.result.intents.emplace_back(DeselectAllIntent{});
+    const std::string count =
+        selection.count > 1 ? "  +" + std::to_string(selection.count - 1) : "";
+    const auto& font = context.desc.fonts.body;
+    DUCT_TRY_ASSIGN(auto countSize, context.canvas.MeasureText(font, count));
+    const float width = clear.x - bar.x - Scaled(context, 26) - countSize.x;
+    if (width <= 0.0F)
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(
+        auto name, context.canvas.ElideText(font, selection.name, width, dgui::TextElideMode::End));
+    return TextVerticalCenter(context, font, bar, std::string(name.text) + count,
+                              style.textSecondary, 26);
+}
+
 auto OwnsKeyboard(const Desc& desc) -> bool {
-    return desc.model.activeTab == Tab::Scene && desc.focused && desc.interactionEnabled &&
-           desc.input.applicationFocused;
+    return desc.focused && desc.interactionEnabled && desc.input.applicationFocused;
 }
 
 auto NavigateRows(DrawContext& context, std::span<const std::size_t> projected)
@@ -1092,13 +1565,19 @@ auto NavigateRows(DrawContext& context, std::span<const std::size_t> projected)
     DUCT_TRY_ASSIGN(const auto left, dgui::KeyPressed(context.dguiContext, Key::LeftArrow, false));
     DUCT_TRY_ASSIGN(const auto right,
                     dgui::KeyPressed(context.dguiContext, Key::RightArrow, false));
+    const bool groups = desc.model.activeTab != Tab::Scene;
     const auto selectable = [&](std::size_t index) {
-        return rows[index].selectable && rows[index].kind != RowKind::SceneRoot;
+        return (rows[index].selectable || (groups && rows[index].group)) &&
+               rows[index].kind != RowKind::SceneRoot;
     };
-    const auto current = std::ranges::find_if(
-        projected, [&](std::size_t index) { return selectable(index) && rows[index].primary; });
+    const auto current = std::ranges::find_if(projected, [&](std::size_t index) {
+        return selectable(index) && (groups ? rows[index].focused : rows[index].primary);
+    });
     const auto select = [&](auto it) {
-        context.result.intents.emplace_back(SelectRowIntent{.key = rows[*it].key});
+        if (groups)
+            context.result.intents.emplace_back(FocusRowIntent{.key = rows[*it].key});
+        else
+            context.result.intents.emplace_back(SelectRowIntent{.key = rows[*it].key});
         return Result<std::optional<std::size_t>>::Ok(
             static_cast<std::size_t>(it - projected.begin()));
     };
@@ -1115,15 +1594,16 @@ auto NavigateRows(DrawContext& context, std::span<const std::size_t> projected)
         }
     } else if (current != projected.end() && (left.pressed || right.pressed)) {
         const auto& row = rows[*current];
-        if (row.expandable && row.expanded == left.pressed) {
+        const bool expanded = row.group ? GroupExpanded(desc.model, row) : row.expanded;
+        if (row.expandable && expanded == left.pressed) {
             context.result.intents.emplace_back(SetRowExpandedIntent{
                 .key = row.key, .expanded = right.pressed, .recursive = desc.input.altDown});
-        } else if (left.pressed && row.depth > 1) {
+        } else if (left.pressed && row.depth > (groups ? 0U : 1U)) {
             const auto parent = ParentRow(rows, *current);
             const auto visible = std::find(projected.begin(), current, parent);
             if (visible != current && selectable(parent))
                 return select(visible);
-        } else if (right.pressed && row.expanded && current + 1 != projected.end() &&
+        } else if (right.pressed && expanded && current + 1 != projected.end() &&
                    rows[*(current + 1)].depth == row.depth + 1 && selectable(*(current + 1))) {
             return select(current + 1);
         }
@@ -1134,10 +1614,12 @@ auto NavigateRows(DrawContext& context, std::span<const std::size_t> projected)
 [[nodiscard]] auto DrawRows(DrawContext& context, const Rect& panel,
                             std::span<const std::size_t> projectedRows) -> Result<void> {
     const float rowsTop = panel.y + Scaled(context, kRowsTop);
-    const float viewportHeight = std::max(0.0F, panel.y + panel.height - rowsTop);
+    const bool groups = context.desc.model.activeTab != Tab::Scene;
+    const float viewportHeight = std::max(
+        0.0F, Max(panel).y - rowsTop - (groups ? Scaled(context, kSelectionBarHeight) : 0.0F));
     const float contentHeight =
         static_cast<float>(projectedRows.size()) * Scaled(context, kRowHeight) +
-        Scaled(context, 36.0F);
+        (groups ? 0.0F : Scaled(context, 36.0F));
     const float maxScroll = std::max(0.0F, contentHeight - viewportHeight);
     float scrollOffset = std::clamp(context.desc.model.scrollOffset, 0.0F, maxScroll);
     const auto revealRow = [&](std::size_t position) {
@@ -1151,7 +1633,7 @@ auto NavigateRows(DrawContext& context, std::span<const std::size_t> projected)
     };
     for (std::size_t position = 0; position < projectedRows.size(); ++position) {
         if (const auto& row = context.desc.model.rows[projectedRows[position]];
-            row.editingFocus || row.lockPulseAlpha >= 1.0F) {
+            row.editingFocus || row.lockPulseAlpha >= 1.0F || (!groups && row.focused)) {
             revealRow(position);
             break;
         }
@@ -1226,15 +1708,17 @@ auto NavigateRows(DrawContext& context, std::span<const std::size_t> projected)
             const bool ghost = std::ranges::any_of(ghosts, [rowIndex](auto range) {
                 return range.first <= rowIndex && rowIndex < range.second;
             });
-            auto drawn = DrawRow(context, row, rows[rowIndex], ghost,
-                                 drop && drop->inside && drop->target == rows[rowIndex].key);
+            const bool into = drop && drop->inside && drop->target == rows[rowIndex].key;
+            const auto& model = rows[rowIndex];
+            auto drawn = model.group ? DrawGroupHeader(context, row, model, into)
+                                     : DrawRow(context, row, model, ghost, into);
             if (drawn.IsErr()) {
                 return drawn;
             }
         }
         y += Scaled(context, kRowHeight);
     }
-    if (y < viewport.y + viewport.height && context.gesture.phase == Phase::Idle &&
+    if (!groups && y < viewport.y + viewport.height && context.gesture.phase == Phase::Idle &&
         !context.suppressContext) {
         DUCT_TRY_ASSIGN(
             auto empty,
@@ -1345,13 +1829,17 @@ auto ValidateModel(const Model& model) -> Result<void> {
                                      ErrorSubsystem::Editor);
         }
         if (model.activeTab != Tab::Scene) {
-            if (row.depth != 0 || row.expandable || row.expanded) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "Layer and set rows must be flat and cannot carry expansion state",
-                    ErrorSubsystem::Editor);
+            const auto expected =
+                model.activeTab == Tab::Layers ? RowKind::Layer : RowKind::SelectionSet;
+            if (row.depth > 1 || (row.depth == 0 && (row.kind != expected || !row.group)) ||
+                (row.depth == 1 &&
+                 (row.kind == expected || row.group || row.expandable || !row.groupKey.IsValid() ||
+                  ancestors.empty() || model.rows[ancestors.back()].depth != 0 ||
+                  model.rows[ancestors.back()].key != row.groupKey))) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Hierarchy group members require their group header",
+                                         ErrorSubsystem::Editor);
             }
-            continue;
         }
 
         while (ancestors.size() > row.depth) {
@@ -1393,6 +1881,27 @@ auto ProjectRows(const Model& model) -> Result<std::vector<std::size_t>> {
                 insideCollapsedBranch = true;
                 collapsedDepth = row.depth;
             }
+        }
+        return Result<std::vector<std::size_t>>::Ok(std::move(projected));
+    }
+
+    if (model.activeTab != Tab::Scene) {
+        for (std::size_t group = 0; group < model.rows.size();) {
+            const auto end = SubtreeEnd(model.rows, group);
+            const bool groupMatch = FindCaseInsensitive(model.rows[group].label, model.filter) !=
+                                    std::string_view::npos;
+            const auto start = projected.size();
+            projected.push_back(group);
+            for (auto member = group + 1; member < end; ++member) {
+                if (groupMatch || FindCaseInsensitive(model.rows[member].label, model.filter) !=
+                                      std::string_view::npos)
+                    projected.push_back(member);
+            }
+            if (!groupMatch && projected.size() == start + 1)
+                projected.pop_back();
+            else if (model.rows[group].filterCollapsed)
+                projected.resize(start + 1);
+            group = end;
         }
         return Result<std::vector<std::size_t>>::Ok(std::move(projected));
     }
@@ -1470,6 +1979,11 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     }
     DUCT_TRY(DrawSearch(context, panel, focusSearch));
     DUCT_TRY(DrawRows(context, panel, projected.Unwrap()));
+    if (desc.model.activeTab != Tab::Scene) {
+        FinalizeGroupClick(context);
+        DUCT_TRY(DrawGroupPopups(context));
+        DUCT_TRY(DrawSelectionBar(context, panel));
+    }
     return Result<DrawResult>::Ok(std::move(context.result));
 }
 

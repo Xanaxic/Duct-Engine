@@ -744,6 +744,38 @@ auto SceneEditCoordinator::ExecuteGroupCommand(std::unique_ptr<editor_framework:
     return ExecuteSceneCommand(std::move(command));
 }
 
+namespace {
+auto UniqueGroupName(std::string_view base, const auto& groups) -> std::string {
+    std::string name{base};
+    for (std::size_t suffix = 2;
+         std::ranges::any_of(groups, [&](const auto& group) { return group.name == name; });
+         ++suffix) {
+        name = std::string{base} + " " + std::to_string(suffix);
+    }
+    return name;
+}
+} // namespace
+
+auto SceneEditCoordinator::CreateLayer() -> Result<scene::SceneLayerId> {
+    const auto* world = editContext_->sceneWorld;
+    if (!world)
+        return Result<scene::SceneLayerId>::Err(ErrorCode::InvalidState, "Scene is unavailable",
+                                                ErrorSubsystem::Editor);
+    const auto layers = world->GetLayers();
+    const auto& palette = scene::kDefaultLayerPaletteSrgb;
+    return CreateLayer(UniqueGroupName("New Layer", layers),
+                       palette[(layers.size() - 1) % palette.size()]);
+}
+
+auto SceneEditCoordinator::CreateSelectionSetFromSelection() -> Result<scene::SelectionSetId> {
+    const auto* world = editContext_->sceneWorld;
+    if (!world)
+        return Result<scene::SelectionSetId>::Err(ErrorCode::InvalidState, "Scene is unavailable",
+                                                  ErrorSubsystem::Editor);
+    return CreateSelectionSet(UniqueGroupName("Selection Set", world->GetSelectionSets()),
+                              SelectedSceneIds());
+}
+
 auto SceneEditCoordinator::CreateLayer(std::string name, std::array<std::uint8_t, 3> colorSrgb)
     -> Result<scene::SceneLayerId> {
     const auto id = scene::GenerateSceneLayerIdV4();
@@ -1403,6 +1435,19 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
                                              const editor_framework::ReflectionContext& reflection,
                                              const inspector::OwnerObservation& quickObservation)
     -> Result<void> {
+    for (const auto& intent : intents) {
+        if (const auto* layer = std::get_if<inspector::SetEntityLayerIntent>(&intent)) {
+            if (CanEditScene()) {
+                DUCT_TRY_ASSIGN(auto id, projection.ResolveLayer(layer->index));
+                auto selected = SelectedSceneIds();
+                std::erase_if(selected, [&](auto entity) {
+                    return editContext_->sceneWorld->GetEntityLayer(entity) == id;
+                });
+                if (!selected.empty())
+                    DUCT_TRY(AssignEntitiesLayer(selected, id));
+            }
+        }
+    }
     const auto primary = PrimarySceneEntity();
     if (interaction_->Kind() == InteractionKind::GizmoTransform)
         return Result<void>::Ok();

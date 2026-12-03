@@ -51,7 +51,8 @@ namespace duct::editor {
 
 namespace product_surface_detail {
 
-inline constexpr HierarchyCapabilities kHierarchyCapabilities{.visibility = true, .locking = true};
+inline constexpr HierarchyCapabilities kHierarchyCapabilities{
+    .layers = true, .selectionSets = true, .visibility = true, .locking = true};
 
 // Cross-frame UI preference. Commit writes it back only after intents apply; Abort
 // leaves it unchanged.

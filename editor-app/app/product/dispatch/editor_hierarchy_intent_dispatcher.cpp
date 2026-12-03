@@ -15,12 +15,140 @@ namespace duct::editor {
 
 namespace {
 constexpr log::Category kLogCategory{"HierarchyRename"};
+
+auto GroupName(const scene::World& world, const HierarchyGroupId& group)
+    -> std::optional<std::string_view> {
+    if (const auto* id = std::get_if<scene::SceneLayerId>(&group)) {
+        if (const auto* layer = world.FindLayer(*id))
+            return layer->name;
+    } else if (const auto* setId = std::get_if<scene::SelectionSetId>(&group)) {
+        if (const auto* set = world.FindSelectionSet(*setId))
+            return set->name;
+    }
+    return std::nullopt;
+}
+
+void BeginGroupRename(HierarchyUiState& state, const scene::World& world, HierarchyGroupId group,
+                      std::uint64_t generation) {
+    if (group == HierarchyGroupId{scene::kDefaultSceneLayerId})
+        return;
+    if (const auto name = GroupName(world, group)) {
+        state.groupFocus = HierarchyAddress{.kind = HierarchyAddressKind::Group, .group = group};
+        state.nameEdit = HierarchyNameEdit{.group = group,
+                                           .draft = std::string(*name),
+                                           .focusRequested = true,
+                                           .documentGeneration = generation};
+    }
+}
+
+auto Members(const HierarchyProjection& projection, UiKey group)
+    -> std::vector<core::SceneEntityId> {
+    std::vector<core::SceneEntityId> ids;
+    for (const auto& row : projection.Model().rows) {
+        if (row.groupKey == group)
+            ids.push_back(row.entity);
+    }
+    return ids;
+}
+
+auto ChangeMembership(SceneEditCoordinator& edit, const scene::World& world,
+                      const HierarchyGroupId& group,
+                      std::span<const core::SceneEntityId> candidates, bool add) -> Result<void> {
+    std::vector<core::SceneEntityId> ids;
+    if (const auto* layer = std::get_if<scene::SceneLayerId>(&group)) {
+        if (!add && layer->IsNull())
+            return Result<void>::Ok();
+        for (auto id : candidates) {
+            if ((world.GetEntityLayer(id) != *layer) == add)
+                ids.push_back(id);
+        }
+        return ids.empty()
+                   ? Result<void>::Ok()
+                   : edit.AssignEntitiesLayer(ids, add ? *layer : scene::kDefaultSceneLayerId);
+    }
+    if (const auto* setId = std::get_if<scene::SelectionSetId>(&group)) {
+        if (const auto* set = world.FindSelectionSet(*setId)) {
+            for (auto id : candidates) {
+                const bool present = std::ranges::find(set->members, id) != set->members.end();
+                if (present != add)
+                    ids.push_back(id);
+            }
+            if (!ids.empty())
+                return add ? edit.AddSelectionSetMembers(*setId, ids)
+                           : edit.RemoveSelectionSetMembers(*setId, ids);
+        }
+    }
+    return Result<void>::Ok();
+}
+
+void RevealSceneEntity(HierarchyUiState& state, const scene::World& world, core::SceneEntityId id) {
+    SelectHierarchyTab(state, hierarchy::Tab::Scene);
+    state.filter.clear();
+    state.filterMode = hierarchy::FilterMode::All;
+    state.sceneRootExpanded = true;
+    for (auto child = world.FindBySceneId(id); child; child = world.GetParent(*child)) {
+        if (auto ancestor = world.GetSceneId(*child); ancestor && *ancestor != id)
+            state.collapsedEntities.erase(*ancestor);
+    }
+    state.revealEntity = id;
+}
+
+auto ApplyGroupAction(HierarchyUiState& state, const HierarchyProjection& projection,
+                      const hierarchy::GroupActionIntent& intent, SceneEditCoordinator& edit,
+                      const scene::World& world) -> Result<void> {
+    DUCT_TRY_ASSIGN(const auto address, projection.Resolve(intent.key));
+    using Action = hierarchy::GroupAction;
+    if (std::holds_alternative<std::monostate>(address.group))
+        return Result<void>::Ok();
+    if (address.kind == HierarchyAddressKind::Entity) {
+        if (intent.action == Action::Reveal) {
+            RevealSceneEntity(state, world, address.entity);
+        } else if (intent.action == Action::RemoveMember || intent.action == Action::Delete) {
+            DUCT_TRY(
+                ChangeMembership(edit, world, address.group, std::span{&address.entity, 1}, false));
+            state.groupFocus =
+                HierarchyAddress{.kind = HierarchyAddressKind::Group, .group = address.group};
+        }
+        return Result<void>::Ok();
+    }
+    switch (intent.action) {
+    case Action::SelectMembers: {
+        auto members = Members(projection, intent.key);
+        if (!members.empty())
+            return edit.RequestSelection(
+                {.source = SelectionSource::Hierarchy, .targets = std::move(members)});
+        break;
+    }
+    case Action::AddSelected:
+    case Action::RemoveSelected:
+        return ChangeMembership(edit, world, address.group, edit.SelectedSceneIds(),
+                                intent.action == Action::AddSelected);
+    case Action::Delete:
+        if (const auto* layer = std::get_if<scene::SceneLayerId>(&address.group)) {
+            if (layer->IsNull())
+                break;
+            DUCT_TRY(edit.DeleteLayer(*layer));
+            state.collapsedLayers.erase(*layer);
+        } else {
+            const auto set = std::get<scene::SelectionSetId>(address.group);
+            DUCT_TRY(edit.DeleteSelectionSet(set));
+            state.collapsedSets.erase(set);
+        }
+        state.groupFocus.reset();
+        break;
+    default:
+        break;
+    }
+    return Result<void>::Ok();
+}
 } // namespace
 
 void ReconcileHierarchyRename(HierarchyUiState& state, const scene::World& world,
                               std::uint64_t documentGeneration) {
-    if (state.nameEdit && (state.nameEdit->documentGeneration != documentGeneration ||
-                           !world.FindBySceneId(state.nameEdit->entity))) {
+    if (state.nameEdit &&
+        (state.nameEdit->documentGeneration != documentGeneration ||
+         (state.nameEdit->entity.IsNull() ? !GroupName(world, state.nameEdit->group)
+                                          : !world.FindBySceneId(state.nameEdit->entity)))) {
         state.nameEdit.reset();
     }
 }
@@ -31,19 +159,16 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
                               HierarchyCapabilities capabilities) -> Result<void> {
     ReconcileHierarchyRename(state, world, sceneEdit.DocumentGeneration());
     HierarchyUiState next = state;
-    if (capabilities.layers || capabilities.selectionSets) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Hierarchy dispatcher received an unimplemented product capability",
-            ErrorSubsystem::Editor);
-    }
 
     for (const hierarchy::Intent& intent : intents) {
         if (const auto* begin = std::get_if<hierarchy::BeginRenameIntent>(&intent)) {
             DUCT_TRY_ASSIGN(auto address, projection.Resolve(begin->key));
-            if (address.kind != HierarchyAddressKind::Entity) {
+            if (address.kind == HierarchyAddressKind::Group) {
+                BeginGroupRename(next, world, address.group, sceneEdit.DocumentGeneration());
                 continue;
             }
+            if (address.kind != HierarchyAddressKind::Entity)
+                continue;
             const auto entity = world.FindBySceneId(address.entity);
             if (!entity) {
                 continue;
@@ -53,6 +178,7 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
                 continue;
             }
             next.nameEdit = HierarchyNameEdit{.entity = address.entity,
+                                              .group = address.group,
                                               .draft = world.GetName(*entity),
                                               .focusRequested = true,
                                               .documentGeneration = sceneEdit.DocumentGeneration()};
@@ -77,7 +203,15 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
         }
         if (std::holds_alternative<hierarchy::CommitRenameIntent>(intent)) {
             if (next.nameEdit) {
-                auto renamed = sceneEdit.RenameEntity(next.nameEdit->entity, next.nameEdit->draft);
+                const auto& edit = *next.nameEdit;
+                auto renamed = [&]() -> Result<void> {
+                    if (!edit.entity.IsNull())
+                        return sceneEdit.RenameEntity(edit.entity, edit.draft);
+                    if (const auto* layer = std::get_if<scene::SceneLayerId>(&edit.group))
+                        return sceneEdit.RenameLayer(*layer, edit.draft);
+                    return sceneEdit.RenameSelectionSet(std::get<scene::SelectionSetId>(edit.group),
+                                                        edit.draft);
+                }();
                 if (renamed.IsErr()) {
                     DUCT_LOG_ERROR_OBJECT(kLogCategory, renamed.GetError());
                     next.nameEdit->focusRequested = true;
@@ -109,16 +243,66 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             continue;
         }
         if (const auto* tab = std::get_if<hierarchy::SelectTabIntent>(&intent)) {
-            const bool supported = tab->tab == hierarchy::Tab::Scene;
+            const bool supported = tab->tab == hierarchy::Tab::Scene ||
+                                   (tab->tab == hierarchy::Tab::Layers && capabilities.layers) ||
+                                   (tab->tab == hierarchy::Tab::Sets && capabilities.selectionSets);
             if (!supported) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Hierarchy intent selected an unsupported tab",
                                          ErrorSubsystem::Editor);
             }
-            next.activeTab = tab->tab;
+            SelectHierarchyTab(next, tab->tab);
+            continue;
+        }
+        if (const auto* focus = std::get_if<hierarchy::FocusRowIntent>(&intent)) {
+            DUCT_TRY_ASSIGN(auto address, projection.Resolve(focus->key));
+            next.groupFocus = address;
+            continue;
+        }
+        if (std::holds_alternative<hierarchy::NewGroupIntent>(intent)) {
+            HierarchyGroupId group;
+            if (next.activeTab == hierarchy::Tab::Layers) {
+                DUCT_TRY_ASSIGN(auto layer, sceneEdit.CreateLayer());
+                group = layer;
+            } else if (next.activeTab == hierarchy::Tab::Sets) {
+                DUCT_TRY_ASSIGN(auto set, sceneEdit.CreateSelectionSetFromSelection());
+                group = set;
+            } else {
+                continue;
+            }
+            next.filter.clear();
+            BeginGroupRename(next, world, group, sceneEdit.DocumentGeneration());
+            continue;
+        }
+        if (const auto* action = std::get_if<hierarchy::GroupActionIntent>(&intent)) {
+            DUCT_TRY(ApplyGroupAction(next, projection, *action, sceneEdit, world));
+            continue;
+        }
+        if (const auto* color = std::get_if<hierarchy::SetLayerColorIntent>(&intent)) {
+            DUCT_TRY_ASSIGN(auto address, projection.Resolve(color->key));
+            if (const auto* layer = std::get_if<scene::SceneLayerId>(&address.group);
+                layer && !layer->IsNull() &&
+                color->paletteIndex < scene::kDefaultLayerPaletteSrgb.size()) {
+                DUCT_TRY(sceneEdit.SetLayerColor(
+                    *layer, scene::kDefaultLayerPaletteSrgb[color->paletteIndex]));
+            }
+            continue;
+        }
+        if (const auto* drop = std::get_if<hierarchy::DropGroupMembersIntent>(&intent)) {
+            DUCT_TRY_ASSIGN(auto group, projection.Resolve(drop->group));
+            std::vector<core::SceneEntityId> sources;
+            for (auto key : drop->sources) {
+                DUCT_TRY_ASSIGN(auto address, projection.Resolve(key));
+                if (address.kind == HierarchyAddressKind::Entity)
+                    sources.push_back(address.entity);
+            }
+            DUCT_TRY(ChangeMembership(sceneEdit, world, group.group, sources, true));
+            next.groupFocus = group;
             continue;
         }
         if (const auto* filter = std::get_if<hierarchy::SetFilterIntent>(&intent)) {
+            if (next.filter != filter->filter)
+                next.collapsedFilterGroups.clear();
             next.filter = filter->filter;
             continue;
         }
@@ -142,6 +326,14 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             continue;
         }
         if (const auto* flags = std::get_if<hierarchy::ClearFlagsIntent>(&intent)) {
+            if (next.activeTab == hierarchy::Tab::Layers) {
+                if (flags->visibility) {
+                    DUCT_TRY(sceneEdit.UnhideAllLayers());
+                } else {
+                    DUCT_TRY(sceneEdit.UnlockAllLayers());
+                }
+                continue;
+            }
             if (flags->visibility) {
                 DUCT_TRY(sceneEdit.UnhideAll());
             } else {
@@ -150,6 +342,32 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             continue;
         }
         if (const auto* expand = std::get_if<hierarchy::ExpandAllIntent>(&intent)) {
+            if (next.activeTab != hierarchy::Tab::Scene && !next.filter.empty()) {
+                next.collapsedFilterGroups.clear();
+                if (!expand->expanded) {
+                    for (const auto& row : projection.Model().rows) {
+                        if (row.group) {
+                            DUCT_TRY_ASSIGN(auto address, projection.Resolve(row.key));
+                            next.collapsedFilterGroups.push_back(address.group);
+                        }
+                    }
+                }
+                continue;
+            }
+            if (next.activeTab == hierarchy::Tab::Layers) {
+                next.collapsedLayers.clear();
+                if (!expand->expanded)
+                    for (const auto& layer : world.GetLayers())
+                        next.collapsedLayers.insert(layer.id);
+                continue;
+            }
+            if (next.activeTab == hierarchy::Tab::Sets) {
+                next.collapsedSets.clear();
+                if (!expand->expanded)
+                    for (const auto& set : world.GetSelectionSets())
+                        next.collapsedSets.insert(set.id);
+                continue;
+            }
             next.sceneRootExpanded = true;
             next.collapsedEntities.clear();
             if (!expand->expanded) {
@@ -216,6 +434,8 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
                                          "Hierarchy scene root is not selectable",
                                          ErrorSubsystem::Editor);
             }
+            if (next.activeTab != hierarchy::Tab::Scene)
+                next.groupFocus = address;
             SelectionRequest request{
                 .source = SelectionSource::Hierarchy,
                 .mode = SelectionModeFromModifiers(selected->ctrl, selected->shift),
@@ -229,7 +449,7 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
                     const auto& row = projection.Model().rows[visible[position]];
                     DUCT_TRY_ASSIGN(auto rowAddress, projection.Resolve(row.key));
                     if (rowAddress.kind == HierarchyAddressKind::Entity &&
-                        primary == rowAddress.entity) {
+                        primary == rowAddress.entity && rowAddress.group == address.group) {
                         anchor = position;
                     }
                     if (row.key == selected->key) {
@@ -244,7 +464,10 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
                             continue;
                         }
                         DUCT_TRY_ASSIGN(auto rowAddress, projection.Resolve(row.key));
-                        request.targets.push_back(rowAddress.entity);
+                        if (rowAddress.group == address.group &&
+                            std::ranges::find(request.targets, rowAddress.entity) ==
+                                request.targets.end())
+                            request.targets.push_back(rowAddress.entity);
                     }
                 }
             }
@@ -253,6 +476,25 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             continue;
         }
         if (const auto* expanded = std::get_if<hierarchy::SetRowExpandedIntent>(&intent)) {
+            if (address.kind == HierarchyAddressKind::Group) {
+                if (!next.filter.empty()) {
+                    std::erase(next.collapsedFilterGroups, address.group);
+                    if (!expanded->expanded)
+                        next.collapsedFilterGroups.push_back(address.group);
+                    continue;
+                }
+                const auto update = [&](auto& collapsed, auto id) {
+                    if (expanded->expanded)
+                        collapsed.erase(id);
+                    else
+                        collapsed.insert(id);
+                };
+                if (const auto* layer = std::get_if<scene::SceneLayerId>(&address.group))
+                    update(next.collapsedLayers, *layer);
+                else
+                    update(next.collapsedSets, std::get<scene::SelectionSetId>(address.group));
+                continue;
+            }
             if (address.kind == HierarchyAddressKind::SceneRoot) {
                 next.sceneRootExpanded = expanded->expanded;
             } else if (expanded->expanded) {
@@ -270,6 +512,33 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
                         next.collapsedEntities.erase(row->entity);
                     else
                         next.collapsedEntities.insert(row->entity);
+                }
+            }
+            continue;
+        }
+        if (address.kind == HierarchyAddressKind::Group) {
+            const auto* visible = std::get_if<hierarchy::SetRowVisibleIntent>(&intent);
+            const auto* locked = std::get_if<hierarchy::SetRowLockedIntent>(&intent);
+            if (const auto* layerId = std::get_if<scene::SceneLayerId>(&address.group)) {
+                if (const auto* layer = world.FindLayer(*layerId))
+                    DUCT_TRY(sceneEdit.SetLayerFlags(*layerId,
+                                                     visible ? !visible->visible : layer->hidden,
+                                                     locked ? locked->locked : layer->locked));
+            } else {
+                std::vector<core::SceneEntityId> targets;
+                for (const auto& row : projection.Model().rows) {
+                    if (row.groupKey != key)
+                        continue;
+                    if ((visible && (visible->visible ? row.locallyHidden : row.visible)) ||
+                        (locked &&
+                         (locked->locked ? !row.locked : row.locked && !row.inheritedLocked)))
+                        targets.push_back(row.entity);
+                }
+                if (!targets.empty()) {
+                    if (visible)
+                        DUCT_TRY(sceneEdit.SetEntitiesVisible(targets, visible->visible));
+                    else if (locked)
+                        DUCT_TRY(sceneEdit.SetEntitiesLocked(targets, locked->locked));
                 }
             }
             continue;

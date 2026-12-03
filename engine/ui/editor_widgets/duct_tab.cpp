@@ -30,6 +30,7 @@ constexpr float kWorkspaceBottomAccent = 2.0F;
 struct TabRecipe {
     bool fillIdle = false;
     bool selectedAccents = false;
+    bool underline = false;
     bool clipLabel = false;
     bool leadingIcon = false;
     bool hoverPromotesText = false;
@@ -87,8 +88,10 @@ struct TabRecipe {
         };
     }
     return {
+        .underline = true,
+        .hoverPromotesText = true,
         .rounding = kBasicLabelRounding,
-        .selectedFill = ui_theme::ColorRole::SurfaceActive,
+        .hoverFill = ui_theme::ColorRole::SurfaceControlHover,
     };
 }
 
@@ -142,7 +145,7 @@ struct TabRecipe {
 [[nodiscard]] auto FillFor(const TabRecipe& recipe, const TabDesc& desc,
                            dgui::ButtonInteractionState state, dgui::Color selected,
                            dgui::Color hover, dgui::Color idle) -> std::optional<dgui::Color> {
-    if (desc.selected) {
+    if (desc.selected && !recipe.underline) {
         return selected;
     }
     if (!desc.disabled && (state == dgui::ButtonInteractionState::Hovered ||
@@ -213,9 +216,11 @@ auto Tab(const dgui::Context& context, dgui::Canvas& canvas, const TabDesc& desc
     }
     if (recipe.selectedAccents && desc.selected) {
         const float top = Scale(desc, kWorkspaceTopAccent);
-        const float bottom = Scale(desc, kWorkspaceBottomAccent);
         DUCT_TRY(canvas.AddRectFilled(desc.rect.min,
                                       {.x = desc.rect.max.x, .y = desc.rect.min.y + top}, accent));
+    }
+    if ((recipe.selectedAccents || recipe.underline) && desc.selected) {
+        const float bottom = Scale(desc, kWorkspaceBottomAccent);
         DUCT_TRY(canvas.AddRectFilled({.x = desc.rect.min.x, .y = desc.rect.max.y - bottom},
                                       desc.rect.max, accent));
     }

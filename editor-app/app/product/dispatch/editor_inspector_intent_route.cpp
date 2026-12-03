@@ -44,7 +44,8 @@ auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void>
             DUCT_TRY_ASSIGN(auto address, desc.projection->ResolveProperty(assignment->key));
             DUCT_TRY(
                 desc.domain->AssignEnvironmentAsset(address, assignment->asset, assignment->drop));
-        } else if (std::holds_alternative<inspector::EditPropertyIntent>(intent)) {
+        } else if (std::holds_alternative<inspector::EditPropertyIntent>(intent) ||
+                   std::holds_alternative<inspector::SetEntityLayerIntent>(intent)) {
             propertyIntents.push_back(intent);
         } else {
             uiIntents.push_back(intent);

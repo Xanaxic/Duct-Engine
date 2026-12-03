@@ -61,6 +61,7 @@ struct PropertyInteraction {
 
 constexpr float kHeaderHeight = 27.0F;
 constexpr float kIdentityHeight = 60.0F;
+constexpr float kLayerIdentityHeight = 26.0F;
 constexpr float kSectionHeaderHeight = 26.0F;
 constexpr float kSectionGap = 8.0F;
 constexpr float kScrollbarGutterWidth = 11.0F;
@@ -1217,6 +1218,47 @@ struct SectionLayout {
         context.desc.style.textMuted);
 }
 
+auto DrawIdentityLayer(DrawContext& context, const Rect& panel, float y) -> Result<void> {
+    const auto& identity = context.desc.model.identity;
+    const Rect line{panel.x, y, panel.width, Scaled(context, kLayerIdentityHeight)};
+    const float left = Scaled(context, 68.0F);
+    const float right = Scaled(context, 12.0F);
+    if (line.width <= left + right)
+        return Result<void>::Ok();
+    DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, line, "Layer",
+                                context.desc.style.textMuted, 12.0F));
+
+    std::vector<editor_widgets::SelectOptionDesc> options;
+    options.reserve(identity.layers.size() + 1);
+    for (const auto& layer : identity.layers)
+        options.push_back({.id = {.value = layer.id}, .label = layer.name});
+    if (!identity.selectedLayer)
+        options.push_back({.id = {.value = "mixed"}, .label = "Mixed", .disabled = true});
+    const auto index = identity.selectedLayer.value_or(options.size() - 1);
+    if (index >= options.size())
+        return Result<void>::Err(ErrorCode::InvalidData, "Inspector layer selection is invalid",
+                                 ErrorSubsystem::Editor);
+    DUCT_TRY_ASSIGN(
+        auto selected,
+        editor_widgets::Select(
+            context.dguiContext, context.canvas,
+            {.id = {.value = "editor.inspector.layer"},
+             .rect = ToDguiRect({line.x + left, y, line.width - left - right, Scaled(context, 22)}),
+             .options = options,
+             .selectedOption = options[index].id,
+             .fontRole = ui_theme::FontRole::Body,
+             .disabled = !context.desc.interactionEnabled || !identity.layerEditable,
+             .inset = true}));
+    if (selected.committedOption) {
+        const auto chosen =
+            std::ranges::find(identity.layers, selected.committedOption->value, &LayerOption::id);
+        if (chosen != identity.layers.end())
+            context.result.intents.emplace_back(SetEntityLayerIntent{
+                .index = static_cast<std::size_t>(chosen - identity.layers.begin())});
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto ValidateRow(const RowModel& row) -> Result<void> {
     if (const auto* axis = std::get_if<AxisRowModel>(&row)) {
         if (axis->label.empty() || !std::isfinite(axis->advance) || axis->advance <= 0.0F ||
@@ -1497,6 +1539,10 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     }
     DUCT_TRY(DrawIdentity(context, panel, y));
     y += Scaled(context, kIdentityHeight);
+    if (!desc.model.identity.layers.empty()) {
+        DUCT_TRY(DrawIdentityLayer(context, panel, y));
+        y += Scaled(context, kLayerIdentityHeight);
+    }
 
     const Rect viewport{.x = panel.x,
                         .y = y,

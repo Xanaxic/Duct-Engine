@@ -507,7 +507,8 @@ struct Workbench::Impl {
         }
         if (handler == ActionHandler::Panel ||
             (action.stableName == editor_framework::kDeleteAction && pane &&
-             *pane == paneKeys.assetBrowser)) {
+             (*pane == paneKeys.assetBrowser ||
+              (*pane == paneKeys.hierarchy && productSurface->IsGroupedHierarchy())))) {
             if (pane)
                 DUCT_TRY(productSurface->QueuePaneAction(*pane, action.stableName, domainSession));
             return Result<void>::Ok();

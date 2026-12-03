@@ -165,6 +165,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         next.viewportPastePosition = pending.sceneUnits->viewportContextSelection.pastePosition;
         next.viewportLightPlacement = pending.sceneUnits->viewportContextSelection.lightPlacement;
     }
+    next.hierarchy.revealEntity.reset();
     if (next.hierarchy.nameEdit) {
         next.hierarchy.nameEdit->focusRequested = false;
     }
@@ -241,7 +242,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
             });
             std::erase_if(pending.paneIntents.inspector, [](const auto& intent) {
                 return std::holds_alternative<inspector::EditPropertyIntent>(intent) ||
-                       std::holds_alternative<inspector::InvokeActionIntent>(intent);
+                       std::holds_alternative<inspector::InvokeActionIntent>(intent) ||
+                       std::holds_alternative<inspector::SetEntityLayerIntent>(intent);
             });
         }
         if (!pending.paneIntents.hierarchy.empty()) {
@@ -524,10 +526,47 @@ auto ProductSurface::QueuePaneAction(const PaneStableKey& pane, std::string_view
     if (pane == impl_->paneKeys.hierarchy) {
         if (!domain.CommandRouter().CanExecute().executable)
             return Result<void>::Ok();
-        if (action != editor_framework::kRenameAction || !impl_->pending ||
-            !impl_->pending->hierarchy || HasModal() || impl_->state.sceneVisualReview) {
+        if (!impl_->pending || !impl_->pending->hierarchy || HasModal() ||
+            impl_->state.sceneVisualReview || impl_->state.hierarchy.nameEdit) {
             return Result<void>::Ok();
         }
+        if (IsGroupedHierarchy()) {
+            if (action != editor_framework::kRenameAction &&
+                action != editor_framework::kDeleteAction)
+                return Result<void>::Ok();
+            auto& pending = *impl_->pending;
+            const auto& model = pending.hierarchy->Model();
+            if (model.activeTab == hierarchy::Tab::Scene ||
+                std::ranges::any_of(pending.paneIntents.hierarchy, [](const auto& intent) {
+                    return std::holds_alternative<hierarchy::SelectTabIntent>(intent);
+                }))
+                return Result<void>::Ok();
+            auto focused = std::ranges::find(model.rows, true, &hierarchy::RowModel::focused);
+            // A native press and key may be delivered in the same accepted frame.
+            for (const auto& intent : pending.paneIntents.hierarchy) {
+                if (const auto* focus = std::get_if<hierarchy::FocusRowIntent>(&intent))
+                    focused = std::ranges::find(model.rows, focus->key, &hierarchy::RowModel::key);
+                if (const auto* select = std::get_if<hierarchy::SelectRowIntent>(&intent))
+                    focused = std::ranges::find(model.rows, select->key, &hierarchy::RowModel::key);
+            }
+            if (focused == model.rows.end())
+                return Result<void>::Ok();
+            DUCT_TRY_ASSIGN(auto visible, hierarchy::ProjectRows(model));
+            const auto index = static_cast<std::size_t>(focused - model.rows.begin());
+            if (std::ranges::find(visible, index) == visible.end())
+                return Result<void>::Ok();
+            if (action == editor_framework::kDeleteAction) {
+                if (focused->removable || (focused->group && focused->group->editable))
+                    pending.paneIntents.hierarchy.emplace_back(
+                        hierarchy::GroupActionIntent{focused->key, hierarchy::GroupAction::Delete});
+            } else if (focused->group ? focused->group->editable : !focused->locked) {
+                pending.paneIntents.hierarchy.emplace_back(
+                    hierarchy::BeginRenameIntent{focused->key});
+            }
+            return Result<void>::Ok();
+        }
+        if (action != editor_framework::kRenameAction)
+            return Result<void>::Ok();
         const auto primary = domain.SceneEdit().PrimarySceneEntity();
         if (!primary) {
             return Result<void>::Ok();
@@ -558,6 +597,15 @@ auto ProductSurface::QueuePaneAction(const PaneStableKey& pane, std::string_view
     impl_->assetBrowserSession.QueuePaneAction(action, *impl_->pending->assetBrowser, capabilities,
                                                impl_->pending->paneIntents.assetBrowser);
     return Result<void>::Ok();
+}
+
+auto ProductSurface::IsGroupedHierarchy() const noexcept -> bool {
+    return impl_->state.hierarchy.activeTab != hierarchy::Tab::Scene ||
+           (impl_->pending &&
+            std::ranges::any_of(impl_->pending->paneIntents.hierarchy, [](const auto& intent) {
+                const auto* tab = std::get_if<hierarchy::SelectTabIntent>(&intent);
+                return tab && tab->tab != hierarchy::Tab::Scene;
+            }));
 }
 
 auto ProductSurface::HasPendingInputActivation() const -> bool {

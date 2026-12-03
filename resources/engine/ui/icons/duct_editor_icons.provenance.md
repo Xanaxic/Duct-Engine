@@ -14,8 +14,8 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x84` | `eb074dd833156607867a029453e794ad07ca0acf41929c13f31960583932fa32` |
 | `duct_editor_brand_2x` | `512x168` | `a5d3eafb4335fdc0a4adaf2f6e32558f37a88db46e0b0f5589630f20830af543` |
-| `duct_editor_icons` | `512x292` | `e726f47d00e7306499f69e8992f67739579d36062177d7824164a86116c4433a` |
-| `duct_editor_icons_2x` | `1024x584` | `2e8235f2f21bf38fa40ad408f6cd31cd3d23a124587fe837c02b9126f3457019` |
+| `duct_editor_icons` | `512x292` | `f9a0068a058fc9df8044feef82a5cc2a60341696d371c2100c7a3b2ebdbc3787` |
+| `duct_editor_icons_2x` | `1024x584` | `654f26d7ea749d9f93e9f83f5524fa0b63bcf3ed9dd813086afd0d1a41d4af3f` |
 
 ## Role Mapping
 
@@ -92,7 +92,7 @@
 | `EditorSceneRoot` | `1x` | `duct_editor_icons` | Editor Scene Root | `icon` | `resources/source/design/icons/20/icon-editor-scene-root-20-filled.svg` | `bb957409b8fb81d78eceb58b202de695eac806c827536ea7255fd4a262f3c1f0` | `492,44,20,20` |
 | `EditorCollection` | `1x` | `duct_editor_icons` | Editor Collection | `icon` | `resources/source/design/icons/20/icon-editor-collection-20-filled.svg` | `0444dca25130630a1efeb07683478dd8f5a3eaaf7ab2b06128bbab172edec832` | `0,94,20,20` |
 | `EditorLayer` | `1x` | `duct_editor_icons` | Editor Layer | `icon` | `resources/source/design/icons/20/icon-editor-layer-20-filled.svg` | `5b6fda270e7cb6502fb14379efcf6fbe6a7daf271a3a3ce07f4d77841bde7bee` | `22,94,20,20` |
-| `EditorSelectionSet` | `1x` | `duct_editor_icons` | Editor Selection Set | `icon` | `resources/source/design/icons/20/icon-editor-selection-set-20-filled.svg` | `06e3485222ea9fc85129363a89069b8d30285267abfee4f3676275502e7f9a6a` | `44,94,20,20` |
+| `EditorSelectionSet` | `1x` | `duct_editor_icons` | Editor Selection Set | `icon` | `resources/source/design/icons/20/icon-editor-selection-set-20-filled.svg` | `5ac24acf55f81883c612454e98364378ea37584e15b9db3ada095ed38caecf19` | `44,94,20,20` |
 | `EditorAssetFolder` | `1x` | `duct_editor_icons` | Editor Asset Folder | `icon` | `resources/source/design/icons/20/icon-editor-asset-folder-20-filled.svg` | `36a3be0da149e80b074a42bdad47c3eeb1b0b8e2cb36a44367acf6c52c9168b7` | `66,94,20,20` |
 | `EditorAssetFolderPreview` | `1x` | `duct_editor_icons` | Editor Asset Folder Preview | `icon` | `resources/source/design/icons/48/icon-editor-asset-folder-48-filled.svg` | `fb7617e0027f241e2255159e9070566e9cdf1995c425cd98e809ac20d8e2d19a` | `88,94,48,48` |
 | `EditorAssetTrash` | `1x` | `duct_editor_icons` | Editor Asset Trash | `icon` | `resources/source/design/icons/20/icon-trash-20-regular.svg` | `155f03daeb598074a59a67ee7e8c5a8aebbd9abc0a05961039b923a429e48bdd` | `138,94,20,20` |
@@ -234,7 +234,7 @@
 | `EditorSceneRoot` | `2x` | `duct_editor_icons_2x` | Editor Scene Root | `icon` | `resources/source/design/icons/20/icon-editor-scene-root-20-filled.svg` | `bb957409b8fb81d78eceb58b202de695eac806c827536ea7255fd4a262f3c1f0` | `984,88,40,40` |
 | `EditorCollection` | `2x` | `duct_editor_icons_2x` | Editor Collection | `icon` | `resources/source/design/icons/20/icon-editor-collection-20-filled.svg` | `0444dca25130630a1efeb07683478dd8f5a3eaaf7ab2b06128bbab172edec832` | `0,188,40,40` |
 | `EditorLayer` | `2x` | `duct_editor_icons_2x` | Editor Layer | `icon` | `resources/source/design/icons/20/icon-editor-layer-20-filled.svg` | `5b6fda270e7cb6502fb14379efcf6fbe6a7daf271a3a3ce07f4d77841bde7bee` | `44,188,40,40` |
-| `EditorSelectionSet` | `2x` | `duct_editor_icons_2x` | Editor Selection Set | `icon` | `resources/source/design/icons/20/icon-editor-selection-set-20-filled.svg` | `06e3485222ea9fc85129363a89069b8d30285267abfee4f3676275502e7f9a6a` | `88,188,40,40` |
+| `EditorSelectionSet` | `2x` | `duct_editor_icons_2x` | Editor Selection Set | `icon` | `resources/source/design/icons/20/icon-editor-selection-set-20-filled.svg` | `5ac24acf55f81883c612454e98364378ea37584e15b9db3ada095ed38caecf19` | `88,188,40,40` |
 | `EditorAssetFolder` | `2x` | `duct_editor_icons_2x` | Editor Asset Folder | `icon` | `resources/source/design/icons/20/icon-editor-asset-folder-20-filled.svg` | `36a3be0da149e80b074a42bdad47c3eeb1b0b8e2cb36a44367acf6c52c9168b7` | `132,188,40,40` |
 | `EditorAssetFolderPreview` | `2x` | `duct_editor_icons_2x` | Editor Asset Folder Preview | `icon` | `resources/source/design/icons/48/icon-editor-asset-folder-48-filled.svg` | `fb7617e0027f241e2255159e9070566e9cdf1995c425cd98e809ac20d8e2d19a` | `176,188,96,96` |
 | `EditorAssetTrash` | `2x` | `duct_editor_icons_2x` | Editor Asset Trash | `icon` | `resources/source/design/icons/20/icon-trash-20-regular.svg` | `155f03daeb598074a59a67ee7e8c5a8aebbd9abc0a05961039b923a429e48bdd` | `276,188,40,40` |

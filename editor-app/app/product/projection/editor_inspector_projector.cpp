@@ -274,7 +274,20 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
     if (projection.identityName_.empty()) {
         projection.identityName_ = FallbackEntityLabel(selectedId);
     }
-    projection.identityType_ = "Scene Entity";
+    const auto selection = input.frame.selectedEntities;
+    projection.identityType_ =
+        selection.size() > 1 ? std::to_string(selection.size()) + " objects" : "Scene Entity";
+    projection.layerEditable_ = input.layerEditable;
+    const auto layers = input.sceneWorld->GetLayers();
+    projection.layers_.assign(layers.begin(), layers.end());
+    const auto selectedLayer = input.sceneWorld->GetEntityLayer(selectedId);
+    const bool mixed = std::ranges::any_of(
+        selection, [&](auto id) { return input.sceneWorld->GetEntityLayer(id) != selectedLayer; });
+    if (!mixed) {
+        const auto layer = std::ranges::find(layers, selectedLayer, &scene::SceneLayer::id);
+        if (layer != layers.end())
+            projection.selectedLayer_ = static_cast<std::size_t>(layer - layers.begin());
+    }
     projection.identityIcon_ =
         hierarchy::IconForKind(EntityIdentityKind(input.sceneWorld->GetWorld(), *selected));
     projection.identityStatus_ =
@@ -1119,7 +1132,9 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
 }
 
 InspectorProjection::InspectorProjection(InspectorProjection&& other) noexcept
-    : identityName_(std::move(other.identityName_)), identityType_(std::move(other.identityType_)),
+    : identityName_(std::move(other.identityName_)), layers_(std::move(other.layers_)),
+      selectedLayer_(other.selectedLayer_), layerEditable_(other.layerEditable_),
+      identityType_(std::move(other.identityType_)),
       identityStatus_(std::move(other.identityStatus_)), identityLocked_(other.identityLocked_),
       identityIcon_(other.identityIcon_), emptyMessage_(std::move(other.emptyMessage_)),
       scrollOffset_(other.scrollOffset_), sections_(std::move(other.sections_)),
@@ -1132,6 +1147,9 @@ auto InspectorProjection::operator=(InspectorProjection&& other) noexcept -> Ins
         return *this;
     }
     identityName_ = std::move(other.identityName_);
+    layers_ = std::move(other.layers_);
+    selectedLayer_ = other.selectedLayer_;
+    layerEditable_ = other.layerEditable_;
     identityType_ = std::move(other.identityType_);
     identityStatus_ = std::move(other.identityStatus_);
     identityLocked_ = other.identityLocked_;
@@ -1146,6 +1164,14 @@ auto InspectorProjection::operator=(InspectorProjection&& other) noexcept -> Ins
 }
 
 void InspectorProjection::RebuildViews() {
+    layerKeys_.clear();
+    layerOptions_.clear();
+    layerKeys_.reserve(layers_.size());
+    layerOptions_.reserve(layers_.size());
+    for (const auto& layer : layers_) {
+        layerKeys_.push_back(core::FormatGuid(layer.id));
+        layerOptions_.push_back({.id = layerKeys_.back(), .name = layer.name});
+    }
     sectionViews_.clear();
     quickProperties_.clear();
     sectionViews_.reserve(sections_.size());
@@ -1317,11 +1343,21 @@ void InspectorProjection::RebuildViews() {
                      .typeLabel = identityType_,
                      .status = identityStatus_,
                      .icon = identityIcon_,
-                     .locked = identityLocked_},
+                     .locked = identityLocked_,
+                     .layers = layerOptions_,
+                     .selectedLayer = selectedLayer_,
+                     .layerEditable = layerEditable_},
         .sections = sectionViews_,
         .emptyMessage = emptyMessage_,
         .scrollOffset = scrollOffset_,
     };
+}
+
+auto InspectorProjection::ResolveLayer(std::size_t index) const -> Result<scene::SceneLayerId> {
+    if (index >= layers_.size())
+        return Result<scene::SceneLayerId>::Err(
+            ErrorCode::InvalidData, "Inspector layer is invalid", ErrorSubsystem::Editor);
+    return Result<scene::SceneLayerId>::Ok(layers_[index].id);
 }
 
 auto InspectorProjection::Model() const noexcept -> const inspector::Model& {

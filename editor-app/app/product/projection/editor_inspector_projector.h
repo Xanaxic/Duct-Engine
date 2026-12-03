@@ -69,6 +69,7 @@ struct InspectorProjectorInput {
     std::optional<UiKey> editingProperty{};
     bool readOnly = false;
     std::optional<SceneLockSource> lockSource{};
+    bool layerEditable = true;
     std::function<LightingProbeState(core::SceneEntityId)> reflectionStatus;
     std::string lightingActivity;
     std::function<LightingVolumeState(core::SceneEntityId)> irradianceStatus;
@@ -87,6 +88,7 @@ class InspectorProjection final {
     auto operator=(InspectorProjection&& other) noexcept -> InspectorProjection&;
 
     [[nodiscard]] auto Model() const noexcept -> const inspector::Model&;
+    [[nodiscard]] auto ResolveLayer(std::size_t index) const -> Result<scene::SceneLayerId>;
     [[nodiscard]] auto QuickProperties() const noexcept
         -> std::span<const inspector::QuickProperty>;
     [[nodiscard]] auto QuickPropertiesIcon() const noexcept
@@ -174,6 +176,11 @@ class InspectorProjection final {
     void RebuildViews();
 
     std::string identityName_{};
+    std::vector<scene::SceneLayer> layers_;
+    std::vector<std::string> layerKeys_;
+    std::vector<inspector::LayerOption> layerOptions_;
+    std::optional<std::size_t> selectedLayer_{};
+    bool layerEditable_ = false;
     std::string identityType_{};
     std::string identityStatus_{};
     bool identityLocked_ = false;

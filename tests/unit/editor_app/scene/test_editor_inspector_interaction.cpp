@@ -371,6 +371,58 @@ class InspectorInteractionFixture : public ::testing::Test {
     math::float3 beforePosition_{};
 };
 
+TEST_F(InspectorInteractionFixture, LayerSelectorRoutesMixedAndLockedSelectionThroughUndo) {
+    const auto b = SceneWorld().CreateEntity().Unwrap();
+    const auto bId = *SceneWorld().GetSceneId(b);
+    const auto layer = SceneWorld().CreateLayer("Architecture", {1, 2, 3}).Unwrap();
+    ASSERT_TRUE(SceneWorld().SetEntityLayer(id_, layer).IsOk());
+    ASSERT_TRUE(SceneWorld().SetLayerFlags(layer, false, true).IsOk());
+    const std::array selected{id_, bId};
+    ASSERT_TRUE(coordinator_.RequestSelection({.targets = {bId, id_}}).IsOk());
+    const auto project = [&](std::span<const core::SceneEntityId> selection) {
+        return InspectorProjection::Project({.sceneWorld = &SceneWorld(),
+                                             .reflection = reflection_.get(),
+                                             .frame = MakeFrame(selection, id_),
+                                             .uiState = &uiState_,
+                                             .readOnly = true,
+                                             .lockSource = coordinator_.FindLockSource(id_)});
+    };
+    const auto mixed = project(selected);
+    ASSERT_TRUE(mixed.IsOk());
+    const auto& identity = mixed.Unwrap().Model().identity;
+    ASSERT_EQ(identity.layers.size(), 2U);
+    EXPECT_EQ(identity.typeLabel, "2 objects");
+    EXPECT_FALSE(identity.selectedLayer);
+    EXPECT_TRUE(identity.locked);
+    EXPECT_EQ(mixed.Unwrap().Model().sections.front().title, "Camera Component");
+
+    InspectorIntentDispatcher dispatcher;
+    const auto assign = [&](const InspectorProjection& projection, std::size_t index) {
+        const std::array intents{inspector::Intent{inspector::SetEntityLayerIntent{index}}};
+        return RouteInspectorIntents({.dispatcher = &dispatcher,
+                                      .state = &uiState_,
+                                      .projection = &projection,
+                                      .sceneEdit = &coordinator_,
+                                      .intents = intents,
+                                      .reflection = reflection_.get()});
+    };
+    ASSERT_TRUE(assign(mixed.Unwrap(), 1).IsOk());
+    EXPECT_EQ(SceneWorld().GetEntityLayer(bId), layer);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(SceneWorld().GetEntityLayer(bId), scene::kDefaultSceneLayerId);
+    EXPECT_EQ(SceneWorld().GetEntityLayer(id_), layer);
+    ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(SceneWorld().GetEntityLayer(bId), layer);
+
+    ASSERT_TRUE(coordinator_.RequestSelection({.targets = {id_}}).IsOk());
+    const auto single = project(std::span{&id_, 1});
+    ASSERT_TRUE(single.IsOk());
+    EXPECT_EQ(single.Unwrap().Model().identity.selectedLayer, 1U);
+    ASSERT_TRUE(assign(single.Unwrap(), 0).IsOk());
+    EXPECT_EQ(SceneWorld().GetEntityLayer(id_), scene::kDefaultSceneLayerId);
+    EXPECT_EQ(SceneWorld().GetEntityLayer(bId), layer);
+}
+
 TEST_F(InspectorInteractionFixture, ReflectionStatusReplacesOnlyTheBakeOwnedAssetRow) {
     ASSERT_TRUE(world_->RemoveComponent<camera::CameraComponent>(entity_).IsOk());
     ASSERT_TRUE(coordinator_.CreateReflectionProbe().IsOk());
@@ -2521,7 +2573,8 @@ TEST_P(SpotAngleRepairTest, DiskValuesStayInvalidUntilBothFieldsAreRepairedAndUn
             return coordinator_.EndFrame();
         };
         ASSERT_TRUE(draw().IsOk());
-        dgui::test::QueueMousePosition(155, 134);
+        // The Layer selector adds one row above the Spot Light section.
+        dgui::test::QueueMousePosition(155, 160);
         ASSERT_TRUE(draw().IsOk());
         dgui::test::QueuePrimaryMouseButton(true);
         ASSERT_TRUE(draw().IsOk());

@@ -117,6 +117,8 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto MoveHierarchyEntities(std::span<const core::SceneEntityId> ids,
                                              std::optional<core::SceneEntityId> parent,
                                              std::size_t index) -> Result<void>;
+    [[nodiscard]] auto CreateLayer() -> Result<scene::SceneLayerId>;
+    [[nodiscard]] auto CreateSelectionSetFromSelection() -> Result<scene::SelectionSetId>;
     [[nodiscard]] auto CreateLayer(std::string name, std::array<std::uint8_t, 3> colorSrgb)
         -> Result<scene::SceneLayerId>;
     [[nodiscard]] auto DeleteLayer(scene::SceneLayerId id) -> Result<void>;

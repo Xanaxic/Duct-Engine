@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
+#include "editor-app/app/product/interaction/editor_scene_lock_source.h"
 #include "engine/core/error/result.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
@@ -20,17 +21,22 @@ namespace duct::editor {
 enum class HierarchyAddressKind : std::uint8_t {
     SceneRoot,
     Entity,
+    Group,
 };
+
+using HierarchyGroupId = std::variant<std::monostate, scene::SceneLayerId, scene::SelectionSetId>;
 
 struct HierarchyAddress {
     HierarchyAddressKind kind = HierarchyAddressKind::SceneRoot;
     core::SceneEntityId entity{};
+    HierarchyGroupId group{};
 
     bool operator==(const HierarchyAddress&) const = default;
 };
 
 struct HierarchyNameEdit {
     core::SceneEntityId entity{};
+    HierarchyGroupId group{};
     std::string draft{};
     bool focusRequested = false;
     std::uint64_t documentGeneration = 0;
@@ -42,12 +48,17 @@ struct HierarchyUiState {
     float scrollOffset = 0.0F;
     bool sceneRootExpanded = true;
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> collapsedEntities{};
+    std::unordered_set<scene::SceneLayerId, scene::SceneLayerIdHash> collapsedLayers{};
+    std::unordered_set<scene::SelectionSetId, scene::SelectionSetIdHash> collapsedSets{};
+    std::optional<HierarchyAddress> groupFocus{};
+    std::vector<HierarchyGroupId> collapsedFilterGroups{};
+    std::optional<core::SceneEntityId> revealEntity{};
     std::optional<HierarchyNameEdit> nameEdit{};
     hierarchy::Sort sort = hierarchy::Sort::Manual;
     hierarchy::FilterMode filterMode = hierarchy::FilterMode::All;
     hierarchy::GestureState gesture{};
     std::uint64_t gestureDocumentGeneration = 0;
-    std::optional<core::SceneEntityId> pulsingLock{};
+    std::optional<SceneLockSource> pulsingLock{};
     float pulseSeconds = 0.0F;
 };
 
@@ -105,10 +116,16 @@ class HierarchyProjection final {
         bool inheritedLocked = false;
         std::optional<core::SceneEntityId> lockSource{};
         float lockPulseAlpha = 0.0F;
+        std::optional<hierarchy::GroupRow> group{};
+        UiKey groupKey{};
+        bool focused = false;
+        bool removable = false;
+        bool filterCollapsed = false;
     };
 
     HierarchyProjection() = default;
     void RebuildViews();
+    void ProjectGroups(const HierarchyProjectorInput& input, std::vector<RowStorage> entities);
 
     hierarchy::Tab activeTab_ = hierarchy::Tab::Scene;
     std::array<bool, 3> tabEnabled_{true, false, false};
@@ -119,7 +136,14 @@ class HierarchyProjection final {
     std::vector<RowStorage> rowStorage_{};
     std::vector<hierarchy::RowModel> rows_{};
     hierarchy::Model model_{};
+    std::string selectionName_{};
+    hierarchy::SelectionSummary selection_{};
+    std::array<dgui::Color, scene::kDefaultLayerPaletteSrgb.size()> layerPalette_{};
 };
+
+void SelectHierarchyTab(HierarchyUiState& state, hierarchy::Tab tab);
+void LocateHierarchyLock(HierarchyUiState& state, const scene::World& world,
+                         SceneLockSource source);
 
 [[nodiscard]] auto ValidateHierarchyUiState(const HierarchyUiState& state) -> Result<void>;
 

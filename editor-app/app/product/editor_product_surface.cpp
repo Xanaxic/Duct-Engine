@@ -291,19 +291,7 @@ auto ProductSurface::Impl::BuildPendingFrame(const ProductSurfaceDrawDesc& desc)
     const bool sceneReadOnly = !desc.domain->CommandRouter().CanExecute().executable;
     tree.pulseSeconds = std::max(0.0F, tree.pulseSeconds - desc.frameDeltaSeconds);
     if (auto source = sceneEdit.TakeLockPulse(); displayedWorld && source) {
-        const auto* entity = std::get_if<core::SceneEntityId>(&*source);
-        if (auto handle = entity ? displayedWorld->FindBySceneId(*entity) : std::nullopt) {
-            tree.pulsingLock = *entity;
-            tree.pulseSeconds = 0.5F;
-            tree.sceneRootExpanded = true;
-            tree.filter.clear();
-            tree.filterMode = hierarchy::FilterMode::All;
-            for (auto parent = displayedWorld->GetParent(*handle); parent;
-                 parent = displayedWorld->GetParent(*parent)) {
-                if (auto id = displayedWorld->GetSceneId(*parent))
-                    tree.collapsedEntities.erase(*id);
-            }
-        }
+        LocateHierarchyLock(tree, *displayedWorld, *source);
     }
     if (!state.sceneVisualReview.has_value()) {
         DUCT_TRY_ASSIGN(auto hierarchy, HierarchyProjection::Project(
@@ -334,6 +322,7 @@ auto ProductSurface::Impl::BuildPendingFrame(const ProductSurfaceDrawDesc& desc)
              .editingProperty = editingProperty,
              .readOnly = sceneReadOnly || lockSource.has_value(),
              .lockSource = lockSource,
+             .layerEditable = !sceneReadOnly,
              .reflectionStatus =
                  [domain = desc.domain](auto id) {
                      return domain->Lighting() ? domain->Lighting()->ProbeState(id)
