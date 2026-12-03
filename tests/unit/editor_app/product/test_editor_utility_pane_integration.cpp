@@ -577,6 +577,45 @@ TEST(EditorUtilityPaneIntegration, ConsoleExecutesLiteralInputAndRelaxesConflict
 
 using product_test::EditorWorkbenchProductPathTest;
 
+TEST_F(EditorWorkbenchProductPathTest, ViewportRightDragNavigatesWhileConsoleHasADraft) {
+    using K = platform::KeyCode;
+    const auto tap = [&](K key) {
+        Key(key, true);
+        RunFrame(true);
+        Key(key, false);
+        RunFrame(true);
+    };
+    RunFrame(true);
+    tap(static_cast<K>(0x60));
+    ASSERT_GT(ContentRect("scene.console").Width(), 0.0F);
+    Text("cam.fov ");
+    SettleInput();
+    ASSERT_TRUE(nativeInput.WantTextInput());
+    workbench.SetInputCaptureState(
+        {.imguiInitialized = true, .wantTextInput = nativeInput.WantTextInput()});
+    const auto before = workbench.Domain().Viewport().ActiveCamera();
+    Navigate(true);
+    SettleInput();
+    platform::Event motion;
+    motion.type = platform::EventType::MouseMove;
+    motion.data.mouseMove.dx = 30.0F;
+    Queue(motion);
+    Key(K::W, true);
+    SettleInput();
+    const auto moving = workbench.Domain().Viewport().ActiveCamera();
+    EXPECT_NE(moving.yawRadians, before.yawRadians);
+    EXPECT_NE(moving.position, before.position);
+    Key(K::W, false);
+    Navigate(false);
+    SettleInput();
+    Text("75");
+    RunFrame(true);
+    tap(K::Return);
+    EXPECT_NEAR(
+        math::RadiansToDegrees(workbench.Domain().Viewport().ActiveCamera().horizontalFovRadians),
+        75.0F, .001F);
+}
+
 TEST_F(EditorWorkbenchProductPathTest, ConsoleGraveOpensRealServiceAndExecutesInTheDomainFrame) {
     constexpr auto grave = static_cast<platform::KeyCode>(0x60);
     using K = platform::KeyCode;

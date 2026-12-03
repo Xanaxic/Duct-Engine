@@ -57,7 +57,8 @@ class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
     ApplySampledPointerState(ImGuiPlatformInput& input, platform::Window& primaryWindow,
                              std::optional<platform::DesktopLogicalPosition> position,
                              std::optional<platform::WindowId> hoveredWindow) -> Result<bool>;
-    [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow) -> Result<void>;
+    [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow, bool suppressNativeTextInput)
+        -> Result<void>;
     [[nodiscard]] auto UpdateAfterRender() -> Result<void>;
 
     [[nodiscard]] auto

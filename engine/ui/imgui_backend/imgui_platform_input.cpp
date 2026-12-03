@@ -678,14 +678,15 @@ auto ImGuiPlatformInput::DesktopImeRectToWindowLogical(float inputPosX, float in
     return rect;
 }
 
-auto ImGuiPlatformInput::UpdateImeState(platform::Window& window) -> Result<void> {
+auto ImGuiPlatformInput::UpdateImeState(platform::Window& window, bool suppressNativeTextInput)
+    -> Result<void> {
     if (!initialized_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiPlatformInput not initialized",
                                  duct::ErrorSubsystem::Editor);
     }
     ImGuiIO& io = ImGui::GetIO();
 
-    const bool wantText = io.WantTextInput;
+    const bool wantText = !suppressNativeTextInput && io.WantTextInput;
     if (wantText != textInputActive_) {
         auto enableResult = window.SetTextInputEnabled(wantText);
         if (enableResult.IsErr()) {

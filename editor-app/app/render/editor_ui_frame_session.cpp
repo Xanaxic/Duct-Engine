@@ -131,7 +131,8 @@ auto UiFrameSession::ActiveDguiFrame() -> Result<std::reference_wrapper<dgui::Fr
     return Result<std::reference_wrapper<dgui::Frame>>::Ok(*dguiFrame_);
 }
 
-auto UiFrameSession::End() -> Result<imgui_backend::FinalizedFrameToken> {
+auto UiFrameSession::End(bool suppressNativeTextInput)
+    -> Result<imgui_backend::FinalizedFrameToken> {
     if (!active_ || backend_ == nullptr || window_ == nullptr || !hostToken_.IsValid() ||
         !dguiFrame_.has_value()) {
         return Result<imgui_backend::FinalizedFrameToken>::Err(
@@ -160,7 +161,7 @@ auto UiFrameSession::End() -> Result<imgui_backend::FinalizedFrameToken> {
             "EditorUiFrameSession semantic token does not match the host frame",
             duct::ErrorSubsystem::Editor);
     }
-    auto ended = backend_->EndFrame(*window_, hostToken_);
+    auto ended = backend_->EndFrame(*window_, hostToken_, suppressNativeTextInput);
     if (ended.IsErr()) {
         ClearActiveRegistration();
         active_ = false;

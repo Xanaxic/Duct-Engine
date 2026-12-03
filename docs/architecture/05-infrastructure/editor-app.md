@@ -329,7 +329,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 - Editor 输入入口保留普通输入并阻止 Application 默认行为；`ProductUiHost` / backend 按输入边界
   投递，实际处理回执保留进程内序号与来源窗口。`Workbench::PrepareInputEvent` 在获准批次中运行
   导航捕获状态机，只有导航拥有的事件更新 Workbench 内的 `platform::Input`；导航键标记消费后
-  不进入 native 或产品 Trigger。失焦、最小化、关闭仍立即释放，帧失败清空导航状态。
+  不进入 native 或产品 Trigger。已获准的指针捕获优先于文本编辑；模态仍优先。UI Host 在导航期间暂停
+  系统文本输入，保留原生编辑焦点及文本草稿，避免 IME 在松键后补入导航键。失焦、最小化、关闭仍立即释放，
+  帧失败清空导航状态。
   交互式缩放进入冻结时，Workbench 取消导航与场景手势，ProductUiHost 调用 backend 的统一输入
   取消协议；旧 Down 与对应的延后 Up 一起失效，冻结期间禁止新业务输入，解冻不重放。
   UI 完成后 Workbench 根据该次原生控件占用解析 Trigger，执行确定目标的 `RoutedAction`，然后

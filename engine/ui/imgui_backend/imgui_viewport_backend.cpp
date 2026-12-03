@@ -116,8 +116,9 @@ auto detail::ImGuiViewportPointerStateAccess::ApplySampledPointerState(
     return backend.owner_->ApplySampledPointerState(input, primaryWindow, position, hoveredWindow);
 }
 
-auto ImGuiViewportBackend::UpdateImeState(platform::Window& primaryWindow) -> Result<void> {
-    return owner_->UpdateImeState(primaryWindow);
+auto ImGuiViewportBackend::UpdateImeState(platform::Window& primaryWindow,
+                                          bool suppressNativeTextInput) -> Result<void> {
+    return owner_->UpdateImeState(primaryWindow, suppressNativeTextInput);
 }
 
 auto ImGuiViewportBackend::UpdateAfterRender() -> Result<void> {

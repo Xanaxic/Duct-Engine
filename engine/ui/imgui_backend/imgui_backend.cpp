@@ -399,8 +399,8 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds,
     return Result<ui_runtime::HostFrameToken>::Ok(impl_->activeFrame_);
 }
 
-auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::HostFrameToken token)
-    -> Result<FinalizedFrameToken> {
+auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::HostFrameToken token,
+                            bool suppressNativeTextInput) -> Result<FinalizedFrameToken> {
     if (!impl_->initialized_) {
         return Result<FinalizedFrameToken>::Err(ErrorCode::NotInitialized,
                                                 "ImGuiBackend not initialized",
@@ -421,8 +421,9 @@ auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::HostFrameToken
     // remains the sole renderer/presenter for every viewport.
     auto viewportResult = impl_->viewports_.UpdateAfterRender();
     // Reconcile IME after Render so the callback has this frame's focused viewport.
-    auto imeResult = impl_->viewports_.IsRequired() ? impl_->viewports_.UpdateImeState(window)
-                                                    : impl_->input_.UpdateImeState(window);
+    auto imeResult = impl_->viewports_.IsRequired()
+                         ? impl_->viewports_.UpdateImeState(window, suppressNativeTextInput)
+                         : impl_->input_.UpdateImeState(window, suppressNativeTextInput);
     if (viewportResult.IsErr() || imeResult.IsErr()) {
         const bool viewportFailed = viewportResult.IsErr();
         auto error = viewportFailed ? std::move(viewportResult).TakeError()

@@ -44,7 +44,8 @@ class UiFrameSession final {
                                     ui_runtime::Runtime& uiRuntime, float deltaSeconds,
                                     const imgui_backend::InputEventHandler& inputHandler)
         -> Result<UiFrameSession>;
-    [[nodiscard]] auto End() -> Result<imgui_backend::FinalizedFrameToken>;
+    [[nodiscard]] auto End(bool suppressNativeTextInput)
+        -> Result<imgui_backend::FinalizedFrameToken>;
     [[nodiscard]] auto Abort() -> Result<void>;
     [[nodiscard]] auto BelongsTo(const ProductUiHost& owner) const noexcept -> bool;
     void ClearActiveRegistration() noexcept;

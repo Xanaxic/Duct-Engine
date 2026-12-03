@@ -509,6 +509,17 @@ TEST(ImGuiPlatformInput, ShutdownDisablesTextInputLeftActiveByTheLastFrame) {
     ASSERT_TRUE(window.IsTextInputEnabled().IsOk());
     EXPECT_TRUE(window.IsTextInputEnabled().Unwrap());
 
+    ASSERT_TRUE(input.UpdateImeState(window, /*suppressNativeTextInput=*/true).IsOk());
+    auto suspended = window.IsTextInputEnabled();
+    ASSERT_TRUE(suspended.IsOk());
+    EXPECT_FALSE(suspended.Unwrap());
+    EXPECT_TRUE(io.WantTextInput);
+
+    ASSERT_TRUE(input.UpdateImeState(window).IsOk());
+    auto resumed = window.IsTextInputEnabled();
+    ASSERT_TRUE(resumed.IsOk());
+    EXPECT_TRUE(resumed.Unwrap());
+
     input.Shutdown();
     ASSERT_TRUE(window.IsTextInputEnabled().IsOk());
     EXPECT_FALSE(window.IsTextInputEnabled().Unwrap());

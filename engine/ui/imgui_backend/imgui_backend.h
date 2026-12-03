@@ -204,7 +204,8 @@ class ImGuiBackend {
     [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds,
                                   const InputEventHandler& inputHandler = {})
         -> Result<ui_runtime::HostFrameToken>;
-    [[nodiscard]] auto EndFrame(platform::Window& window, ui_runtime::HostFrameToken token)
+    [[nodiscard]] auto EndFrame(platform::Window& window, ui_runtime::HostFrameToken token,
+                                bool suppressNativeTextInput = false)
         -> Result<FinalizedFrameToken>;
     [[nodiscard]] auto AbortFrame(ui_runtime::HostFrameToken token) -> Result<void>;
     [[nodiscard]] auto DiscardFinalizedFrame(FinalizedFrameToken token) -> Result<void>;

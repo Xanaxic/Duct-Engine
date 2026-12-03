@@ -100,7 +100,8 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
     [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds,
                                   const imgui_backend::InputEventHandler& inputHandler = {})
         -> Result<UiFrameSession>;
-    [[nodiscard]] auto FinalizeFrame(UiFrameSession&& session) -> Result<void>;
+    [[nodiscard]] auto FinalizeFrame(UiFrameSession&& session, bool suppressNativeTextInput = false)
+        -> Result<void>;
     [[nodiscard]] auto AbortFrame(UiFrameSession&& session) -> Result<void>;
 
     [[nodiscard]] auto HasFinalizedFrame() const noexcept -> bool;

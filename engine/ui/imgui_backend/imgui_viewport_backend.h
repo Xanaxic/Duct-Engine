@@ -71,7 +71,8 @@ class ImGuiViewportBackend {
     [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
                                           platform::Window& primaryWindow,
                                           bool samplePosition = true) -> Result<bool>;
-    [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow) -> Result<void>;
+    [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow, bool suppressNativeTextInput)
+        -> Result<void>;
     [[nodiscard]] auto UpdateAfterRender() -> Result<void>;
 
     struct ViewportRenderData {

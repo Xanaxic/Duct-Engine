@@ -165,14 +165,11 @@ auto ActiveInputContexts(const InputOwnershipFacts& facts)
     if (facts.modalOpen) {
         return {Ctx::Modal};
     }
-    if (facts.playPointerCaptured) {
+    if (facts.playPointerCaptured || facts.navigationCaptured) {
         return {Ctx::Viewport};
     }
     if (facts.textInputActive) {
         return {Ctx::TextEditing};
-    }
-    if (facts.navigationCaptured) {
-        return {Ctx::Viewport};
     }
     if (facts.profilerFocused)
         return {Ctx::Global};

@@ -208,7 +208,8 @@ auto ProductUiHost::BeginFrame(platform::Window& window, float deltaSeconds,
     return session;
 }
 
-auto ProductUiHost::FinalizeFrame(UiFrameSession&& session) -> Result<void> {
+auto ProductUiHost::FinalizeFrame(UiFrameSession&& session, bool suppressNativeTextInput)
+    -> Result<void> {
     if (state_ != UiHostState::FrameActive) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::FinalizeFrame requires FrameActive state",
@@ -248,7 +249,7 @@ auto ProductUiHost::FinalizeFrame(UiFrameSession&& session) -> Result<void> {
         }
         return Result<void>::Err(std::move(failure));
     }
-    auto finalized = session.End();
+    auto finalized = session.End(suppressNativeTextInput);
     if (finalized.IsErr()) {
         // UiFrameSession::End either aborts the semantic/backend frame or clears the
         // backend's active token before returning an error. The generation remains reusable; the

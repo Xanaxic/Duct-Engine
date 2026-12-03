@@ -1779,7 +1779,8 @@ auto ImGuiViewportOwner::ApplySampledPointerState(
     return Result<bool>::Ok(hoveredViewportId != 0);
 }
 
-auto ImGuiViewportOwner::UpdateImeState(platform::Window& primaryWindow) -> Result<void> {
+auto ImGuiViewportOwner::UpdateImeState(platform::Window& primaryWindow,
+                                        bool suppressNativeTextInput) -> Result<void> {
     if (!IsRequired()) {
         return Result<void>::Ok();
     }
@@ -1787,7 +1788,7 @@ auto ImGuiViewportOwner::UpdateImeState(platform::Window& primaryWindow) -> Resu
     ImGuiViewportOwner::Impl::ViewportRecord* requested =
         ime.viewportId != 0 ? impl_->FindRecord(ime.viewportId)
                             : impl_->FindRecord(primaryWindow.Id());
-    const bool wantsTextInput = ime.wantVisible || ime.wantTextInput;
+    const bool wantsTextInput = !suppressNativeTextInput && (ime.wantVisible || ime.wantTextInput);
     if (!wantsTextInput) {
         if (impl_->activeTextInputWindow.has_value()) {
             auto* active = impl_->FindRecord(*impl_->activeTextInputWindow);

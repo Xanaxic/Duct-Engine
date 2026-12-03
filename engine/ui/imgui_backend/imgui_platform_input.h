@@ -96,7 +96,8 @@ class ImGuiPlatformInput {
     // match io.WantTextInput, and forward the requested caret rectangle.
     // Converts ImGui desktop-logical coordinates to window-local logical
     // coordinates before calling Window::SetTextInputArea.
-    [[nodiscard]] auto UpdateImeState(platform::Window& window) -> Result<void>;
+    [[nodiscard]] auto UpdateImeState(platform::Window& window,
+                                      bool suppressNativeTextInput = false) -> Result<void>;
 
     // Reconcile ImGui's frame-final mouse cursor request with the platform OS
     // cursor.  Must be called from ImGuiBackend::EndFrame after UI submission

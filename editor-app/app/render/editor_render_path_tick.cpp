@@ -610,7 +610,9 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
     auto endResult = [&] {
         DUCT_PROFILE_SCOPE("UI finalize", duct::profiler::Owner::Editor);
-        return impl_->uiHost->FinalizeFrame(std::move(uiSession));
+        const bool suppressNativeTextInput =
+            workbenchFrameActive && impl_->workbench->Domain().ViewportNavigationCaptured();
+        return impl_->uiHost->FinalizeFrame(std::move(uiSession), suppressNativeTextInput);
     }();
     if (endResult.IsErr()) {
         Error failure =
