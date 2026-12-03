@@ -79,8 +79,8 @@ struct MediumView {
 
 [[nodiscard]] auto BuildAerialParameters(const scene_renderer::RenderViewData& camera,
                                          const scene::PhysicalSkySettings& settings,
-                                         const scene_renderer::PhysicalSun& sun)
-    -> Result<AerialParameters>;
+                                         const scene_renderer::PhysicalSun& sun,
+                                         float minimumRangeMetres) -> Result<AerialParameters>;
 
 class CameraMediumPass {
   public:

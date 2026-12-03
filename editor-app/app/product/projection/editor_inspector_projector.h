@@ -45,7 +45,22 @@ struct InspectorPropertyAddress {
     bool operator==(const InspectorPropertyAddress&) const = default;
 };
 
-enum class InspectorSectionPart { Component, Exposure, AmbientOcclusion, Bloom, Fog };
+enum class InspectorSectionPart {
+    Component,
+    Exposure,
+    AmbientOcclusion,
+    Bloom,
+    Fog,
+    Swell,
+    Optics,
+    Foam,
+    OceanQuality
+};
+
+[[nodiscard]] constexpr bool IsInspectorSectionExpandedByDefault(InspectorSectionPart part) {
+    return part != InspectorSectionPart::Swell && part != InspectorSectionPart::Optics &&
+           part != InspectorSectionPart::Foam && part != InspectorSectionPart::OceanQuality;
+}
 
 struct InspectorSectionAddress {
     std::uint64_t componentTypeHash = 0;
@@ -56,7 +71,7 @@ struct InspectorSectionAddress {
 
 struct InspectorUiState {
     float scrollOffset = 0.0F;
-    std::set<InspectorSectionAddress> collapsedSections{};
+    std::set<InspectorSectionAddress> sectionExpansionOverrides{};
     editor_widgets::ColorPickerState colorPicker{};
     inspector::RotationEditState rotationEdit{};
 };

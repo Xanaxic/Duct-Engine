@@ -74,9 +74,10 @@ auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const Numbe
                       .secondColor = text}));
     const bool length = desc.unit == NumberUnit::Metres;
     const bool angle = desc.unit == NumberUnit::Degrees || desc.unit == NumberUnit::Radians;
+    const bool duration = desc.unit == NumberUnit::Seconds;
     const bool luminance = desc.unit == NumberUnit::CandelaPerSquareMetre;
     const double displayScale = desc.unit == NumberUnit::Radians ? 180.0 / math::kPi : 1;
-    const auto suffix = length ? "m" : (angle ? "°" : "");
+    const auto suffix = length ? "m" : angle ? "°" : duration ? "s" : "";
     DUCT_TRY_ASSIGN(
         auto result,
         dgui::NumberEdit(
@@ -125,6 +126,7 @@ auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const Numbe
         const std::string_view label = !desc.displaySuffix.empty() ? desc.displaySuffix
                                        : length                    ? " m"
                                        : angle                     ? "°"
+                                       : duration                  ? " s"
                                                                    : "";
         if (!label.empty() && std::isfinite(result.value)) {
             DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(font, value));

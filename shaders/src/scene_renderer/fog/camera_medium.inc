@@ -31,7 +31,9 @@ MEDIUM_F2 AerialTileUv(uint layer, MEDIUM_F2 q) {
 
 MEDIUM_F3 ApplyCameraMedium(MEDIUM_F3 color, MEDIUM_F2 pixel, MediumRay ray, float distance,
                             bool isSky) {
+#ifndef MEDIUM_CALLER_CLAMPS_DISTANCE
     distance = clamp(distance, 0.0, ray.farDistance);
+#endif
     if (MEDIUM_FIELD(mediumFlags).y != 0u && !isSky) {
         const MEDIUM_F4 map = MEDIUM_FIELD(apDistanceMap);
         const float z = clamp(31.0 * log(1.0 + min(distance, map.y) / map.x) * map.z, 0.0, 31.0);

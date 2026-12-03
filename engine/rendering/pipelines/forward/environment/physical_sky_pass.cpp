@@ -624,6 +624,7 @@ auto PhysicalSkyPass::Append(fg::Builder& graph, PhysicalSkyView& view, std::str
     if (!w.recorded)
         DUCT_TRY(s.AppendWorld(graph, w, view.world));
     auto resource = w.referenceResource;
+    auto texture = w.reference;
     if (view.source != PhysicalSkyView::Source::Reference) {
         const bool capture = view.source == PhysicalSkyView::Source::CaptureHeight;
         auto& entry = capture ? w.captureHeights.at(view.height) : view.owned;
@@ -644,17 +645,26 @@ auto PhysicalSkyPass::Append(fg::Builder& graph, PhysicalSkyView& view, std::str
             entry.recorded = true;
         }
         resource = entry.resource;
+        texture = entry.lut;
     }
-    return Result<PhysicalSkyReads>::Ok(
-        {w.cubes, resource, {w.tauResource, w.multipleResource}, {w.tau, w.multiple}});
+    const auto& e = w.current.irradiance;
+    return Result<PhysicalSkyReads>::Ok({.cubes = w.cubes,
+                                         .view = resource,
+                                         .opticsResources = {w.tauResource, w.multipleResource},
+                                         .opticsTextures = {w.tau, w.multiple},
+                                         .viewTexture = texture,
+                                         .viewSampler = s.sampler,
+                                         .viewIrradiance = e,
+                                         .viewHeightKm = view.height,
+                                         .sunDirection = w.sun.direction});
 }
 
-auto PhysicalSkyReads::Declare(fg::Builder& graph, bool drawSky) const -> Result<void> {
+auto PhysicalSkyReads::Declare(fg::Builder& graph, bool readView) const -> Result<void> {
     if (view == fg::kInvalidResourceHandle)
         return Result<void>::Ok();
     for (auto cube : cubes)
         DUCT_TRY(Read(graph, cube, kFragment));
-    if (drawSky)
+    if (readView)
         DUCT_TRY(Read(graph, view, kFragment));
     return Result<void>::Ok();
 }

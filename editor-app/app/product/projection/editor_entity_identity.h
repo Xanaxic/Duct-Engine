@@ -6,6 +6,7 @@
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/ocean.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
 
@@ -26,6 +27,8 @@ namespace duct::editor {
         return Kind::Camera;
     if (world.HasComponent<scene::EnvironmentComponent>(entity))
         return Kind::Environment;
+    if (world.HasComponent<scene::OceanComponent>(entity))
+        return Kind::Ocean;
     if (world.HasComponent<scene::ReflectionProbe>(entity))
         return Kind::ReflectionProbe;
     if (world.HasComponent<scene::IrradianceVolume>(entity))

@@ -91,7 +91,7 @@ TEST(D3D12ForwardShaderContract, AcceptsCheckedInDxilProductPackages) {
         const char* variant;
         Stage stage;
     };
-    const std::array<ExpectedPackage, 8> expected{{
+    const std::array<ExpectedPackage, 27> expected{{
         {"scene_renderer.forward", "standard_pbr", Stage::Vertex},
         {"scene_renderer.forward", "standard_pbr", Stage::Fragment},
         {"scene_renderer.skybox", "default", Stage::Vertex},
@@ -100,6 +100,25 @@ TEST(D3D12ForwardShaderContract, AcceptsCheckedInDxilProductPackages) {
         {"postprocess.tonemap", "default", Stage::Fragment},
         {"forward.indexed_object_mask", "default", Stage::Vertex},
         {"forward.indexed_object_mask", "default", Stage::Fragment},
+        {"scene_renderer.ocean_spectrum_init", "default", Stage::Compute},
+        {"scene_renderer.ocean_spectrum_evolve", "default", Stage::Compute},
+        {"scene_renderer.ocean_pack_displacement", "default", Stage::Compute},
+        {"scene_renderer.ocean_fft_pass", "default", Stage::Compute},
+        {"scene_renderer.ocean_assemble", "default", Stage::Compute},
+        {"scene_renderer.ocean_foam_initialize", "default", Stage::Compute},
+        {"scene_renderer.ocean_foam_source", "default", Stage::Compute},
+        {"scene_renderer.ocean_foam", "default", Stage::Compute},
+        {"scene_renderer.ocean_mips", "default", Stage::Compute},
+        {"scene_renderer.ocean_mips_slope", "default", Stage::Compute},
+        {"scene_renderer.ocean_mips_foam", "default", Stage::Compute},
+        {"scene_renderer.ocean_surface", "default", Stage::Vertex},
+        {"scene_renderer.ocean_surface", "default", Stage::Fragment},
+        {"scene_renderer.ocean_surface", "froxel", Stage::Vertex},
+        {"scene_renderer.ocean_surface", "froxel", Stage::Fragment},
+        {"scene_renderer.ocean_horizon", "default", Stage::Vertex},
+        {"scene_renderer.ocean_horizon", "default", Stage::Fragment},
+        {"scene_renderer.ocean_horizon", "froxel", Stage::Vertex},
+        {"scene_renderer.ocean_horizon", "froxel", Stage::Fragment},
     }};
 
     for (const ExpectedPackage& expectedPackage : expected) {

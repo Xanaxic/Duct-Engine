@@ -27,6 +27,7 @@
 #include "engine/scene/scene_visibility.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "render_ocean_system.h"
 
 #include <algorithm>
 #include <map>
@@ -86,6 +87,7 @@ struct RenderSceneSource::Impl::WorldState {
     std::unique_ptr<ecs::Scheduler> scheduler;
     std::unique_ptr<RenderLightingSystem> renderLightingSystem;
     std::unique_ptr<RenderEnvironmentSystem> renderEnvironmentSystem;
+    std::unique_ptr<RenderOceanSystem> renderOceanSystem;
     std::unique_ptr<CullingSystem> cullingSystem;
     std::unique_ptr<SceneRenderer> sceneRenderer;
 
@@ -356,6 +358,7 @@ auto RenderSceneSource::AttachWorld(const RenderSceneWorldDesc& desc) -> Result<
     state->cameraSystem = desc.cameraSystem;
     state->renderLightingSystem = std::make_unique<RenderLightingSystem>(*desc.world);
     state->renderEnvironmentSystem = std::make_unique<RenderEnvironmentSystem>(*desc.world);
+    state->renderOceanSystem = std::make_unique<RenderOceanSystem>(*desc.world);
     state->cullingSystem = std::make_unique<CullingSystem>(*impl_->services.jobSystem);
     state->sceneRenderer = std::make_unique<SceneRenderer>(
         *desc.world, *impl_->services.resourceRegistry, *impl_->services.assetRegistry);
@@ -363,6 +366,7 @@ auto RenderSceneSource::AttachWorld(const RenderSceneWorldDesc& desc) -> Result<
     state->scheduler->RegisterSystem(ecs::Stage::PostUpdate, *state->computeWorldTransforms);
     state->scheduler->RegisterSystem(ecs::Stage::PreRender, *state->renderLightingSystem);
     state->scheduler->RegisterSystem(ecs::Stage::PreRender, *state->renderEnvironmentSystem);
+    state->scheduler->RegisterSystem(ecs::Stage::PreRender, *state->renderOceanSystem);
     DUCT_TRY(state->scheduler->Build());
     const render::WorldId id{impl_->nextWorldId++};
     impl_->worlds.emplace(id, std::move(state));
@@ -519,6 +523,8 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         frame.scene.candidates = std::move(candidates);
         frame.scene.lighting = lighting;
         frame.scene.environment = std::move(environment).Unwrap();
+        DUCT_TRY_ASSIGN(const auto ocean, world.world->GetSingleton<RenderOceanData>());
+        frame.scene.ocean = ocean.get();
         const auto exposureIssue = frame.scene.environment.scene.exposureIssue;
         if (!request.captureReflectionRadiance &&
             exposureIssue != scene::ExposureFieldIssue::None) {

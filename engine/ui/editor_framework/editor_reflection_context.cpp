@@ -6,6 +6,7 @@
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/ocean.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/serialization/scene_component_persistence.h"
@@ -84,6 +85,9 @@ auto ReflectionContext::RegisterBuiltinComponents() -> Result<void> {
         result.IsErr()) {
         return result;
     }
+
+    DUCT_TRY(
+        RegisterInspectorAccessors<scene::OceanComponent>(inspectorRegistry_, editorRegistry_));
 
     // CameraComponent reflection + accessors; its scene persistence
     // classification is registered here too, so Save never sees an

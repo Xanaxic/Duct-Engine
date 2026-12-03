@@ -39,6 +39,20 @@ The runtime preview's default environment is `resources/engine/kiara_1_dawn.duct
 Poly Haven's CC0 Kiara 1 Dawn HDRI. Resource provenance and regeneration commands live in
 [Engine resource README](../../../resources/engine/README.md).
 
+## Ocean
+
+FFT assembly publishes the rest-space height gradient separately from the horizontal
+displacement Jacobian. Ocean surface and foam birth combine them using the same cascade
+fade, wave scale and choppiness as the displaced mesh. No finite differences of a
+quantized displacement map are needed for the surface normal or foam transport area.
+
+The displaced surface and the infinite continuation share the observer's Physical Sky
+View LUT (or HDRI base cube) and the same horizon color and medium path. The horizon uses
+the plane intersection up to 25 km, not the camera's geometry far plane; Physical Sky's
+existing aerial volume covers that range only in views drawing an ocean horizon. Near the
+tangent, color converges to the same sky and fog without changing scene depth
+tests or the camera clip distances.
+
 ## Descriptor Set ABI
 
 | Set | Stage | Binding 0 | Binding 1 | Binding 2 | Binding 3 | Binding 4 | Binding 5 | Purpose |

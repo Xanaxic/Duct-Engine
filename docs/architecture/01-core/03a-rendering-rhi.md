@@ -165,8 +165,8 @@ Editor Lightmap 的默认 `Auto` 使用该能力选择 Inline RayQuery 或软件
   `RWStructuredBuffer<T>`；`BufferBinding::stride` 是元素字节数，必须为 4 的倍数且不超过 2048。
   offset/range 必须覆盖完整元素；资源必须是 `GpuOnly` 且有 `BufferUsage::Storage`。
   Vulkan 另检查真实 storage offset/range 限制；D3D12 映射 structured UAV。
-- `BindingType::StorageTexture` 只支持 Compute。绑定选择一个 mip（一个 layer）；
-  `TextureUsage::Storage` 限单层、单采样、非压缩非 sRGB 的 2D 色彩图。原有
+- `BindingType::StorageTexture` 只支持 Compute。绑定选择一个 mip；2D 数组视图覆盖该 mip 的所有层，
+  着色器以层索引读写。`TextureUsage::Storage` 限单采样、非压缩非 sRGB 的 2D 色彩图或数组。原有
   CombinedImageSampler 在同时声明 Sampled 时仍读整条 mip 链。创建检查设备 typed store；
   ReadWrite 额外检查 D3D12 typed load。Vulkan 校验实际用途组合及 compute storage image
   限额，不把五个并列输出作为设备初始化条件。

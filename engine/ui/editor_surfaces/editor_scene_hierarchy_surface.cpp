@@ -51,6 +51,8 @@ auto IconForKind(RowKind kind) noexcept -> ui_theme::EditorIconRole {
         return ui_theme::EditorIconRole::EditorIrradianceVolume;
     case RowKind::Camera:
         return ui_theme::EditorIconRole::EditorCamera;
+    case RowKind::Ocean:
+        return ui_theme::EditorIconRole::EditorOcean;
     case RowKind::Environment:
         return ui_theme::EditorIconRole::EditorEnvironment;
     case RowKind::Layer:

@@ -9,6 +9,7 @@
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/name_tag.h"
+#include "engine/scene/components/ocean.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/velocity.h"
@@ -263,6 +264,7 @@ auto SceneSnapshotOperations::RegisterCopyableSnapshotCodecs(
     DUCT_TRY(codecs.RegisterCopyable<PointLight>());
     DUCT_TRY(codecs.RegisterCopyable<SpotLight>());
     DUCT_TRY(codecs.RegisterCopyable<RectangleLight>());
+    DUCT_TRY(codecs.RegisterCopyable<OceanComponent>());
     DUCT_TRY(codecs.RegisterCopyable<Name>());
     DUCT_TRY(codecs.RegisterCopyable<Tag>());
     DUCT_TRY(codecs.RegisterCopyable<Velocity>());
@@ -353,6 +355,7 @@ auto SceneSnapshotOperations::DefaultAccountedComponentTypes()
         duct::ecs::ComponentTypeIdOf<Velocity>(),
         duct::ecs::ComponentTypeIdOf<MeshRenderer>(),
         duct::ecs::ComponentTypeIdOf<EnvironmentComponent>(),
+        duct::ecs::ComponentTypeIdOf<OceanComponent>(),
         duct::ecs::ComponentTypeIdOf<ReflectionProbe>(),
         duct::ecs::ComponentTypeIdOf<IrradianceVolume>(),
     };

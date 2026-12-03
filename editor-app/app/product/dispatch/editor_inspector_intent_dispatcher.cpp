@@ -17,10 +17,10 @@ auto InspectorIntentDispatcher::Dispatch(InspectorUiState& state,
         if (const auto* expanded = std::get_if<inspector::SetSectionExpandedIntent>(&intent)) {
             DUCT_TRY_ASSIGN(const InspectorSectionAddress address,
                             projection.ResolveSection(expanded->key));
-            if (expanded->expanded) {
-                next.collapsedSections.erase(address);
+            if (expanded->expanded == IsInspectorSectionExpandedByDefault(address.part)) {
+                next.sectionExpansionOverrides.erase(address);
             } else {
-                next.collapsedSections.insert(address);
+                next.sectionExpansionOverrides.insert(address);
             }
             continue;
         }

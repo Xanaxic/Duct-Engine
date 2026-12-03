@@ -92,6 +92,7 @@ constexpr Description kLights[]{
 };
 constexpr Description kEnvironment[]{
     {"Environment", "duct.command.create.environment.environment"},
+    {"Ocean", "duct.command.create.environment.ocean"},
     {"Reflection Probe", "duct.command.create.environment.reflection_probe"},
     {"Irradiance Volume", "duct.command.create.environment.irradiance_volume"},
 };

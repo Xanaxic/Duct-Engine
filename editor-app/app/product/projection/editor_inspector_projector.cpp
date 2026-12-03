@@ -15,6 +15,7 @@
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/ocean.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
@@ -221,8 +222,8 @@ struct QuickGroup {
 
 auto ValidateInspectorUiState(const InspectorUiState& state) -> Result<void> {
     if (!std::isfinite(state.scrollOffset) || state.scrollOffset < 0.0F ||
-        (!state.collapsedSections.empty() &&
-         state.collapsedSections.begin()->componentTypeHash == 0)) {
+        (!state.sectionExpansionOverrides.empty() &&
+         state.sectionExpansionOverrides.begin()->componentTypeHash == 0)) {
         return Result<void>::Err(ErrorCode::InvalidData, "Product Inspector UI state is invalid",
                                  ErrorSubsystem::Editor);
     }
@@ -339,7 +340,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             .key = UiKey{nextKey++},
             .address = {.componentTypeHash = componentType->typeHash},
             .title = HumanizeIdentifier(componentType->typeName),
-            .expanded = !input.uiState->collapsedSections.contains({componentType->typeHash}),
+            .expanded =
+                !input.uiState->sectionExpansionOverrides.contains({componentType->typeHash}),
         };
         const bool point = componentType->typeHash == scene::PointLight::StaticTypeHash();
         const bool spot = componentType->typeHash == scene::SpotLight::StaticTypeHash();
@@ -393,6 +395,10 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
         const auto* environment =
             componentType->typeHash == scene::EnvironmentComponent::StaticTypeHash()
                 ? static_cast<const scene::EnvironmentComponent*>(instance.Unwrap().instance)
+                : nullptr;
+        const auto* ocean =
+            componentType->typeHash == scene::OceanComponent::StaticTypeHash()
+                ? static_cast<const scene::OceanComponent*>(instance.Unwrap().instance)
                 : nullptr;
         for (const core::PropertyInfo& property : componentType->properties) {
             if (!property.IsVisible()) {
@@ -785,8 +791,29 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                     (directionalLight || localLight) &&
                     (name == "lightShaftIntensity" || name == "contactShadowLength" ||
                      name == "sourceRadius" || name == "volumetricScattering");
-                stored.showMeter =
-                    stored.minimum && stored.maximum && (environmentMeter || lightMeter);
+                if (ocean) {
+                    const auto fields = scene::OceanScalarFields();
+                    if (const auto field =
+                            std::ranges::find(fields, name, &scene::OceanScalarField::name);
+                        field != fields.end()) {
+                        stored.label = field->label;
+                        stored.minimum = field->minimum;
+                        stored.maximum = field->maximum;
+                        stored.precision = name.ends_with("Deg") ? 1 : 2;
+                        stored.rejectOutOfRangeText = true;
+                        if (name.ends_with("Deg"))
+                            stored.unit = editor_widgets::NumberUnit::Degrees;
+                        if (name == "swellWavelength" || name == "waterDepth" ||
+                            name == "scatteringReach")
+                            stored.unit = editor_widgets::NumberUnit::Metres;
+                        if (name == "repeatTime")
+                            stored.unit = editor_widgets::NumberUnit::Seconds;
+                        stored.showMeter = true;
+                    }
+                } else {
+                    stored.showMeter =
+                        stored.minimum && stored.maximum && (environmentMeter || lightMeter);
+                }
                 stored.access = writable ? inspector::PropertyAccess::Editable
                                          : inspector::PropertyAccess::ReadOnly;
                 break;
@@ -796,7 +823,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                 ReadProperty<math::float3>(property, instance.Unwrap().instance));
                 stored.kind = ((directionalLight || localLight) && property.name == "color") ||
                                       (environment && (property.name == "fogColor" ||
-                                                       property.name == "skyGroundAlbedo"))
+                                                       property.name == "skyGroundAlbedo")) ||
+                                      (ocean && property.name.ends_with("Color"))
                                   ? StoredRowKind::Color
                                   : StoredRowKind::Float3;
                 stored.value = value;
@@ -832,13 +860,19 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 stored.access = writable ? inspector::PropertyAccess::Editable
                                          : inspector::PropertyAccess::ReadOnly;
                 for (const core::EnumValueInfo& option : enumType.Unwrap().get().values) {
+                    auto label = HumanizeIdentifier(option.name);
+                    if (property.name == "skyMode" &&
+                        option.rawValue == core::MakeEnumRawValue(scene::SkyMode::Hdri)) {
+                        label = "HDRI";
+                    } else if (ocean && property.name == "quality") {
+                        const auto resolution = scene::OceanResolution(
+                            static_cast<scene::OceanQuality>(option.rawValue));
+                        label += " (" + std::to_string(resolution) + ")";
+                    } else if (ocean && property.name == "debugView" && option.name == "Lod") {
+                        label = "LOD";
+                    }
                     stored.enumOptions.push_back(
-                        {.label =
-                             property.name == "skyMode" &&
-                                     option.rawValue == core::MakeEnumRawValue(scene::SkyMode::Hdri)
-                                 ? "HDRI"
-                                 : HumanizeIdentifier(option.name),
-                         .rawValue = option.rawValue});
+                        {.label = std::move(label), .rawValue = option.rawValue});
                 }
                 break;
             }
@@ -930,10 +964,10 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             section.title = "Environment";
             const auto peer = [&](InspectorSectionPart part, const char* title) {
                 InspectorSectionAddress address{componentType->typeHash, part};
-                return SectionStorage{.address = address,
-                                      .title = title,
-                                      .expanded =
-                                          !input.uiState->collapsedSections.contains(address)};
+                return SectionStorage{
+                    .address = address,
+                    .title = title,
+                    .expanded = !input.uiState->sectionExpansionOverrides.contains(address)};
             };
             auto fog = peer(InspectorSectionPart::Fog, "Fog");
             auto exposure = peer(InspectorSectionPart::Exposure, "Exposure");
@@ -991,6 +1025,64 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                          scene::ValidateAmbientOcclusionFields(environment->AmbientOcclusion())));
             warn(bloom, scene::BloomIssueMessage(scene::ValidateBloomFields(environment->Bloom())));
             for (auto* card : {&section, &fog, &exposure, &ao, &bloom})
+                projection.sections_.push_back(std::move(*card));
+            continue;
+        }
+        if (ocean) {
+            section.title = "Ocean";
+            const auto peer = [&](InspectorSectionPart part, const char* title) {
+                const InspectorSectionAddress address{componentType->typeHash, part};
+                return SectionStorage{
+                    .address = address,
+                    .title = title,
+                    .expanded = input.uiState->sectionExpansionOverrides.contains(address)};
+            };
+            auto swell = peer(InspectorSectionPart::Swell, "Swell & Spectrum");
+            auto optics = peer(InspectorSectionPart::Optics, "Optics");
+            auto foam = peer(InspectorSectionPart::Foam, "Foam");
+            auto quality = peer(InspectorSectionPart::OceanQuality, "Simulation & LOD");
+            auto properties = std::exchange(section.properties, {});
+            for (auto& row : properties) {
+                const auto name = std::string_view(row.address.propertyName);
+                if (name == "isActive")
+                    row.label = "Active";
+                else if (name == "foamEnabled")
+                    row.label = "Generate Foam";
+                else if (name == "waterScatterColor")
+                    row.label = "Scatter Color";
+                else if (name == "debugView")
+                    row.label = "Shading Debug";
+                auto& parent = name.starts_with("swell") || name == "spreadBlend" ||
+                                       name == "shortWaveFade" || name == "waterDepth"
+                                   ? swell
+                               : name.starts_with("foam") ? foam
+                               : name == "quality" || name == "timeScale" || name == "repeatTime" ||
+                                       name == "seed" || name == "fadeDistanceScale" ||
+                                       name == "lodDistanceFactor" || name == "lodAltitudeBlend" ||
+                                       name == "debugView"
+                                   ? quality
+                               : name == "isActive" || name == "preset" || name == "seaState" ||
+                                       name == "windDirectionDeg" || name == "choppiness" ||
+                                       name == "waveScale" || name == "normalStrength"
+                                   ? section
+                                   : optics;
+                parent.properties.push_back(std::move(row));
+            }
+            std::size_t activeCount = 0;
+            input.sceneWorld->GetWorld().ForEachEntityWith<const scene::OceanComponent>(
+                [&](auto, const auto& value) { activeCount += value.isActive; });
+            const UiKey warningKey{nextKey++};
+            const auto warning =
+                activeCount > 1 ? std::string_view{"Multiple active Oceans. Keep only one Active."}
+                                : scene::OceanIssueMessage(scene::ValidateOceanFields(*ocean));
+            if (!warning.empty()) {
+                section.properties.push_back({.key = warningKey,
+                                              .kind = StoredRowKind::Text,
+                                              .textValue = std::string(warning),
+                                              .warning = true,
+                                              .fullWidth = true});
+            }
+            for (auto* card : {&section, &swell, &optics, &foam, &quality})
                 projection.sections_.push_back(std::move(*card));
             continue;
         }

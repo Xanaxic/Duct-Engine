@@ -7,6 +7,7 @@
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/name_tag.h"
+#include "engine/scene/components/ocean.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_support_internal.h"
@@ -253,6 +254,36 @@ auto CreateEnvironmentCommand::Revert(editor_framework::ICommandContext& ctx) ->
 
 auto CreateEnvironmentCommand::Label() const -> std::string_view {
     return "Create Environment";
+}
+
+CreateOceanCommand::CreateOceanCommand() : entityId_(core::GenerateSceneEntityIdV4()) {}
+
+auto CreateOceanCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto world, detail::ResolveSceneWorld(ctx, "CreateOceanCommand"));
+    scene::OceanComponent ocean;
+    // Leave the existing unique active surface in use when creating another Ocean.
+    world->GetWorld().ForEachEntityWith<const scene::OceanComponent>(
+        [&](auto, const auto& existing) { ocean.isActive &= !existing.isActive; });
+    DUCT_TRY_ASSIGN(auto entity, world->CreateEntityWithId(entityId_));
+    const auto initialize = [&]() -> Result<void> {
+        DUCT_TRY(world->SetName(entity, "Ocean"));
+        DUCT_TRY(world->SetTransform(entity, {}));
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto added,
+                        world->GetWorld().AddComponent<scene::OceanComponent>(entity, ocean));
+        return Result<void>::Ok();
+    };
+    auto initialized = initialize();
+    if (initialized.IsErr())
+        return detail::RollbackCreatedEntity(*world, entity, std::move(initialized).TakeError());
+    return Result<void>::Ok();
+}
+
+auto CreateOceanCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
+    return detail::RevertCreatedEntity(ctx, entityId_, "CreateOceanCommand");
+}
+
+auto CreateOceanCommand::Label() const -> std::string_view {
+    return "Create Ocean";
 }
 
 } // namespace duct::editor_documents

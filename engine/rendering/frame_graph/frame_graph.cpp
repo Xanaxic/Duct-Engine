@@ -15,6 +15,8 @@ namespace duct::frame_graph {
 
 auto ShaderReadStagesFor(FrameAccessStage stage) noexcept -> rhi::ShaderStageMask {
     switch (stage) {
+    case FrameAccessStage::VertexAndFragmentShader:
+        return rhi::ShaderStageMask::Vertex | rhi::ShaderStageMask::Fragment;
     case FrameAccessStage::VertexShader:
         return rhi::ShaderStageMask::Vertex;
     case FrameAccessStage::ComputeShader:

@@ -431,6 +431,14 @@ void PipelineInstance::DestroyOwners() noexcept {
         if (retired.IsErr())
             Fatal("ForwardRenderPipeline", retired.GetError());
     }
+    if (oceanPass_.IsPrepared() && !device_.rhiDevice->IsDeviceLost()) {
+        auto retired =
+            device_.rhiDevice
+                ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "ocean_shutdown")
+                .AndThen([&](auto token) { return oceanPass_.Destroy(token); });
+        if (retired.IsErr())
+            Fatal("ForwardRenderPipeline", retired.GetError());
+    }
     if (physicalSky_.IsPrepared() && !device_.rhiDevice->IsDeviceLost()) {
         auto result = device_.rhiDevice
                           ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
@@ -524,6 +532,8 @@ auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> R
     if (frameState_.State() != PipelineFrameState::Ready)
         return frameState_.BeginFrame();
 
+    // D3D12 cannot destroy pipeline objects while frame command lists are recording.
+    DUCT_TRY(oceanPass_.ReleaseUnusedPrograms());
     auto& gpu = *device_.gpuRuntime;
     gpu.RefreshMemoryBudgetIfDue(std::chrono::steady_clock::now());
     frameLocalBudget_ = gpu.GetLocalVramBudget();
@@ -747,6 +757,7 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
                                                  : rhi::GpuRetirementToken{};
     postChain_.EndFrame(context.submitted, temporalToken);
     physicalSky_.EndFrame(context.submitted);
+    oceanPass_.EndFrame(context.submitted);
     for (auto& [id, view] : views_) {
         view->targets.EndFrame(context.submitted);
         physicalSky_.EndView(view->physicalSky, context.submitted);

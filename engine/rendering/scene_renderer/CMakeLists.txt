@@ -9,6 +9,9 @@ add_library(duct_scene_renderer STATIC
     render_environment.h
     render_environment_system.h
     render_environment_system.cpp
+    render_ocean.h
+    render_ocean_system.h
+    render_ocean_system.cpp
     physical_atmosphere_shared.h
     physical_atmosphere_scatter.inl
     physical_sky.h
@@ -68,6 +71,9 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     render_environment.h
     render_environment_system.h
     render_environment_system.cpp
+    render_ocean.h
+    render_ocean_system.h
+    render_ocean_system.cpp
     physical_atmosphere_shared.h
     physical_atmosphere_scatter.inl
     physical_sky.h

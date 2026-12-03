@@ -355,6 +355,20 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     }
     DUCT_TRY(UploadLightingPreviews(serial, preparedViews, activation ? &*activation : nullptr));
     DUCT_TRY(PlanFrameLocalShadows(preparedViews));
+    if (oceanPass_.IsPrepared()) {
+        std::vector<render::WorldId> activeWorlds;
+        std::vector<std::string_view> activeOutputs;
+        for (std::size_t i = 0; i < preparedViews.size(); ++i) {
+            const auto& view = *preparedViews[i].frame;
+            const auto& settings = frameSettings_->views[i];
+            if (view.scene.ocean.hasOcean && view.view.camera.hasActiveCamera &&
+                !settings.captureReflectionRadiance) {
+                activeWorlds.push_back(view.view.worldId);
+                activeOutputs.push_back(settings.outputId.value);
+            }
+        }
+        DUCT_TRY(oceanPass_.Collect(activeWorlds, activeOutputs));
+    }
     const auto& aa = frameSettings_->temporalAntiAliasing;
     const bool projectTaa = aa.antiAliasing == config::AntiAliasingMode::TAA;
     const auto taaForView = [&](std::size_t index) {
@@ -731,8 +745,14 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 const auto& sky = frame.scene.environment.scene.physicalSky;
                 const auto sun = scene_renderer::ResolvePhysicalSun(sky, lighting);
                 if (aerial) {
+                    const bool oceanHorizon = frame.scene.ocean.hasOcean &&
+                                              view.camera.hasActiveCamera &&
+                                              view.camera.projectionMatrix.m[2][3] != 0.0F &&
+                                              !settings.captureReflectionRadiance;
                     DUCT_TRY_ASSIGN(view.aerialParameters,
-                                    BuildAerialParameters(view.camera, sky, sun));
+                                    BuildAerialParameters(
+                                        view.camera, sky, sun,
+                                        oceanHorizon ? kOceanHorizonMediumRangeMetres : 0.0F));
                 }
                 scene_renderer::ApplyAtmosphericSun(lighting, sun);
                 DUCT_TRY(physicalSky_.Ensure(
@@ -800,10 +820,10 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             uniforms.lightViewDepth = {-viewMatrix.m[0][2], -viewMatrix.m[1][2],
                                        -viewMatrix.m[2][2], -viewMatrix.m[3][2]};
         }
+        uniforms.mediumFlags = {fog, aerial, view.camera.projectionMatrix.m[2][3] == 0.0F, 0U};
         if (fog || aerial) {
             DUCT_TRY(cameraMedium_.Ensure(*device_.gpuRuntime, *localShaderLibrary_, aerial,
                                           view.fogGrid.has_value()));
-            uniforms.mediumFlags = {fog, aerial, view.camera.projectionMatrix.m[2][3] == 0.0F, 0U};
             if (fog) {
                 uniforms.fogDensityHeightFalloffStart = {medium.fogDensity, medium.fogHeight,
                                                          medium.fogHeightFalloff,

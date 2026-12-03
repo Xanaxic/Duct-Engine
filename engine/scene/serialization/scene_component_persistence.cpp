@@ -8,6 +8,7 @@
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/ocean.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/serialization/binary_reader.h"
@@ -229,6 +230,7 @@ auto RegisterPersistenceDefaults(duct::core::TypeRegistry& registry) -> duct::Re
     DUCT_TRY(SpotLight::RegisterReflection(refReg));
     DUCT_TRY(RectangleLight::RegisterReflection(refReg));
     DUCT_TRY(EnvironmentComponent::RegisterReflection(refReg));
+    DUCT_TRY(OceanComponent::RegisterReflection(refReg));
     DUCT_TRY(ReflectionProbe::RegisterReflection(refReg));
     DUCT_TRY(IrradianceVolume::RegisterReflection(refReg));
 
@@ -239,6 +241,7 @@ auto RegisterPersistenceDefaults(duct::core::TypeRegistry& registry) -> duct::Re
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<SpotLight>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<RectangleLight>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<EnvironmentComponent>(), registry));
+    DUCT_TRY(RegisterComponentPersistence(MakeEntry<OceanComponent>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<ReflectionProbe>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<IrradianceVolume>(), registry));
     return duct::Result<void>::Ok();

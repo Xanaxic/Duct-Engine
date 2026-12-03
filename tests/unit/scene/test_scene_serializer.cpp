@@ -9,6 +9,7 @@
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/ocean.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/components/transform.h"
@@ -959,6 +960,47 @@ TEST(SceneSerializer, SaveLoadDirectionalLightRoundtrip) {
             ASSERT_TRUE(FloatEq(loaded.ambientStrength, light.ambientStrength));
         });
     ASSERT_EQ(found, 1u);
+}
+
+TEST(SceneSerializer, OceanPersistsAndSurvivesSubtreeSnapshots) {
+    core::TypeRegistry types;
+    ecs::World ecs;
+    scene::World world(ecs);
+    scene::Serializer serializer(types);
+    const auto created = world.CreateEntity();
+    ASSERT_TRUE(created.IsOk());
+    const auto entity = created.Unwrap();
+    ASSERT_TRUE(world.SetTransform(entity, {.position = {1, 4, 2}}).IsOk());
+    scene::OceanComponent authored;
+    scene::ApplyOceanPreset(authored, scene::OceanPreset::Storm);
+    authored.quality = scene::OceanQuality::Ultra;
+    authored.swellWavelength = 1200.0F;
+    authored.waterScatterColor = {.02F, .08F, .12F};
+    ASSERT_TRUE(ecs.AddComponent<scene::OceanComponent>(entity, authored).IsOk());
+
+    const auto saved = serializer.Save(world);
+    ASSERT_TRUE(saved.IsOk()) << FormatError(saved.GetError());
+    const auto records = ParseRecords(saved.Unwrap());
+    const auto record = std::ranges::find(records, scene::OceanComponent::StaticTypeHash(),
+                                          &SceneRecordView::typeHash);
+    ASSERT_NE(record, records.end());
+    EXPECT_EQ(record->schemaVersion, 1U);
+    duct::ecs::World decodedEcs, clonedEcs;
+    scene::World decoded(decodedEcs), clone(clonedEcs);
+    ASSERT_TRUE(serializer.Load(decoded, saved.Unwrap()).IsOk());
+    ASSERT_TRUE(world.InitializeSnapshotCodecs().IsOk());
+    ASSERT_TRUE(world.CloneTo(clone).IsOk());
+    for (const auto* candidate : {&decoded, &clone}) {
+        const auto found = candidate->FindBySceneId(*world.GetSceneId(entity));
+        ASSERT_TRUE(found);
+        const auto* ocean = candidate->GetWorld().TryGetComponent<scene::OceanComponent>(*found);
+        ASSERT_NE(ocean, nullptr);
+        EXPECT_EQ(ocean->quality, authored.quality);
+        EXPECT_EQ(ocean->preset, authored.preset);
+        EXPECT_EQ(ocean->waterScatterColor, authored.waterScatterColor);
+        EXPECT_FLOAT_EQ(ocean->swellWavelength, authored.swellWavelength);
+        EXPECT_FLOAT_EQ(ocean->foamJacobianThreshold, authored.foamJacobianThreshold);
+    }
 }
 
 TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {

@@ -108,4 +108,16 @@ class CreateEnvironmentCommand final : public editor_framework::ICommand {
     core::SceneEntityId entityId_;
 };
 
+class CreateOceanCommand final : public editor_framework::ICommand {
+  public:
+    CreateOceanCommand();
+    [[nodiscard]] auto EntityId() const noexcept -> core::SceneEntityId { return entityId_; }
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    [[nodiscard]] auto Label() const -> std::string_view override;
+
+  private:
+    core::SceneEntityId entityId_;
+};
+
 } // namespace duct::editor_documents

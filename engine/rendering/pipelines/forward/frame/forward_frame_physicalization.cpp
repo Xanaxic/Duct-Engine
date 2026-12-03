@@ -536,19 +536,20 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
         rhi::BufferBinding localLights;
         if (const auto* slot = view->activeLights)
             localLights = {.buffer = slot->storage, .range = slot->storageBytes, .stride = 4};
-        DUCT_TRY_ASSIGN(
-            view->frameBindGroup,
-            materialBindings_->BindFrame(
-                view->settings.outputId, frameResource, view->frameUniforms,
-                view->irradianceUniforms, view->irradianceEnergy, view->irradianceGeometry,
-                view->irradianceData, localLights, view->draws.lightmap.image,
-                view->draws.lightmap.hasBake,
-                needsAuxiliaryFrame ? &view->auxiliaryFrameBindGroup : nullptr, sceneViewNormal,
-                normal ? &view->geometryFrameBindGroup : nullptr, screenVisibility,
-                cameraMedium ? &mediumUniforms : nullptr,
-                cameraMedium && !view->draws.transparent.empty() ? &view->transparentFrameBindGroup
-                                                                 : nullptr,
-                aerial, view->medium.frame.Volumetric() ? &fogIrradianceUniforms : nullptr));
+        DUCT_TRY_ASSIGN(view->frameBindGroup,
+                        materialBindings_->BindFrame(
+                            view->settings.outputId, frameResource, view->frameUniforms,
+                            view->irradianceUniforms, view->irradianceEnergy,
+                            view->irradianceGeometry, view->irradianceData, localLights,
+                            view->draws.lightmap.image, view->draws.lightmap.hasBake,
+                            needsAuxiliaryFrame ? &view->auxiliaryFrameBindGroup : nullptr,
+                            sceneViewNormal, normal ? &view->geometryFrameBindGroup : nullptr,
+                            screenVisibility, cameraMedium ? &mediumUniforms : nullptr,
+                            cameraMedium && (!view->draws.transparent.empty() || view->drawsOcean)
+                                ? &view->transparentFrameBindGroup
+                                : nullptr,
+                            aerial,
+                            view->medium.frame.Volumetric() ? &fogIrradianceUniforms : nullptr));
         if (cameraMedium)
             DUCT_TRY(cameraMedium_.BindComposite(physicalization, view->medium, frameResource,
                                                  mediumUniforms, aerial));

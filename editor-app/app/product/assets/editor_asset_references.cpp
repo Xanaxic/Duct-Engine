@@ -10,6 +10,7 @@
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/ocean.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
@@ -150,6 +151,7 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
                                scene::SpotLight::StaticTypeHash(),
                                scene::RectangleLight::StaticTypeHash(),
                                scene::EnvironmentComponent::StaticTypeHash(),
+                               scene::OceanComponent::StaticTypeHash(),
                                scene::ReflectionProbe::StaticTypeHash(),
                                scene::IrradianceVolume::StaticTypeHash()};
     bool complete = true;
@@ -169,6 +171,7 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
     DUCT_TRY(CollectComponentReferences<scene::SpotLight>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::RectangleLight>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::EnvironmentComponent>(world, registry, ids));
+    DUCT_TRY(CollectComponentReferences<scene::OceanComponent>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::ReflectionProbe>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::IrradianceVolume>(world, registry, ids));
     if (const auto lightmap = sceneWorld.GetBakedLightmapAssetId(); !lightmap.IsNull())

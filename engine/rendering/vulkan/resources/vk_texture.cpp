@@ -216,10 +216,11 @@ auto Texture::CreateStorageViews() -> Result<void> {
     VkImageViewCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     info.pNext = &usage;
     info.image = image_;
-    info.viewType =
-        dimension_ == TextureDimension::Texture3D ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D;
+    info.viewType = dimension_ == TextureDimension::Texture3D ? VK_IMAGE_VIEW_TYPE_3D
+                    : arrayLayers_ > 1                        ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
+                                                              : VK_IMAGE_VIEW_TYPE_2D;
     info.format = format_;
-    info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, arrayLayers_};
     for (std::uint32_t mip = 0; mip < mipLevels_; ++mip) {
         info.subresourceRange.baseMipLevel = mip;
         VkImageView view = VK_NULL_HANDLE;

@@ -267,10 +267,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     }
     const bool cameraMedium =
         (view.frameUniforms.mediumFlags[0] | view.frameUniforms.mediumFlags[1]) != 0;
+    view.frameUniforms.viewportOriginInvExtent = {0.0F, 0.0F,
+                                                  1.0F / static_cast<float>(renderWidth),
+                                                  1.0F / static_cast<float>(renderHeight)};
     if (cameraMedium) {
-        view.frameUniforms.viewportOriginInvExtent = {0.0F, 0.0F,
-                                                      1.0F / static_cast<float>(renderWidth),
-                                                      1.0F / static_cast<float>(renderHeight)};
         view.frameUniforms.jitterUvAndProjection = {jitterUv.x, jitterUv.y,
                                                     view.fogGrid ? view.fogGrid->depthScale : 0.0F,
                                                     view.fogGrid ? view.fogGrid->distance : 0.0F};
@@ -781,8 +781,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     }
     const auto composedResource = effectiveSceneColor.texture.resource;
 
-    const auto appendProbePreviews = [&](std::string_view name, std::string_view label, auto record,
-                                         bool irradiance = false) -> Result<void> {
+    const auto appendLayer = [&](std::string_view name, std::string_view label, auto record,
+                                 bool irradiance = false,
+                                 const OceanDrawBatch* ocean = nullptr) -> Result<void> {
         DUCT_TRY(builder.BeginPass(
             std::string(name) + "/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
             [record, composedResource, sceneDepthResource, sceneColorFormat, sceneDepthFormat,
@@ -821,7 +822,28 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 return EndRendering(ctx.commandList, std::move(draw));
             },
             {.displayName = std::string(label)}));
-        if (irradiance) {
+        if (ocean) {
+            using enum frame_graph::FrameAccessStage;
+            constexpr auto graphics = frame_graph::FrameQueueIntent::Graphics;
+            DUCT_TRY(builder.Read(ocean->displacement, rhi::ResourceState::ShaderRead,
+                                  VertexAndFragmentShader, graphics));
+            DUCT_TRY(builder.Read(ocean->slope, rhi::ResourceState::ShaderRead, FragmentShader,
+                                  graphics));
+            DUCT_TRY(builder.Read(ocean->derivatives, rhi::ResourceState::ShaderRead,
+                                  FragmentShader, graphics));
+            DUCT_TRY(builder.Read(ocean->foam, rhi::ResourceState::ShaderRead, FragmentShader,
+                                  graphics));
+            DUCT_TRY(builder.Read(ocean->detail, rhi::ResourceState::ShaderRead,
+                                  frame_graph::FrameAccessStage::FragmentShader,
+                                  frame_graph::FrameQueueIntent::Graphics));
+            if (ocean->count != 0)
+                DUCT_TRY(builder.Read(ocean->patches, rhi::ResourceState::ShaderRead, VertexShader,
+                                      graphics));
+            DUCT_TRY(skyReads.Declare(builder, true));
+            DUCT_TRY(view.medium.frame.ReadAerial(builder, FragmentShader));
+            if (HasFrameUploads())
+                DUCT_TRY(ReadShadedUploads(builder, view));
+        } else if (irradiance) {
             DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::VertexShader));
         } else if (!uploadedTextures_.empty()) {
             for (const auto& draw : view.reflectionProbePreviews) {
@@ -836,20 +858,45 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         return Result<void>::Ok();
     };
     if (!view.reflectionProbePreviews.empty())
-        DUCT_TRY(appendProbePreviews("reflection_probe_previews", "Reflection probe previews",
-                                     [this, &view](rhi::CommandList& commands) {
-                                         return reflectionProbePreviews_->Record(
-                                             commands, view.auxiliaryFrameBindGroup,
-                                             view.reflectionProbePreviews);
-                                     }));
+        DUCT_TRY(appendLayer("reflection_probe_previews", "Reflection probe previews",
+                             [this, &view](rhi::CommandList& commands) {
+                                 return reflectionProbePreviews_->Record(
+                                     commands, view.auxiliaryFrameBindGroup,
+                                     view.reflectionProbePreviews);
+                             }));
     if (view.irradianceProbePreviewCount != 0)
-        DUCT_TRY(appendProbePreviews(
+        DUCT_TRY(appendLayer(
             "irradiance_probe_previews", "Irradiance probe previews",
             [this, &view](rhi::CommandList& commands) {
                 return irradianceProbePreviews_->Record(commands, view.auxiliaryFrameBindGroup,
                                                         view.irradianceProbePreviewCount);
             },
             true));
+
+    view.drawsOcean = false;
+    if (frame.scene.ocean.hasOcean && view.camera.hasActiveCamera &&
+        !view.settings.captureReflectionRadiance) {
+        DUCT_TRY(oceanPass_.Ensure(*device_.gpuRuntime, *localShaderLibrary_,
+                                   *device_.resourceRegistry, materialBindings_->FrameLayout(),
+                                   environment_->Layout(), sceneColorFormat, sceneDepthFormat));
+        DUCT_TRY_ASSIGN(const auto ocean,
+                        oceanPass_.Append(builder, frame.view.worldId, view.settings.outputId.value,
+                                          *context.frameResource, frame.scene.ocean, view.camera,
+                                          renderHeight, view.environment.maxPrefilterLod,
+                                          frameSettings_->deltaSeconds, skyReads));
+        view.drawsOcean = ocean.count != 0 || ocean.horizon;
+        if (view.drawsOcean)
+            DUCT_TRY(appendLayer(
+                "ocean_surface", "Ocean",
+                [this, &view, ocean](rhi::CommandList& commands) {
+                    return oceanPass_.Record(commands, ocean, view.medium.frame.Volumetric(),
+                                             view.transparentFrameBindGroup.IsValid()
+                                                 ? view.transparentFrameBindGroup
+                                                 : view.frameBindGroup,
+                                             view.environment.bindGroup);
+                },
+                false, &ocean));
+    }
 
     if (hasTransparentPass) {
         auto transparentPassResult = builder.BeginPass(

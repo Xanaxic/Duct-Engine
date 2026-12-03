@@ -307,6 +307,7 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
     result.globalImages = {global->envCubemap.texture, global->irradianceCubemap.texture,
                            global->prefilterCubemap.texture, global->brdfLut.texture};
     result.bindGroup = global->bindGroup;
+    result.maxPrefilterLod = global->maxPrefilterLod;
     result.uploadingGlobalEnvironment = global->state == render_residency::State::Uploading;
     result.hasGlobalIrradiance = !global->inert;
     result.globalIrradiance = {global->irradianceCubemap.texture,

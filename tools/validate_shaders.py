@@ -152,6 +152,29 @@ def DisassembleDxil(artifact: Path, dxc: str, issues: list[str]) -> str | None:
     return NormalizeDxilDisassembly(result.stdout)
 
 
+def ValidateOceanFrameInterface(source: Path, extension: str, text: str,
+                                issues: list[str]) -> None:
+    if source.name not in {
+            "ocean_surface.frag.hlsl", "ocean_surface_froxel.frag.hlsl",
+            "ocean_horizon.frag.hlsl", "ocean_horizon_froxel.frag.hlsl"}:
+        return
+    # Offsets of the forward FrameUniforms camera-medium block. The padding
+    # for clustered lights is part of that ABI even when the shader is unlit.
+    expected = {"mediumFlags": 256, "apDistanceMap": 320,
+                "viewportOriginInvExtent": 336, "jitterUvAndProjection": 352}
+    if extension == ".spv":
+        names = dict(re.findall(r'OpMemberName %type_SceneFrameUniforms (\d+) "(\w+)"', text))
+        offsets = dict(re.findall(r'OpMemberDecorate %type_SceneFrameUniforms (\d+) Offset (\d+)', text))
+        actual = {name: int(offsets[member]) for member, name in names.items() if member in offsets}
+    else:
+        actual = {name: int(offset) for name, offset in
+                  re.findall(r'\b(\w+);\s*;\s*Offset:\s*(\d+)', text)}
+    for name, offset in expected.items():
+        if actual.get(name) != offset:
+            issues.append(f"{source.name} {extension} FrameUniforms.{name}: "
+                          f"offset {actual.get(name)}, expected {offset}")
+
+
 def ValidateVolumeImageInterface(source: Path, extension: str, text: str,
                                  issues: list[str]) -> None:
     fixtures = {
@@ -594,6 +617,7 @@ def ValidateHlsl(source: Path, src_root: Path, compiled_root: Path, build_dir: P
             if before is not None:
                 ValidateShadowDepthInterface(source, extension, before, issues)
                 ValidateVolumeImageInterface(source, extension, before, issues)
+                ValidateOceanFrameInterface(source, extension, before, issues)
                 ValidateRequiredInterface(source, extension, before, requirement, issues)
                 ValidateIndexedGraphicsAbi(source, extension, before, requirement, issues)
             if before is not None and after is not None and before != after:
@@ -604,6 +628,7 @@ def ValidateHlsl(source: Path, src_root: Path, compiled_root: Path, build_dir: P
             if before is not None:
                 ValidateShadowDepthInterface(source, extension, before, issues)
                 ValidateVolumeImageInterface(source, extension, before, issues)
+                ValidateOceanFrameInterface(source, extension, before, issues)
                 ValidateRequiredInterface(source, extension, before, requirement, issues)
                 ValidateIndexedGraphicsAbi(source, extension, before, requirement, issues)
             if before is not None and after is not None and before != after:

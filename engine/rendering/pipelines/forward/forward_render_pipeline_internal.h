@@ -5,6 +5,7 @@
 #include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
 #include "engine/rendering/pipelines/forward/environment/camera_medium_pass.h"
 #include "engine/rendering/pipelines/forward/environment/hdri_sky_pass.h"
+#include "engine/rendering/pipelines/forward/environment/ocean_pass.h"
 #include "engine/rendering/pipelines/forward/environment/physical_sky_pass.h"
 #include "engine/rendering/pipelines/forward/forward_environment.h"
 #include "engine/rendering/pipelines/forward/forward_frame_target_manager.h"
@@ -227,6 +228,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         bool shadowsEnabled = false;
         PreparedEnvironment environment;
         PhysicalSkyView physicalSky;
+        bool drawsOcean = false;
         MediumView medium;
         VolumetricFogView volumetricFog;
         std::optional<FroxelGrid> fogGrid;
@@ -306,6 +308,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::unique_ptr<shader::Library> localShaderLibrary_;
     std::unique_ptr<HdriSkyPass> sky_;
     PhysicalSkyPass physicalSky_;
+    OceanPass oceanPass_;
     CameraMediumPass cameraMedium_;
     VolumetricFogPass fogPass_;
     std::unique_ptr<ReflectionProbePreviewPass> reflectionProbePreviews_;

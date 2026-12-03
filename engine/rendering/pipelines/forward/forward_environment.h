@@ -55,6 +55,7 @@ struct PreparedLocalReflections {
 
 struct PreparedEnvironment {
     rhi::BindGroupHandle bindGroup{};
+    float maxPrefilterLod = 0.0F;
     bool useImageBasedLighting = false;
     bool drawSkybox = false;
     bool hasGlobalIrradiance = false;

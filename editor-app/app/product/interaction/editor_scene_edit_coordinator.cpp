@@ -9,6 +9,7 @@
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/irradiance_volume.h"
+#include "engine/scene/components/ocean.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
@@ -1137,6 +1138,14 @@ auto SceneEditCoordinator::CreateEnvironment() -> Result<void> {
     return Instantiate({.command = std::move(command), .selection = {id}});
 }
 
+auto SceneEditCoordinator::CreateOcean() -> Result<void> {
+    if (!CanEditScene())
+        return Result<void>::Ok();
+    auto command = std::make_unique<editor_documents::CreateOceanCommand>();
+    const auto id = command->EntityId();
+    return Instantiate({.command = std::move(command), .selection = {id}});
+}
+
 auto SceneEditCoordinator::SelectOrCreateEnvironment() -> Result<void> {
     if (!CanEditScene())
         return Result<void>::Ok();
@@ -1502,6 +1511,52 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
             address.componentTypeHash, std::move(property), newValue);
     };
 
+    const auto makeOceanPreset = [&](const InspectorPropertyAddress& address,
+                                     const inspector::PropertyValue& value)
+        -> Result<std::unique_ptr<editor_framework::ICommand>> {
+        DUCT_TRY_ASSIGN(auto presetProperty, ResolveInspectorProperty(address, reflection));
+        DUCT_TRY_ASSIGN(const auto presetValue,
+                        ValidateInspectorValue(presetProperty, value, reflection, nullptr));
+        auto& world = *editContext_->sceneWorld;
+        const auto entity = world.FindBySceneId(address.entity);
+        const auto* current =
+            entity ? world.GetWorld().TryGetComponent<scene::OceanComponent>(*entity) : nullptr;
+        if (!current)
+            return Result<std::unique_ptr<editor_framework::ICommand>>::Err(
+                ErrorCode::ComponentRequired, "Ocean preset requires a live Ocean",
+                ErrorSubsystem::Editor);
+        auto after = *current;
+        scene::ApplyOceanPreset(after, static_cast<scene::OceanPreset>(
+                                           *static_cast<const std::uint64_t*>(presetValue)));
+        DUCT_TRY_ASSIGN(const auto type,
+                        reflection.Types().GetComponentType(address.componentTypeHash));
+        std::vector<std::unique_ptr<editor_framework::ICommand>> commands;
+        const auto add = [&]<class T>(std::string_view name, T previous, T next) -> Result<void> {
+            if (previous == next)
+                return Result<void>::Ok();
+            const auto& fields = type.get().properties;
+            const auto property = std::ranges::find(fields, name, &core::PropertyInfo::name);
+            if (property == fields.end())
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Ocean preset field is not reflected",
+                                         ErrorSubsystem::Editor);
+            DUCT_TRY_ASSIGN(auto child,
+                            editor_documents::SetTrivialReflectedPropertyCommand::Create(
+                                world, reflection.Editors(), address.entity,
+                                address.componentTypeHash, *property, &next));
+            commands.push_back(std::move(child));
+            return Result<void>::Ok();
+        };
+        DUCT_TRY(add("preset", current->preset, after.preset));
+        for (const auto& field : scene::OceanScalarFields())
+            DUCT_TRY(add(field.name, current->*field.member, after.*field.member));
+        if (commands.empty())
+            return Result<std::unique_ptr<editor_framework::ICommand>>::Ok(nullptr);
+        DUCT_TRY_ASSIGN(auto compound, editor_framework::CompositeCommand::Create(
+                                           "Set Ocean Preset", std::move(commands)));
+        return Result<std::unique_ptr<editor_framework::ICommand>>::Ok(std::move(compound));
+    };
+
     const auto beginContinuous = [&](UiKey key,
                                      const InspectorPropertyAddress& address) -> Result<void> {
         if (activeDocument_ == nullptr) {
@@ -1579,6 +1634,26 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
             }
             if (commitIndex < intents.size() && updateIndex < intents.size()) {
                 const auto* update = AsPropertyEdit(intents[updateIndex]);
+                if (address.componentTypeHash == scene::OceanComponent::StaticTypeHash() &&
+                    address.propertyName == "preset") {
+                    consumed[updateIndex] = consumed[commitIndex] = true;
+                    auto command = makeOceanPreset(address, update->value);
+                    if (command.IsErr()) {
+                        dispatched =
+                            applyFailure(Result<void>::Err(std::move(command).TakeError()));
+                    } else if (auto owned = std::move(command).Unwrap()) {
+                        if (!activeDocument_) {
+                            dispatched =
+                                Result<void>::Err(ErrorCode::InvalidState,
+                                                  "Ocean preset requires an active scene document",
+                                                  ErrorSubsystem::Editor);
+                        } else {
+                            dispatched = activeDocument_->CommandStack().Execute(
+                                std::move(owned), activeDocument_->CommandContext());
+                        }
+                    }
+                    break;
+                }
                 auto command = makeCommand(address, update->value);
                 if (command.IsErr()) {
                     dispatched = applyFailure(Result<void>::Err(std::move(command).TakeError()));

@@ -966,6 +966,10 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                 uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE3D;
                 uav.Texture3D.MipSlice = image.baseMipLevel;
                 uav.Texture3D.WSize = MipExtent(record.info.depth, image.baseMipLevel);
+            } else if (record.info.arrayLayers > 1) {
+                uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
+                uav.Texture2DArray.MipSlice = image.baseMipLevel;
+                uav.Texture2DArray.ArraySize = record.info.arrayLayers;
             } else {
                 uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
                 uav.Texture2D.MipSlice = image.baseMipLevel;

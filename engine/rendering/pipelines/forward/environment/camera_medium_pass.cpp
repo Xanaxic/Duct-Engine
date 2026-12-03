@@ -42,7 +42,8 @@ auto Store(BindGroupHandle group, unsigned slot, TextureHandle texture) -> BindG
 
 auto BuildAerialParameters(const scene_renderer::RenderViewData& camera,
                            const scene::PhysicalSkySettings& settings,
-                           const scene_renderer::PhysicalSun& sun) -> Result<AerialParameters> {
+                           const scene_renderer::PhysicalSun& sun, float minimumRangeMetres)
+    -> Result<AerialParameters> {
     DUCT_TRY_ASSIGN(const auto inverse, camera.viewProjectionMatrix.TryInverse());
     const auto point = [&](float x, float y, float depth) {
         const auto v = inverse * math::float4{x, y, depth, 1.0F};
@@ -70,7 +71,8 @@ auto BuildAerialParameters(const scene_renderer::RenderViewData& camera,
     const auto& ground = settings.skyGroundAlbedo;
     return Result<AerialParameters>::Ok({
         .originOrtho = {origin.x, origin.y, origin.z, ortho ? 1.0F : 0.0F},
-        .farOriginDistance = {farCorner.x, farCorner.y, farCorner.z, distance},
+        .farOriginDistance = {farCorner.x, farCorner.y, farCorner.z,
+                              std::max(distance, minimumRangeMetres)},
         .farXAxisHaze = {dx.x, dx.y, dx.z, settings.skyHaze},
         .farYAxisOzone = {dy.x, dy.y, dy.z, settings.skyOzone},
         .sunDirection = {d.x, d.y, d.z, 0.0F},

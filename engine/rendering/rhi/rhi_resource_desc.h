@@ -976,12 +976,12 @@ struct TextureCopyRegion {
     if (HasAnyFlag(desc.usage, TextureUsage::Storage) &&
         ((desc.dimension != TextureDimension::Texture2D &&
           desc.dimension != TextureDimension::Texture3D) ||
-         desc.samples != 1 || desc.arrayLayers != 1 || IsDepthFormat(desc.format) ||
-         desc.format == Format::R8G8B8A8_SRGB || desc.format == Format::B8G8R8A8_SRGB ||
+         desc.samples != 1 || IsDepthFormat(desc.format) || desc.format == Format::R8G8B8A8_SRGB ||
+         desc.format == Format::B8G8R8A8_SRGB ||
          HasAnyFlag(desc.usage, TextureUsage::DepthStencilAttachment))) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string("Storage texture format ") + FormatName(desc.format) +
-                                     " requires a single-layer, single-sample linear color texture",
+                                     " requires a single-sample linear color texture",
                                  ErrorSubsystem::Rendering);
     }
     // Dimension-specific constraints

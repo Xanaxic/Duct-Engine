@@ -483,6 +483,8 @@ auto EntityType(const scene::World& world, ecs::EntityHandle handle) -> std::str
         return "Camera";
     case Kind::Environment:
         return "Environment";
+    case Kind::Ocean:
+        return "Ocean";
     default:
         return "Entity";
     }

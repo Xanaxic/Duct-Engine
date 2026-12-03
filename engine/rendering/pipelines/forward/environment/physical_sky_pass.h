@@ -50,7 +50,13 @@ struct PhysicalSkyReads {
     std::array<frame_graph::ResourceHandle, 2> opticsResources{};
     std::array<rhi::TextureHandle, 2> opticsTextures{};
 
-    auto Declare(frame_graph::Builder& graph, bool drawSky) const -> Result<void>;
+    rhi::TextureHandle viewTexture{};
+    rhi::SamplerHandle viewSampler{};
+    math::float3 viewIrradiance{};
+    float viewHeightKm = 0.0F;
+    math::float3 sunDirection{};
+
+    auto Declare(frame_graph::Builder& graph, bool readView) const -> Result<void>;
 };
 
 class PhysicalSkyPass {

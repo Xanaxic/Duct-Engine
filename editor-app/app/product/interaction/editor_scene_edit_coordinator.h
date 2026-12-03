@@ -175,6 +175,7 @@ class SceneEditCoordinator final {
                                               const editor_framework::ReflectionContext& reflection)
         -> Result<void>;
     [[nodiscard]] auto CreateEnvironment() -> Result<void>;
+    [[nodiscard]] auto CreateOcean() -> Result<void>;
     [[nodiscard]] auto SelectOrCreateEnvironment() -> Result<void>;
     [[nodiscard]] auto CreateIrradianceVolume() -> Result<void>;
     [[nodiscard]] auto FitIrradianceVolume(core::SceneEntityId id, const math::AABB& bounds)

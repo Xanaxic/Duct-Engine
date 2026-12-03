@@ -176,6 +176,13 @@ Clear 清空指派；选择、清空和整卡接收 HDRI 拖放各为一笔 Scen
 所有 Inspector 通栏警告的三角图标在首行文字行盒内垂直居中。行高随实际换行增减，单行不预留第二行。
 这两组设置需要同时查看介质参数和太阳来源，按组件快调准入规则留在 Inspector，不进入 Scene Context Bar。
 
+`Create → Environment → Ocean` 在世界原点创建 Ocean 实体；海平面取实体世界 Y。Inspector 默认展开
+Ocean，其余四组单独折叠。Calm、Breeze、Storm 一次修改 Sea State（分别为 0.5、2、7），与
+Preset 一起撤销；不覆盖 Wave Scale、Swell、Optics 或 Foam。四个谱网格为 2048 / 512 / 128 / 64 m，
+Swell Wavelength 范围 150–1500 m。透视视图在浪面网格之外接续到地平线，不改变场景相机的裁剪距离。
+多于一个激活 Ocean 时停用海面渲染并显示警告。完整海况、
+光学与质量设置留在 Inspector，不进入 Scene Context Bar。
+
 Exposure 先显示 Mode（文字分段选择）与 Compensation；Manual 显示
 Manual EV，Auto 显示 EV 范围、亮度分位与适应速度；两档共用 Compensation，
 切换不清空隐藏值。Auto 用当前视口的场景亮度测光，网格等视口叠加不参与测光；

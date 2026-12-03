@@ -11,6 +11,8 @@ add_library(duct_scene STATIC
     components/light.cpp
     components/environment.h
     components/environment.cpp
+    components/ocean.h
+    components/ocean.cpp
     components/reflection_probe.h
     components/reflection_probe.cpp
     components/irradiance_volume.h
@@ -81,6 +83,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     components/light.cpp
     components/environment.h
     components/environment.cpp
+    components/ocean.h
+    components/ocean.cpp
     components/reflection_probe.h
     components/reflection_probe.cpp
     components/irradiance_volume.h

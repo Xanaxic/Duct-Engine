@@ -19,6 +19,7 @@
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/ocean.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
@@ -1285,6 +1286,50 @@ TEST_F(InspectorInteractionFixture, MobilitySelectionIsAnUndoableSceneEdit) {
     EXPECT_EQ(mesh.mobility, scene::MeshMobility::Static);
     ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
     EXPECT_EQ(mesh.mobility, scene::MeshMobility::Movable);
+}
+
+TEST_F(InspectorInteractionFixture, OceanPresetRestoresSeaStateWithOneUndo) {
+    auto added = world_->AddComponent<scene::OceanComponent>(entity_);
+    ASSERT_TRUE(added.IsOk());
+    auto& ocean = added.Unwrap().get();
+    ocean.waveScale = 1.25F;
+    ocean.seaState = 3.1F;
+    ocean.swellWavelength = 450.0F;
+    ocean.foamEnabled = false;
+    ocean.roughness = 0.2F;
+    ASSERT_TRUE(Reproject().IsOk());
+    for (auto name : {"Ocean", "Swell & Spectrum", "Optics", "Foam", "Simulation & LOD"}) {
+        const auto sections = projection_->Model().sections;
+        const auto section = std::ranges::find(sections, name, &inspector::SectionModel::title);
+        ASSERT_NE(section, sections.end());
+        EXPECT_EQ(section->expanded, std::string_view(name) == "Ocean");
+    }
+    const auto key = FindInspectorKey(projection_->Model(), "Preset");
+    ASSERT_TRUE(key.IsValid());
+    const std::uint64_t storm = static_cast<std::uint64_t>(scene::OceanPreset::Storm);
+    const std::array<inspector::Intent, 3> change{
+        inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Begin},
+        inspector::EditPropertyIntent{
+            .key = key, .phase = inspector::PropertyEditPhase::Update, .value = storm},
+        inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Commit},
+    };
+    ASSERT_TRUE(Dispatch(change, Owner(key)).IsOk());
+    EXPECT_EQ(ocean.preset, scene::OceanPreset::Storm);
+    EXPECT_FLOAT_EQ(ocean.seaState, 7.0F);
+    EXPECT_FLOAT_EQ(ocean.waveScale, 1.25F);
+    EXPECT_FLOAT_EQ(ocean.swellWavelength, 450.0F);
+    EXPECT_FALSE(ocean.foamEnabled);
+    EXPECT_FLOAT_EQ(ocean.roughness, 0.2F);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+    EXPECT_EQ(ocean.preset, scene::OceanPreset::Breeze);
+    EXPECT_FLOAT_EQ(ocean.seaState, 3.1F);
+    EXPECT_FLOAT_EQ(ocean.waveScale, 1.25F);
+    EXPECT_FLOAT_EQ(ocean.swellWavelength, 450.0F);
+    EXPECT_FALSE(ocean.foamEnabled);
+    ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(ocean.preset, scene::OceanPreset::Storm);
+    EXPECT_FALSE(ocean.foamEnabled);
 }
 
 TEST_F(InspectorInteractionFixture, SkyModeReplacesOnlyEnvironmentSourceRows) {

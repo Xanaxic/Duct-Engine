@@ -29,6 +29,10 @@ set(DUCT_FORWARD_PIPELINE_SOURCES
     environment/hdri_sky_pass.h
     environment/light_shaft_pass.cpp
     environment/physical_sky_pass.cpp
+    environment/ocean_pass.h
+    environment/ocean_pass.cpp
+    environment/ocean_quadtree.h
+    environment/ocean_quadtree.cpp
     environment/physical_sky_pass.h
     environment/volumetric_fog_pass.cpp
     frame/forward_frame_physicalization.cpp

@@ -15,6 +15,7 @@
 #include "engine/rendering/scene_renderer/render_item_batch.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
 #include "engine/rendering/scene_renderer/render_metrics.h"
+#include "engine/rendering/scene_renderer/render_ocean.h"
 #include "engine/rendering/scene_renderer/render_reflection_probes.h"
 #include "engine/resource/resource_handle.h"
 #include "engine/resource/resource_ref.h"
@@ -77,6 +78,7 @@ struct RenderSceneData {
     std::optional<RenderIrradianceVolume> irradianceVolume;
     resource::Handle<resource::LightmapResource> lightmapAtlas;
     RenderSceneEnvironmentState environment{};
+    RenderOceanData ocean{};
     std::shared_ptr<const std::vector<RenderReflectionProbe>> reflectionPreview;
     RenderMetrics extraction{};
 };

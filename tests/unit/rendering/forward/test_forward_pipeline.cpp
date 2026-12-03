@@ -1,3 +1,4 @@
+#include "engine/rendering/pipelines/forward/environment/ocean_quadtree.h"
 #include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
 #include "engine/rendering/pipelines/forward/forward_material_support.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_frame_state.h"
@@ -9,6 +10,7 @@
 #include "engine/rendering/pipelines/forward/reflection_probe_preview_pass.h"
 #include "engine/rendering/pipelines/forward/volumetric_fog_pass.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
+#include "engine/scene/components/ocean.h"
 #include "tests/shared/irradiance_volume_fixture.h"
 
 #include "engine/camera/camera_system.h"
@@ -198,7 +200,8 @@ TEST(ForwardRenderPipeline, EditorCaptureAllowsIncompleteEnvironmentWithoutFallb
 SubmitPreparedMockFrame(duct::render_pipeline_forward::PipelineInstance& instance,
                         duct::tests::rendering::MockDevice& device,
                         const duct::render::FrameSnapshot& snapshot,
-                        duct::render::FrameContext& frameContext) -> duct::Result<void> {
+                        duct::render::FrameContext& frameContext,
+                        duct::frame_graph::Graph* observed = nullptr) -> duct::Result<void> {
     using namespace duct;
     DUCT_TRY_ASSIGN(const auto rollback,
                     device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
@@ -206,7 +209,8 @@ SubmitPreparedMockFrame(duct::render_pipeline_forward::PipelineInstance& instanc
     DUCT_TRY_ASSIGN(auto active, tests::rendering::BeginPresentationFrame(
                                      device, device.PrimaryPresentationTarget()));
     instance.SetFrameResourceContext(active.frame);
-    frame_graph::Graph graph;
+    frame_graph::Graph local;
+    auto& graph = observed ? *observed : local;
     bool needsSettlement = false;
     const auto record = [&]() -> Result<rhi::CommandList*> {
         DUCT_TRY(instance.BuildGraph({.snapshot = snapshot,
@@ -854,6 +858,140 @@ class ForwardProductTest : public ::testing::Test {
     duct::render::FrameToken token;
     duct::render::FrameContext frameContext;
 };
+
+TEST_F(ForwardProductTest, OceanGraphAndResourcesFollowTheActiveScene) {
+    using namespace duct;
+    const auto renderFrame = [&](frame_graph::Graph& observed) {
+        ASSERT_NO_FATAL_FAILURE(Prepare());
+        const auto submitted =
+            SubmitPreparedMockFrame(*pipeline, device, snapshot, frameContext, &observed);
+        ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+        ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
+    };
+    frame_graph::Graph dry;
+    ASSERT_NO_FATAL_FAILURE(renderFrame(dry));
+    const auto oceanDeclarations = [](const frame_graph::Graph& graph) {
+        const auto& passes = graph.GetBuilder().GetDeclarations();
+        return std::ranges::count_if(passes,
+                                     [](const auto& p) { return p.name.starts_with("ocean_"); });
+    };
+    EXPECT_EQ(oceanDeclarations(dry), 0);
+    const auto beforePipelines = device.GetPipelineCount();
+    const auto beforeTextures = device.GetTextureCreateCount();
+
+    const auto created = scene.CreateEntity();
+    ASSERT_TRUE(created.IsOk());
+    const auto entity = created.Unwrap();
+    ASSERT_TRUE(scene.SetTransform(entity, {}).IsOk());
+    ASSERT_TRUE(world
+                    .AddComponent<scene::OceanComponent>(
+                        entity, scene::OceanComponent{.quality = scene::OceanQuality::Low})
+                    .IsOk());
+
+    frame_graph::Graph wet;
+    ASSERT_NO_FATAL_FAILURE(renderFrame(wet));
+    const auto& passes = wet.GetBuilder().GetDeclarations();
+    const auto find = [&](std::string_view name) {
+        return std::ranges::find_if(passes,
+                                    [&](const auto& p) { return p.name.starts_with(name); });
+    };
+    auto previous = find("ocean_spectrum_init/");
+    ASSERT_NE(previous, passes.end());
+    for (const auto* name : {"ocean_spectrum_evolve/", "ocean_pack_displacement/", "ocean_fft_h/",
+                             "ocean_fft_v/", "ocean_assemble/", "ocean_displacement_mips/"}) {
+        const auto current = find(name);
+        ASSERT_NE(current, passes.end());
+        EXPECT_LT(std::distance(passes.begin(), previous), std::distance(passes.begin(), current));
+        const auto transfer = std::ranges::find_if(previous->uses, [&](const auto& writer) {
+            return writer.state == rhi::ResourceState::ShaderWrite &&
+                   std::ranges::any_of(current->uses, [&](const auto& reader) {
+                       return reader.resource == writer.resource &&
+                              (reader.state == rhi::ResourceState::ShaderRead ||
+                               reader.state == rhi::ResourceState::ShaderWrite);
+                   });
+        });
+        EXPECT_NE(transfer, previous->uses.end()) << name;
+        previous = current;
+    }
+    const auto afterPipelines = device.GetPipelineCount();
+    ASSERT_GT(afterPipelines, beforePipelines);
+    std::vector<std::uint32_t> oceanImages;
+    for (auto i = beforeTextures + 1; i <= device.GetTextureCreateCount(); ++i) {
+        const rhi::TextureHandle handle{static_cast<std::uint32_t>(i), 1};
+        if (device.GetTextureDebugName(handle) == "ocean_fft_image")
+            oceanImages.push_back(handle.index);
+    }
+    ASSERT_EQ(oceanImages.size(), 10);
+    frame_graph::Graph stable;
+    ASSERT_NO_FATAL_FAILURE(renderFrame(stable));
+    EXPECT_EQ(oceanDeclarations(stable), oceanDeclarations(wet) - 2);
+    ASSERT_NE(find("ocean_foam_source/"), passes.end());
+    ASSERT_NE(find("ocean_foam_step_0/"), passes.end());
+    ASSERT_NE(find("ocean_foam_mips/"), passes.end());
+    ASSERT_NE(find("ocean_surface/"), passes.end());
+    EXPECT_LT(std::distance(passes.begin(), find("ocean_foam_mips/")),
+              std::distance(passes.begin(), find("ocean_surface/")));
+
+    world.TryGetComponent<scene::OceanComponent>(entity)->isActive = false;
+    frame_graph::Graph inactive;
+    ASSERT_NO_FATAL_FAILURE(renderFrame(inactive));
+    EXPECT_EQ(oceanDeclarations(inactive), 0);
+    frame_graph::Graph afterRetirement;
+    ASSERT_NO_FATAL_FAILURE(renderFrame(afterRetirement));
+    gpu->CollectRetired();
+    EXPECT_EQ(oceanDeclarations(afterRetirement), 0);
+    for (auto image : oceanImages)
+        EXPECT_TRUE(device.GetTextureDestroyed(image));
+    for (auto i = beforePipelines + 1; i <= afterPipelines; ++i)
+        EXPECT_TRUE(device.GetPipelineDestroyed(static_cast<std::uint32_t>(i)));
+}
+
+TEST_F(ForwardProductTest, OceanReadsTheSameObserverSkyViewAsTheSkyDraw) {
+    using namespace duct;
+    auto created = scene.CreateEntity();
+    ASSERT_TRUE(created.IsOk());
+    ASSERT_TRUE(
+        world
+            .AddComponent<scene::EnvironmentComponent>(
+                created.Unwrap(), scene::EnvironmentComponent{.skyMode = scene::SkyMode::Physical})
+            .IsOk());
+    created = scene.CreateEntity();
+    ASSERT_TRUE(created.IsOk());
+    ASSERT_TRUE(
+        world
+            .AddComponent<scene::OceanComponent>(
+                created.Unwrap(), scene::OceanComponent{.quality = scene::OceanQuality::Low})
+            .IsOk());
+    world.ForEachEntityWith<camera::CameraComponent>([&](auto entity, auto&) {
+        auto pose = *world.TryGetComponent<scene::Transform>(entity);
+        pose.position.y = 17.0F;
+        EXPECT_TRUE(scene.SetTransform(entity, pose).IsOk());
+    });
+    ASSERT_NO_FATAL_FAILURE(Prepare());
+    frame_graph::Graph graph;
+    const auto submitted =
+        SubmitPreparedMockFrame(*pipeline, device, snapshot, frameContext, &graph);
+    ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+    ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
+
+    const auto& builder = graph.GetBuilder();
+    const auto& declarations = builder.GetResourceDeclarations();
+    const auto lut = std::ranges::find(declarations, "ViewportSkyView",
+                                       &frame_graph::Builder::ResourceDeclaration::name);
+    ASSERT_NE(lut, declarations.end()) << "Elevated observer should not use the reference LUT";
+    const auto& passes = builder.GetDeclarations();
+    for (const auto prefix : {"scene_color/", "ocean_surface/"}) {
+        const auto pass = std::ranges::find_if(
+            passes, [&](const auto& declaration) { return declaration.name.starts_with(prefix); });
+        ASSERT_NE(pass, passes.end()) << prefix;
+        EXPECT_TRUE(std::ranges::any_of(pass->uses,
+                                        [&](const auto& use) {
+                                            return use.resource == lut->handle &&
+                                                   use.state == rhi::ResourceState::ShaderRead;
+                                        }))
+            << prefix << " must sample the observer's Physical Sky View";
+    }
+}
 
 TEST_F(ForwardProductTest, LocalShadowLightsRequestOffscreenOpaqueAndMaskCasters) {
     using namespace duct;
@@ -2737,4 +2875,33 @@ TEST(ForwardFroxel, AbortedOrInactiveFramesDoNotPublishOrAdvanceHistory) {
     view.EndFrame(true);
     EXPECT_FALSE(view.history);
     EXPECT_EQ(view.phase, 2U);
+}
+
+TEST(OceanQuadtree, SmallCameraMoveRetainsWorldGrid) {
+    using duct::render_pipeline_forward::BuildOceanPatches;
+    duct::math::Frustum unbounded{};
+    for (auto& plane : unbounded.planes)
+        plane.distance = 1e6F;
+    const auto first = BuildOceanPatches({11.10F, 3, -29.25F}, unbounded, 8000, 0, 16);
+    const auto next = BuildOceanPatches({11.11F, 3, -29.24F}, unbounded, 8000, 0, 16);
+    ASSERT_FALSE(first.empty());
+    ASSERT_EQ(next.size(), first.size());
+    for (std::size_t i = 0; i < first.size(); ++i) {
+        EXPECT_EQ(next[i].originXZ, first[i].originXZ);
+        EXPECT_EQ(next[i].lodLevel, first[i].lodLevel);
+        const float edge = first[i].patchSize;
+        EXPECT_FLOAT_EQ(std::remainder(first[i].originXZ.x, edge), 0.0F);
+        EXPECT_FLOAT_EQ(std::remainder(first[i].originXZ.y, edge), 0.0F);
+    }
+}
+
+TEST(OceanQuadtree, CullingUsesWorldElevationAndWaveBounds) {
+    duct::math::Frustum above{};
+    for (auto& plane : above.planes)
+        plane.distance = 1e6F;
+    above.planes[0] = {{0, 1, 0}, -10.0F};
+    using duct::render_pipeline_forward::BuildOceanPatches;
+    EXPECT_TRUE(BuildOceanPatches({0, 10, 0}, above, 600, 0, 9).empty());
+    EXPECT_FALSE(BuildOceanPatches({0, 10, 0}, above, 600, 0, 11).empty());
+    EXPECT_FALSE(BuildOceanPatches({0, 10, 0}, above, 600, 12, 0).empty());
 }

@@ -2266,6 +2266,22 @@
       ]
     },
     {
+      "role": "EditorOcean",
+      "displayName": "Editor Ocean",
+      "class": "icon",
+      "source": "icons/20/icon-editor-ocean-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
       "role": "EditorEnvironment",
       "displayName": "Editor Environment",
       "class": "icon",

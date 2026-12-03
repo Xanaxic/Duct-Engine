@@ -41,6 +41,7 @@ enum class RowKind : std::uint8_t {
     IrradianceVolume,
     Camera,
     Environment,
+    Ocean,
     Layer,
     SelectionSet,
 };

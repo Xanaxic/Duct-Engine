@@ -55,6 +55,12 @@ duct_add_gtest(duct_test_scene_hierarchy_order
     LABELS unit
 )
 
+duct_add_gtest(duct_test_ocean_component
+    SOURCES test_ocean_component.cpp
+    LIBS duct_scene
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_scene_serializer
     SOURCES test_scene_serializer.cpp
     LIBS

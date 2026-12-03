@@ -61,6 +61,7 @@ enum class FrameAccessStage : std::uint8_t {
     DepthStencilAttachment,
     Transfer,
     AccelerationStructureBuild,
+    VertexAndFragmentShader,
 };
 
 // Attachment, transfer, and unknown stages map to fragment. Only a real shader stage selects

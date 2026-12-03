@@ -6,7 +6,14 @@
 namespace duct::editor_widgets {
 
 // Source units. Both angular variants are displayed and edited in degrees.
-enum class NumberUnit : std::uint8_t { None, Metres, Degrees, Radians, CandelaPerSquareMetre };
+enum class NumberUnit : std::uint8_t {
+    None,
+    Metres,
+    Degrees,
+    Radians,
+    CandelaPerSquareMetre,
+    Seconds
+};
 
 struct NumberFieldDesc {
     dgui::Id id{};
