@@ -1,3 +1,4 @@
+#include "editor-app/app/product/dispatch/editor_asset_browser_session.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
@@ -1329,6 +1330,78 @@ TEST_F(InspectorInteractionFixture, SkyModeReplacesOnlyEnvironmentSourceRows) {
     sky.skyHaze = 5.0F;
     ASSERT_TRUE(Reproject().IsOk());
     EXPECT_EQ(find("Environment").rows.size(), 10U);
+}
+
+TEST_F(InspectorInteractionFixture, ProjectedResetRestoresTransformDefaultAndUndoRestoresValue) {
+    auto& transform = world_->GetComponent<scene::Transform>(entity_).Unwrap().get();
+    transform.position = {12.0F, 4.0F, -2.0F};
+    const auto before = transform.position;
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto& sections = projection_->Model().sections;
+    const auto section = std::ranges::find(sections, "Transform", &inspector::SectionModel::title);
+    ASSERT_NE(section, sections.end());
+    const auto& position = std::get<inspector::Float3RowModel>(section->rows.front());
+    ASSERT_TRUE(position.defaultValue);
+    EXPECT_EQ(std::get<math::float3>(*position.defaultValue), scene::Transform{}.position);
+    const auto key = position.key;
+    const std::array intents{
+        inspector::Intent{inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Begin}},
+        inspector::Intent{inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Update,
+                                                        *position.defaultValue}},
+        inspector::Intent{inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Commit}},
+    };
+    ASSERT_TRUE(Dispatch(intents, Owner(key)).IsOk());
+    EXPECT_EQ(transform.position, scene::Transform{}.position);
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 1U);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(transform.position, before);
+}
+
+TEST_F(InspectorInteractionFixture, InspectorLocateRoutesToTheRealAssetBrowserSelection) {
+    const core::AssetId asset{1, 2};
+    auto& env = world_->AddComponent<scene::EnvironmentComponent>(entity_).Unwrap().get();
+    env.skyMode = scene::SkyMode::Hdri;
+    env.environment.assetId = asset;
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto section = std::ranges::find(projection_->Model().sections, "Environment",
+                                           &inspector::SectionModel::title);
+    ASSERT_NE(section, projection_->Model().sections.end());
+    const auto* property = std::get_if<inspector::AssetChoiceRowModel>(&section->rows[2]);
+    ASSERT_NE(property, nullptr);
+    const asset_database::Catalog catalog{
+        .projectRoot = "Project",
+        .contentRoot = "Project/Content",
+        .folders = {"", "Environments"},
+        .assets = {{.sourcePath = "Content/Environments/Courtyard.ductenv",
+                    .assetId = asset,
+                    .identity = asset_database::AssetIdentityState::Valid}},
+    };
+    auto browser = AssetBrowserCatalog::FromCatalog(catalog);
+    ASSERT_TRUE(browser.IsOk()) << browser.GetError().Message();
+    ASSERT_EQ(browser.Unwrap().Assets().size(), 1U);
+    const auto& record = browser.Unwrap().Assets().front();
+    AssetBrowserProductState state;
+    state.filter = asset_browser::Filter::Texture;
+    state.search = "unrelated";
+    state.collapsedFolderIds.insert(record.parentFolderId);
+    AssetBrowserSession session;
+    InspectorIntentDispatcher dispatcher;
+    const std::array intents{inspector::Intent{inspector::LocateAssetIntent{property->key, asset}}};
+    ASSERT_TRUE(RouteInspectorIntents({.dispatcher = &dispatcher,
+                                       .state = &uiState_,
+                                       .projection = projection_.get(),
+                                       .intents = intents,
+                                       .locateAsset =
+                                           [&](core::AssetId id) {
+                                               return session.Locate(state, browser.Unwrap(), id);
+                                           }})
+                    .IsOk());
+    EXPECT_EQ(state.currentFolderId, record.parentFolderId);
+    EXPECT_EQ(state.selectedAssetId, record.stableId);
+    EXPECT_EQ(state.filter, asset_browser::Filter::All);
+    EXPECT_TRUE(state.search.empty());
+    EXPECT_FALSE(state.collapsedFolderIds.contains(record.parentFolderId));
+    EXPECT_TRUE(state.surface.revealSelection);
 }
 
 TEST_F(InspectorInteractionFixture, HdrAssetSlotsPreserveSceneUndoAndRedo) {

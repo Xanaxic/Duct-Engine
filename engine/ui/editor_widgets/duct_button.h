@@ -43,6 +43,7 @@ enum class ButtonAssetTreatment : std::uint8_t {
 enum class ButtonIconTone : std::uint8_t {
     Inherit,
     Accent,
+    Muted,
 };
 
 enum class ButtonSurface : std::uint8_t {

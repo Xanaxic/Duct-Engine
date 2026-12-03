@@ -44,6 +44,13 @@ auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void>
             DUCT_TRY_ASSIGN(auto address, desc.projection->ResolveProperty(assignment->key));
             DUCT_TRY(
                 desc.domain->AssignEnvironmentAsset(address, assignment->asset, assignment->drop));
+        } else if (const auto* locate = std::get_if<inspector::LocateAssetIntent>(&intent)) {
+            DUCT_TRY_ASSIGN(const auto address, desc.projection->ResolveProperty(locate->key));
+            if (address.propertyType != core::PropertyType::AssetId || !desc.locateAsset)
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Inspector locate requires an asset property and browser",
+                                         ErrorSubsystem::Editor);
+            DUCT_TRY(desc.locateAsset(locate->asset));
         } else if (std::holds_alternative<inspector::EditPropertyIntent>(intent) ||
                    std::holds_alternative<inspector::SetEntityLayerIntent>(intent)) {
             propertyIntents.push_back(intent);

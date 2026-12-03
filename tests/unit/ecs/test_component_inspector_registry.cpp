@@ -52,6 +52,25 @@ TEST(ComponentInspectorRegistry, RegisteredTypeReturnsMatchingInstance) {
     EXPECT_EQ(health->max, 10);
 }
 
+TEST(ComponentInspectorRegistry, RegisteredDefaultIsIndependentOfWorldInstances) {
+    struct Exposure {
+        float compensation = 1.25F;
+    };
+    ComponentInspectorRegistry inspector;
+    ASSERT_TRUE(inspector.RegisterComponent<Exposure>(kHealthHash).IsOk());
+    const auto* defaults = static_cast<const Exposure*>(inspector.GetDefaultInstance(kHealthHash));
+    ASSERT_NE(defaults, nullptr);
+    EXPECT_FLOAT_EQ(defaults->compensation, Exposure{}.compensation);
+    EXPECT_EQ(inspector.GetDefaultInstance(kTagHash), nullptr);
+    World world;
+    const auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<Exposure>(entity, Exposure{3.0F}).IsOk());
+    const auto instance = inspector.GetInstance(world, entity, kHealthHash);
+    ASSERT_TRUE(instance.IsOk());
+    EXPECT_NE(instance.Unwrap().instance, defaults);
+    EXPECT_FLOAT_EQ(defaults->compensation, 1.25F);
+}
+
 TEST(ComponentInspectorRegistry, UnregisteredTypeReturnsComponentTypeNotFound) {
     World world;
     ComponentInspectorRegistry inspector;

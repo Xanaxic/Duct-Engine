@@ -49,6 +49,7 @@ struct AssetThumbnails::Impl {
         bool unavailable = false;
         core::AssetId asset{};
         bool texture = true;
+        bool environment = false;
         std::vector<ThumbnailDependency> dependencies{};
     };
     struct Work {
@@ -223,11 +224,14 @@ auto AssetThumbnails::Prepare(const std::shared_ptr<const ProjectAssetSnapshot>&
                 (asset.artifact->typeName !=
                      resource::Traits<resource::TextureResource>::GetTypeName() &&
                  asset.artifact->kind != duct::resource::asset_kind_ids::kMesh &&
-                 asset.artifact->kind != duct::resource::asset_kind_ids::kMaterial))
+                 asset.artifact->kind != duct::resource::asset_kind_ids::kMaterial &&
+                 asset.artifact->kind != duct::resource::asset_kind_ids::kEnvironmentMap))
                 continue;
             const auto& artifact = *asset.artifact;
             const auto id = "asset:" + core::FormatGuid(*asset.assetId);
+            const bool environment = artifact.kind == resource::asset_kind_ids::kEnvironmentMap;
             const bool texture =
+                environment ||
                 artifact.typeName == resource::Traits<resource::TextureResource>::GetTypeName();
             std::vector<ThumbnailDependency> dependencies{{*asset.assetId, artifact.artifactId}};
             if (!texture) {
@@ -256,6 +260,7 @@ auto AssetThumbnails::Prepare(const std::shared_ptr<const ProjectAssetSnapshot>&
                                          core::FormatGuid(*asset.assetId) / (key + ".ducttex")};
             entry.asset = *asset.assetId;
             entry.texture = texture;
+            entry.environment = environment;
             entry.dependencies = std::move(dependencies);
             if (!texture)
                 entry.width = entry.height = kThumbnailExtent;
@@ -362,9 +367,12 @@ auto AssetThumbnails::ObserveVisible(std::span<const std::string> browserIds) ->
         work->epoch = impl_->epoch;
         const auto source = entry->second.source;
         const auto cache = entry->second.cache;
+        const bool environment = entry->second.environment;
         DUCT_TRY_ASSIGN(
-            auto counter, impl_->jobs->Submit({.body = [work, source, cache](jobs::JobContext&) {
-                work->result.emplace(LoadTextureThumbnail(source, cache, work->cancelled));
+            auto counter,
+            impl_->jobs->Submit({.body = [work, source, cache, environment](jobs::JobContext&) {
+                work->result.emplace(
+                    LoadTextureThumbnail(source, cache, work->cancelled, environment));
             }}));
         *free = {counter, std::move(work), false};
     }

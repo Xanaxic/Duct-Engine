@@ -1,5 +1,7 @@
 #include "editor-app/app/product/editor_texture_thumbnail.h"
+#include "editor-app/app/workbench/document/editor_scene_file_io.h"
 #include "engine/core/profiler/profiler.h"
+#include "engine/resource/resource_types/environment_resource.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/atomic_file.h"
@@ -29,6 +31,30 @@ auto ReadTexture(const std::filesystem::path& path) -> Result<resource::TextureF
     stream.seekg(0);
     return resource::ReadTextureMipForExtent(stream, static_cast<std::size_t>(length),
                                              kThumbnailExtent);
+}
+
+auto ReadEnvironmentFace(const std::filesystem::path& path) -> Result<resource::TextureFileMip> {
+    DUCT_TRY_ASSIGN(const auto bytes, ReadBinaryFile(path, 1024ULL * 1024 * 1024));
+    DUCT_TRY_ASSIGN(const auto environment,
+                    resource::Traits<resource::EnvironmentResource>::LoadFromBytes(bytes));
+    const auto format = environment.GetEnvCubemapFormat();
+    const auto layout = resource::TextureFormatBlockLayout(format);
+    const auto baseSize = environment.GetEnvCubemapSize();
+    auto size = baseSize;
+    auto data = environment.GetEnvCubemapData();
+    // Use the +Z face, from the mip just large enough for the thumbnail.
+    const auto faceSize = data.size() / 6;
+    data = data.subspan(4 * faceSize, faceSize);
+    for (std::uint32_t level = 1;
+         size > kThumbnailExtent && level < environment.GetEnvCubemapMipLevels(); ++level) {
+        data = data.subspan(static_cast<std::size_t>(layout.RowBytes(size) * layout.Rows(size)));
+        size = std::max(1U, size / 2);
+    }
+    data = data.first(static_cast<std::size_t>(layout.RowBytes(size) * layout.Rows(size)));
+    return Result<resource::TextureFileMip>::Ok(
+        {.texture = resource::TextureResource(size, size, format, {data.begin(), data.end()}),
+         .sourceWidth = size,
+         .sourceHeight = size});
 }
 
 auto Linear(float value) -> float {
@@ -156,7 +182,8 @@ auto TextureThumbnailKey(core::AssetId asset, const core::Sha256Digest& content,
 }
 
 auto LoadTextureThumbnail(const std::filesystem::path& source, const std::filesystem::path& cache,
-                          const std::atomic_bool& cancelled) -> Result<TextureThumbnailLoad> {
+                          const std::atomic_bool& cancelled, bool environment)
+    -> Result<TextureThumbnailLoad> {
     DUCT_PROFILE_SCOPE("Texture thumbnail", duct::profiler::Owner::Editor);
     if (cancelled.load()) {
         return Result<TextureThumbnailLoad>::Err(
@@ -169,7 +196,7 @@ auto LoadTextureThumbnail(const std::filesystem::path& source, const std::filesy
         cached.Unwrap().sourceHeight <= kThumbnailExtent) {
         return Result<TextureThumbnailLoad>::Ok({std::move(cached).Unwrap().texture, true});
     }
-    DUCT_TRY_ASSIGN(auto mip, ReadTexture(source));
+    DUCT_TRY_ASSIGN(auto mip, environment ? ReadEnvironmentFace(source) : ReadTexture(source));
     const auto& texture = mip.texture;
     const auto output = FitThumbnail(mip.sourceWidth, mip.sourceHeight);
     auto resizedResult = [&]() -> Result<resource::TextureResource> {

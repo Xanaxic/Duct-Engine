@@ -33,7 +33,7 @@ struct TextureThumbnailLoad {
 };
 [[nodiscard]] auto LoadTextureThumbnail(const std::filesystem::path& source,
                                         const std::filesystem::path& cache,
-                                        const std::atomic_bool& cancelled)
+                                        const std::atomic_bool& cancelled, bool environment = false)
     -> Result<TextureThumbnailLoad>;
 
 // Atlas mappings have the project's lifetime; physical GPU storage survives project switches.

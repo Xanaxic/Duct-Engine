@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -37,11 +38,11 @@ constexpr float kGeometryTolerance = 0.01F;
                                  "DuctCheckbox requires a finite catalog contract",
                                  ErrorSubsystem::Editor);
     }
-    const float expectedExtent = kCheckboxSize * desc.scale.Value();
+    const float expectedExtent = (desc.compact ? 14.0F : kCheckboxSize) * desc.scale.Value();
     if (std::fabs(desc.rect.Width() - expectedExtent) > kGeometryTolerance ||
         std::fabs(desc.rect.Height() - expectedExtent) > kGeometryTolerance) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctCheckbox requires the catalog 18 logical pixel extent",
+                                 "DuctCheckbox requires its catalog logical extent",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -67,10 +68,18 @@ constexpr float kGeometryTolerance = 0.01F;
 auto DrawCheckbox(const dgui::Context& context, dgui::Canvas& canvas, const CheckboxDesc& desc)
     -> Result<void> {
     DUCT_TRY(ValidateDesc(desc));
-    DUCT_TRY(DrawInsetSurface(context, canvas,
-                              {.rect = desc.rect,
-                               .rounding = kCheckboxRounding * desc.scale.Value(),
-                               .scale = desc.scale}));
+    if (desc.compact) {
+        const auto fill = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(20, 20, 20));
+        const auto border = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(58, 58, 58));
+        const auto rounding = 2.0F * desc.scale.Value();
+        DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, rounding));
+        DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, border, rounding));
+    } else {
+        DUCT_TRY(DrawInsetSurface(context, canvas,
+                                  {.rect = desc.rect,
+                                   .rounding = kCheckboxRounding * desc.scale.Value(),
+                                   .scale = desc.scale}));
+    }
     if (desc.state == CheckboxState::Unchecked) {
         return Result<void>::Ok();
     }

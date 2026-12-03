@@ -150,15 +150,14 @@ auto DrawSelectTrigger(const dgui::Context& context, dgui::Canvas& canvas,
                 canvas.AddRect(desc.rect.min, desc.rect.max, style.borderStrong, radius, scale));
     } else if (chip) {
         radius = 3 * scale;
-        DUCT_TRY_ASSIGN(auto fill,
-                        ResolveColor(context, highlighted ? ui_theme::ColorRole::SurfaceRaisedHover
-                                                          : ui_theme::ColorRole::SurfaceRaised));
+        const auto fill = highlighted
+                              ? style.surfaceHover
+                              : dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(23, 23, 23));
+        const auto stroke = desc.open || interaction.focused
+                                ? style.borderStrong
+                                : dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(50, 50, 50));
         DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, radius));
-        if (highlighted || interaction.focused)
-            DUCT_TRY(
-                canvas.AddRect(desc.rect.min, desc.rect.max,
-                               desc.open || interaction.focused ? style.borderStrong : style.border,
-                               radius, scale));
+        DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, stroke, radius, scale));
     } else if (desc.inset) {
         DUCT_TRY(DrawFormFieldSurface(context, canvas, desc.rect, radius,
                                       highlighted || interaction.focused,

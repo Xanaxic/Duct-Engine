@@ -147,6 +147,43 @@ TEST_F(NumberFieldTest, ControlSnapsPresentationAndReleaseRestoresRawWithoutAccu
     EXPECT_NEAR(values[0], 1.153, 1e-7);
 }
 
+TEST_F(NumberFieldTest, MeterDragUsesRangeAndShiftPrecision) {
+    desc.showMeter = true;
+    desc.minimum = 0;
+    desc.maximum = 16;
+    values[0] = 0;
+    Draw();
+    Move(50);
+    Press();
+    Move(180);
+    EXPECT_NEAR(values[0], 8., 1e-7);
+    Key(ImGuiMod_Shift, true);
+    Move(310);
+    EXPECT_FLOAT_EQ(static_cast<float>(values[0]), 8.8F);
+    Release();
+    EXPECT_TRUE(edits[0].committed);
+}
+
+TEST_F(NumberFieldTest, MeterDrawsOnlyAThinTrackInsideTheNumberField) {
+    desc.showMeter = true;
+    desc.minimum = 0;
+    desc.maximum = 4;
+    Draw();
+    const auto count = dgui::test::WindowDrawListVertexCount("number fields");
+    ASSERT_TRUE(count);
+    bool track = false;
+    bool quarterFill = false;
+    for (std::size_t i = 0; i + 4 <= *count; ++i) {
+        const auto q = dgui::test::WindowDrawListQuadAt("number fields", i);
+        if (q->topLeft.x == 22 && q->topLeft.y == 47 && q->bottomLeft.y == 49) {
+            track |= q->topRight.x == 148;
+            quarterFill |= q->topRight.x == 53.5F;
+        }
+    }
+    EXPECT_TRUE(track);
+    EXPECT_TRUE(quarterFill);
+}
+
 TEST_F(NumberFieldTest, MetresAndDegreesUseTheirContractualRatesAndSnapSteps) {
     desc.unit = editor_widgets::NumberUnit::Degrees;
     Draw();

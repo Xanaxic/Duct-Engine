@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 
+#include <functional>
 #include <span>
 
 namespace duct::editor_framework {
@@ -30,6 +31,7 @@ struct InspectorIntentRouteDesc {
     const inspector::OwnerObservation* quickOwner = nullptr;
     const editor_framework::ReflectionContext* reflection = nullptr;
     DomainSession* domain = nullptr;
+    std::function<Result<void>(core::AssetId)> locateAsset{};
 };
 
 [[nodiscard]] auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void>;

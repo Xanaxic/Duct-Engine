@@ -137,6 +137,9 @@ class InspectorProjection final {
         StoredRowKind kind = StoredRowKind::Unsupported;
         inspector::PropertyAccess access = inspector::PropertyAccess::ReadOnly;
         inspector::PropertyValue value{};
+        std::optional<inspector::PropertyValue> defaultValue{};
+        bool showMeter = false;
+        std::optional<core::AssetId> defaultAsset{};
         bool editing = false;
         std::string textValue{};
         std::string quickReadout{};

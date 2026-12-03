@@ -422,7 +422,26 @@ struct ContentItem {
                                          context.desc.model.thumbnailSize, context.scale));
     const float requestedScroll = context.desc.uiState.contentScroll * context.scale.Value();
     float scroll = std::clamp(requestedScroll, 0.0F, layout.maxScroll);
-    if (context.desc.interactionEnabled && scroll != requestedScroll) {
+    const bool reveal = context.desc.uiState.revealSelection;
+    if (reveal) {
+        const auto selected = std::ranges::find_if(items, [&](const auto& item) {
+            return !item.folder && context.desc.model.assets[item.index].stableId ==
+                                       context.desc.model.selectedAssetId;
+        });
+        if (selected != items.end()) {
+            const auto index = static_cast<std::size_t>(selected - items.begin());
+            const float top = context.desc.model.viewMode == ViewMode::Grid
+                                  ? layout.gridRowTop[index / layout.columns]
+                                  : static_cast<float>(index) * layout.itemHeight;
+            const float bottom = top + layout.itemHeight;
+            if (top < scroll || layout.itemHeight > viewport.height)
+                scroll = top;
+            else if (bottom > scroll + viewport.height)
+                scroll = bottom - viewport.height;
+            scroll = std::clamp(scroll, 0.0F, layout.maxScroll);
+        }
+    }
+    if (context.desc.interactionEnabled && (reveal || scroll != requestedScroll)) {
         context.result.intents.emplace_back(
             SetContentScrollIntent{.offset = scroll / context.scale.Value()});
     }

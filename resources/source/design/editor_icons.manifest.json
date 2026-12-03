@@ -1334,6 +1334,38 @@
       ]
     },
     {
+      "role": "EditorReset",
+      "displayName": "Editor Reset",
+      "class": "icon",
+      "source": "icons/20/icon-editor-reset-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorLocate",
+      "displayName": "Editor Locate",
+      "class": "icon",
+      "source": "icons/20/icon-editor-locate-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
       "role": "EditorAssetImport",
       "displayName": "Editor Asset Import",
       "class": "icon",

@@ -27,6 +27,8 @@ struct NumberFieldDesc {
     std::string_view displaySuffix{};
     bool rejectOutOfRangeText = false;
     bool formChrome = false;
+    bool showMeter = false;
+    bool inspectorChrome = false;
 };
 
 [[nodiscard]] auto NumberField(const dgui::Context& context, dgui::Canvas& canvas,

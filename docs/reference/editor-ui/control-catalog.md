@@ -78,7 +78,11 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox、公共文�
 - 所有尺寸随 UI Scale 缩放；选项行使用 canvas 绘制与 HitTarget 命中，不继承 ImGui 默认 Header 色；
 - 宽度可以由所在布局决定，但不得因调用位置不同重新发明圆角、颜色、option row 或 popup shell。
 
-Inspector 在同一 Select 家族内使用两种紧凑样式：属性下拉与 NumberField 共用 20 logical px、2 px 圆角内凹底，悬停提亮、展开或焦点才描边；普通枚举按候选标签自然宽度对齐值列，资源字段保持整列。2–3 个不超过 10 字符的短标签用分段控件。
+Inspector 的标准属性行高 26 logical px，标签列按 38% 分配（118–158 px），固定右侧 24 px
+为 Reset 列。可编辑且偏离组件默认值时显示 EditorReset，一次点击产生一条可撤销编辑。
+属性框左对齐：数值 118×22 px，三轴组宽至 224 px；有界比例的橙线嵌入数值框底边，
+不用于开放物理量或顶部快调。普通枚举下拉上限 184 px；短标签分段两项为 148 px，
+三项上限 200 px，选中项为橙边加暖暗底。组件折叠头沿用原生凸起样式：26 px 标题高、8 px 段间距。
 Identity 右下用 20 px 的色点胶囊替代独立 Layer 行；同层显示实心图层色点，跨层显示空心圆与 Mixed。弹窗走 SelectPopup，选项带 7 px 色点、最小宽 140 px、限在面板横向范围。
 
 普通下拉选择框适用于：
@@ -159,9 +163,11 @@ Inspector 段。它们沿用 Transform 的 Inspector 段头并各自记住折叠
 
 **Environment** 的 Sky Mode 决定显示资产槽（HDRI），还是物理天空参数、标准 Checkbox
 `Aerial Perspective` 和只读 `Sun` 来源（Physical）。Sky Mode 切换保留隐藏值。
-HDRI 资产槽沿用 Inspector 值列内嵌 Select：列出当前项目登记的 HDRI、以及 `None` 清空项，
-也接收 Asset Browser 的 HDRI 拖放。选择、拖放与清空各是一笔 Scene Undo。未指派时提示指派
-`.ductenv` 或切换为 Physical；多个 Active 时提示只保留一个。资产指派是配置操作，不进入快调上栏。
+HDRI 资产槽为 44 px 行：36 px 缩略图 + 144 px 内嵌 Select 与工具行。触发器显示文件名，
+候选保留完整路径；Browse 打开同一弹窗，Locate 让真实 Asset Browser 切到所属目录并滚至资产，
+Clear 清空指派；选择、清空和整卡接收 HDRI 拖放各为一笔 Scene Undo。
+未设置资产时使用类型图标和一行缺失提示；真实预览由资产缩略图缓存提供。
+多个 Active 时仍提示只保留一个。资产指派是配置操作，不进入快调上栏。
 
 **Fog** 使用标准 Checkbox `Enabled`。开启后显示 `Density`（0–1，四位小数）、
 `Height`（米）、`Height Falloff`（0–1，三位小数）、`Start Distance`（非负米数）、

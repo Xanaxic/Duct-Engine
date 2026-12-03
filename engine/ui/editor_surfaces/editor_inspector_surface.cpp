@@ -53,6 +53,7 @@ struct DrawContext {
     DrawResult result;
     ui_runtime::LayoutScale scale;
     editor_widgets::TooltipDesc tooltip{};
+    std::string resetTooltip{};
 };
 
 struct PropertyInteraction {
@@ -65,9 +66,11 @@ constexpr float kHeaderHeight = 27.0F;
 constexpr float kIdentityHeight = 60.0F;
 constexpr float kSectionHeaderHeight = 26.0F;
 constexpr float kSectionGap = 8.0F;
+constexpr float kPropertyRowHeight = 26.0F;
+constexpr float kResetColumnWidth = 24.0F;
 constexpr float kScrollbarGutterWidth = 11.0F;
 constexpr float kInlineTextPadding = 4.0F;
-constexpr float kInlineWarningIconSize = 16.0F;
+constexpr float kInlineWarningIconSize = 12.0F;
 constexpr float kInlineWarningIconGap = 6.0F;
 
 [[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::Vec2 {
@@ -125,8 +128,8 @@ constexpr float kInlineWarningIconGap = 6.0F;
     return clip.End();
 }
 
-[[nodiscard]] auto LabelWidth(const DrawContext& context) noexcept -> float {
-    return std::clamp(context.desc.rect.Width() * 0.38F, Scaled(context, 96), Scaled(context, 160));
+[[nodiscard]] auto LabelWidth(const DrawContext& context, float sectionWidth) noexcept -> float {
+    return std::clamp(sectionWidth * 0.38F, Scaled(context, 118), Scaled(context, 158));
 }
 
 [[nodiscard]] auto PanelRounding(const DrawContext& context) noexcept -> float {
@@ -259,8 +262,10 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
                         context.desc.style.textSecondary);
 }
 
-[[nodiscard]] auto DrawTransformLock(DrawContext& context, float x, float y) -> Result<void> {
-    const Rect button{.x = x + (LabelWidth(context) - Scaled(context, 25.0F)),
+[[nodiscard]] auto DrawTransformLock(DrawContext& context, const Rect& section, float y)
+    -> Result<void> {
+    const Rect button{.x =
+                          section.x + (LabelWidth(context, section.width) - Scaled(context, 25.0F)),
                       .y = y + Scaled(context, 4.0F),
                       .width = Scaled(context, 19.0F),
                       .height = Scaled(context, 19.0F)};
@@ -345,15 +350,18 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
 
 [[nodiscard]] auto DrawAxisRow(DrawContext& context, const Rect& section, float y,
                                const AxisRowModel& row) -> Result<void> {
-    auto label = TextVerticalCenter(
-        context, context.desc.fonts.body,
-        {.x = section.x, .y = y, .width = LabelWidth(context), .height = Scaled(context, 27.0F)},
-        row.label, context.desc.style.textSecondary, 12.0F);
+    auto label = TextVerticalCenter(context, context.desc.fonts.body,
+                                    {.x = section.x,
+                                     .y = y,
+                                     .width = LabelWidth(context, section.width),
+                                     .height = Scaled(context, 27.0F)},
+                                    row.label, context.desc.style.textSecondary, 12.0F);
     if (label.IsErr()) {
         return label;
     }
-    const float startX = section.x + (LabelWidth(context) + Scaled(context, 8.0));
-    const float fieldWidth = (section.width - (LabelWidth(context) + Scaled(context, 22.0))) / 3.0F;
+    const float startX = section.x + (LabelWidth(context, section.width) + Scaled(context, 8.0));
+    const float fieldWidth =
+        (section.width - (LabelWidth(context, section.width) + Scaled(context, 22.0))) / 3.0F;
     for (std::size_t index = 0; index < row.values.size(); ++index) {
         const Rect field{.x = startX +
                               static_cast<float>(index) * (fieldWidth + Scaled(context, 3.0F)),
@@ -380,7 +388,7 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
             return value;
         }
     }
-    return DrawTransformLock(context, section.x, y);
+    return DrawTransformLock(context, section, y);
 }
 
 [[nodiscard]] auto DrawAssetRow(DrawContext& context, const Rect& section, float y,
@@ -388,12 +396,12 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
     const float bodyHeight = Scaled(context, 82.0F);
     auto label = TextVerticalCenter(
         context, context.desc.fonts.body,
-        {.x = section.x, .y = y, .width = LabelWidth(context), .height = bodyHeight}, row.label,
-        context.desc.style.textSecondary, 12.0F);
+        {.x = section.x, .y = y, .width = LabelWidth(context, section.width), .height = bodyHeight},
+        row.label, context.desc.style.textSecondary, 12.0F);
     if (label.IsErr()) {
         return label;
     }
-    const float contentX = section.x + (LabelWidth(context) + Scaled(context, 12.0));
+    const float contentX = section.x + (LabelWidth(context, section.width) + Scaled(context, 12.0));
     const Rect thumbnail{.x = contentX,
                          .y = y + Scaled(context, 8.0F),
                          .width = Scaled(context, 55.0F),
@@ -435,19 +443,22 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
 }
 
 [[nodiscard]] auto DrawPropertyLabel(DrawContext& context, const Rect& section, float y,
-                                     std::string_view label, std::optional<dgui::Color> color = {})
-    -> Result<void> {
-    return TextVerticalCenter(
-        context, context.desc.fonts.body,
-        {.x = section.x, .y = y, .width = LabelWidth(context), .height = Scaled(context, 23.0F)},
-        label, color.value_or(context.desc.style.textSecondary), 12.0F);
+                                     std::string_view label, std::optional<dgui::Color> color = {},
+                                     float reserved = 0) -> Result<void> {
+    return TextVerticalCenter(context, context.desc.fonts.body,
+                              {.x = section.x,
+                               .y = y,
+                               .width = LabelWidth(context, section.width) - reserved,
+                               .height = Scaled(context, kPropertyRowHeight)},
+                              label, color.value_or(context.desc.style.textSecondary), 12.0F);
 }
 
 [[nodiscard]] auto PropertyValueRect(const DrawContext& context, const Rect& section,
                                      float y) noexcept -> Rect {
-    const float label = LabelWidth(context);
-    return {section.x + label + Scaled(context, 12.0F), y + Scaled(context, 2.0F),
-            std::max(0.0F, section.width - label - Scaled(context, 24.0F)), Scaled(context, 20.0F)};
+    const float label = LabelWidth(context, section.width);
+    return {section.x + label + Scaled(context, 7.0F), y + Scaled(context, 2.0F),
+            std::max(0.0F, section.width - label - Scaled(context, 7 + kResetColumnWidth)),
+            Scaled(context, 22.0F)};
 }
 
 template <typename Option>
@@ -466,11 +477,7 @@ template <typename Option>
     const auto& font = context.desc.fonts.body;
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
     auto group = PropertyValueRect(context, section, y);
-    DUCT_TRY_ASSIGN(const auto maxOptionWidth, MaxOptionWidth(context, row.options));
-    const float segmentWidth = std::max(maxOptionWidth + Scaled(context, 24), Scaled(context, 76));
-    group.width =
-        std::min(group.width, std::clamp(segmentWidth * static_cast<float>(row.options.size()),
-                                         Scaled(context, 152), Scaled(context, 240)));
+    group.width = std::min(group.width, Scaled(context, row.options.size() == 2 ? 148.0F : 200.0F));
     const bool editable = context.desc.interactionEnabled && row.access == PropertyAccess::Editable;
     std::vector<editor_widgets::SegmentOption> segments;
     std::vector<std::string> ids;
@@ -524,7 +531,8 @@ template <typename Option>
     auto drawn = editor_widgets::DrawCheckbox(context.dguiContext, context.canvas,
                                               {.rect = {.min = Min(checkbox), .max = Max(checkbox)},
                                                .state = state,
-                                               .scale = context.scale});
+                                               .scale = context.scale,
+                                               .compact = checkbox.width < Scaled(context, 18)});
     if (drawn.IsErr() || row.access != PropertyAccess::Editable) {
         return drawn;
     }
@@ -542,11 +550,13 @@ template <typename Option>
                                const BoolRowModel& row) -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
     const Rect checkbox{.x = PropertyValueRect(context, section, y).x,
-                        .y = y + Scaled(context, 2.5F),
-                        .width = Scaled(context, 18.0F),
-                        .height = Scaled(context, 18.0F)};
-    return DrawBoolProperty(context, {section.x, y, section.width, Scaled(context, 23)}, checkbox,
-                            row, PropertyId("editor.inspector.bool.", row.key));
+                        .y = y + Scaled(context, 6),
+                        .width = Scaled(context, 14),
+                        .height = Scaled(context, 14)};
+    return DrawBoolProperty(context,
+                            {section.x, y, section.width - Scaled(context, kResetColumnWidth),
+                             Scaled(context, kPropertyRowHeight)},
+                            checkbox, row, PropertyId("editor.inspector.bool.", row.key));
 }
 
 [[nodiscard]] auto TextRowColor(const dgui::Context& gui, const TextRowModel& row,
@@ -613,10 +623,10 @@ struct InlineTextLayout {
                                             color));
         }
         return Text(context, context.desc.fonts.body, {left + iconAdvance, textTop},
-                    inlineText->wrapped, color);
+                    inlineText->wrapped, row.muted ? context.desc.style.textSecondary : color);
     }
-    const Rect valueRect{section.x + LabelWidth(context) + Scaled(context, 12), y,
-                         section.width - LabelWidth(context) - Scaled(context, 24),
+    const Rect valueRect{section.x + LabelWidth(context, section.width) + Scaled(context, 12), y,
+                         section.width - LabelWidth(context, section.width) - Scaled(context, 24),
                          Scaled(context, row.advance)};
     DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, valueRect, row.value, color, 0));
     if (!row.secondaryText.empty()) {
@@ -638,9 +648,9 @@ struct InlineTextLayout {
         editor_widgets::Button(
             context.dguiContext, context.canvas,
             {.id = {.value = PropertyId("editor.inspector.action.", row.key)},
-             .rect = ToDguiRect({section.x + LabelWidth(context) + Scaled(context, 12),
-                                 y + Scaled(context, 2), measured.x + Scaled(context, 18),
-                                 Scaled(context, 20)}),
+             .rect = ToDguiRect(
+                 {section.x + LabelWidth(context, section.width) + Scaled(context, 12),
+                  y + Scaled(context, 2), measured.x + Scaled(context, 18), Scaled(context, 20)}),
              .kind = editor_widgets::ButtonKind::Dialog,
              .semantics = {.role = editor_widgets::ActionRole::Secondary},
              .label = row.buttonLabel,
@@ -696,7 +706,8 @@ void AppendNumberEdit(DrawContext& context, UiKey key, const dgui::NumberEditRes
 template <typename Row>
 [[nodiscard]] auto DrawScalarProperty(DrawContext& context, dgui::Rect rect, const Row& row,
                                       std::string_view id, bool showFullLabel = false,
-                                      std::string_view displaySuffix = {}) -> Result<void> {
+                                      std::string_view displaySuffix = {},
+                                      bool inspectorChrome = false) -> Result<void> {
     constexpr bool integer = std::is_same_v<Row, IntegerRowModel>;
     editor_widgets::NumberFieldDesc desc{.id = {.value = id},
                                          .rect = rect,
@@ -709,10 +720,14 @@ template <typename Row>
                                                      row.access != PropertyAccess::Editable};
     desc.inputGeneration = context.desc.inputGeneration;
     desc.displaySuffix = displaySuffix;
+    desc.inspectorChrome = inspectorChrome;
+    if (inspectorChrome)
+        desc.font = ui_theme::FontRole::Mono;
     if constexpr (!integer) {
         desc.precision = row.precision;
         desc.unit = row.unit;
         desc.step = row.step;
+        desc.showMeter = inspectorChrome && row.showMeter;
         desc.rejectOutOfRangeText = row.rejectOutOfRangeText;
     }
     DUCT_TRY_ASSIGN(auto edit,
@@ -743,19 +758,20 @@ template <typename Row>
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
     constexpr bool integer = std::is_same_v<Row, IntegerRowModel>;
     auto field = PropertyValueRect(context, section, y);
-    field.width = std::min(field.width, Scaled(context, 140));
+    field.width = std::min(field.width, Scaled(context, 118));
     if (field.width <= 0.0F)
         return Result<void>::Ok();
     return DrawScalarProperty(
         context, ToDguiRect(field), row,
-        PropertyId(integer ? "editor.inspector.integer." : "editor.inspector.float.", row.key));
+        PropertyId(integer ? "editor.inspector.integer." : "editor.inspector.float.", row.key),
+        false, {}, true);
 }
 
 [[nodiscard]] auto DrawFloat3Row(DrawContext& context, const Rect& section, float y,
                                  const Float3RowModel& row) -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
     auto group = PropertyValueRect(context, section, y);
-    group.width = std::min(group.width, Scaled(context, 320));
+    group.width = std::min(group.width, Scaled(context, 224));
     if (group.width <= Scaled(context, 8))
         return Result<void>::Ok();
     constexpr std::array axes{"X", "Y", "Z"};
@@ -767,14 +783,16 @@ template <typename Row>
                                        {.id = {.value = id},
                                         .rect = VectorField(context, group, axis),
                                         .value = values[axis],
+                                        .precision = 2,
                                         .unit = row.unit,
                                         .step = row.step,
-                                        .font = context.desc.fonts.body,
+                                        .font = ui_theme::FontRole::Mono,
                                         .axis = axes[axis],
                                         .axisColor = context.desc.style.axisColors[axis],
                                         .disabled = !context.desc.interactionEnabled ||
                                                     row.access != PropertyAccess::Editable,
-                                        .inputGeneration = context.desc.inputGeneration}));
+                                        .inputGeneration = context.desc.inputGeneration,
+                                        .inspectorChrome = true}));
         auto next = row.value;
         if (axis == 0)
             next.x = static_cast<float>(edit.value);
@@ -788,8 +806,8 @@ template <typename Row>
 }
 
 [[nodiscard]] auto DrawColorProperty(DrawContext& context, dgui::Rect field,
-                                     const ColorRowModel& row, std::string_view id)
-    -> Result<void> {
+                                     const ColorRowModel& row, std::string_view id,
+                                     bool showReadout = false) -> Result<void> {
     if (context.desc.colorPicker == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Inspector color rows require owned picker state",
@@ -803,7 +821,8 @@ template <typename Row>
                                                  .editing = row.editing,
                                                  .disabled = !context.desc.interactionEnabled ||
                                                              row.access != PropertyAccess::Editable,
-                                                 .inputGeneration = context.desc.inputGeneration},
+                                                 .inputGeneration = context.desc.inputGeneration,
+                                                 .showReadout = showReadout},
                                                 *context.desc.colorPicker));
     auto insertion =
         PropertyEditInsertion(context, (edited.applied || edited.cancelled) && !edited.began);
@@ -830,10 +849,14 @@ template <typename Row>
 [[nodiscard]] auto DrawColorRow(DrawContext& context, const Rect& section, float y,
                                 const ColorRowModel& row) -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
-    const auto field = VectorField(context, PropertyValueRect(context, section, y), 0);
-    if (field.Width() <= 0.0F)
+    auto field = PropertyValueRect(context, section, y);
+    field.width = std::min(field.width, Scaled(context, 118));
+    field.height = Scaled(context, 20);
+    field.y += Scaled(context, 1);
+    if (field.width <= 0.0F)
         return Result<void>::Ok();
-    return DrawColorProperty(context, field, row, PropertyId("editor.inspector.color.", row.key));
+    return DrawColorProperty(context, ToDguiRect(field), row,
+                             PropertyId("editor.inspector.color.", row.key), true);
 }
 
 [[nodiscard]] auto RotationDegrees(const math::Quat& rotation) noexcept -> math::float3 {
@@ -850,7 +873,7 @@ template <typename Row>
                                    const RotationRowModel& row) -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
     auto group = PropertyValueRect(context, section, y);
-    group.width = std::min(group.width, Scaled(context, 320));
+    group.width = std::min(group.width, Scaled(context, 224));
     if (group.width <= Scaled(context, 8))
         return Result<void>::Ok();
     if (context.desc.rotationEdit == nullptr) {
@@ -884,7 +907,8 @@ template <typename Row>
                                           .axisColor = context.desc.style.axisColors[axis],
                                           .disabled = row.access != PropertyAccess::Editable ||
                                                       !context.desc.interactionEnabled,
-                                          .inputGeneration = context.desc.inputGeneration}));
+                                          .inputGeneration = context.desc.inputGeneration,
+                                          .inspectorChrome = true}));
     }
     // Restore/finish the whole previous quaternion before deriving any replacement-axis value.
     // This is the same terminal-before-Begin order used for the surface's property intents.
@@ -926,7 +950,8 @@ template <typename Row>
 template <typename Option>
 [[nodiscard]] auto DrawPropertySelect(DrawContext& context, UiKey key, const Rect& field,
                                       std::span<const Option> rows, std::size_t selected,
-                                      PropertyAccess access) -> Result<std::optional<std::size_t>> {
+                                      PropertyAccess access, bool browse = false)
+    -> Result<std::optional<std::size_t>> {
     std::vector<std::string> optionIds;
     std::vector<editor_widgets::SelectOptionDesc> options;
     optionIds.reserve(rows.size());
@@ -950,6 +975,8 @@ template <typename Option>
     dgui::TextElideResult elided;
     if constexpr (std::is_same_v<Option, AssetChoice>) {
         // Elide only the trigger; the popup retains the original path.
+        if (const auto slash = label.find_last_of("/\\"); slash != std::string_view::npos)
+            label.remove_prefix(slash + 1);
         const auto& metrics = context.dguiContext.Style().metrics;
         const float labelWidth =
             std::max(0.0F, field.width - 2 * metrics.padSm - metrics.gapXs - Scaled(context, 9));
@@ -971,17 +998,18 @@ template <typename Option>
          .open = open,
          .disabled = disabled,
          .triggerStyle = editor_widgets::SelectTriggerStyle::CompactInset}));
-    DUCT_TRY_ASSIGN(auto popup, editor_widgets::SelectPopup(
-                                    context.dguiContext, context.canvas,
-                                    {.id = {.value = popupId},
-                                     .anchor = rect,
-                                     .options = options,
-                                     .selectedOption = options[selected].id,
-                                     .fontRole = ui_theme::FontRole::Body,
-                                     .region = editor_widgets::SelectPopupRegion::Inset,
-                                     .openRequested = !disabled && !open && trigger.pressed,
-                                     .closeRequested = disabled || (open && trigger.pressed),
-                                     .interactionEnabled = !disabled}));
+    DUCT_TRY_ASSIGN(auto popup,
+                    editor_widgets::SelectPopup(
+                        context.dguiContext, context.canvas,
+                        {.id = {.value = popupId},
+                         .anchor = rect,
+                         .options = options,
+                         .selectedOption = options[selected].id,
+                         .fontRole = ui_theme::FontRole::Body,
+                         .region = editor_widgets::SelectPopupRegion::Inset,
+                         .openRequested = !disabled && !open && (trigger.pressed || browse),
+                         .closeRequested = disabled || (open && (trigger.pressed || browse)),
+                         .interactionEnabled = !disabled}));
     if (!popup.committedOption)
         return Result<std::optional<std::size_t>>::Ok(std::nullopt);
     const auto chosen = std::ranges::find(options, popup.committedOption->value,
@@ -1003,7 +1031,7 @@ template <typename Option>
         return Result<void>::Ok();
     DUCT_TRY_ASSIGN(const auto widest, MaxOptionWidth(context, row.options));
     field.width = std::min(field.width, std::clamp(widest + Scaled(context, 30),
-                                                   Scaled(context, 108), Scaled(context, 200)));
+                                                   Scaled(context, 108), Scaled(context, 184)));
     DUCT_TRY_ASSIGN(
         auto chosen,
         DrawPropertySelect(context, row.key, field, row.options,
@@ -1014,32 +1042,108 @@ template <typename Option>
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto DrawUtility(DrawContext& context, const Rect& rect, std::string_view id,
+                               ui_theme::EditorIconRole icon, std::string_view label,
+                               bool disabled = false) -> Result<bool> {
+    DUCT_TRY_ASSIGN(
+        const auto button,
+        editor_widgets::Button(context.dguiContext, context.canvas,
+                               {.id = {id},
+                                .rect = ToDguiRect(rect),
+                                .kind = editor_widgets::ButtonKind::AssetToolbar,
+                                .semantics = {.role = editor_widgets::ActionRole::Utility},
+                                .presentation = editor_widgets::ButtonPresentation::Icon,
+                                .iconTone = editor_widgets::ButtonIconTone::Muted,
+                                .iconRole = icon,
+                                .disabled = disabled,
+                                .scale = context.scale}));
+    DUCT_TRY_ASSIGN(const bool tip, editor_widgets::TooltipReady(context.dguiContext, {id},
+                                                                 button.interaction.hovered,
+                                                                 button.interaction.focused));
+    if (tip)
+        context.tooltip = {.rect = ToDguiRect(rect), .title = label};
+    return Result<bool>::Ok(button.clicked);
+}
+
 [[nodiscard]] auto DrawAssetChoiceRow(DrawContext& context, const Rect& section, float y,
                                       const AssetChoiceRowModel& row) -> Result<void> {
     const auto selected = std::ranges::find(row.choices, row.selected, &AssetChoice::asset);
     if (selected == row.choices.end())
         return Result<void>::Err(ErrorCode::InvalidData, "Inspector asset selection is absent",
                                  ErrorSubsystem::Editor);
-    DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
+    using Icon = ui_theme::EditorIconRole;
     auto field = PropertyValueRect(context, section, y);
-    if (field.width <= 0.0F)
+    if (field.width <= Scaled(context, 19))
         return Result<void>::Ok();
-    DUCT_TRY_ASSIGN(const auto widest, MaxOptionWidth(context, row.choices));
-    field.width = std::min(field.width, std::clamp(widest + Scaled(context, 32),
-                                                   Scaled(context, 160), Scaled(context, 260)));
+    const float edge = Scaled(context, 36), gap = Scaled(context, 4);
+    const bool narrow = field.width < Scaled(context, 184);
+    DUCT_TRY(DrawPropertyLabel(context, section, y + Scaled(context, 9), row.label, {},
+                               narrow ? edge + gap : 0));
+    const Rect thumb{narrow ? section.x + LabelWidth(context, section.width) - edge - gap : field.x,
+                     y + Scaled(context, 4), edge, edge};
+    field.x += narrow ? 0 : edge + gap;
+    field.width = std::min(field.width - (narrow ? 0 : edge + gap), Scaled(context, 144));
+    field.y = thumb.y;
+    field.height = Scaled(context, 20);
+    const auto well = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(20, 20, 20));
+    DUCT_TRY(Fill(context, thumb, well, Scaled(context, 3)));
+    DUCT_TRY(Stroke(context, thumb, context.desc.style.border, Scaled(context, 3)));
+    const float iconInset = Scaled(context, 8);
+    const auto preview = !row.selected.IsNull() && !selected->disabled && context.desc.assetPreview
+                             ? context.desc.assetPreview(row.selected)
+                             : std::nullopt;
+    if (preview) {
+        const float inset = Scaled(context, 1);
+        DUCT_TRY(context.canvas.AddImage(preview->texture, {thumb.x + inset, thumb.y + inset},
+                                         {thumb.x + edge - inset, thumb.y + edge - inset},
+                                         preview->uv, 0xFFFFFFFFU));
+    } else {
+        DUCT_TRY(context.canvas.AddIcon(Icon::EditorEnvironment,
+                                        {thumb.x + iconInset, thumb.y + iconInset},
+                                        {thumb.x + edge - iconInset, thumb.y + edge - iconInset},
+                                        context.desc.style.textMuted));
+    }
+    const bool disabled =
+        !context.desc.interactionEnabled || row.access != PropertyAccess::Editable;
+    Rect tool{field.x, field.y + Scaled(context, 22), Scaled(context, 18), Scaled(context, 16)};
+    DUCT_TRY_ASSIGN(const bool browse,
+                    DrawUtility(context, tool,
+                                PropertyId("editor.inspector.asset.browse.", row.key),
+                                Icon::EditorAssetFolder, "Browse", disabled));
+    if (field.width >= Scaled(context, 60)) {
+        tool.x += Scaled(context, 21);
+        DUCT_TRY_ASSIGN(const bool locate,
+                        DrawUtility(context, tool,
+                                    PropertyId("editor.inspector.asset.locate.", row.key),
+                                    Icon::EditorLocate, "Locate in Asset Browser",
+                                    !context.desc.interactionEnabled || row.selected.IsNull() ||
+                                        selected->disabled));
+        if (locate)
+            context.result.intents.emplace_back(LocateAssetIntent{row.key, row.selected});
+        tool.x += Scaled(context, 21);
+        DUCT_TRY_ASSIGN(const bool clear,
+                        DrawUtility(context, tool,
+                                    PropertyId("editor.inspector.asset.clear.", row.key),
+                                    Icon::ChromeClose, "Clear", disabled || row.selected.IsNull()));
+        if (clear)
+            context.result.intents.emplace_back(AssignAssetIntent{row.key, {}, {}});
+    }
     DUCT_TRY_ASSIGN(
         auto chosen,
         DrawPropertySelect(context, row.key, field, row.choices,
                            static_cast<std::size_t>(std::distance(row.choices.begin(), selected)),
-                           row.access));
+                           row.access, browse));
     if (chosen)
         context.result.intents.emplace_back(
             AssignAssetIntent{row.key, row.choices[*chosen].asset, {}});
     if (context.desc.interactionEnabled && row.access == PropertyAccess::Editable) {
         const auto dropId = PropertyId("editor.inspector.asset.drop.", row.key);
         DUCT_TRY_ASSIGN(auto dropped,
-                        context.canvas.AcceptDragDrop({.value = dropId}, ToDguiRect(field),
-                                                      kEnvironmentDragPayloadType));
+                        context.canvas.AcceptDragDrop(
+                            {.value = dropId},
+                            {{thumb.x, thumb.y}, {field.x + field.width, thumb.y + edge}},
+
+                            kEnvironmentDragPayloadType));
         if (dropped) {
             if (dropped->bytes.size() != sizeof(AssetDragPayload))
                 return Result<void>::Err(ErrorCode::InvalidData, "Invalid asset drop payload",
@@ -1059,8 +1163,9 @@ template <typename Option>
     if (label.IsErr()) {
         return label;
     }
-    const float contentX = section.x + (LabelWidth(context) + Scaled(context, 12.0));
-    const float contentWidth = section.width - (LabelWidth(context) + Scaled(context, 24.0));
+    const float contentX = section.x + (LabelWidth(context, section.width) + Scaled(context, 12.0));
+    const float contentWidth =
+        section.width - (LabelWidth(context, section.width) + Scaled(context, 24.0));
     return TextVerticalCenter(context, context.desc.fonts.body,
                               {.x = contentX,
                                .y = y + Scaled(context, 1.0F),
@@ -1075,7 +1180,7 @@ template <typename Option>
     if (label.IsErr()) {
         return label;
     }
-    float x = section.x + (LabelWidth(context) + Scaled(context, 12.0));
+    float x = section.x + (LabelWidth(context, section.width) + Scaled(context, 12.0));
     const float chipY = y + Scaled(context, 14.0F);
     for (const TagModel& tag : row.tags) {
         const Rect chip{.x = x,
@@ -1112,15 +1217,15 @@ template <typename Option>
     if (std::holds_alternative<AssetRowModel>(row)) {
         return 82.0F;
     }
+    if (std::holds_alternative<AssetChoiceRowModel>(row))
+        return 44.0F;
     if (std::holds_alternative<BoolRowModel>(row) || std::holds_alternative<IntegerRowModel>(row) ||
         std::holds_alternative<FloatRowModel>(row) || std::holds_alternative<Float3RowModel>(row) ||
         std::holds_alternative<ColorRowModel>(row) ||
         std::holds_alternative<RotationRowModel>(row) ||
-        std::holds_alternative<EnumRowModel>(row) ||
-        std::holds_alternative<AssetChoiceRowModel>(row) ||
-        std::holds_alternative<ActionRowModel>(row) ||
+        std::holds_alternative<EnumRowModel>(row) || std::holds_alternative<ActionRowModel>(row) ||
         std::holds_alternative<UnsupportedRowModel>(row)) {
-        return 24.0F;
+        return kPropertyRowHeight;
     }
     if (const auto* text = std::get_if<TextRowModel>(&row)) {
         return text->advance;
@@ -1130,6 +1235,47 @@ template <typename Option>
 
 [[nodiscard]] auto DrawRow(DrawContext& context, const Rect& section, float y, const RowModel& row,
                            const InlineTextLayout* inlineText) -> Result<void> {
+    const auto height = Scaled(context, inlineText ? inlineText->advance : RowAdvance(row));
+    if (context.desc.interactionEnabled) {
+        DUCT_TRY(std::visit(
+            [&](const auto& property) -> Result<void> {
+                if constexpr (
+                    requires { property.defaultValue; } || requires { property.defaultAsset; }) {
+                    if (property.access != PropertyAccess::Editable)
+                        return Result<void>::Ok();
+                    const auto& value = [&]() -> const auto& {
+                        if constexpr (requires { property.defaultAsset; })
+                            return property.defaultAsset;
+                        else
+                            return property.defaultValue;
+                    }();
+                    if (!value)
+                        return Result<void>::Ok();
+                    const float width = Scaled(context, kResetColumnWidth);
+                    const Rect reset{section.x + section.width - width,
+                                     y + (height - Scaled(context, 20)) * 0.5F, width,
+                                     Scaled(context, 20)};
+                    DUCT_TRY_ASSIGN(const bool clicked,
+                                    DrawUtility(context, reset,
+                                                PropertyId("editor.inspector.reset.", property.key),
+                                                ui_theme::EditorIconRole::EditorReset, "Reset"));
+                    if (context.tooltip.rect.min.x == reset.x &&
+                        context.tooltip.rect.min.y == reset.y && context.tooltip.title == "Reset") {
+                        context.resetTooltip = "Reset " + std::string(property.label);
+                        context.tooltip.title = context.resetTooltip;
+                    }
+                    if (clicked) {
+                        if constexpr (requires { property.defaultAsset; })
+                            context.result.intents.emplace_back(
+                                AssignAssetIntent{property.key, *value, {}});
+                        else
+                            AppendDiscretePropertyEdit(context, property.key, *value);
+                    }
+                }
+                return Result<void>::Ok();
+            },
+            row));
+    }
     if (const auto* axis = std::get_if<AxisRowModel>(&row)) {
         return DrawAxisRow(context, section, y, *axis);
     }
@@ -1196,7 +1342,7 @@ struct SectionLayout {
     DUCT_TRY(Fill(context, rect, context.desc.style.panel));
     return editor_widgets::DrawCompactDivider(
         context.canvas, {.orientation = editor_widgets::CompactDividerOrientation::Vertical,
-                         .position = rect.x + LabelWidth(context),
+                         .position = rect.x + LabelWidth(context, rect.width),
                          .start = rect.y,
                          .end = rect.y + rect.height,
                          .baseColor = context.desc.style.panel});
@@ -1229,20 +1375,23 @@ struct SectionLayout {
     DUCT_TRY(Fill(context, rect, style.panel));
     DUCT_TRY(context.canvas.AddIcon(
         identity.icon, {panel.x + Scaled(context, 11), y + Scaled(context, 16)},
-        {panel.x + Scaled(context, 29), y + Scaled(context, 34)}, style.textSecondary));
+        {panel.x + Scaled(context, 31), y + Scaled(context, 36)}, style.textSecondary));
 
     const float right = panel.x + panel.width - Scaled(context, 12);
-    const float left = panel.x + Scaled(context, 38);
+    const float left = panel.x + Scaled(context, 39);
     const float nameY = y + Scaled(context, 10);
     const float typeY = y + Scaled(context, 31);
     const float gap = Scaled(context, 8);
-    const auto drawLabel = [&](float x, float baseline, float width, std::string_view label,
+    DUCT_TRY_ASSIGN(const auto nameFont,
+                    context.dguiContext.ResolveFont(ui_theme::FontRole::PanelTitleStrong));
+    const auto drawLabel = [&](const ui_theme::FontBinding& binding, float x, float baseline,
+                               float width, std::string_view label,
                                dgui::Color color) -> Result<void> {
         if (width <= 0.0F || label.empty())
             return Result<void>::Ok();
         DUCT_TRY_ASSIGN(auto elided,
-                        context.canvas.ElideText(font, label, width, dgui::TextElideMode::End));
-        return Text(context, font, {x, baseline}, elided.text, color);
+                        context.canvas.ElideText(binding, label, width, dgui::TextElideMode::End));
+        return Text(context, binding, {x, baseline}, elided.text, color);
     };
 
     float nameEnd = right;
@@ -1256,12 +1405,13 @@ struct SectionLayout {
     if (!identity.status.empty() && identity.status != "Editable") {
         DUCT_TRY_ASSIGN(auto size, Measure(context, font, identity.status));
         const float width = std::min(size.x, std::max(0.0F, (nameEnd - left) * 0.5F));
-        DUCT_TRY(drawLabel(nameEnd - width, nameY, width, identity.status, style.textSecondary));
+        DUCT_TRY(
+            drawLabel(font, nameEnd - width, nameY, width, identity.status, style.textSecondary));
         nameEnd -= width + gap;
     } else if (identity.locked) {
         nameEnd -= gap;
     }
-    DUCT_TRY(drawLabel(left, nameY, nameEnd - left, identity.name, style.text));
+    DUCT_TRY(drawLabel(nameFont, left, nameY, nameEnd - left, identity.name, style.text));
 
     float typeEnd = right;
     const float maxChipWidth = std::min(Scaled(context, 148), panel.width * 0.5F);
@@ -1312,7 +1462,7 @@ struct SectionLayout {
                     .index = static_cast<std::size_t>(chosen - identity.layers.begin())});
         }
     }
-    return drawLabel(left, typeY, typeEnd - left, identity.typeLabel, style.textMuted);
+    return drawLabel(font, left, typeY, typeEnd - left, identity.typeLabel, style.textMuted);
 }
 
 [[nodiscard]] auto ValidateRow(const RowModel& row) -> Result<void> {

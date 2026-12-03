@@ -366,8 +366,8 @@ TEST(EditorInspectorContract, RecessedDividerFollowsTheDynamicLabelColumn) {
                 .IsOk());
         const auto count = dgui::test::WindowDrawListVertexCount("inspector");
         ASSERT_TRUE(count.has_value());
-        // At 320px the label is 121.6px wide; at 440px it reaches the 160px limit.
-        const float dividerX = width == 320.0F ? 131.0F : 170.0F;
+        // At 320px the label is 121.6px wide; at 440px it reaches the 158px limit.
+        const float dividerX = width == 320.0F ? 131.0F : 168.0F;
         std::array<bool, 4> bands{};
         for (std::size_t index = 0; index + 4 <= *count; ++index) {
             const auto quad = dgui::test::WindowDrawListQuadAt("inspector", index);
@@ -501,25 +501,169 @@ TEST(EditorInspectorContract, ValueControlsAlignAndRespectComfortWidthsOnWideAnd
                 ASSERT_TRUE(fixture.observedRect);
                 bounds[i] = *fixture.observedRect;
             }
-            const float right = 10 + paneWidth - 12;
-            const float left = 10 + std::min(paneWidth * 0.38F, 160.0F) + 12;
+            const float right = 10 + paneWidth - 24;
+            const float left = 10 + std::clamp(paneWidth * 0.38F, 118.0F, 158.0F) + 7;
             const float colWidth = right - left;
             const auto width = [&](std::size_t i, std::size_t j = 0U) {
                 return j == 0U ? bounds[i].Width() : bounds[j].max.x - bounds[i].min.x;
             };
             // SegmentedControl's hit boxes are inset two pixels from its shell.
             EXPECT_NEAR(bounds[0].min.x - 2, left, 0.001F);
-            EXPECT_NEAR(width(0, 1) + 4, std::min(colWidth, 152.0F), 0.001F);
-            EXPECT_NEAR(width(2), std::min(colWidth, longLabels ? 260.0F : 160.0F), 0.001F);
-            EXPECT_NEAR(width(3), std::min(colWidth, longLabels ? 200.0F : 108.0F), 0.001F);
-            EXPECT_NEAR(width(4, 5), std::min(colWidth, 320.0F), 0.001F);
-            EXPECT_NEAR(width(6, 7), std::min(colWidth, 320.0F), 0.001F);
-            EXPECT_NEAR(width(8), std::min(colWidth, 140.0F), 0.001F);
-            EXPECT_NEAR(width(9), std::min(colWidth, 140.0F), 0.001F);
-            for (const auto i : {2U, 3U, 4U, 6U, 8U, 9U, 10U, 11U})
+            EXPECT_NEAR(width(0, 1) + 4, std::min(colWidth, 148.0F), 0.001F);
+            EXPECT_NEAR(width(2), std::min(colWidth, 144.0F), 0.001F);
+            EXPECT_NEAR(width(3), std::min(colWidth, longLabels ? 184.0F : 108.0F), 0.001F);
+            EXPECT_NEAR(width(4, 5), std::min(colWidth, 224.0F), 0.001F);
+            EXPECT_NEAR(width(6, 7), std::min(colWidth, 224.0F), 0.001F);
+            EXPECT_NEAR(width(8), std::min(colWidth, 118.0F), 0.001F);
+            EXPECT_NEAR(width(9), std::min(colWidth, 118.0F), 0.001F);
+            EXPECT_NEAR(bounds[2].min.x, left + (colWidth >= 184 ? 40 : 0), 0.001F);
+            for (const auto i : {3U, 4U, 6U, 8U, 9U, 10U, 11U})
                 EXPECT_NEAR(bounds[i].min.x, left, 0.001F);
             for (const auto& bound : bounds)
                 EXPECT_LE(bound.max.x, right + 0.001F);
+        }
+    }
+}
+
+TEST(EditorInspectorInteraction, ResetColumnEmitsOneDiscreteEditAndDoesNotToggleTheRow) {
+    dgui::test::ImGuiContextGuard guard(400, 380);
+    InspectorFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const std::array rows{
+        inspector::RowModel{inspector::BoolRowModel{.key = UiKey{2},
+                                                    .label = "Visible",
+                                                    .checked = true,
+                                                    .access = inspector::PropertyAccess::Editable,
+                                                    .defaultValue = false}},
+        inspector::RowModel{inspector::FloatRowModel{
+            .key = UiKey{3}, .label = "Intensity", .value = 1, .defaultValue = 0.5F}},
+    };
+    const std::array sections{inspector::SectionModel{
+        .key = UiKey{1}, .title = "Properties", .bodySurfaceHeight = 52, .rows = rows}};
+    const inspector::Model model{
+        .identity = {.name = "Entity", .typeLabel = "Scene Entity", .status = "Editable"},
+        .sections = sections};
+    fixture.observedTarget = "editor.inspector.reset.2.0";
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    ASSERT_TRUE(fixture.observedRect);
+    const auto first = *fixture.observedRect;
+    fixture.observedTarget = "editor.inspector.reset.3.0";
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    ASSERT_TRUE(fixture.observedRect);
+    EXPECT_FLOAT_EQ(fixture.observedRect->min.x, first.min.x);
+    EXPECT_FLOAT_EQ(first.Width(), 24.0F);
+    dgui::test::QueueMousePosition(first.min.x + 12, first.min.y + 10);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto released = DrawInspector(runtime, fixture, model);
+    ASSERT_TRUE(released.IsOk());
+    const auto& intents = released.Unwrap().intents;
+    ASSERT_EQ(intents.size(), 3U);
+    EXPECT_EQ(std::get<inspector::EditPropertyIntent>(intents[0]).phase,
+              inspector::PropertyEditPhase::Begin);
+    const auto& update = std::get<inspector::EditPropertyIntent>(intents[1]);
+    EXPECT_EQ(update.key, UiKey{2});
+    EXPECT_EQ(update.phase, inspector::PropertyEditPhase::Update);
+    EXPECT_FALSE(std::get<bool>(update.value));
+    EXPECT_EQ(std::get<inspector::EditPropertyIntent>(intents[2]).phase,
+              inspector::PropertyEditPhase::Commit);
+}
+
+TEST(EditorInspectorInteraction, AssetCardBrowseUsesTheSelectPopupAtNarrowWidth) {
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    InspectorFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    constexpr std::array choices{
+        inspector::AssetChoice{.label = "None"},
+        inspector::AssetChoice{.asset = core::AssetId{1, 2}, .label = "Skies/Courtyard.ductenv"}};
+    const std::array rows{inspector::RowModel{
+        inspector::AssetChoiceRowModel{.key = UiKey{2},
+                                       .label = "Environment",
+                                       .choices = choices,
+                                       .access = inspector::PropertyAccess::Editable}}};
+    const std::array sections{inspector::SectionModel{
+        .key = UiKey{1}, .title = "Environment", .bodySurfaceHeight = 44, .rows = rows}};
+    const inspector::Model model{
+        .identity = {.name = "Environment", .typeLabel = "Scene Entity", .status = "Editable"},
+        .sections = sections};
+    fixture.observedTarget = "editor.inspector.asset.browse.2.0";
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    ASSERT_TRUE(fixture.observedRect);
+    const auto button = *fixture.observedRect;
+    dgui::test::QueueMousePosition(button.min.x + 9, button.min.y + 8);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    const auto drawn = DrawInspector(runtime, fixture, model);
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    EXPECT_TRUE(drawn.Unwrap().intents.empty());
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    const ImGuiWindow* popup = nullptr;
+    for (const auto* window : GImGui->Windows) {
+        if (window->Active && (window->Flags & ImGuiWindowFlags_Popup) != 0)
+            popup = window;
+    }
+    ASSERT_NE(popup, nullptr);
+    dgui::test::QueueMousePosition(popup->Pos.x + 30, popup->Pos.y + 40);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    const auto chosen = DrawInspector(runtime, fixture, model);
+    ASSERT_TRUE(chosen.IsOk()) << chosen.GetError().Message();
+    ASSERT_EQ(chosen.Unwrap().intents.size(), 1U);
+    const auto* assign = std::get_if<inspector::AssignAssetIntent>(&chosen.Unwrap().intents[0]);
+    ASSERT_NE(assign, nullptr);
+    EXPECT_EQ(assign->asset, choices[1].asset);
+}
+
+TEST(EditorInspectorInteraction, AssetCardLocateAndClearHaveDistinctAssetIntents) {
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    InspectorFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    constexpr core::AssetId asset{1, 2};
+    constexpr std::array choices{
+        inspector::AssetChoice{.label = "None"},
+        inspector::AssetChoice{.asset = asset, .label = "Skies/Courtyard.ductenv"}};
+    const std::array rows{inspector::RowModel{
+        inspector::AssetChoiceRowModel{.key = UiKey{2},
+                                       .label = "Environment",
+                                       .choices = choices,
+                                       .selected = asset,
+                                       .access = inspector::PropertyAccess::Editable}}};
+    const std::array sections{inspector::SectionModel{
+        .key = UiKey{1}, .title = "Environment", .bodySurfaceHeight = 44, .rows = rows}};
+    const inspector::Model model{
+        .identity = {.name = "Environment", .typeLabel = "Scene Entity", .status = "Editable"},
+        .sections = sections};
+    for (const bool locate : {true, false}) {
+        SCOPED_TRACE(locate);
+        fixture.observedTarget =
+            locate ? "editor.inspector.asset.locate.2.0" : "editor.inspector.asset.clear.2.0";
+        ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+        ASSERT_TRUE(fixture.observedRect);
+        const auto button = *fixture.observedRect;
+        dgui::test::QueueMousePosition(button.min.x + 9, button.min.y + 8);
+        dgui::test::QueuePrimaryMouseButton(true);
+        ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+        dgui::test::QueuePrimaryMouseButton(false);
+        auto released = DrawInspector(runtime, fixture, model);
+        ASSERT_TRUE(released.IsOk());
+        const auto& intents = released.Unwrap().intents;
+        ASSERT_EQ(intents.size(), 1U);
+        if (locate) {
+            const auto* intent = std::get_if<inspector::LocateAssetIntent>(&intents.front());
+            ASSERT_NE(intent, nullptr);
+            EXPECT_EQ(intent->key, UiKey{2});
+            EXPECT_EQ(intent->asset, asset);
+        } else {
+            const auto* intent = std::get_if<inspector::AssignAssetIntent>(&intents.front());
+            ASSERT_NE(intent, nullptr);
+            EXPECT_EQ(intent->key, UiKey{2});
+            EXPECT_TRUE(intent->asset.IsNull());
         }
     }
 }

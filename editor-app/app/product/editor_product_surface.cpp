@@ -826,6 +826,17 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                         .colorPicker = &impl_->state.inspector.colorPicker,
                         .rotationEdit = &impl_->state.inspector.rotationEdit,
                         .inputGeneration = desc.domain->SceneEdit().InspectorInputGeneration()}};
+        if (desc.assetThumbnails) {
+            paneFrame.inspector->surface.assetPreview =
+                [&](core::AssetId asset) -> std::optional<inspector::AssetPreview> {
+                const auto id = std::string(kAssetBrowserAssetKeyPrefix) + core::FormatGuid(asset);
+                next.paneIntents.visibleAssetIds.push_back(id);
+                const auto thumbnail = desc.assetThumbnails->Lookup(id);
+                if (thumbnail.state == asset_browser::ThumbnailState::Ready)
+                    return inspector::AssetPreview{thumbnail.texture, thumbnail.uv};
+                return std::nullopt;
+            };
+        }
         if (impl_->state.assetBrowserVisualReview.has_value()) {
             paneFrame.assetBrowser = AssetBrowserPaneFrame{
                 .availability = ready,

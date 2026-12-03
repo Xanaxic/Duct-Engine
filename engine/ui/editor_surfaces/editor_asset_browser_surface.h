@@ -45,6 +45,7 @@ struct UiState {
     float contentScroll = 0.0F;
     bool sourcesOpen = true;
     ContextMenuSession contextMenu{};
+    bool revealSelection = false;
 };
 
 struct Capabilities {

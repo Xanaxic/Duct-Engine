@@ -62,6 +62,8 @@ class AssetBrowserSession {
                              std::span<const asset_browser::Intent> intents,
                              asset_browser::Capabilities capabilities,
                              const AssetBrowserServices& services = {}) -> Result<void>;
+    [[nodiscard]] auto Locate(AssetBrowserProductState& state, const AssetBrowserCatalog& catalog,
+                              core::AssetId asset) -> Result<void>;
     [[nodiscard]] auto Poll(AssetBrowserProductState& state, ProjectAssets& assets) -> Result<void>;
     void CommitPathForm(bool submitted, bool cancelled, const AssetBrowserServices& services);
     void QueuePaneAction(std::string_view action, const AssetBrowserProjection& projection,

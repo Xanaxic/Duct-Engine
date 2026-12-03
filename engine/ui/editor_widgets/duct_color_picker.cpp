@@ -90,7 +90,30 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
     const bool finite = math::IsFinite(desc.value);
     const dgui::Rect swatch{{desc.rect.min.x + 3 * scale, desc.rect.min.y + 3 * scale},
                             {desc.rect.max.x - 3 * scale, desc.rect.max.y - 3 * scale}};
-    if (finite) {
+    if (finite && desc.showReadout) {
+        const auto preview = ColorPreview(desc.value);
+        const auto end =
+            dgui::Vec2{std::min(desc.rect.max.x, desc.rect.min.x + 52 * scale), desc.rect.max.y};
+        DUCT_TRY(hostCanvas.AddRectFilled(desc.rect.min, end, preview, 3 * scale));
+        DUCT_TRY(hostCanvas.AddRect(desc.rect.min, end, border, 3 * scale));
+        const float x = end.x + 7 * scale;
+        if (x < desc.rect.max.x) {
+            constexpr std::string_view digits = "0123456789ABCDEF";
+            std::array<char, 7> hex{'#'};
+            for (unsigned channel = 0; channel < 3; ++channel) {
+                const auto byte = (preview >> (8 * channel)) & 0xFF;
+                hex[1 + channel * 2] = digits[byte >> 4];
+                hex[2 + channel * 2] = digits[byte & 0xF];
+            }
+            DUCT_TRY_ASSIGN(const auto mono, context.ResolveFont(ui_theme::FontRole::Mono));
+            DUCT_TRY_ASSIGN(auto clip, hostCanvas.BeginClipScope({.min = {x, desc.rect.min.y},
+                                                                  .max = desc.rect.max,
+                                                                  .intersect = true}));
+            const float y = desc.rect.min.y + (desc.rect.Height() - mono.sizePx) * 0.5F;
+            DUCT_TRY(hostCanvas.AddText(mono, {x, y}, muted, {hex.data(), hex.size()}));
+            DUCT_TRY(clip.End());
+        }
+    } else if (finite) {
         DUCT_TRY(hostCanvas.AddRectFilled(desc.rect.min, desc.rect.max, inset, 2 * scale));
         DUCT_TRY(hostCanvas.AddRectFilled(swatch.min, swatch.max, ColorPreview(desc.value), scale));
         DUCT_TRY(hostCanvas.AddRect(desc.rect.min, desc.rect.max, trigger.hovered ? text : border,

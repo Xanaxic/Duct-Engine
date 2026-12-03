@@ -5,8 +5,8 @@
 
 namespace duct::ecs {
 
-auto ComponentInspectorRegistry::RegisterAccessor(std::uint64_t typeHash, Accessor accessor)
-    -> Result<void> {
+auto ComponentInspectorRegistry::RegisterAccessor(std::uint64_t typeHash, Accessor accessor,
+                                                  const void* defaultInstance) -> Result<void> {
     if (typeHash == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ComponentInspectorRegistry: typeHash must not be 0",
@@ -22,7 +22,7 @@ auto ComponentInspectorRegistry::RegisterAccessor(std::uint64_t typeHash, Access
                                  "ComponentInspectorRegistry: accessor already registered",
                                  duct::ErrorSubsystem::ECS);
     }
-    accessors_.emplace(typeHash, std::move(accessor));
+    accessors_.emplace(typeHash, Entry{std::move(accessor), defaultInstance});
     return Result<void>::Ok();
 }
 
@@ -38,7 +38,7 @@ auto ComponentInspectorRegistry::GetInstance(const World& world, EntityHandle en
             duct::ErrorSubsystem::ECS);
     }
 
-    auto resolved = it->second(world, entity);
+    auto resolved = it->second.accessor(world, entity);
     if (resolved.IsErr()) {
         // Propagate EntityNotFound (and any other access error) verbatim.
         return Result<ComponentInstanceView>::Err(std::move(resolved).TakeError());
@@ -47,6 +47,12 @@ auto ComponentInspectorRegistry::GetInstance(const World& world, EntityHandle en
     // Ok(nullptr) -> entity valid but component absent (empty view).
     return Result<ComponentInstanceView>::Ok(
         ComponentInstanceView{.instance = resolved.Unwrap(), .typeHash = typeHash});
+}
+
+auto ComponentInspectorRegistry::GetDefaultInstance(std::uint64_t typeHash) const noexcept -> const
+    void* {
+    const auto it = accessors_.find(typeHash);
+    return it == accessors_.end() ? nullptr : it->second.defaultInstance;
 }
 
 auto ComponentInspectorRegistry::Contains(std::uint64_t typeHash) const noexcept -> bool {

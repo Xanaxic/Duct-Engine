@@ -333,6 +333,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             continue;
         }
 
+        const void* defaults =
+            input.reflection->Inspector().GetDefaultInstance(componentType->typeHash);
         SectionStorage section{
             .key = UiKey{nextKey++},
             .address = {.componentTypeHash = componentType->typeHash},
@@ -719,12 +721,39 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 }
             }
             const bool writable = property.CanWrite() && !input.readOnly;
+            const auto setDefault = [&]<typename T>(T value) -> Result<void> {
+                if (!writable || !defaults)
+                    return Result<void>::Ok();
+                DUCT_TRY_ASSIGN(const T baseline, ReadProperty<T>(property, defaults));
+                constexpr auto close = [](float a, float b) { return std::abs(a - b) <= 1e-5F; };
+                bool equal;
+                if constexpr (std::is_same_v<T, float>) {
+                    equal = close(value, baseline);
+                } else if constexpr (std::is_same_v<T, math::float3>) {
+                    equal = close(value.x, baseline.x) && close(value.y, baseline.y) &&
+                            close(value.z, baseline.z);
+                } else if constexpr (std::is_same_v<T, math::Quat>) {
+                    const float sign = (value.x * baseline.x + value.y * baseline.y +
+                                        value.z * baseline.z + value.w * baseline.w) < 0.0F
+                                           ? -1.0F
+                                           : 1.0F;
+                    equal = close(value.x, sign * baseline.x) &&
+                            close(value.y, sign * baseline.y) &&
+                            close(value.z, sign * baseline.z) && close(value.w, sign * baseline.w);
+                } else {
+                    equal = value == baseline;
+                }
+                if (!equal)
+                    stored.defaultValue = baseline;
+                return Result<void>::Ok();
+            };
             switch (property.type) {
             case core::PropertyType::Bool: {
                 DUCT_TRY_ASSIGN(const bool value,
                                 ReadProperty<bool>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Bool;
                 stored.value = value;
+                DUCT_TRY(setDefault(value));
                 stored.access = writable ? inspector::PropertyAccess::Editable
                                          : inspector::PropertyAccess::ReadOnly;
                 break;
@@ -734,6 +763,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                 ReadProperty<std::int32_t>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Integer;
                 stored.value = value;
+                DUCT_TRY(setDefault(value));
                 stored.access = writable ? inspector::PropertyAccess::Editable
                                          : inspector::PropertyAccess::ReadOnly;
                 break;
@@ -743,6 +773,20 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                 ReadProperty<float>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Float;
                 stored.value = value;
+                DUCT_TRY(setDefault(value));
+                const auto name = property.name;
+                const bool environmentMeter =
+                    environment &&
+                    (name == "skyIntensity" || name == "skyHaze" || name == "skyOzone" ||
+                     name == "fogMaxOpacity" || name == "fogSunInscattering" ||
+                     name == "fogVolumetricAnisotropy" || name == "aoRadius" ||
+                     name == "aoIntensity" || name.starts_with("bloom"));
+                const bool lightMeter =
+                    (directionalLight || localLight) &&
+                    (name == "lightShaftIntensity" || name == "contactShadowLength" ||
+                     name == "sourceRadius" || name == "volumetricScattering");
+                stored.showMeter =
+                    stored.minimum && stored.maximum && (environmentMeter || lightMeter);
                 stored.access = writable ? inspector::PropertyAccess::Editable
                                          : inspector::PropertyAccess::ReadOnly;
                 break;
@@ -751,10 +795,12 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 DUCT_TRY_ASSIGN(const math::float3 value,
                                 ReadProperty<math::float3>(property, instance.Unwrap().instance));
                 stored.kind = ((directionalLight || localLight) && property.name == "color") ||
-                                      (environment && property.name == "fogColor")
+                                      (environment && (property.name == "fogColor" ||
+                                                       property.name == "skyGroundAlbedo"))
                                   ? StoredRowKind::Color
                                   : StoredRowKind::Float3;
                 stored.value = value;
+                DUCT_TRY(setDefault(value));
                 stored.access = writable ? inspector::PropertyAccess::Editable
                                          : inspector::PropertyAccess::ReadOnly;
                 break;
@@ -764,6 +810,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                 ReadProperty<math::Quat>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Rotation;
                 stored.value = value;
+                DUCT_TRY(setDefault(value));
                 stored.access = writable ? inspector::PropertyAccess::Editable
                                          : inspector::PropertyAccess::ReadOnly;
                 break;
@@ -777,6 +824,11 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 }
                 stored.kind = StoredRowKind::Enum;
                 stored.value = value;
+                if (writable && defaults) {
+                    DUCT_TRY_ASSIGN(const auto baseline, ReadEnumRawValue(property, defaults));
+                    if (baseline != value)
+                        stored.defaultValue = baseline;
+                }
                 stored.access = writable ? inspector::PropertyAccess::Editable
                                          : inspector::PropertyAccess::ReadOnly;
                 for (const core::EnumValueInfo& option : enumType.Unwrap().get().values) {
@@ -800,6 +852,12 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                     ? inspector::PropertyAccess::Editable
                                     : inspector::PropertyAccess::ReadOnly;
                 stored.selectedAsset = environment->environment.assetId;
+                if (stored.access == inspector::PropertyAccess::Editable && defaults) {
+                    const auto baseline = static_cast<const scene::EnvironmentComponent*>(defaults)
+                                              ->environment.assetId;
+                    if (baseline != stored.selectedAsset)
+                        stored.defaultAsset = baseline;
+                }
                 stored.assetChoices.push_back({{}, "None"});
                 if (input.projectAssets && input.assetRegistry) {
                     for (const auto& asset : input.projectAssets->catalog.assets) {
@@ -915,8 +973,9 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             };
             const bool unassigned =
                 environment->skyMode == scene::SkyMode::Hdri && environment->environment.IsNull();
-            warn(section,
-                 unassigned ? "Assign an HDRI (.ductenv) asset, or switch to Physical sky." : "");
+            warn(section, unassigned ? "No HDRI assigned" : "");
+            if (unassigned)
+                section.properties.back().muted = true;
             std::size_t activeEnvironments = 0;
             input.sceneWorld->GetWorld().ForEachEntityWith<const scene::EnvironmentComponent>(
                 [&](auto, const auto& value) { activeEnvironments += value.isActive; });
@@ -1195,6 +1254,7 @@ void InspectorProjection::RebuildViews() {
                     .label = property.label,
                     .checked = std::get<bool>(property.value),
                     .access = property.access,
+                    .defaultValue = property.defaultValue,
                 });
                 break;
             case StoredRowKind::Integer:
@@ -1204,6 +1264,7 @@ void InspectorProjection::RebuildViews() {
                     .value = std::get<std::int32_t>(property.value),
                     .editing = property.editing,
                     .access = property.access,
+                    .defaultValue = property.defaultValue,
                 });
                 break;
             case StoredRowKind::Float:
@@ -1220,6 +1281,8 @@ void InspectorProjection::RebuildViews() {
                     .editing = property.editing,
                     .access = property.access,
                     .rejectOutOfRangeText = property.rejectOutOfRangeText,
+                    .defaultValue = property.defaultValue,
+                    .showMeter = property.showMeter,
                 });
                 break;
             case StoredRowKind::Float3:
@@ -1231,6 +1294,7 @@ void InspectorProjection::RebuildViews() {
                     .unit = property.unit,
                     .editing = property.editing,
                     .access = property.access,
+                    .defaultValue = property.defaultValue,
                 });
                 break;
             case StoredRowKind::Color:
@@ -1239,7 +1303,8 @@ void InspectorProjection::RebuildViews() {
                                              .label = property.label,
                                              .value = std::get<math::float3>(property.value),
                                              .editing = property.editing,
-                                             .access = property.access});
+                                             .access = property.access,
+                                             .defaultValue = property.defaultValue});
                 break;
             case StoredRowKind::Rotation:
                 section.rowViews.emplace_back(
@@ -1247,7 +1312,8 @@ void InspectorProjection::RebuildViews() {
                                                 .label = property.label,
                                                 .value = std::get<math::Quat>(property.value),
                                                 .editing = property.editing,
-                                                .access = property.access});
+                                                .access = property.access,
+                                                .defaultValue = property.defaultValue});
                 break;
             case StoredRowKind::Enum:
                 section.rowViews.emplace_back(inspector::EnumRowModel{
@@ -1257,6 +1323,7 @@ void InspectorProjection::RebuildViews() {
                     .rawValue = std::get<std::uint64_t>(property.value),
                     .access = property.access,
                     .presentation = property.enumPresentation,
+                    .defaultValue = property.defaultValue,
                 });
                 break;
             case StoredRowKind::AssetChoice:
@@ -1267,7 +1334,7 @@ void InspectorProjection::RebuildViews() {
                         {choice.asset, choice.label, choice.disabled});
                 section.rowViews.emplace_back(inspector::AssetChoiceRowModel{
                     property.key, property.label, property.assetChoiceViews, property.selectedAsset,
-                    property.access});
+                    property.access, property.defaultAsset});
                 break;
             case StoredRowKind::Action:
                 section.rowViews.emplace_back(inspector::ActionRowModel{

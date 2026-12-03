@@ -144,9 +144,14 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     impl_->assetBrowserSession.CommitPathForm(pending.assetPathSubmitted,
                                               pending.assetPathCancelled, assetServices);
 
+    bool showAssetBrowser = false;
+    const bool locateRequested =
+        std::ranges::any_of(pending.paneIntents.inspector, [](const auto& intent) {
+            return std::holds_alternative<inspector::LocateAssetIntent>(intent);
+        });
     const bool workspaceGeometryRequired =
-        !pending.workspaceIntents.empty() || pending.resetConfirmed || pending.openConsole ||
-        std::ranges::any_of(pending.menuIntents, [](const auto& intent) {
+        locateRequested || !pending.workspaceIntents.empty() || pending.resetConfirmed ||
+        pending.openConsole || std::ranges::any_of(pending.menuIntents, [](const auto& intent) {
             return std::holds_alternative<ShowWorkspacePaneIntent>(intent) ||
                    std::holds_alternative<HideWorkspacePaneIntent>(intent);
         });
@@ -298,7 +303,17 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                          : std::span<const inspector::Intent>{},
                  .quickOwner = quickCurrent ? &pending.quickProperties.owner : nullptr,
                  .reflection = desc.domain->Reflection(),
-                 .domain = sceneEditing ? desc.domain : nullptr}));
+                 .domain = sceneEditing ? desc.domain : nullptr,
+                 .locateAsset = [&](core::AssetId asset) -> Result<void> {
+                     if (!assetServices.catalog)
+                         return Result<void>::Err(ErrorCode::InvalidState,
+                                                  "Asset Browser has no project catalog",
+                                                  ErrorSubsystem::Editor);
+                     DUCT_TRY(impl_->assetBrowserSession.Locate(next.assetBrowser,
+                                                                *assetServices.catalog, asset));
+                     showAssetBrowser = true;
+                     return Result<void>::Ok();
+                 }}));
         }
         if (!pending.paneIntents.assetBrowser.empty()) {
             impl_->assetBrowserSession.Feedback().clear();
@@ -398,9 +413,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     }
 
     const bool mainMenuOwnerRemainsActive = next.activePage == pending.mainMenuPage;
-    if (mainMenuOwnerRemainsActive && next.activePage == WorkspacePage::Scene &&
-        pending.openConsole) {
-        const auto pane = impl_->paneKeys.console;
+    const auto showWorkspaceTab = [&](const PaneStableKey& pane) -> Result<void> {
         const auto& accepted = impl_->workspaceSession->AcceptedState();
         const auto nodes = accepted.layout.nodes.Nodes();
         const auto group = std::ranges::find_if(nodes, [&](const auto& node) {
@@ -441,9 +454,16 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                     workspaceApply));
             }
         }
+        return Result<void>::Ok();
+    };
+    if (mainMenuOwnerRemainsActive && next.activePage == WorkspacePage::Scene &&
+        pending.openConsole) {
+        DUCT_TRY(showWorkspaceTab(impl_->paneKeys.console));
         next.console.focusInputRequested = true;
         next.console.focusPane = true;
     }
+    if (showAssetBrowser)
+        DUCT_TRY(showWorkspaceTab(impl_->paneKeys.assetBrowser));
     for (const auto& intent : pending.menuIntents) {
         if (!mainMenuOwnerRemainsActive) {
             break;

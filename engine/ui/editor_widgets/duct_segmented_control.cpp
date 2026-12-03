@@ -1,6 +1,7 @@
 #include "duct_segmented_control.h"
 
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
 
 namespace duct::editor_widgets {
@@ -35,8 +36,12 @@ auto SegmentedControl(const dgui::Context& context, dgui::Canvas& canvas, dgui::
         if (hit.hovered || hit.active)
             DUCT_TRY(canvas.AddRectFilled(segment.min, segment.max, hit.active ? active : hover,
                                           segmentRadius));
-        if (option.selected)
+        if (option.selected) {
+            const auto selected =
+                dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(0x26, 0x1C, 0x14));
+            DUCT_TRY(canvas.AddRectFilled(segment.min, segment.max, selected, segmentRadius));
             DUCT_TRY(canvas.AddRect(segment.min, segment.max, accent, segmentRadius, 1.0F));
+        }
         DUCT_TRY_ASSIGN(
             auto clip,
             canvas.BeginClipScope({.min = segment.min, .max = segment.max, .intersect = true}));

@@ -22,6 +22,7 @@ struct ColorPickerDesc {
     bool editing = false;
     bool disabled = false;
     std::uint64_t inputGeneration = 0;
+    bool showReadout = false;
 };
 
 struct ColorPickerResult {

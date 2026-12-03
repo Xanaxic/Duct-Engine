@@ -16,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -65,6 +66,7 @@ struct BoolRowModel {
     bool checked = false;
     bool indeterminate = false;
     PropertyAccess access = PropertyAccess::PresentationOnly;
+    std::optional<PropertyValue> defaultValue{};
 };
 
 struct TextRowModel {
@@ -96,6 +98,7 @@ struct IntegerRowModel {
     std::optional<std::int32_t> maximum{};
     bool editing = false;
     PropertyAccess access = PropertyAccess::Editable;
+    std::optional<PropertyValue> defaultValue{};
 };
 
 struct FloatRowModel {
@@ -111,6 +114,8 @@ struct FloatRowModel {
     bool editing = false;
     PropertyAccess access = PropertyAccess::Editable;
     bool rejectOutOfRangeText = false;
+    std::optional<PropertyValue> defaultValue{};
+    bool showMeter = false;
 };
 
 struct Float3RowModel {
@@ -121,6 +126,7 @@ struct Float3RowModel {
     editor_widgets::NumberUnit unit = editor_widgets::NumberUnit::None;
     bool editing = false;
     PropertyAccess access = PropertyAccess::Editable;
+    std::optional<PropertyValue> defaultValue{};
 };
 
 struct ColorRowModel {
@@ -129,6 +135,7 @@ struct ColorRowModel {
     math::float3 value{};
     bool editing = false;
     PropertyAccess access = PropertyAccess::Editable;
+    std::optional<PropertyValue> defaultValue{};
 };
 
 struct RotationRowModel {
@@ -137,6 +144,7 @@ struct RotationRowModel {
     math::Quat value{};
     bool editing = false;
     PropertyAccess access = PropertyAccess::Editable;
+    std::optional<PropertyValue> defaultValue{};
 };
 
 struct EnumOptionModel {
@@ -154,6 +162,7 @@ struct EnumRowModel {
     std::uint64_t rawValue = 0;
     PropertyAccess access = PropertyAccess::Editable;
     EnumPresentation presentation = EnumPresentation::Select;
+    std::optional<PropertyValue> defaultValue{};
 };
 
 struct AssetChoice {
@@ -168,6 +177,7 @@ struct AssetChoiceRowModel {
     std::span<const AssetChoice> choices{};
     core::AssetId selected{};
     PropertyAccess access = PropertyAccess::ReadOnly;
+    std::optional<core::AssetId> defaultAsset{};
 };
 
 struct UnsupportedRowModel {
@@ -257,6 +267,11 @@ struct RotationEditState {
     std::uint64_t inputGeneration = 0;
 };
 
+struct AssetPreview {
+    ui_runtime::UiTextureHandle texture{};
+    dgui::UvRect uv{};
+};
+
 struct Desc {
     dgui::Rect rect{};
     Model model{};
@@ -268,6 +283,7 @@ struct Desc {
     editor_widgets::ColorPickerState* colorPicker = nullptr;
     RotationEditState* rotationEdit = nullptr;
     std::uint64_t inputGeneration = 0;
+    std::function<std::optional<AssetPreview>(core::AssetId)> assetPreview{};
 };
 
 struct SetSectionExpandedIntent {
@@ -295,12 +311,18 @@ struct AssignAssetIntent {
     std::optional<AssetDragPayload> drop;
 };
 
+struct LocateAssetIntent {
+    UiKey key{};
+    core::AssetId asset{};
+};
+
 struct SetEntityLayerIntent {
     std::size_t index = 0;
 };
 
-using Intent = std::variant<SetSectionExpandedIntent, EditPropertyIntent, InvokeActionIntent,
-                            SetScrollIntent, AssignAssetIntent, SetEntityLayerIntent>;
+using Intent =
+    std::variant<SetSectionExpandedIntent, EditPropertyIntent, InvokeActionIntent, SetScrollIntent,
+                 AssignAssetIntent, LocateAssetIntent, SetEntityLayerIntent>;
 
 struct OwnerObservation {
     bool paneDrawn = false;

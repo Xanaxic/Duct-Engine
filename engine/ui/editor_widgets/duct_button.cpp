@@ -404,6 +404,10 @@ struct ChromeColors {
     chrome.icon = desc.disabled ? chrome.foreground
                                 : (desc.iconTone == ButtonIconTone::Accent ? style.accentHigh
                                                                            : chrome.foreground);
+    if (desc.iconTone == ButtonIconTone::Muted && !desc.disabled) {
+        chrome.icon = style.muted;
+        chrome.drawFill = hit.active;
+    }
     return chrome;
 }
 

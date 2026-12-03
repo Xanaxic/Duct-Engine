@@ -19,6 +19,7 @@ struct CheckboxDesc {
     dgui::Rect rect{};
     CheckboxState state = CheckboxState::Unchecked;
     ui_runtime::LayoutScale scale;
+    bool compact = false;
 };
 
 /// Draws the catalog Checkbox state without owning product value or row interaction.

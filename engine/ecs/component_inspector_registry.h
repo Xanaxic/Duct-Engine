@@ -49,7 +49,11 @@ class ComponentInspectorRegistry {
     /// Register a read-only accessor for the component identified by `typeHash`.
     /// Registering the same hash twice is rejected (AlreadyExists) to surface
     /// accidental double-registration with mismatched accessors.
-    [[nodiscard]] auto RegisterAccessor(std::uint64_t typeHash, Accessor accessor) -> Result<void>;
+    [[nodiscard]] auto RegisterAccessor(std::uint64_t typeHash, Accessor accessor,
+                                        const void* defaultInstance = nullptr) -> Result<void>;
+
+    /// Registry-owned type metadata; the typed default has static storage duration.
+    [[nodiscard]] auto GetDefaultInstance(std::uint64_t typeHash) const noexcept -> const void*;
 
     /// Convenience: register the accessor for component type `T`, wrapping
     /// `World::GetComponent<T>() const`. `typeHash` must be T's reflection hash
@@ -57,22 +61,25 @@ class ComponentInspectorRegistry {
     /// supplies it explicitly — typically `T::StaticTypeHash()`).
     template <typename T>
     [[nodiscard]] auto RegisterComponent(std::uint64_t typeHash) -> Result<void> {
-        return RegisterAccessor(typeHash,
-                                [](const World& world, EntityHandle entity) -> Result<const void*> {
-                                    auto result = world.GetComponent<T>(entity);
-                                    if (result.IsOk()) {
-                                        return Result<const void*>::Ok(
-                                            static_cast<const void*>(&result.Unwrap().get()));
-                                    }
-                                    // Entity valid but component absent -> empty view, not an
-                                    // error.
-                                    if (result.GetError().Code() == ErrorCode::ComponentRequired) {
-                                        return Result<const void*>::Ok(nullptr);
-                                    }
-                                    // Invalid/stale entity (EntityNotFound) and anything else ->
-                                    // propagate.
-                                    return Result<const void*>::Err(std::move(result).TakeError());
-                                });
+        static const T defaults{};
+        return RegisterAccessor(
+            typeHash,
+            [](const World& world, EntityHandle entity) -> Result<const void*> {
+                auto result = world.GetComponent<T>(entity);
+                if (result.IsOk()) {
+                    return Result<const void*>::Ok(
+                        static_cast<const void*>(&result.Unwrap().get()));
+                }
+                // Entity valid but component absent -> empty view, not an
+                // error.
+                if (result.GetError().Code() == ErrorCode::ComponentRequired) {
+                    return Result<const void*>::Ok(nullptr);
+                }
+                // Invalid/stale entity (EntityNotFound) and anything else ->
+                // propagate.
+                return Result<const void*>::Err(std::move(result).TakeError());
+            },
+            &defaults);
     }
 
     /// Resolve the component `typeHash` on `entity`. See the class error contract.
@@ -85,7 +92,11 @@ class ComponentInspectorRegistry {
     [[nodiscard]] auto GetCount() const noexcept -> std::size_t { return accessors_.size(); }
 
   private:
-    std::unordered_map<std::uint64_t, Accessor> accessors_{};
+    struct Entry {
+        Accessor accessor;
+        const void* defaultInstance;
+    };
+    std::unordered_map<std::uint64_t, Entry> accessors_{};
 };
 
 } // namespace duct::ecs

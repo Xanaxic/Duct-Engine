@@ -174,6 +174,32 @@ void Navigate(AssetBrowserProductState& state, std::string stableId) {
 
 } // namespace
 
+auto AssetBrowserSession::Locate(AssetBrowserProductState& state,
+                                 const AssetBrowserCatalog& catalog, core::AssetId asset)
+    -> Result<void> {
+    const auto id = std::string(kAssetBrowserAssetKeyPrefix) + core::FormatGuid(asset);
+    const auto found = std::ranges::find(catalog.Assets(), id, &ProjectContentAsset::stableId);
+    if (asset.IsNull() || found == catalog.Assets().end() || !found->sourceAvailable ||
+        found->trashed)
+        return Result<void>::Err(ErrorCode::AssetNotFound, "Cannot locate the Inspector asset",
+                                 ErrorSubsystem::Editor);
+    state.filter = asset_browser::Filter::All;
+    state.search.clear();
+    RevealFolder(state, found->parentFolderId);
+    state.selectedAssetId = found->stableId;
+    state.selectedFolderId.clear();
+    state.surface.revealSelection = true;
+    for (auto folder = std::ranges::find(catalog.Folders(), state.currentFolderId,
+                                         &ProjectContentFolder::stableId);
+         folder != catalog.Folders().end();) {
+        state.collapsedFolderIds.erase(folder->stableId);
+        if (folder->parentIndex == asset_browser::kNoFolder)
+            break;
+        folder = catalog.Folders().begin() + folder->parentIndex;
+    }
+    return Result<void>::Ok();
+}
+
 auto AssetBrowserSession::Apply(AssetBrowserProductState& state,
                                 const AssetBrowserProjection& projection,
                                 std::span<const asset_browser::Intent> intents,
@@ -373,6 +399,7 @@ auto AssetBrowserSession::Apply(AssetBrowserProductState& state,
                     next.surface.sourceScroll = typed.offset;
                     return Result<void>::Ok();
                 } else if constexpr (std::is_same_v<T, asset_browser::SetContentScrollIntent>) {
+                    next.surface.revealSelection = false;
                     if (!std::isfinite(typed.offset) || typed.offset < 0.0F) {
                         return Result<void>::Err(ErrorCode::InvalidData,
                                                  "Asset Browser content scroll is invalid",
