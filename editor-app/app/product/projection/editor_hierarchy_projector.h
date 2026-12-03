@@ -43,6 +43,12 @@ struct HierarchyUiState {
     bool sceneRootExpanded = true;
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> collapsedEntities{};
     std::optional<HierarchyNameEdit> nameEdit{};
+    hierarchy::Sort sort = hierarchy::Sort::Manual;
+    hierarchy::FilterMode filterMode = hierarchy::FilterMode::All;
+    hierarchy::GestureState gesture{};
+    std::uint64_t gestureDocumentGeneration = 0;
+    std::optional<core::SceneEntityId> pulsingLock{};
+    float pulseSeconds = 0.0F;
 };
 
 struct HierarchyCapabilities {
@@ -93,6 +99,11 @@ class HierarchyProjection final {
         bool editing = false;
         std::string editingName{};
         bool editingFocus = false;
+        bool locallyHidden = false;
+        bool inheritedHidden = false;
+        bool inheritedLocked = false;
+        std::optional<core::SceneEntityId> lockSource{};
+        float lockPulseAlpha = 0.0F;
     };
 
     HierarchyProjection() = default;
@@ -102,6 +113,8 @@ class HierarchyProjection final {
     std::array<bool, 3> tabEnabled_{true, false, false};
     std::string filter_{};
     float scrollOffset_ = 0.0F;
+    hierarchy::Sort sort_ = hierarchy::Sort::Manual;
+    hierarchy::FilterMode filterMode_ = hierarchy::FilterMode::All;
     std::vector<RowStorage> rowStorage_{};
     std::vector<hierarchy::RowModel> rows_{};
     hierarchy::Model model_{};

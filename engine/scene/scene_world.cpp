@@ -160,6 +160,7 @@ auto World::CreateEntity() -> duct::Result<duct::ecs::EntityHandle> {
 
     // Commit the identity index only once the entity is fully constructed.
     idToEntity_[id] = entity;
+    rootOrder_.push_back(entity);
 
     return duct::Result<duct::ecs::EntityHandle>::Ok(entity);
 }
@@ -210,6 +211,7 @@ auto World::CreateEntityWithId(duct::core::SceneEntityId id)
     }
 
     idToEntity_[id] = entity;
+    rootOrder_.push_back(entity);
 
     return duct::Result<duct::ecs::EntityHandle>::Ok(entity);
 }
@@ -294,7 +296,7 @@ auto World::SetParentInternal(duct::ecs::EntityHandle child, duct::ecs::EntityHa
     }
 
     if (parent.IsNull()) {
-        return ClearParent(child);
+        return siblingIndex ? ClearParentAt(child, *siblingIndex) : ClearParent(child);
     }
 
     if (!world_->IsEntityValid(parent)) {
@@ -399,6 +401,8 @@ auto World::SetParentInternal(duct::ecs::EntityHandle child, duct::ecs::EntityHa
 
     if (oldChildren != nullptr) {
         RemoveChildReference(*oldChildren, child);
+    } else {
+        std::erase(rootOrder_, child);
     }
     destinationChildren->entities.insert(
         destinationChildren->entities.begin() + static_cast<std::ptrdiff_t>(insertionIndex), child);
@@ -413,23 +417,46 @@ auto World::ClearParent(duct::ecs::EntityHandle child) -> duct::Result<void> {
                                        duct::ErrorSubsystem::Application);
     }
 
-    auto* parentComp = world_->TryGetComponent<Parent>(child);
-    if (parentComp != nullptr && !parentComp->entity.IsNull()) {
-        auto dirtyResult = ValidateTransformDirtyTarget(*world_, child);
-        if (dirtyResult.IsErr()) {
-            return dirtyResult;
-        }
-
-        // Remove child from old parent's Children
-        auto* oldChildren = world_->TryGetComponent<Children>(parentComp->entity);
-        if (oldChildren != nullptr) {
-            RemoveChildReference(*oldChildren, child);
-        }
-        parentComp->entity = duct::ecs::EntityHandle::Null();
-        return MarkTransformDirty(child);
+    if (!GetParent(child).has_value()) {
+        return duct::Result<void>::Ok();
     }
+    return ClearParentAt(child, GetRootEntities().size());
+}
 
-    return duct::Result<void>::Ok();
+auto World::ClearParentAt(duct::ecs::EntityHandle child, std::size_t rootIndex)
+    -> duct::Result<void> {
+    if (!world_->IsEntityValid(child)) {
+        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Child entity not found",
+                                       duct::ErrorSubsystem::Application);
+    }
+    auto roots = GetRootEntities();
+    std::erase(roots, child);
+    if (rootIndex > roots.size()) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Root insertion index is out of range",
+                                       duct::ErrorSubsystem::Application);
+    }
+    DUCT_TRY(ValidateTransformDirtyTarget(*world_, child));
+    if (auto* parent = world_->TryGetComponent<Parent>(child); parent && !parent->entity.IsNull()) {
+        if (auto* children = world_->TryGetComponent<Children>(parent->entity)) {
+            RemoveChildReference(*children, child);
+        }
+        parent->entity = duct::ecs::EntityHandle::Null();
+    }
+    roots.insert(roots.begin() + static_cast<std::ptrdiff_t>(rootIndex), child);
+    rootOrder_ = std::move(roots);
+    return MarkTransformDirty(child);
+}
+
+auto World::GetRootEntities() const -> std::vector<duct::ecs::EntityHandle> {
+    std::vector<duct::ecs::EntityHandle> roots;
+    roots.reserve(rootOrder_.size());
+    for (const auto entity : rootOrder_) {
+        if (world_->IsEntityValid(entity) && !GetParent(entity).has_value()) {
+            roots.push_back(entity);
+        }
+    }
+    return roots;
 }
 
 auto World::GetParent(duct::ecs::EntityHandle entity) const
@@ -599,6 +626,24 @@ auto World::RebuildIndices() -> duct::Result<void> {
                                            duct::ErrorSubsystem::Application);
         }
         idToEntity_[sceneId->value] = entity;
+    }
+
+    std::vector<duct::core::SceneEntityId> missingRoots;
+    for (const auto& [id, entity] : idToEntity_) {
+        if (!GetParent(entity).has_value()) {
+            missingRoots.push_back(id);
+        }
+    }
+    std::unordered_set<duct::core::SceneEntityId, duct::core::SceneEntityIdHash> retained;
+    std::erase_if(rootOrder_, [&](auto entity) {
+        const auto id = GetSceneId(entity);
+        return !id || GetParent(entity).has_value() || !retained.insert(*id).second;
+    });
+    std::ranges::sort(missingRoots, {}, [](auto id) { return std::pair{id.hi, id.lo}; });
+    for (const auto id : missingRoots) {
+        if (!retained.contains(id)) {
+            rootOrder_.push_back(idToEntity_.at(id));
+        }
     }
 
     std::vector<duct::ecs::EntityHandle> entitiesWithTag;

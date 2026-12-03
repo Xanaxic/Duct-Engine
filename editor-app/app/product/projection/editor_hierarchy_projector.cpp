@@ -23,11 +23,6 @@ struct EntityRecord {
     core::SceneEntityId id{};
 };
 
-[[nodiscard]] auto SceneIdLess(core::SceneEntityId left, core::SceneEntityId right) noexcept
-    -> bool {
-    return left.hi < right.hi || (left.hi == right.hi && left.lo < right.lo);
-}
-
 } // namespace
 
 auto ValidateHierarchyUiState(const HierarchyUiState& state) -> Result<void> {
@@ -69,6 +64,8 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
     projection.tabEnabled_ = {true, input.capabilities.layers, input.capabilities.selectionSets};
     projection.filter_ = input.uiState->filter;
     projection.scrollOffset_ = input.uiState->scrollOffset;
+    projection.sort_ = input.uiState->sort;
+    projection.filterMode_ = input.uiState->filterMode;
 
     std::vector<EntityRecord> entities;
     input.sceneWorld->GetWorld().ForEachEntityWith<const scene::SceneId>(
@@ -77,10 +74,21 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
                 entities.push_back({.handle = handle, .id = sceneId.value});
             }
         });
-    std::sort(entities.begin(), entities.end(),
-              [](const EntityRecord& left, const EntityRecord& right) {
-                  return SceneIdLess(left.id, right.id);
-              });
+    const auto sortSiblings = [&](std::vector<EntityRecord>& siblings) {
+        if (projection.sort_ == hierarchy::Sort::Manual)
+            return;
+        std::stable_sort(siblings.begin(), siblings.end(),
+                         [&](const auto& left, const auto& right) {
+                             const auto& world = *input.sceneWorld;
+                             if (projection.sort_ == hierarchy::Sort::Type) {
+                                 const auto a = EntityIdentityKind(world.GetWorld(), left.handle);
+                                 const auto b = EntityIdentityKind(world.GetWorld(), right.handle);
+                                 if (a != b)
+                                     return a < b;
+                             }
+                             return world.GetName(left.handle) < world.GetName(right.handle);
+                         });
+    };
 
     std::unordered_map<ecs::EntityHandle, core::SceneEntityId, ecs::EntityHandle::Hash> idsByHandle;
     idsByHandle.reserve(entities.size());
@@ -104,24 +112,20 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
 
     std::vector<EntityRecord> roots;
     roots.reserve(entities.size());
-    for (const EntityRecord& entity : entities) {
-        const auto parent = input.sceneWorld->GetParent(entity.handle);
-        if (!parent.has_value()) {
-            roots.push_back(entity);
-            continue;
-        }
-        if (!idsByHandle.contains(*parent)) {
-            return Result<HierarchyProjection>::Err(
-                ErrorCode::InvalidData,
-                "Hierarchy projection encountered a parent without persistent scene identity",
-                ErrorSubsystem::Editor);
+    for (const auto handle : input.sceneWorld->GetRootEntities()) {
+        if (auto id = idsByHandle.find(handle); id != idsByHandle.end()) {
+            roots.push_back({.handle = handle, .id = id->second});
         }
     }
+    sortSiblings(roots);
 
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> visited;
     std::uint64_t nextKey = 2;
-    std::function<Result<void>(const EntityRecord&, std::size_t)> appendEntity;
-    appendEntity = [&](const EntityRecord& record, std::size_t depth) -> Result<void> {
+    std::function<Result<void>(const EntityRecord&, std::size_t, bool,
+                               std::optional<core::SceneEntityId>)>
+        appendEntity;
+    appendEntity = [&](const EntityRecord& record, std::size_t depth, bool inheritedHidden,
+                       std::optional<core::SceneEntityId> inheritedLock) -> Result<void> {
         if (!visited.insert(record.id).second) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Hierarchy projection encountered a hierarchy cycle",
@@ -142,11 +146,15 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
             children.push_back({.handle = child, .id = found->second});
         }
 
+        sortSiblings(children);
+        const bool locallyHidden = input.hidden && input.hidden->contains(record.id);
+        const bool locallyLocked = input.locked && input.locked->contains(record.id);
+        const auto lockSource = locallyLocked ? std::optional{record.id} : inheritedLock;
         std::string label = input.sceneWorld->GetName(record.handle);
         if (label.empty()) {
             label = FallbackEntityLabel(record.id);
         }
-        const auto* edit = !input.readOnly && input.uiState->nameEdit &&
+        const auto* edit = !input.readOnly && !lockSource && input.uiState->nameEdit &&
                                    input.uiState->nameEdit->entity == record.id
                                ? &*input.uiState->nameEdit
                                : nullptr;
@@ -161,23 +169,29 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
             .selected =
                 std::find(input.frame.selectedEntities.begin(), input.frame.selectedEntities.end(),
                           record.id) != input.frame.selectedEntities.end(),
-            .visible = input.hidden == nullptr || !input.hidden->contains(record.id),
-            .locked = input.locked != nullptr && input.locked->contains(record.id),
+            .visible = !locallyHidden && !inheritedHidden,
+            .locked = lockSource.has_value(),
             .selectable = !input.readOnly,
             .visibilityActionEnabled = input.capabilities.visibility && !input.readOnly,
             .lockActionEnabled = input.capabilities.locking && !input.readOnly,
             .editing = edit != nullptr,
             .editingName = edit ? edit->draft : std::string{},
             .editingFocus = edit && edit->focusRequested,
+            .locallyHidden = locallyHidden,
+            .inheritedHidden = inheritedHidden && !locallyHidden,
+            .inheritedLocked = inheritedLock.has_value() && !locallyLocked,
+            .lockSource = lockSource,
+            .lockPulseAlpha =
+                input.uiState->pulsingLock == record.id ? input.uiState->pulseSeconds * 2.0F : 0.0F,
         });
         for (const EntityRecord& child : children) {
-            DUCT_TRY(appendEntity(child, depth + 1));
+            DUCT_TRY(appendEntity(child, depth + 1, inheritedHidden || locallyHidden, lockSource));
         }
         return Result<void>::Ok();
     };
 
     for (const EntityRecord& root : roots) {
-        DUCT_TRY(appendEntity(root, 1));
+        DUCT_TRY(appendEntity(root, 1, false, std::nullopt));
     }
     if (visited.size() != entities.size()) {
         return Result<HierarchyProjection>::Err(
@@ -193,8 +207,8 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
 
 HierarchyProjection::HierarchyProjection(HierarchyProjection&& other) noexcept
     : activeTab_(other.activeTab_), tabEnabled_(other.tabEnabled_),
-      filter_(std::move(other.filter_)), scrollOffset_(other.scrollOffset_),
-      rowStorage_(std::move(other.rowStorage_)) {
+      filter_(std::move(other.filter_)), scrollOffset_(other.scrollOffset_), sort_(other.sort_),
+      filterMode_(other.filterMode_), rowStorage_(std::move(other.rowStorage_)) {
     RebuildViews();
 }
 
@@ -206,6 +220,8 @@ auto HierarchyProjection::operator=(HierarchyProjection&& other) noexcept -> Hie
     tabEnabled_ = other.tabEnabled_;
     filter_ = std::move(other.filter_);
     scrollOffset_ = other.scrollOffset_;
+    sort_ = other.sort_;
+    filterMode_ = other.filterMode_;
     rowStorage_ = std::move(other.rowStorage_);
     RebuildViews();
     return *this;
@@ -231,13 +247,21 @@ void HierarchyProjection::RebuildViews() {
             .editing = row.editing,
             .editingName = row.editingName,
             .editingFocus = row.editingFocus,
+            .entity = row.address.entity,
+            .locallyHidden = row.locallyHidden,
+            .inheritedHidden = row.inheritedHidden,
+            .inheritedLocked = row.inheritedLocked,
+            .lockSource = row.lockSource,
+            .lockPulseAlpha = row.lockPulseAlpha,
         });
     }
     model_ = {.activeTab = activeTab_,
               .tabEnabled = tabEnabled_,
               .rows = rows_,
               .filter = filter_,
-              .scrollOffset = scrollOffset_};
+              .scrollOffset = scrollOffset_,
+              .sort = sort_,
+              .filterMode = filterMode_};
 }
 
 auto HierarchyProjection::Model() const noexcept -> const hierarchy::Model& {

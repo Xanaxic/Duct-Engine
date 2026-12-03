@@ -260,8 +260,9 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
         DUCT_TRY_ASSIGN(auto previews, domain_->ReflectionProbePreviews(frame.slot));
         const auto icons = ProjectViewportEntityMarkers(
             *world, view.viewProjectionMatrix, frame.imageRect, scale_.Value(),
-            &domain_->SceneEdit().HiddenSceneIds(), &domain_->SceneEdit().LockedSceneIds(),
-            previews, domain_->Viewport().IconsVisible(frame.slot), view.cameraPosition);
+            &domain_->SceneEdit().EffectiveHiddenSceneIds(),
+            &domain_->SceneEdit().EffectiveLockedSceneIds(), previews,
+            domain_->Viewport().IconsVisible(frame.slot), view.cameraPosition);
         const auto selected = domain_->SceneEdit().SelectedSceneIds();
         const ViewportEntityMarker* hovered = nullptr;
         if (hoverAllowed && !icons.empty()) {
@@ -386,8 +387,9 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                         ViewportController::MakeRenderSize(
                             frame.imageRect.Width(), frame.imageRect.Height(), frame.dpiScale));
         DUCT_TRY_ASSIGN(const auto view, domain_->Viewport().BuildCameraView(frame.slot, size));
+        const auto& hidden = domain_->SceneEdit().EffectiveHiddenSceneIds();
         for (const auto id : domain_->SceneEdit().SelectedSceneIds()) {
-            if (domain_->SceneEdit().HiddenSceneIds().contains(id))
+            if (hidden.contains(id))
                 continue;
             const auto entity = world->FindBySceneId(id);
             if (!entity)

@@ -46,6 +46,7 @@ class SubtreeSnapshot final {
     struct EntitySnapshot {
         duct::core::SceneEntityId id{};
         std::optional<duct::core::SceneEntityId> parentId{};
+        // Position at capture, in the children list or the scene root list.
         std::optional<std::size_t> siblingIndex{};
         std::optional<std::string> name{};
         std::optional<std::string> tag{};

@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <iterator>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -28,7 +30,8 @@ ReparentEntityCommand::ReparentEntityCommand(ConstructionToken, core::SceneEntit
       beforeLocal_(beforeLocal), afterLocal_(afterLocal) {}
 
 auto ReparentEntityCommand::Create(scene::World& world, core::SceneEntityId childId,
-                                   std::optional<core::SceneEntityId> afterParentId)
+                                   std::optional<core::SceneEntityId> afterParentId,
+                                   std::optional<std::size_t> siblingIndex)
     -> Result<std::unique_ptr<ReparentEntityCommand>> {
     auto child = world.FindBySceneId(childId);
     if (!child.has_value()) {
@@ -39,7 +42,6 @@ auto ReparentEntityCommand::Create(scene::World& world, core::SceneEntityId chil
     }
 
     std::optional<core::SceneEntityId> beforeParentId;
-    std::optional<std::size_t> beforeSiblingIndex;
     const auto beforeParent = world.GetParent(*child);
     if (beforeParent.has_value()) {
         beforeParentId = world.GetSceneId(*beforeParent);
@@ -49,22 +51,18 @@ auto ReparentEntityCommand::Create(scene::World& world, core::SceneEntityId chil
                 "ReparentEntityCommand: current parent has no persistent SceneEntityId",
                 duct::ErrorSubsystem::Editor);
         }
-        auto index =
-            detail::FindSiblingIndex(world, *beforeParent, *child, "ReparentEntityCommand");
-        if (index.IsErr()) {
-            return Result<std::unique_ptr<ReparentEntityCommand>>::Err(
-                std::move(index).TakeError());
-        }
-        beforeSiblingIndex = index.Unwrap();
     }
+    DUCT_TRY_ASSIGN(const auto beforeSiblingIndex,
+                    detail::FindSiblingIndex(world, beforeParent.value_or(ecs::kNullEntity), *child,
+                                             "ReparentEntityCommand"));
 
-    if (beforeParentId == afterParentId) {
+    if (beforeParentId == afterParentId && !siblingIndex) {
         return Result<std::unique_ptr<ReparentEntityCommand>>::Err(
             ErrorCode::InvalidData, "ReparentEntityCommand: requested parent is already active",
             duct::ErrorSubsystem::Editor);
     }
 
-    std::optional<std::size_t> afterSiblingIndex;
+    auto afterSiblingIndex = siblingIndex.value_or(world.GetRootEntities().size());
     scene::ComputeWorldTransforms(world.GetWorld()).OnUpdate();
     const auto* local = world.GetWorld().TryGetComponent<scene::Transform>(*child);
     const auto* resolved = world.GetWorld().TryGetComponent<scene::LocalToWorld>(*child);
@@ -84,7 +82,9 @@ auto ReparentEntityCommand::Create(scene::World& world, core::SceneEntityId chil
                 "ReparentEntityCommand: destination parent SceneEntityId not found in SceneWorld",
                 duct::ErrorSubsystem::Editor);
         }
-        afterSiblingIndex = world.GetChildren(*afterParent).size();
+        if (!siblingIndex) {
+            afterSiblingIndex = world.GetChildren(*afterParent).size();
+        }
         const auto* resolvedParent =
             world.GetWorld().TryGetComponent<scene::LocalToWorld>(*afterParent);
         if (resolvedParent == nullptr) {
@@ -95,7 +95,10 @@ auto ReparentEntityCommand::Create(scene::World& world, core::SceneEntityId chil
         parentWorld = resolvedParent->matrix;
     }
 
-    DUCT_TRY_ASSIGN(auto afterLocal, scene::DecomposeWorldMatrixToLocal(childWorld, parentWorld));
+    auto afterLocal = beforeLocal;
+    if (beforeParentId != afterParentId) {
+        DUCT_TRY_ASSIGN(afterLocal, scene::DecomposeWorldMatrixToLocal(childWorld, parentWorld));
+    }
     auto command = std::make_unique<ReparentEntityCommand>(
         ConstructionToken{}, childId, beforeParentId, afterParentId, beforeSiblingIndex,
         afterSiblingIndex, beforeLocal, afterLocal);
@@ -126,21 +129,14 @@ auto ReparentEntityCommand::WriteParent(editor_framework::ICommandContext& ctx,
                                  ErrorSubsystem::Editor);
     }
 
-    if (!parentId.has_value()) {
-        if (siblingIndex.has_value()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidState,
-                "ReparentEntityCommand: root parent state must not have a sibling index",
-                duct::ErrorSubsystem::Editor);
-        }
-        DUCT_TRY(world.ClearParent(*child));
-        return world.SetTransform(*child, local);
-    }
-
     if (!siblingIndex.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "ReparentEntityCommand: parented state requires a sibling index",
+                                 "ReparentEntityCommand: placement requires a sibling index",
                                  duct::ErrorSubsystem::Editor);
+    }
+    if (!parentId.has_value()) {
+        DUCT_TRY(world.ClearParentAt(*child, *siblingIndex));
+        return world.SetTransform(*child, local);
     }
 
     auto parent = world.FindBySceneId(*parentId);
@@ -192,42 +188,108 @@ auto CanReparentEntities(const scene::World& world, std::span<const core::SceneE
 
 auto CreateReparentEntitiesCommand(scene::World& world,
                                    std::span<const core::SceneEntityId> selected,
-                                   std::optional<core::SceneEntityId> parent)
+                                   std::optional<core::SceneEntityId> parent,
+                                   std::optional<std::size_t> siblingIndex)
     -> Result<std::unique_ptr<editor_framework::ICommand>> {
     DUCT_TRY_ASSIGN(auto roots, FilterSelectedRoots(world, selected));
-    struct RemovedSibling {
-        std::optional<core::SceneEntityId> parent;
-        std::optional<std::size_t> index;
-    };
-    std::vector<RemovedSibling> removed;
-    std::vector<std::unique_ptr<editor_framework::ICommand>> commands;
-    for (const auto id : roots) {
-        if (id == parent) {
-            continue;
-        }
-        const auto handle = *world.FindBySceneId(id);
-        const auto beforeParent = world.GetParent(handle);
-        if (!parent.has_value() && !beforeParent.has_value()) {
-            continue;
-        }
-        DUCT_TRY_ASSIGN(auto command, ReparentEntityCommand::Create(world, id, parent));
-        const RemovedSibling original{command->beforeParentId_, command->beforeSiblingIndex_};
-        // Each command captures the hierarchy it will see during forward execution. Reverse
-        // execution can then restore an index without relying on siblings restored later.
-        for (const auto& previous : removed) {
-            if (original.parent == previous.parent && original.index.has_value() &&
-                previous.index.has_value() && *previous.index < *original.index) {
-                --*command->beforeSiblingIndex_;
-            }
-        }
-        if (command->afterSiblingIndex_.has_value()) {
-            *command->afterSiblingIndex_ += commands.size();
-        }
-        removed.push_back(original);
-        commands.push_back(std::move(command));
+    const auto parentHandle =
+        parent ? world.FindBySceneId(*parent) : std::optional{ecs::kNullEntity};
+    if (!parentHandle) {
+        return Result<std::unique_ptr<editor_framework::ICommand>>::Err(
+            ErrorCode::EntityNotFound, "Reparent destination was not found",
+            ErrorSubsystem::Editor);
     }
-    if (commands.empty()) {
+    if (!siblingIndex) {
+        std::erase_if(roots, [&](auto id) {
+            return id == parent || (!parent && !world.GetParent(*world.FindBySceneId(id)));
+        });
+    }
+
+    std::unordered_set<ecs::EntityHandle, ecs::EntityHandle::Hash> moving;
+    for (auto id : roots) {
+        moving.insert(*world.FindBySceneId(id));
+    }
+    for (auto ancestor = *parentHandle; !ancestor.IsNull();
+         ancestor = world.GetParent(ancestor).value_or(ecs::kNullEntity)) {
+        if (moving.contains(ancestor)) {
+            return Result<std::unique_ptr<editor_framework::ICommand>>::Err(
+                ErrorCode::InvalidData, "Cannot move into a selected subtree",
+                ErrorSubsystem::Editor);
+        }
+    }
+    if (siblingIndex) {
+        // The UI may have selected the sources in any order. The stored tree supplies their order.
+        auto pending = world.GetRootEntities();
+        std::ranges::reverse(pending);
+        roots.clear();
+        while (!pending.empty()) {
+            const auto entity = pending.back();
+            pending.pop_back();
+            if (moving.contains(entity)) {
+                roots.push_back(*world.GetSceneId(entity));
+                continue;
+            }
+            const auto children = world.GetChildren(entity);
+            pending.insert(pending.end(), children.rbegin(), children.rend());
+        }
+    }
+
+    auto remaining = parent ? world.GetChildren(*parentHandle) : world.GetRootEntities();
+    const auto beforeDestination = remaining;
+    std::erase_if(remaining, [&](auto entity) { return moving.contains(entity); });
+    const auto slot = siblingIndex.value_or(remaining.size());
+    if (slot > remaining.size()) {
+        return Result<std::unique_ptr<editor_framework::ICommand>>::Err(
+            ErrorCode::InvalidData, "Reparent insertion index is out of range",
+            ErrorSubsystem::Editor);
+    }
+    const auto anchor = slot < remaining.size() ? remaining[slot] : ecs::kNullEntity;
+    std::vector<ecs::EntityHandle> ordered;
+    ordered.reserve(roots.size());
+    for (auto id : roots) {
+        ordered.push_back(*world.FindBySceneId(id));
+    }
+    remaining.insert(remaining.begin() + static_cast<std::ptrdiff_t>(slot), ordered.begin(),
+                     ordered.end());
+    if (remaining == beforeDestination) {
         return Result<std::unique_ptr<editor_framework::ICommand>>::Ok(nullptr);
+    }
+
+    // Simulate each command's input. A fixed unselected anchor preserves the requested
+    // slot while not-yet-moved sources still occupy their old positions.
+    std::unordered_map<ecs::EntityHandle, std::vector<ecs::EntityHandle>, ecs::EntityHandle::Hash>
+        order;
+    order.emplace(*parentHandle, beforeDestination);
+    std::vector<std::unique_ptr<editor_framework::ICommand>> commands;
+    for (std::size_t i = 0; i < roots.size(); ++i) {
+        const auto entity = ordered[i];
+        const auto oldParent = world.GetParent(entity).value_or(ecs::kNullEntity);
+        auto source = order.find(oldParent);
+        if (source == order.end()) {
+            source = order
+                         .emplace(oldParent, oldParent.IsNull() ? world.GetRootEntities()
+                                                                : world.GetChildren(oldParent))
+                         .first;
+        }
+        auto& previous = source->second;
+        const auto found = std::ranges::find(previous, entity);
+        if (found == previous.end()) {
+            return Result<std::unique_ptr<editor_framework::ICommand>>::Err(
+                ErrorCode::InvalidData, "Missing source in its sibling list",
+                ErrorSubsystem::Editor);
+        }
+        const auto before = static_cast<std::size_t>(found - previous.begin());
+        previous.erase(found);
+        auto& destination = order.at(*parentHandle);
+        const auto insertion = std::ranges::find(destination, anchor);
+        const auto after = static_cast<std::size_t>(insertion - destination.begin());
+        destination.insert(insertion, entity);
+        if (oldParent != *parentHandle || before != after) {
+            DUCT_TRY_ASSIGN(auto command,
+                            ReparentEntityCommand::Create(world, roots[i], parent, after));
+            command->beforeSiblingIndex_ = before;
+            commands.push_back(std::move(command));
+        }
     }
     if (commands.size() == 1) {
         return Result<std::unique_ptr<editor_framework::ICommand>>::Ok(std::move(commands.front()));

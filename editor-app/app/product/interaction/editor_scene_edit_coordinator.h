@@ -95,10 +95,32 @@ class SceneEditCoordinator final {
         -> const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>&;
     [[nodiscard]] auto LockedSceneIds() const noexcept
         -> const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>&;
+    [[nodiscard]] auto EffectiveHiddenSceneIds() const
+        -> const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>&;
+    [[nodiscard]] auto EffectiveHiddenSceneIds(const scene::World& world) const
+        -> const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>&;
+    [[nodiscard]] auto EffectiveLockedSceneIds() const
+        -> const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>&;
+    [[nodiscard]] auto FindLockSource(core::SceneEntityId id) const
+        -> std::optional<core::SceneEntityId>;
+    [[nodiscard]] auto FindSubtreeLockSource(std::span<const core::SceneEntityId> ids) const
+        -> std::optional<core::SceneEntityId>;
+    void PulseLockSource(core::SceneEntityId id);
+    [[nodiscard]] auto TakeLockPulse() -> std::optional<core::SceneEntityId>;
+    [[nodiscard]] auto CanTransformSelection() const -> bool;
+    [[nodiscard]] auto SetEntitiesVisible(std::span<const core::SceneEntityId> ids, bool visible)
+        -> Result<void>;
+    [[nodiscard]] auto SetEntitiesLocked(std::span<const core::SceneEntityId> ids, bool locked)
+        -> Result<void>;
+    [[nodiscard]] auto DeleteSelected() -> Result<void>;
+    [[nodiscard]] auto MoveHierarchyEntities(std::span<const core::SceneEntityId> ids,
+                                             std::optional<core::SceneEntityId> parent,
+                                             std::size_t index) -> Result<void>;
     [[nodiscard]] auto HasSelectedSceneEntities() const -> bool;
     [[nodiscard]] auto CanUnhideAll() const -> bool;
     [[nodiscard]] auto Hide() -> Result<void>;
     [[nodiscard]] auto UnhideAll() -> Result<void>;
+    void UnlockAll() noexcept;
     [[nodiscard]] auto Isolate() -> Result<void>;
     [[nodiscard]] auto ToggleLock() -> Result<void>;
     [[nodiscard]] auto SetEntityVisible(core::SceneEntityId id, bool visible) -> Result<void>;
@@ -161,6 +183,10 @@ class SceneEditCoordinator final {
 
   private:
     [[nodiscard]] auto CanEditScene() const -> bool;
+    [[nodiscard]] auto BlockLocked(core::SceneEntityId id) -> bool;
+    mutable std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> effectiveHidden_;
+    mutable std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> effectiveLocked_;
+    std::optional<core::SceneEntityId> pendingLockPulse_;
     [[nodiscard]] auto Instantiate(editor_documents::InstantiatedEntities entities) -> Result<void>;
     [[nodiscard]] auto ExecuteSceneCommand(std::unique_ptr<editor_framework::ICommand> command)
         -> Result<void>;
@@ -168,8 +194,6 @@ class SceneEditCoordinator final {
         -> Result<void>;
     [[nodiscard]] auto CreateEmptyEntity(std::optional<core::SceneEntityId> parent) -> Result<void>;
     [[nodiscard]] auto SelectSceneEntities(bool invert) -> Result<void>;
-    [[nodiscard]] auto SetEntitiesVisible(std::span<const core::SceneEntityId> ids, bool visible)
-        -> Result<void>;
 
     editor_framework::EditContext* editContext_ = nullptr;
     SceneInteractionSession* interaction_ = nullptr;

@@ -680,6 +680,18 @@ Asset Browser 文件夹创建与重命名使用现有 `dgui_controls` 文本输�
 - 同一文件夹在树和内容区同时可见时，只提交一个原生编辑框，另一处展示草稿；Delete / Ctrl+Z
   归原生文本编辑，Escape 只提交一次取消。F2 后排队的编辑键等待原生焦点完成再处理。
 
+## Hierarchy Scene 树
+
+Scene 树使用 23 logical px 行高，行起点为 `8 + depth × 14`，类型图标 15 logical px。
+Scene Root 可折叠、可接收根级投放，不参与选择。
+Manual 直接显示场景根序和兄弟序；按名称/类型排序或过滤只改变视图，只允许落入目标成为子级。
+拖拽使用 DGUI 输入和 Canvas：4 logical px 起拖、行上中下三个插槽、36 logical px 根级留白、
+400 ms 悬停展开、28 logical px 边缘滚动带。中区为覆盖整行的橙框，上下区为 2 logical px 插入线加左侧空心圆环。
+拖放仅在合法且实际改变位置时进入一次 Undo。拖拽浮标在前景层绘制，仅显示图标、名称和额外成员数。
+眼睛与锁的局部状态独立于祖先；祖先开启任意一项时只向下继承。继承锁指向锁源，点击时锁源图标闪橙
+500 ms。锁定子孙不阻止编辑未锁父节点，只阻止会移除子孙的 Delete / Cut。
+Layers / Sets 继续保持占位，不承接 Scene 操作。
+
 ## Hierarchy 实体就地命名
 
 Hierarchy 行复用 Asset Browser 的 `dgui::TextInput` / `DynamicTextInputDesc` recipe，在 label 区域

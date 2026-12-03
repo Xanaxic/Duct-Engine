@@ -148,33 +148,7 @@ auto CommandRouter::CanDeleteSceneEdit() const noexcept -> bool {
 }
 
 auto CommandRouter::DeleteSceneEdit() -> Result<void> {
-    if (desc_.editContext == nullptr || desc_.editContext->sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DeleteSceneEdit: scene unavailable",
-                                 duct::ErrorSubsystem::Editor);
-    }
-    if (desc_.editContext->commandStack.IsMergeGestureActive() ||
-        desc_.sceneEdit->HasActiveInteraction()) {
-        return Result<void>::Ok();
-    }
-
-    auto& world = *desc_.editContext->sceneWorld;
-    std::vector<core::SceneEntityId> selected;
-    for (const auto entity : desc_.editContext->selection.selected) {
-        if (const auto id = world.GetSceneId(entity);
-            world.GetWorld().IsEntityValid(entity) && id.has_value()) {
-            selected.push_back(*id);
-        }
-    }
-    if (selected.empty()) {
-        return Result<void>::Ok();
-    }
-    DUCT_TRY_ASSIGN(auto command, editor_documents::CreateDeleteEntitiesCommand(world, selected));
-    editor_documents::SceneCommandContext cmdCtx(*desc_.editContext->sceneWorld);
-    auto executed = desc_.editContext->commandStack.Execute(std::move(command), cmdCtx);
-    if (executed.IsErr()) {
-        return executed;
-    }
-    return desc_.sceneEdit->ReconcileSelection();
+    return desc_.sceneEdit->DeleteSelected();
 }
 
 auto CommandRouter::RedoSceneEdit() -> Result<void> {

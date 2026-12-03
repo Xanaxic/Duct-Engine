@@ -155,6 +155,31 @@ TEST(EditorScenePanelIntegration, HierarchySelectionDeleteRemovesSubtreeAndUndoR
     EXPECT_EQ(harness.sceneWorld.GetChildren(*restoredRoot).size(), 1U);
 }
 
+TEST(EditorScenePanelIntegration, DeleteAndCutPreserveLockedDescendantsAndIdentifyTheLock) {
+    RouterHarness harness;
+    harness.SetUp();
+    const auto parent = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto child = harness.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(harness.sceneWorld.SetParent(child, parent).IsOk());
+    const auto parentId = *harness.sceneWorld.GetSceneId(parent);
+    const auto childId = *harness.sceneWorld.GetSceneId(child);
+    ASSERT_TRUE(harness.sceneEdit->SetEntityLocked(childId, true).IsOk());
+    ASSERT_TRUE(
+        harness.sceneEdit
+            ->RequestSelection({.source = SelectionSource::Hierarchy, .targets = {parentId}})
+            .IsOk());
+    auto services = harness.Services();
+    for (auto action : {"duct.command.edit.delete", "duct.command.edit.cut"}) {
+        SCOPED_TRACE(action);
+        const auto result = harness.router.ExecuteByName(action, services);
+        ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+        EXPECT_EQ(harness.sceneWorld.FindBySceneId(parentId), parent);
+        EXPECT_EQ(harness.sceneWorld.FindBySceneId(childId), child);
+        EXPECT_EQ(harness.sceneEdit->TakeLockPulse(), childId);
+        EXPECT_FALSE(harness.editContext.commandStack.CanUndo());
+    }
+}
+
 TEST(EditorScenePanelIntegration, DeleteReconcilesStalePrimarySelection) {
     RouterHarness harness;
     harness.SetUp();

@@ -2,6 +2,7 @@
 #include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_surfaces/editor_ui_key.h"
@@ -44,6 +45,9 @@ enum class RowKind : std::uint8_t {
     SelectionSet,
 };
 
+enum class Sort : std::uint8_t { Manual, Name, Type };
+enum class FilterMode : std::uint8_t { All, Hidden, Locked };
+
 struct RowModel {
     UiKey key{};
     std::string_view label{};
@@ -61,6 +65,12 @@ struct RowModel {
     std::string_view editingName{};
     bool editingFocus = false;
     std::optional<ui_theme::EditorIconRole> identityIcon{};
+    core::SceneEntityId entity{};
+    bool locallyHidden = false;
+    bool inheritedHidden = false;
+    bool inheritedLocked = false;
+    std::optional<core::SceneEntityId> lockSource{};
+    float lockPulseAlpha = 0.0F;
 };
 
 struct Model {
@@ -69,6 +79,8 @@ struct Model {
     std::span<const RowModel> rows{};
     std::string_view filter{};
     float scrollOffset = 0.0F;
+    Sort sort = Sort::Manual;
+    FilterMode filterMode = FilterMode::All;
 };
 
 struct Fonts {
@@ -90,6 +102,29 @@ struct Style {
     dgui::Color textMuted = 0;
 };
 
+struct RowRef {
+    UiKey key{};
+    core::SceneEntityId entity{};
+    bool operator==(const RowRef&) const = default;
+};
+
+struct GestureState {
+    enum class Phase { Idle, Press, Drag, VisibilityBrush, LockBrush };
+    Phase phase = Phase::Idle;
+    RowRef lead{};
+    dgui::Vec2 origin{};
+    std::vector<RowRef> sources;
+    std::vector<RowRef> autoExpanded;
+    std::vector<RowRef> brushed;
+    RowRef brushLast{};
+    UiKey hover{};
+    float hoverSeconds = 0.0F;
+    bool value = false;
+    bool cascade = false;
+    bool selectedOnPress = false;
+    bool doublePress = false;
+};
+
 struct Desc {
     dgui::Rect rect{};
     Model model{};
@@ -97,6 +132,8 @@ struct Desc {
     Style style{};
     dgui::InputState input{};
     bool interactionEnabled = true;
+    dgui::Canvas* foregroundCanvas = nullptr;
+    GestureState* gesture = nullptr;
 };
 
 struct SelectTabIntent {
@@ -125,11 +162,13 @@ struct OpenEmptyContextMenuIntent {
 struct SetRowExpandedIntent {
     UiKey key{};
     bool expanded = false;
+    bool recursive = false;
 };
 
 struct SetRowVisibleIntent {
     UiKey key{};
     bool visible = true;
+    bool recursive = false;
 };
 
 struct SetRowLockedIntent {
@@ -150,10 +189,38 @@ struct SetRenameDraftIntent {
 struct CommitRenameIntent {};
 struct CancelRenameIntent {};
 
-using Intent = std::variant<SelectTabIntent, SetFilterIntent, SelectRowIntent, SetRowExpandedIntent,
-                            SetRowVisibleIntent, SetRowLockedIntent, SetScrollIntent,
-                            OpenRowContextMenuIntent, OpenEmptyContextMenuIntent, BeginRenameIntent,
-                            SetRenameDraftIntent, CommitRenameIntent, CancelRenameIntent>;
+struct MoveRowsIntent {
+    std::vector<UiKey> sources;
+    UiKey parent{};
+    std::size_t index = 0;
+};
+struct PulseLockSourceIntent {
+    UiKey key{};
+};
+struct SetSortIntent {
+    Sort sort = Sort::Manual;
+};
+struct SetFilterModeIntent {
+    FilterMode mode = FilterMode::All;
+};
+struct ClearFlagsIntent {
+    bool visibility = false;
+};
+struct ExpandAllIntent {
+    bool expanded = true;
+};
+struct DeselectAllIntent {};
+struct FrameRowIntent {
+    UiKey key{};
+};
+
+using Intent =
+    std::variant<SelectTabIntent, SetFilterIntent, SelectRowIntent, SetRowExpandedIntent,
+                 SetRowVisibleIntent, SetRowLockedIntent, SetScrollIntent, OpenRowContextMenuIntent,
+                 OpenEmptyContextMenuIntent, BeginRenameIntent, SetRenameDraftIntent,
+                 CommitRenameIntent, CancelRenameIntent, MoveRowsIntent, PulseLockSourceIntent,
+                 SetSortIntent, SetFilterModeIntent, ClearFlagsIntent, ExpandAllIntent,
+                 DeselectAllIntent, FrameRowIntent>;
 
 struct DrawResult {
     std::vector<Intent> intents;

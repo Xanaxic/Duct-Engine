@@ -766,13 +766,14 @@ auto DomainSession::DrawViewportOverlay(dgui::Canvas& canvas, const dgui::Contex
     desc.dguiContext = &dguiContext;
     desc.deltaTimeSeconds = deltaSeconds;
     desc.gizmoSettings = impl_->sceneEdit->GizmoToolSettings();
-    if (ViewportToolDrawsGizmo(impl_->toolManager.ActiveToolName())) {
+    const bool gizmoAllowed = impl_->sceneEdit->CanTransformSelection();
+    if (gizmoAllowed && ViewportToolDrawsGizmo(impl_->toolManager.ActiveToolName())) {
         DUCT_TRY_ASSIGN(desc.gizmoTransform, impl_->sceneEdit->GizmoTransform());
     }
     ownerFacts.navigationCaptured = impl_->navigationCaptured;
-    desc.activationAllowed =
-        ResolveGizmoActivationAllowed({.paneAllowsActivation = ownerFacts.activationAllowed,
-                                       .navigationCaptured = ownerFacts.navigationCaptured});
+    desc.activationAllowed = ResolveGizmoActivationAllowed(
+        {.paneAllowsActivation = ownerFacts.activationAllowed && gizmoAllowed,
+         .navigationCaptured = ownerFacts.navigationCaptured});
     DUCT_TRY(impl_->toolManager.Tick(desc));
     impl_->sceneEdit->SetActiveDocument(impl_->documentRegistry.GetActiveDocument());
     return impl_->sceneEdit->ObserveGizmo(impl_->toolManager.LastGizmoObservation(), ownerFacts);
@@ -890,8 +891,8 @@ auto DomainSession::BuildViewportPickRequest(const ViewportPointerSelectionReque
         .reflectionProbePreviews = std::move(previews),
         .cameraPosition = view.cameraPosition,
         .iconScale = request.iconScale * scaleX,
-        .hidden = &impl_->sceneEdit->HiddenSceneIds(),
-        .locked = &impl_->sceneEdit->LockedSceneIds(),
+        .hidden = &impl_->sceneEdit->EffectiveHiddenSceneIds(),
+        .locked = &impl_->sceneEdit->EffectiveLockedSceneIds(),
     });
 }
 
@@ -1243,7 +1244,7 @@ auto DomainSession::IrradianceVolumePreview(std::size_t slot) const -> core::Sce
         !impl_->viewportController.IrradianceVolumesVisible(slot))
         return {};
     const auto id = impl_->sceneEdit->PrimarySceneEntity();
-    if (!id || impl_->sceneEdit->HiddenSceneIds().contains(*id))
+    if (!id || impl_->sceneEdit->EffectiveHiddenSceneIds().contains(*id))
         return {};
     const auto entity = impl_->sceneWorld->FindBySceneId(*id);
     return entity && impl_->sceneWorld->GetWorld().HasComponent<scene::IrradianceVolume>(*entity)
@@ -1261,10 +1262,11 @@ auto DomainSession::ReflectionProbePreviews(std::size_t slot)
         return Result<std::vector<core::SceneEntityId>>::Ok(std::move(result));
     // Marker visibility is independent of bake/resource validity. The renderer resolves the
     // requested identities against its immutable frame and chooses cubemap or placeholder shading.
+    const auto& hidden = impl_->sceneEdit->EffectiveHiddenSceneIds();
     impl_->sceneWorld->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
         [&](auto entity, const auto&) {
             const auto id = impl_->sceneWorld->GetSceneId(entity);
-            if (id && !impl_->sceneEdit->HiddenSceneIds().contains(*id))
+            if (id && !hidden.contains(*id))
                 result.push_back(*id);
         });
     std::ranges::sort(result,
@@ -1279,8 +1281,9 @@ auto DomainSession::VolumeBounds(std::size_t slot) const -> std::vector<VolumeBo
         !viewport.VolumeBoundsVisible(slot))
         return bounds;
     const auto& world = impl_->sceneWorld->GetWorld();
+    const auto& hidden = impl_->sceneEdit->EffectiveHiddenSceneIds();
     for (const auto id : impl_->sceneEdit->SelectedSceneIds()) {
-        if (impl_->sceneEdit->HiddenSceneIds().contains(id))
+        if (hidden.contains(id))
             continue;
         const auto entity = impl_->sceneWorld->FindBySceneId(id);
         if (!entity)

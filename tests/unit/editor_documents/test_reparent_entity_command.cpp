@@ -8,9 +8,11 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace {
 
@@ -120,6 +122,35 @@ TEST(ReparentEntityCommand, CycleFailureLeavesWorldAndHistoryUnchanged) {
     ExpectChildren(sceneWorld, parent, {child});
     EXPECT_FALSE(stack.CanUndo());
     EXPECT_FALSE(stack.IsDirty());
+}
+
+TEST(ReparentEntityCommand, IndexedMoveUsesForestOrderAndRestoresBothSiblingLists) {
+    duct::ecs::World world;
+    duct::scene::World scene{world};
+    SceneCommandContext context{scene};
+    CommandStack stack;
+    const auto first = scene.CreateEntity().Unwrap();
+    const auto parent = scene.CreateEntity().Unwrap();
+    const auto retained = scene.CreateEntity().Unwrap();
+    const auto last = scene.CreateEntity().Unwrap();
+    const auto child = scene.CreateEntity().Unwrap();
+    const auto peer = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.SetParent(child, parent).IsOk());
+    ASSERT_TRUE(scene.SetParent(peer, parent).IsOk());
+    const std::array selection{*scene.GetSceneId(last), *scene.GetSceneId(child),
+                               *scene.GetSceneId(first)};
+    auto command =
+        duct::editor_documents::CreateReparentEntitiesCommand(scene, selection, std::nullopt, 1);
+    ASSERT_TRUE(command.IsOk()) << command.GetError().Message();
+    ASSERT_TRUE(stack.Execute(std::move(command).Unwrap(), context).IsOk());
+    EXPECT_EQ(scene.GetRootEntities(), (std::vector{parent, first, child, last, retained}));
+    ExpectChildren(scene, parent, {peer});
+
+    ASSERT_TRUE(stack.Undo(context).IsOk());
+    EXPECT_EQ(scene.GetRootEntities(), (std::vector{first, parent, retained, last}));
+    ExpectChildren(scene, parent, {child, peer});
+    ASSERT_TRUE(stack.Redo(context).IsOk());
+    EXPECT_EQ(scene.GetRootEntities(), (std::vector{parent, first, child, last, retained}));
 }
 
 TEST(ReparentEntityCommand, StaleDestinationFailsBeforeMutation) {

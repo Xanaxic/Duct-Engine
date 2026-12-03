@@ -618,6 +618,32 @@ TEST(SceneSerializer, SaveLoadParentChild) {
     ASSERT_TRUE(gotParent.value() == loadedParents[0]);
 }
 
+TEST(SceneSerializer, VersionNineRoundTripPreservesRootAndChildOrder) {
+    core::TypeRegistry types;
+    ecs::World sourceWorld;
+    scene::World source(sourceWorld);
+    scene::Serializer serializer(types);
+    const auto first = source.CreateEntity().Unwrap();
+    const auto parent = source.CreateEntity().Unwrap();
+    const auto a = source.CreateEntity().Unwrap();
+    const auto b = source.CreateEntity().Unwrap();
+    ASSERT_TRUE(source.SetParent(a, parent).IsOk());
+    ASSERT_TRUE(source.SetParentAt(b, parent, 0).IsOk());
+    ASSERT_TRUE(source.ClearParentAt(parent, 0).IsOk());
+
+    const auto saved = serializer.Save(source);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    EXPECT_EQ(ReadU32Le(saved.Unwrap(), 4), 9U);
+    ecs::World targetWorld;
+    scene::World target(targetWorld);
+    ASSERT_TRUE(serializer.Load(target, saved.Unwrap()).IsOk());
+    const auto load = [&](auto handle) {
+        return *target.FindBySceneId(*source.GetSceneId(handle));
+    };
+    EXPECT_EQ(target.GetRootEntities(), (std::vector{load(parent), load(first)}));
+    EXPECT_EQ(target.GetChildren(load(parent)), (std::vector{load(b), load(a)}));
+}
+
 TEST(SceneSerializer, SaveLoadTag) {
     core::TypeRegistry typeRegistry;
     ecs::World world;

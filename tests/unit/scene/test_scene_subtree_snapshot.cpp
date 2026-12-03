@@ -145,6 +145,33 @@ TEST(SceneSubtreeSnapshot, CaptureRejectsUnregisteredComponentWithoutMutation) {
     EXPECT_TRUE(world.HasComponent<UnregisteredComponent>(entity));
 }
 
+TEST(SceneSubtreeSnapshot, CloneAndRestorePreserveTheRootSlot) {
+    duct::ecs::World rawSource;
+    duct::scene::World source(rawSource);
+    Initialize(source);
+    const auto left = source.CreateEntity().Unwrap();
+    const auto right = source.CreateEntity().Unwrap();
+    const auto moved = source.CreateEntity().Unwrap();
+    ASSERT_TRUE(source.ClearParentAt(moved, 1).IsOk());
+    const std::array ids{*source.GetSceneId(left), *source.GetSceneId(moved),
+                         *source.GetSceneId(right)};
+
+    duct::ecs::World rawClone;
+    duct::scene::World clone(rawClone);
+    const auto cloned = source.CloneTo(clone);
+    ASSERT_TRUE(cloned.IsOk()) << cloned.GetError().Message();
+    const auto expected = [&](const duct::scene::World& world) {
+        return std::vector{*world.FindBySceneId(ids[0]), *world.FindBySceneId(ids[1]),
+                           *world.FindBySceneId(ids[2])};
+    };
+    EXPECT_EQ(clone.GetRootEntities(), expected(clone));
+
+    auto snapshot = CaptureAndDestroy(source, moved);
+    ASSERT_TRUE(snapshot.IsOk());
+    ASSERT_TRUE(source.RestoreSubtree(snapshot.Unwrap()).IsOk());
+    EXPECT_EQ(source.GetRootEntities(), expected(source));
+}
+
 TEST(SceneSubtreeSnapshot, RestoreRestoresPersistentIds) {
     SiblingFixture fixture;
     fixture.Setup();

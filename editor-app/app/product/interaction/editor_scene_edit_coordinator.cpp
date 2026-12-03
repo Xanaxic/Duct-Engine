@@ -216,8 +216,10 @@ void SceneEditCoordinator::SetToolManager(ToolManager* tools) noexcept {
 }
 
 void SceneEditCoordinator::SetActiveDocument(editor_framework::IDocument* document) noexcept {
-    if (activeDocument_ != document)
+    if (activeDocument_ != document) {
         ++documentGeneration_;
+        pendingLockPulse_.reset();
+    }
     activeDocument_ = document;
 }
 
@@ -322,16 +324,17 @@ auto SceneEditCoordinator::SelectSceneEntities(bool invert) -> Result<void> {
     }
     SelectionRequest request{.source = SelectionSource::Command};
     const auto primary = PrimarySceneEntity();
+    const auto& hidden = EffectiveHiddenSceneIds();
     editContext_->sceneWorld->GetWorld().ForEachEntityWith<const scene::SceneId>(
         [&](ecs::EntityHandle handle, const scene::SceneId& identity) {
-            if (hidden_.contains(identity.value)) {
+            if (hidden.contains(identity.value)) {
                 return;
             }
             if (invert ? !editContext_->selection.Contains(handle) : primary != identity.value) {
                 request.targets.push_back(identity.value);
             }
         });
-    if (!invert && primary.has_value() && !hidden_.contains(*primary)) {
+    if (!invert && primary.has_value() && !hidden.contains(*primary)) {
         request.targets.push_back(*primary);
     }
     return RequestSelection(request);
@@ -345,6 +348,110 @@ auto SceneEditCoordinator::HiddenSceneIds() const noexcept
 auto SceneEditCoordinator::LockedSceneIds() const noexcept
     -> const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>& {
     return locked_;
+}
+
+namespace {
+using SceneIds = std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>;
+
+void CollectEffective(const scene::World* world, const SceneIds& locals, SceneIds& effective) {
+    effective.clear();
+    if (!world || locals.empty()) {
+        return;
+    }
+    std::vector<ecs::EntityHandle> pending;
+    for (auto id : locals) {
+        if (auto entity = world->FindBySceneId(id)) {
+            pending.push_back(*entity);
+        }
+    }
+    while (!pending.empty()) {
+        const auto entity = pending.back();
+        pending.pop_back();
+        if (auto id = world->GetSceneId(entity); id && effective.insert(*id).second) {
+            const auto children = world->GetChildren(entity);
+            pending.insert(pending.end(), children.begin(), children.end());
+        }
+    }
+}
+} // namespace
+
+auto SceneEditCoordinator::EffectiveHiddenSceneIds() const -> const SceneIds& {
+    CollectEffective(editContext_->sceneWorld, hidden_, effectiveHidden_);
+    return effectiveHidden_;
+}
+
+auto SceneEditCoordinator::EffectiveHiddenSceneIds(const scene::World& world) const
+    -> const SceneIds& {
+    CollectEffective(&world, hidden_, effectiveHidden_);
+    return effectiveHidden_;
+}
+
+auto SceneEditCoordinator::EffectiveLockedSceneIds() const -> const SceneIds& {
+    CollectEffective(editContext_->sceneWorld, locked_, effectiveLocked_);
+    return effectiveLocked_;
+}
+
+auto SceneEditCoordinator::FindLockSource(core::SceneEntityId id) const
+    -> std::optional<core::SceneEntityId> {
+    const auto* world = editContext_->sceneWorld;
+    if (!world || locked_.empty()) {
+        return std::nullopt;
+    }
+    for (auto entity = world->FindBySceneId(id); entity; entity = world->GetParent(*entity)) {
+        if (auto source = world->GetSceneId(*entity); source && locked_.contains(*source)) {
+            return source;
+        }
+    }
+    return std::nullopt;
+}
+
+auto SceneEditCoordinator::FindSubtreeLockSource(std::span<const core::SceneEntityId> ids) const
+    -> std::optional<core::SceneEntityId> {
+    const auto* world = editContext_->sceneWorld;
+    if (!world || locked_.empty()) {
+        return std::nullopt;
+    }
+    for (auto id : ids) {
+        if (auto source = FindLockSource(id)) {
+            return source;
+        }
+        const auto entity = world->FindBySceneId(id);
+        if (!entity) {
+            continue;
+        }
+        auto pending = world->GetChildren(*entity);
+        while (!pending.empty()) {
+            const auto current = pending.back();
+            pending.pop_back();
+            if (auto source = world->GetSceneId(current); source && locked_.contains(*source)) {
+                return source;
+            }
+            const auto children = world->GetChildren(current);
+            pending.insert(pending.end(), children.begin(), children.end());
+        }
+    }
+    return std::nullopt;
+}
+
+void SceneEditCoordinator::PulseLockSource(core::SceneEntityId id) {
+    pendingLockPulse_ = FindLockSource(id);
+}
+
+auto SceneEditCoordinator::TakeLockPulse() -> std::optional<core::SceneEntityId> {
+    return std::exchange(pendingLockPulse_, std::nullopt);
+}
+
+auto SceneEditCoordinator::BlockLocked(core::SceneEntityId id) -> bool {
+    if (auto source = FindLockSource(id)) {
+        pendingLockPulse_ = source;
+        return true;
+    }
+    return false;
+}
+
+auto SceneEditCoordinator::CanTransformSelection() const -> bool {
+    return std::ranges::none_of(SelectedSceneIds(),
+                                [&](auto id) { return FindLockSource(id).has_value(); });
 }
 
 auto SceneEditCoordinator::HasSelectedSceneEntities() const -> bool {
@@ -367,12 +474,6 @@ auto SceneEditCoordinator::SetEntitiesVisible(std::span<const core::SceneEntityI
                                      ErrorSubsystem::Editor);
         }
     }
-    if (!visible) {
-        auto remaining = SelectedSceneIds();
-        std::erase_if(remaining,
-                      [&](const auto id) { return std::ranges::find(ids, id) != ids.end(); });
-        DUCT_TRY(RequestSelection({.source = SelectionSource::Command, .targets = remaining}));
-    }
     for (const auto id : ids) {
         if (visible) {
             hidden_.erase(id);
@@ -388,12 +489,18 @@ auto SceneEditCoordinator::SetEntityVisible(core::SceneEntityId id, bool visible
 }
 
 auto SceneEditCoordinator::Hide() -> Result<void> {
-    return SetEntitiesVisible(SelectedSceneIds(), false);
+    const auto ids = SelectedSceneIds();
+    DUCT_TRY(RequestSelection({.source = SelectionSource::Command}));
+    return SetEntitiesVisible(ids, false);
 }
 
 auto SceneEditCoordinator::UnhideAll() -> Result<void> {
     hidden_.clear();
     return Result<void>::Ok();
+}
+
+void SceneEditCoordinator::UnlockAll() noexcept {
+    locked_.clear();
 }
 
 auto SceneEditCoordinator::Isolate() -> Result<void> {
@@ -410,7 +517,12 @@ auto SceneEditCoordinator::Isolate() -> Result<void> {
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> kept;
     std::vector<ecs::EntityHandle> pending;
     for (const auto id : roots) {
-        pending.push_back(*world.FindBySceneId(id));
+        const auto entity = *world.FindBySceneId(id);
+        pending.push_back(entity);
+        for (auto parent = world.GetParent(entity); parent; parent = world.GetParent(*parent)) {
+            if (auto ancestor = world.GetSceneId(*parent))
+                kept.insert(*ancestor);
+        }
     }
     while (!pending.empty()) {
         const auto entity = pending.back();
@@ -432,15 +544,25 @@ auto SceneEditCoordinator::Isolate() -> Result<void> {
 }
 
 auto SceneEditCoordinator::SetEntityLocked(core::SceneEntityId id, bool locked) -> Result<void> {
-    if (editContext_->sceneWorld == nullptr ||
-        !editContext_->sceneWorld->FindBySceneId(id).has_value()) {
+    return SetEntitiesLocked(std::span{&id, 1}, locked);
+}
+
+auto SceneEditCoordinator::SetEntitiesLocked(std::span<const core::SceneEntityId> ids, bool locked)
+    -> Result<void> {
+    const auto* world = editContext_->sceneWorld;
+    if (!world || std::ranges::any_of(ids, [&](auto id) { return !world->FindBySceneId(id); })) {
         return Result<void>::Err(ErrorCode::EntityNotFound, "Lock target is missing",
                                  ErrorSubsystem::Editor);
     }
-    if (locked) {
-        locked_.insert(id);
-    } else {
-        locked_.erase(id);
+    for (auto id : ids) {
+        if (locked) {
+            locked_.insert(id);
+        } else {
+            locked_.erase(id);
+        }
+    }
+    if (HasActiveInteraction() && !CanTransformSelection()) {
+        DUCT_TRY(CancelActive(InteractionCancelReason::TargetInvalidated));
     }
     return Result<void>::Ok();
 }
@@ -556,7 +678,7 @@ auto SceneEditCoordinator::CanCreateBox() const -> bool {
 }
 
 auto SceneEditCoordinator::CanResetTransform() const -> bool {
-    return CanEditScene() && !SelectedSceneIds().empty();
+    return CanEditScene() && !SelectedSceneIds().empty() && CanTransformSelection();
 }
 
 auto SceneEditCoordinator::CanSetParent() const -> bool {
@@ -606,6 +728,10 @@ auto SceneEditCoordinator::ResetScale() -> Result<void> {
 }
 
 auto SceneEditCoordinator::SetParent() -> Result<void> {
+    for (auto id : SelectedSceneIds()) {
+        if (BlockLocked(id))
+            return Result<void>::Ok();
+    }
     if (!CanSetParent())
         return Result<void>::Ok();
     DUCT_TRY_ASSIGN(auto command,
@@ -615,6 +741,10 @@ auto SceneEditCoordinator::SetParent() -> Result<void> {
 }
 
 auto SceneEditCoordinator::ClearParent() -> Result<void> {
+    for (auto id : SelectedSceneIds()) {
+        if (BlockLocked(id))
+            return Result<void>::Ok();
+    }
     if (!CanClearParent())
         return Result<void>::Ok();
     DUCT_TRY_ASSIGN(auto command, editor_documents::CreateReparentEntitiesCommand(
@@ -624,6 +754,8 @@ auto SceneEditCoordinator::ClearParent() -> Result<void> {
 
 auto SceneEditCoordinator::CreateEmptyEntity(std::optional<core::SceneEntityId> parent)
     -> Result<void> {
+    if (parent && BlockLocked(*parent))
+        return Result<void>::Ok();
     auto command = std::make_unique<editor_documents::CreateEntityCommand>(parent, "Empty");
     const auto id = command->EntityId();
     DUCT_TRY(ExecuteSceneCommand(std::move(command)));
@@ -667,6 +799,10 @@ auto SceneEditCoordinator::Copy() -> Result<void> {
 
 auto SceneEditCoordinator::Cut() -> Result<void> {
     const auto ids = SelectedSceneIds();
+    if (auto locked = FindSubtreeLockSource(ids)) {
+        pendingLockPulse_ = locked;
+        return Result<void>::Ok();
+    }
     DUCT_TRY_ASSIGN(auto clipboard,
                     editor_documents::CaptureSceneClipboard(*editContext_->sceneWorld, ids));
     DUCT_TRY_ASSIGN(auto command,
@@ -687,7 +823,46 @@ auto SceneEditCoordinator::Instantiate(editor_documents::InstantiatedEntities en
     return Result<void>::Ok();
 }
 
+auto SceneEditCoordinator::DeleteSelected() -> Result<void> {
+    const auto ids = SelectedSceneIds();
+    if (ids.empty() || !CanEditScene())
+        return Result<void>::Ok();
+    if (auto locked = FindSubtreeLockSource(ids)) {
+        pendingLockPulse_ = locked;
+        return Result<void>::Ok();
+    }
+    DUCT_TRY_ASSIGN(auto command,
+                    editor_documents::CreateDeleteEntitiesCommand(*editContext_->sceneWorld, ids));
+    DUCT_TRY(ExecuteSceneCommand(std::move(command)));
+    return ReconcileSelection();
+}
+
+auto SceneEditCoordinator::MoveHierarchyEntities(std::span<const core::SceneEntityId> ids,
+                                                 std::optional<core::SceneEntityId> parent,
+                                                 std::size_t index) -> Result<void> {
+    if (!CanEditScene())
+        return Result<void>::Ok();
+    if (parent && BlockLocked(*parent))
+        return Result<void>::Ok();
+    for (auto id : ids) {
+        if (BlockLocked(id))
+            return Result<void>::Ok();
+    }
+    DUCT_TRY_ASSIGN(auto command, editor_documents::CreateReparentEntitiesCommand(
+                                      *editContext_->sceneWorld, ids, parent, index));
+    return ExecuteSceneCommand(std::move(command));
+}
+
 auto SceneEditCoordinator::Duplicate() -> Result<void> {
+    auto& world = *editContext_->sceneWorld;
+    DUCT_TRY_ASSIGN(auto roots, editor_documents::FilterSelectedRoots(world, SelectedSceneIds()));
+    for (auto id : roots) {
+        if (auto parent = world.GetParent(*world.FindBySceneId(id))) {
+            if (auto parentId = world.GetSceneId(*parent); parentId && BlockLocked(*parentId)) {
+                return Result<void>::Ok();
+            }
+        }
+    }
     DUCT_TRY_ASSIGN(auto entities,
                     editor_documents::CreateDuplicateEntitiesCommand(
                         *editContext_->sceneWorld, SelectedSceneIds(), PrimarySceneEntity()));
@@ -869,6 +1044,8 @@ auto SceneEditCoordinator::RenameEntity(core::SceneEntityId id, std::string name
         return Result<void>::Err(ErrorCode::EntityNotFound, "Rename target no longer exists",
                                  ErrorSubsystem::Editor);
     }
+    if (BlockLocked(id))
+        return Result<void>::Ok();
     const auto first = name.find_first_not_of(kNameWhitespace);
     name = first == std::string::npos
                ? std::string{}
@@ -882,6 +1059,8 @@ auto SceneEditCoordinator::RenameEntity(core::SceneEntityId id, std::string name
 }
 
 auto SceneEditCoordinator::GizmoTransform() -> Result<scene::Transform> {
+    if (!CanTransformSelection())
+        return Result<scene::Transform>::Ok({});
     if (const auto* preview = interaction_->GizmoPreview(); preview != nullptr) {
         return Result<scene::Transform>::Ok(*preview);
     }
@@ -946,6 +1125,11 @@ auto SceneEditCoordinator::ObserveGizmo(const GizmoObservation& observation,
                                         GizmoOwnerFacts ownerFacts) -> Result<void> {
     lastOwnerFacts_ = ownerFacts;
     ownerFactsObserved_ = true;
+    if (!CanTransformSelection()) {
+        return interaction_->Kind() == InteractionKind::GizmoTransform
+                   ? CancelActive(InteractionCancelReason::TargetInvalidated)
+                   : Result<void>::Ok();
+    }
 
     const auto cancelObserved = [&](InteractionCancelReason reason) -> Result<void> {
         auto cancelled = CancelActive(reason);
@@ -1077,7 +1261,9 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
                                              const editor_framework::ReflectionContext& reflection,
                                              const inspector::OwnerObservation& quickObservation)
     -> Result<void> {
-    if (interaction_->Kind() == InteractionKind::GizmoTransform) {
+    const auto primary = PrimarySceneEntity();
+    if (interaction_->Kind() == InteractionKind::GizmoTransform ||
+        (primary && FindLockSource(*primary))) {
         return Result<void>::Ok();
     }
 

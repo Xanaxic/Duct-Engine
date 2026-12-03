@@ -547,7 +547,7 @@ TEST_F(EditorWorkbenchProductPathTest, OutlineSnapshotContainsWholeSelection) {
                                                                    *sceneWorld.GetSceneId(b)}));
 }
 
-TEST_F(EditorWorkbenchProductPathTest, HideShortcutPublishesHiddenIdentityForRenderRequest) {
+TEST_F(EditorWorkbenchProductPathTest, HideShortcutPublishesHiddenSubtreeForRenderRequest) {
     RunFrame(true);
     const auto viewport = ContentRect("editor.viewport");
     ASSERT_GT(viewport.Width(), 0);
@@ -557,12 +557,17 @@ TEST_F(EditorWorkbenchProductPathTest, HideShortcutPublishesHiddenIdentityForRen
     const auto id = *sceneWorld.GetSceneId(entity);
     selectionToInstall = {id};
     RunFrame(true);
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    const auto childId = *sceneWorld.GetSceneId(child);
+    ASSERT_TRUE(sceneWorld.SetParent(child, entity).IsOk());
     Key(platform::KeyCode::H, true);
     Key(platform::KeyCode::H, false);
     SettleInput();
     const auto hidden = workbench.SnapshotHiddenSceneEntities();
     ASSERT_TRUE(hidden.IsOk());
-    EXPECT_EQ(hidden.Unwrap(), (std::vector<core::SceneEntityId>{id}));
+    EXPECT_EQ(hidden.Unwrap().size(), 2U);
+    EXPECT_TRUE(std::ranges::find(hidden.Unwrap(), id) != hidden.Unwrap().end());
+    EXPECT_TRUE(std::ranges::find(hidden.Unwrap(), childId) != hidden.Unwrap().end());
     const auto selected = workbench.SnapshotSelectedSceneEntities();
     ASSERT_TRUE(selected.IsOk());
     EXPECT_TRUE(selected.Unwrap().empty());

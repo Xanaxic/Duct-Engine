@@ -48,7 +48,7 @@ auto ResolveSceneWorld(editor_framework::ICommandContext& ctx, std::string_view 
 
 auto FindSiblingIndex(const scene::World& world, ecs::EntityHandle parent, ecs::EntityHandle child,
                       std::string_view commandName) -> Result<std::size_t> {
-    const auto children = world.GetChildren(parent);
+    const auto children = parent.IsNull() ? world.GetRootEntities() : world.GetChildren(parent);
     const auto found = std::find(children.begin(), children.end(), child);
     if (found == children.end()) {
         return Result<std::size_t>::Err(ErrorCode::InvalidData,

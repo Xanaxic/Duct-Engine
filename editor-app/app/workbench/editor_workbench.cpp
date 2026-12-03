@@ -1666,11 +1666,11 @@ auto Workbench::BuildWorldLineOverlayConfigs() const
     const auto& sceneEdit = impl_->domainSession.SceneEdit();
     const auto* world = impl_->domainSession.SceneWorld();
     const auto primary = sceneEdit.PrimarySceneEntity();
-    const auto light = world && primary && !sceneEdit.HiddenSceneIds().contains(*primary) &&
-                               impl_->domainSession.CurrentPlayMode() == PlayMode::Edit &&
-                               !viewport.PrimaryOnly()
-                           ? world->FindBySceneId(*primary)
-                           : std::nullopt;
+    const auto light =
+        world && primary && !sceneEdit.EffectiveHiddenSceneIds(*world).contains(*primary) &&
+                impl_->domainSession.CurrentPlayMode() == PlayMode::Edit && !viewport.PrimaryOnly()
+            ? world->FindBySceneId(*primary)
+            : std::nullopt;
     const auto outside = OutlineColors(outlineColor);
     const auto inside = OutlineColors(blendColor);
     std::vector<render_overlays::WorldLineViewConfig> configs;
@@ -1740,7 +1740,13 @@ auto Workbench::SnapshotHiddenSceneEntities() const -> Result<std::vector<core::
                                                              "EditorWorkbench is not initialized",
                                                              ErrorSubsystem::Editor);
     }
-    const auto& hidden = impl_->domainSession.SceneEdit().HiddenSceneIds();
+    const auto* world = impl_->domainSession.SceneWorld();
+    if (world == nullptr) {
+        return Result<std::vector<core::SceneEntityId>>::Err(
+            ErrorCode::InvalidState, "EditorWorkbench has no active scene world",
+            duct::ErrorSubsystem::Editor);
+    }
+    const auto& hidden = impl_->domainSession.SceneEdit().EffectiveHiddenSceneIds(*world);
     return Result<std::vector<core::SceneEntityId>>::Ok({hidden.begin(), hidden.end()});
 }
 

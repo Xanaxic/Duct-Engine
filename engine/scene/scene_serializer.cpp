@@ -441,7 +441,7 @@ auto Serializer::Save(const World& sceneWorld) const -> duct::Result<std::vector
                   return left->typeHash < right->typeHash;
               });
 
-    // Collect entity records in deterministic order (Transform view order).
+    // Validate the entire persistence set before walking its authored hierarchy.
     std::vector<EntitySaveRecord> records;
     bool missingSceneId = false;
     bool duplicateSceneId = false;
@@ -497,6 +497,36 @@ auto Serializer::Save(const World& sceneWorld) const -> duct::Result<std::vector
                                                          "Duplicate SceneEntityId during save",
                                                          duct::ErrorSubsystem::Application);
     }
+
+    std::unordered_map<ecs::EntityHandle, std::size_t, ecs::EntityHandle::Hash> recordIndices;
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        recordIndices.emplace(records[i].entity, i);
+    }
+    std::vector<EntitySaveRecord> ordered;
+    ordered.reserve(records.size());
+    auto pending = sceneWorld.GetRootEntities();
+    std::ranges::reverse(pending);
+    while (!pending.empty()) {
+        const auto entity = pending.back();
+        pending.pop_back();
+        const auto record = recordIndices.find(entity);
+        if (record == recordIndices.end()) {
+            return duct::Result<std::vector<std::byte>>::Err(
+                duct::ErrorCode::InvalidData, "Invalid or repeated entity in scene hierarchy",
+                duct::ErrorSubsystem::Serialization);
+        }
+        ordered.push_back(std::move(records[record->second]));
+        recordIndices.erase(record);
+        const auto children = sceneWorld.GetChildren(entity);
+        pending.insert(pending.end(), children.rbegin(), children.rend());
+    }
+    if (ordered.size() != records.size()) {
+        return duct::Result<std::vector<std::byte>>::Err(
+            duct::ErrorCode::InvalidData,
+            "Scene hierarchy does not contain all persistent entities",
+            duct::ErrorSubsystem::Serialization);
+    }
+    records = std::move(ordered);
 
     if (records.size() > std::numeric_limits<std::uint32_t>::max()) {
         return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::InvalidData,

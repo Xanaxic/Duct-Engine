@@ -41,6 +41,7 @@ enum class PointerCursorShape : std::uint8_t {
     ResizeNorthSouth,
     ResizeEastWest,
     ResizeAll,
+    NotAllowed,
 };
 
 [[nodiscard]] auto SetPointerCursorShape(const Context& context, PointerCursorShape shape)
@@ -114,6 +115,8 @@ enum class Key : std::uint8_t {
     RightBracket,
     UpArrow,
     DownArrow,
+    LeftArrow,
+    RightArrow,
 };
 
 struct KeyPressResult {
@@ -140,6 +143,8 @@ struct InputState {
     Vec2 pointerDelta{};
     Vec2 scrollDelta{};
     PlatformViewportId pointerViewport{};
+    bool altDown = false;
+    float frameDeltaSeconds = 0.0F;
 };
 
 enum class StylePreset : std::uint8_t {

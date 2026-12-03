@@ -53,6 +53,7 @@ constexpr std::array kSceneRows{
 
 struct HierarchyFixture : duct::tests::ui_draw::Context {
     duct::editor::hierarchy::Fonts fonts;
+    duct::editor::hierarchy::GestureState gesture;
     auto Initialize(float userScale = 1.0F) -> duct::Result<void> {
         DUCT_TRY(duct::tests::ui_draw::Context::Initialize({.themeUserScale = userScale}));
         const auto* current = theme.Current();
@@ -111,7 +112,8 @@ struct HierarchyFixture : duct::tests::ui_draw::Context {
                    .text = 0xFFFFFFFFU,
                    .textSecondary = 0xFFB0B0B0U,
                    .textMuted = 0xFF707070U},
-         .input = input.Unwrap()});
+         .input = input.Unwrap(),
+         .gesture = &fixture.gesture});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -166,7 +168,7 @@ TEST(EditorSceneHierarchyContract, IdentityTintGroupsTypesAndPreservesRowStates)
         Sample{Kind::Light, gold},
         Sample{Kind::PointLight, gold, true},
         Sample{Kind::SpotLight, gold},
-        Sample{Kind::RectangleLight, dgui::WithAlpha(gold, 160), false, false},
+        Sample{Kind::RectangleLight, dgui::WithAlpha(gold, 122), false, false},
         Sample{Kind::Environment, tint(128, 185, 182)},
         Sample{Kind::ReflectionProbe, probe},
         Sample{Kind::IrradianceVolume, probe},
@@ -175,7 +177,7 @@ TEST(EditorSceneHierarchyContract, IdentityTintGroupsTypesAndPreservesRowStates)
         Sample{Kind::Object, 0xFFFFFFFFU, true},
         Sample{Kind::Object, tint(217, 134, 131), false, true, Role::EditorPlayerStart},
         Sample{Kind::Object, tint(199, 164, 190), true, true, Role::EditorHudAnchor},
-        Sample{Kind::Object, dgui::WithAlpha(tint(128, 185, 182), 160), false, false,
+        Sample{Kind::Object, dgui::WithAlpha(tint(128, 185, 182), 122), false, false,
                Role::EditorAmbience},
     };
     std::array<hierarchy::RowModel, samples.size()> rows{};
@@ -299,19 +301,223 @@ TEST(EditorSceneHierarchyInteraction, ReturnsSelectionWithoutOwningSessionState)
     ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
 
-    ASSERT_TRUE(DrawHierarchy(runtime, fixture).IsOk());
+    const std::array rows{hierarchy::RowModel{.key = UiKey{1}, .label = "Entity"}};
+    const hierarchy::Model model{.rows = rows};
+    const dgui::Rect rect{{10, 10}, {344, 350}};
+    ASSERT_TRUE(DrawHierarchy(runtime, fixture, rect, 1.0F, &model).IsOk());
     dgui::test::QueueMousePosition(100.0F, 80.0F);
     dgui::test::QueuePrimaryMouseButton(true);
-    ASSERT_TRUE(DrawHierarchy(runtime, fixture).IsOk());
-    dgui::test::QueueMousePosition(100.0F, 80.0F);
-    dgui::test::QueuePrimaryMouseButton(false);
-    auto released = DrawHierarchy(runtime, fixture);
+    auto pressed = DrawHierarchy(runtime, fixture, rect, 1.0F, &model);
 
-    ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
-    ASSERT_EQ(released.Unwrap().intents.size(), 1U);
-    const auto* selected = std::get_if<hierarchy::SelectRowIntent>(&released.Unwrap().intents[0]);
+    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+    ASSERT_EQ(pressed.Unwrap().intents.size(), 1U);
+    const auto* selected = std::get_if<hierarchy::SelectRowIntent>(&pressed.Unwrap().intents[0]);
     ASSERT_NE(selected, nullptr);
     EXPECT_EQ(selected->key, UiKey{1});
+    dgui::test::QueuePrimaryMouseButton(false);
+    const auto released = DrawHierarchy(runtime, fixture, rect, 1.0F, &model);
+    ASSERT_TRUE(released.IsOk());
+    EXPECT_TRUE(released.Unwrap().intents.empty());
+}
+
+TEST(EditorSceneHierarchyInteraction, FourPixelThresholdPreservesMultiSelectionUntilDrop) {
+    dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+    HierarchyFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    auto rows = kSceneRows;
+    rows[0].expanded = true;
+    rows[0].selectable = false;
+    rows[1].selected = true;
+    rows[2].selected = true;
+    const hierarchy::Model model{.rows = rows};
+    const dgui::Rect rect{{10, 10}, {344, 350}};
+    const auto draw = [&] { return DrawHierarchy(runtime, fixture, rect, 1.0F, &model); };
+    ASSERT_TRUE(draw().IsOk());
+
+    dgui::test::QueueMousePosition(100, 103);
+    dgui::test::QueuePrimaryMouseButton(true);
+    auto pressed = draw();
+    ASSERT_TRUE(pressed.IsOk());
+    EXPECT_TRUE(pressed.Unwrap().intents.empty());
+    dgui::test::QueueMousePosition(103, 103);
+    ASSERT_TRUE(draw().IsOk());
+    EXPECT_EQ(fixture.gesture.phase, hierarchy::GestureState::Phase::Press);
+    dgui::test::QueueMousePosition(104, 103);
+    ASSERT_TRUE(draw().IsOk());
+    EXPECT_EQ(fixture.gesture.phase, hierarchy::GestureState::Phase::Drag);
+    ASSERT_EQ(fixture.gesture.sources.size(), 1U);
+    EXPECT_EQ(fixture.gesture.sources[0].key, UiKey{2});
+
+    dgui::test::QueueMousePosition(100, 149);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto released = draw();
+    ASSERT_TRUE(released.IsOk());
+    const auto& intents = released.Unwrap().intents;
+    const auto move = std::ranges::find_if(intents, [](const auto& intent) {
+        return std::holds_alternative<hierarchy::MoveRowsIntent>(intent);
+    });
+    ASSERT_NE(move, intents.end());
+    const auto& drop = std::get<hierarchy::MoveRowsIntent>(*move);
+    EXPECT_EQ(drop.parent, UiKey{4});
+    EXPECT_EQ(drop.sources, (std::vector{UiKey{2}}));
+    EXPECT_EQ(drop.index, 0U);
+}
+
+struct HierarchyDropCase {
+    float destinationY;
+    float sourceY;
+    bool lockedTarget;
+    UiKey parent;
+    std::size_t slot;
+};
+class HierarchyDropZones : public ::testing::TestWithParam<HierarchyDropCase> {};
+
+TEST_P(HierarchyDropZones, ReleaseResolvesTheAuthoredInsertionSlot) {
+    const auto sample = GetParam();
+    dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+    HierarchyFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    auto rows = kSceneRows;
+    rows[0].expanded = true;
+    rows[0].selectable = false;
+    rows[1].locked = sample.lockedTarget;
+    const hierarchy::Model model{.rows = rows};
+    const dgui::Rect rect{{10, 10}, {344, 350}};
+    const auto draw = [&] { return DrawHierarchy(runtime, fixture, rect, 1.0F, &model); };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(100, sample.sourceY);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(105, sample.destinationY);
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_EQ(fixture.gesture.phase, hierarchy::GestureState::Phase::Drag);
+    if (!sample.parent.IsValid()) {
+        const auto colors = dgui::test::WindowDrawListColors("hierarchy");
+        EXPECT_EQ(std::ranges::find(colors, dgui::WithAlpha(0xFF0080FFU, 56)), colors.end());
+    }
+    dgui::test::QueuePrimaryMouseButton(false);
+    const auto released = draw();
+    ASSERT_TRUE(released.IsOk());
+    const auto& intents = released.Unwrap().intents;
+    const auto move = std::ranges::find_if(intents, [](const auto& intent) {
+        return std::holds_alternative<hierarchy::MoveRowsIntent>(intent);
+    });
+    if (!sample.parent.IsValid()) {
+        EXPECT_EQ(move, intents.end());
+        return;
+    }
+    ASSERT_NE(move, intents.end());
+    const auto& drop = std::get<hierarchy::MoveRowsIntent>(*move);
+    EXPECT_EQ(drop.parent, sample.parent);
+    EXPECT_EQ(drop.index, sample.slot);
+}
+
+INSTANTIATE_TEST_SUITE_P(SceneSlots, HierarchyDropZones,
+                         ::testing::Values(HierarchyDropCase{94, 149, false, UiKey{1}, 0},
+                                           HierarchyDropCase{103, 149, false, UiKey{2}, 1},
+                                           HierarchyDropCase{113, 149, false, UiKey{2}, 0},
+                                           HierarchyDropCase{137, 149, false, UiKey{2}, 1},
+                                           HierarchyDropCase{172, 127, false, UiKey{1}, 2},
+                                           HierarchyDropCase{103, 149, true, UiKey{}, 0}));
+
+TEST(EditorSceneHierarchyInteraction, EscapeRestoresTheBranchOpenedByDragDwell) {
+    dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+    HierarchyFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    auto rows = kSceneRows;
+    rows[0].expanded = true;
+    rows[0].selectable = false;
+    rows[1].expanded = false;
+    const hierarchy::Model model{.rows = rows};
+    const dgui::Rect rect{{10, 10}, {344, 350}};
+    const auto draw = [&] { return DrawHierarchy(runtime, fixture, rect, 1.0F, &model); };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(100, 125);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(105, 103);
+    for (int i = 0; i < 24; ++i)
+        ASSERT_TRUE(draw().IsOk());
+    EXPECT_TRUE(fixture.gesture.autoExpanded.empty());
+    for (int i = 0; i < 4 && fixture.gesture.autoExpanded.empty(); ++i)
+        ASSERT_TRUE(draw().IsOk());
+    ASSERT_EQ(fixture.gesture.autoExpanded.size(), 1U);
+    rows[1].expanded = true;
+    dgui::test::QueueKey(ImGuiKey_Escape, true);
+    const auto cancelled = draw();
+    ASSERT_TRUE(cancelled.IsOk());
+    EXPECT_EQ(fixture.gesture.phase, hierarchy::GestureState::Phase::Idle);
+    const auto& intents = cancelled.Unwrap().intents;
+    const auto found = std::ranges::find_if(intents, [](const auto& intent) {
+        const auto* expand = std::get_if<hierarchy::SetRowExpandedIntent>(&intent);
+        return expand && !expand->expanded;
+    });
+    ASSERT_NE(found, intents.end());
+    EXPECT_EQ(std::get<hierarchy::SetRowExpandedIntent>(*found).key, UiKey{2});
+}
+
+TEST(EditorSceneHierarchyInteraction, LockBrushSkipsRowsWithOnlyInheritedLock) {
+    dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+    HierarchyFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    auto rows = kSceneRows;
+    rows[0].expanded = true;
+    rows[0].selectable = false;
+    rows[2].locked = true;
+    rows[2].inheritedLocked = true;
+    const hierarchy::Model model{.rows = rows};
+    const dgui::Rect rect{{10, 10}, {344, 350}};
+    const auto draw = [&] { return DrawHierarchy(runtime, fixture, rect, 1.0F, &model); };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(328, 149);
+    dgui::test::QueuePrimaryMouseButton(true);
+    const auto pressed = draw();
+    ASSERT_TRUE(pressed.IsOk());
+    ASSERT_EQ(fixture.gesture.phase, hierarchy::GestureState::Phase::LockBrush);
+    ASSERT_EQ(pressed.Unwrap().intents.size(), 1U);
+    EXPECT_EQ(std::get<hierarchy::SetRowLockedIntent>(pressed.Unwrap().intents.front()).key,
+              UiKey{4});
+    dgui::test::QueueMousePosition(328, 127);
+    const auto brushed = draw();
+    ASSERT_TRUE(brushed.IsOk());
+    EXPECT_TRUE(brushed.Unwrap().intents.empty());
+}
+
+TEST(EditorSceneHierarchyInteraction, VisibilityBrushAppliesTheStartingStateAcrossRows) {
+    dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+    HierarchyFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    auto rows = kSceneRows;
+    rows[0].expanded = true;
+    rows[0].selectable = false;
+    rows[2].visible = true;
+    rows[3].visible = true;
+    const hierarchy::Model model{.rows = rows};
+    const dgui::Rect rect{{10, 10}, {344, 350}};
+    const auto draw = [&] { return DrawHierarchy(runtime, fixture, rect, 1.0F, &model); };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(309, 149);
+    dgui::test::QueuePrimaryMouseButton(true);
+    const auto pressed = draw();
+    ASSERT_TRUE(pressed.IsOk());
+    ASSERT_EQ(pressed.Unwrap().intents.size(), 1U);
+    const auto& first = std::get<hierarchy::SetRowVisibleIntent>(pressed.Unwrap().intents.front());
+    EXPECT_EQ(first.key, UiKey{4});
+    EXPECT_FALSE(first.visible);
+
+    dgui::test::QueueMousePosition(309, 127);
+    const auto brushed = draw();
+    ASSERT_TRUE(brushed.IsOk());
+    ASSERT_EQ(brushed.Unwrap().intents.size(), 1U);
+    const auto& second = std::get<hierarchy::SetRowVisibleIntent>(brushed.Unwrap().intents.front());
+    EXPECT_EQ(second.key, UiKey{3});
+    EXPECT_FALSE(second.visible);
 }
 
 TEST(EditorSceneHierarchyInteraction, RenameFocusScrollsOffscreenRowIntoView) {

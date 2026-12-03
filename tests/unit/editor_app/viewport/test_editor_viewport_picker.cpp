@@ -1056,7 +1056,7 @@ TEST_F(EditorViewportFrameTest, LockMixedSelectionLocksAllAndSecondInvocationUnl
     EXPECT_TRUE(session_.SceneEdit().LockedSceneIds().empty());
 }
 
-TEST_F(EditorViewportFrameTest, DeleteUndoPreservesHiddenAndLockedIdentityState) {
+TEST_F(EditorViewportFrameTest, DeleteRejectsLockedEntityAndUndoRestoresHiddenEntity) {
     const auto entity = SpawnPoint({});
     const auto id = *sceneWorld_.GetSceneId(entity);
     ASSERT_TRUE(session_.SceneEdit().RequestSelection({.targets = {id}}).IsOk());
@@ -1066,11 +1066,16 @@ TEST_F(EditorViewportFrameTest, DeleteUndoPreservesHiddenAndLockedIdentityState)
                     .RequestSelection({.source = SelectionSource::Hierarchy, .targets = {id}})
                     .IsOk());
     ASSERT_TRUE(ExecuteFrame("duct.command.edit.delete").IsOk());
-    EXPECT_FALSE(sceneWorld_.FindBySceneId(id).has_value());
+    ASSERT_TRUE(sceneWorld_.FindBySceneId(id).has_value());
+    EXPECT_TRUE(session_.SceneEdit().LockedSceneIds().contains(id));
+    EXPECT_FALSE(session_.EditContext().commandStack.CanUndo());
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.lock").IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.edit.delete").IsOk());
+    ASSERT_FALSE(sceneWorld_.FindBySceneId(id).has_value());
     ASSERT_TRUE(ExecuteFrame("duct.command.edit.undo").IsOk());
     EXPECT_TRUE(sceneWorld_.FindBySceneId(id).has_value());
-    EXPECT_TRUE(session_.SceneEdit().HiddenSceneIds().contains(id));
-    EXPECT_TRUE(session_.SceneEdit().LockedSceneIds().contains(id));
+    EXPECT_TRUE(session_.SceneEdit().EffectiveHiddenSceneIds().contains(id));
+    EXPECT_FALSE(session_.SceneEdit().EffectiveLockedSceneIds().contains(id));
 }
 
 class SessionVisibilityAvailabilityTest

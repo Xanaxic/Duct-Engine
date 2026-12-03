@@ -556,6 +556,9 @@ auto SetPointerCursorShape(const Context& context, PointerCursorShape shape) -> 
     case PointerCursorShape::ResizeAll:
         nativeShape = ImGuiMouseCursor_ResizeAll;
         break;
+    case PointerCursorShape::NotAllowed:
+        nativeShape = ImGuiMouseCursor_NotAllowed;
+        break;
     default:
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI pointer cursor shape is out of range",
@@ -1489,6 +1492,12 @@ auto KeyPressed(const Context& context, Key key, bool repeat) -> Result<KeyPress
     case Key::DownArrow:
         nativeKey = ImGuiKey_DownArrow;
         break;
+    case Key::LeftArrow:
+        nativeKey = ImGuiKey_LeftArrow;
+        break;
+    case Key::RightArrow:
+        nativeKey = ImGuiKey_RightArrow;
+        break;
     default:
         return Result<KeyPressResult>::Err(ErrorCode::InvalidData,
                                            "DGUI key query received an unknown key",
@@ -1524,6 +1533,8 @@ auto QueryInputState(const Context& context) -> Result<InputState> {
         .pointerDelta = {.x = io.MouseDelta.x, .y = io.MouseDelta.y},
         .scrollDelta = {.x = io.MouseWheelH, .y = io.MouseWheel},
         .pointerViewport = PlatformViewportId{io.MouseHoveredViewport},
+        .altDown = io.KeyAlt,
+        .frameDeltaSeconds = io.DeltaTime,
     });
 }
 

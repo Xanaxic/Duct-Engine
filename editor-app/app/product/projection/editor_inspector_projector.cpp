@@ -283,6 +283,18 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             : (input.sceneWorld->HasUnknownComponents(selectedId) ? "Has unknown components"
                                                                   : "Editable");
 
+    if (input.lockSource) {
+        projection.identityLocked_ = true;
+        projection.identityStatus_ = "Locked";
+        if (*input.lockSource != selectedId) {
+            if (const auto handle = input.sceneWorld->FindBySceneId(*input.lockSource)) {
+                const auto name = input.sceneWorld->GetName(*handle);
+                projection.identityStatus_ =
+                    name.empty() ? FallbackEntityLabel(*input.lockSource) : name;
+            }
+        }
+    }
+
     std::vector<const core::ComponentTypeDesc*> componentTypes;
     input.reflection->Types().ForEachComponent(
         [&componentTypes](const core::ComponentTypeDesc& desc) {
@@ -1105,10 +1117,10 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
 
 InspectorProjection::InspectorProjection(InspectorProjection&& other) noexcept
     : identityName_(std::move(other.identityName_)), identityType_(std::move(other.identityType_)),
-      identityStatus_(std::move(other.identityStatus_)), identityIcon_(other.identityIcon_),
-      emptyMessage_(std::move(other.emptyMessage_)), scrollOffset_(other.scrollOffset_),
-      sections_(std::move(other.sections_)), quickPropertiesIcon_(other.quickPropertiesIcon_),
-      editingProperty_(other.editingProperty_) {
+      identityStatus_(std::move(other.identityStatus_)), identityLocked_(other.identityLocked_),
+      identityIcon_(other.identityIcon_), emptyMessage_(std::move(other.emptyMessage_)),
+      scrollOffset_(other.scrollOffset_), sections_(std::move(other.sections_)),
+      quickPropertiesIcon_(other.quickPropertiesIcon_), editingProperty_(other.editingProperty_) {
     RebuildViews();
 }
 
@@ -1119,6 +1131,7 @@ auto InspectorProjection::operator=(InspectorProjection&& other) noexcept -> Ins
     identityName_ = std::move(other.identityName_);
     identityType_ = std::move(other.identityType_);
     identityStatus_ = std::move(other.identityStatus_);
+    identityLocked_ = other.identityLocked_;
     identityIcon_ = other.identityIcon_;
     emptyMessage_ = std::move(other.emptyMessage_);
     scrollOffset_ = other.scrollOffset_;
@@ -1301,7 +1314,7 @@ void InspectorProjection::RebuildViews() {
                      .typeLabel = identityType_,
                      .status = identityStatus_,
                      .icon = identityIcon_,
-                     .locked = false},
+                     .locked = identityLocked_},
         .sections = sectionViews_,
         .emptyMessage = emptyMessage_,
         .scrollOffset = scrollOffset_,

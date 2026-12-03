@@ -48,6 +48,10 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             if (!entity) {
                 continue;
             }
+            if (sceneEdit.FindLockSource(address.entity)) {
+                sceneEdit.PulseLockSource(address.entity);
+                continue;
+            }
             next.nameEdit = HierarchyNameEdit{.entity = address.entity,
                                               .draft = world.GetName(*entity),
                                               .focusRequested = true,
@@ -128,6 +132,62 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             continue;
         }
 
+        if (const auto* sort = std::get_if<hierarchy::SetSortIntent>(&intent)) {
+            next.sort = sort->sort;
+            continue;
+        }
+        if (const auto* mode = std::get_if<hierarchy::SetFilterModeIntent>(&intent)) {
+            next.filterMode = mode->mode;
+            next.scrollOffset = 0.0F;
+            continue;
+        }
+        if (const auto* flags = std::get_if<hierarchy::ClearFlagsIntent>(&intent)) {
+            if (flags->visibility) {
+                DUCT_TRY(sceneEdit.UnhideAll());
+            } else {
+                sceneEdit.UnlockAll();
+            }
+            continue;
+        }
+        if (const auto* expand = std::get_if<hierarchy::ExpandAllIntent>(&intent)) {
+            next.sceneRootExpanded = true;
+            next.collapsedEntities.clear();
+            if (!expand->expanded) {
+                for (const auto& row : projection.Model().rows) {
+                    if (row.expandable && !row.entity.IsNull())
+                        next.collapsedEntities.insert(row.entity);
+                }
+            }
+            continue;
+        }
+        if (std::holds_alternative<hierarchy::DeselectAllIntent>(intent)) {
+            DUCT_TRY(sceneEdit.DeselectAll());
+            continue;
+        }
+        if (std::holds_alternative<hierarchy::FrameRowIntent>(intent)) {
+            continue; // The product commit invokes the existing view command after selection.
+        }
+        if (const auto* pulse = std::get_if<hierarchy::PulseLockSourceIntent>(&intent)) {
+            DUCT_TRY_ASSIGN(auto address, projection.Resolve(pulse->key));
+            sceneEdit.PulseLockSource(address.entity);
+            continue;
+        }
+        if (const auto* move = std::get_if<hierarchy::MoveRowsIntent>(&intent)) {
+            std::vector<core::SceneEntityId> ids;
+            ids.reserve(move->sources.size());
+            for (auto key : move->sources) {
+                DUCT_TRY_ASSIGN(auto address, projection.Resolve(key));
+                ids.push_back(address.entity);
+            }
+            DUCT_TRY_ASSIGN(auto parent, projection.Resolve(move->parent));
+            DUCT_TRY(sceneEdit.MoveHierarchyEntities(ids,
+                                                     parent.kind == HierarchyAddressKind::Entity
+                                                         ? std::optional{parent.entity}
+                                                         : std::nullopt,
+                                                     move->index));
+            continue;
+        }
+
         UiKey key{};
         if (const auto* selected = std::get_if<hierarchy::SelectRowIntent>(&intent)) {
             key = selected->key;
@@ -200,6 +260,18 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             } else {
                 next.collapsedEntities.insert(address.entity);
             }
+            if (expanded->recursive) {
+                const auto rows = projection.Model().rows;
+                const auto base = std::ranges::find(rows, key, &hierarchy::RowModel::key);
+                for (auto row = base + 1; row != rows.end() && row->depth > base->depth; ++row) {
+                    if (!row->expandable)
+                        continue;
+                    if (expanded->expanded)
+                        next.collapsedEntities.erase(row->entity);
+                    else
+                        next.collapsedEntities.insert(row->entity);
+                }
+            }
             continue;
         }
         if (address.kind != HierarchyAddressKind::Entity) {
@@ -208,9 +280,22 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
                                      ErrorSubsystem::Editor);
         }
         if (const auto* visible = std::get_if<hierarchy::SetRowVisibleIntent>(&intent)) {
-            DUCT_TRY(sceneEdit.SetEntityVisible(address.entity, visible->visible));
+            if (visible->recursive) {
+                std::vector<core::SceneEntityId> ids{address.entity};
+                const auto rows = projection.Model().rows;
+                const auto base = std::ranges::find(rows, key, &hierarchy::RowModel::key);
+                for (auto row = base + 1; row != rows.end() && row->depth > base->depth; ++row) {
+                    ids.push_back(row->entity);
+                }
+                DUCT_TRY(sceneEdit.SetEntitiesVisible(ids, visible->visible));
+            } else {
+                DUCT_TRY(sceneEdit.SetEntityVisible(address.entity, visible->visible));
+            }
         } else if (const auto* locked = std::get_if<hierarchy::SetRowLockedIntent>(&intent)) {
-            DUCT_TRY(sceneEdit.SetEntityLocked(address.entity, locked->locked));
+            const auto source = sceneEdit.FindLockSource(address.entity);
+            if (!source || *source == address.entity) {
+                DUCT_TRY(sceneEdit.SetEntityLocked(address.entity, locked->locked));
+            }
         }
     }
 

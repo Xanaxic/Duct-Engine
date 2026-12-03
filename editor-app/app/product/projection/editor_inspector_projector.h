@@ -66,6 +66,7 @@ struct InspectorProjectorInput {
     const InspectorUiState* uiState = nullptr;
     std::optional<UiKey> editingProperty{};
     bool readOnly = false;
+    std::optional<core::SceneEntityId> lockSource{};
     std::function<LightingProbeState(core::SceneEntityId)> reflectionStatus;
     std::string lightingActivity;
     std::function<LightingVolumeState(core::SceneEntityId)> irradianceStatus;
@@ -173,6 +174,7 @@ class InspectorProjection final {
     std::string identityName_{};
     std::string identityType_{};
     std::string identityStatus_{};
+    bool identityLocked_ = false;
     ui_theme::EditorIconRole identityIcon_ = ui_theme::EditorIconRole::EditorObject;
     std::string emptyMessage_{};
     float scrollOffset_ = 0.0F;

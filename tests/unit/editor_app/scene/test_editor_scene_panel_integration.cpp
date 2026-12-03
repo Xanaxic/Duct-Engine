@@ -24,6 +24,7 @@
 #include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
 #include "engine/ui/editor_surfaces/editor_surface_availability.h"
 #include "engine/ui/editor_tools/create_tool.h"
+#include "engine/ui/editor_tools/editor_tool.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 #include "engine/ui/editor_tools/select_tool.h"
 #include "engine/ui/editor_tools/translate_tool.h"
@@ -328,6 +329,37 @@ TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRea
     EXPECT_TRUE(withState.Unwrap().Model().rows[2].selectable);
 }
 
+TEST_F(EditorScenePanelIntegration, EffectiveFlagsInheritOnlyDownwardAndPreserveLocalChildFlags) {
+    ecs::World world;
+    scene::World sceneWorld(world);
+    const auto parent = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    const auto peer = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(peer, parent).IsOk());
+    const auto parentId = *sceneWorld.GetSceneId(parent);
+    const auto childId = *sceneWorld.GetSceneId(child);
+    const auto peerId = *sceneWorld.GetSceneId(peer);
+    editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
+    SceneInteractionSession interaction;
+    SelectionController selection;
+    SceneEditCoordinator sceneEdit(editContext, interaction, selection);
+
+    ASSERT_TRUE(sceneEdit.SetEntityLocked(childId, true).IsOk());
+    EXPECT_EQ(sceneEdit.FindLockSource(parentId), std::nullopt);
+    EXPECT_EQ(sceneEdit.FindSubtreeLockSource(std::span{&parentId, 1}), childId);
+    ASSERT_TRUE(sceneEdit.SetEntityLocked(parentId, true).IsOk());
+    ASSERT_TRUE(sceneEdit.SetEntityVisible(parentId, false).IsOk());
+    EXPECT_EQ(sceneEdit.FindLockSource(childId), childId);
+    EXPECT_EQ(sceneEdit.FindLockSource(peerId), parentId);
+    EXPECT_TRUE(sceneEdit.EffectiveHiddenSceneIds().contains(peerId));
+    EXPECT_FALSE(sceneEdit.HiddenSceneIds().contains(peerId));
+
+    ASSERT_TRUE(sceneEdit.SetEntityLocked(parentId, false).IsOk());
+    EXPECT_TRUE(sceneEdit.EffectiveLockedSceneIds().contains(childId));
+    EXPECT_FALSE(sceneEdit.EffectiveLockedSceneIds().contains(peerId));
+}
+
 TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOrCancelsEdits) {
     ecs::World world;
     scene::World sceneWorld(world);
@@ -410,6 +442,55 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOr
     EXPECT_FALSE(editContext.commandStack.IsMergeGestureActive());
     EXPECT_EQ(world.GetComponent<scene::Transform>(entity.Unwrap()).Unwrap().get().position,
               math::float3{});
+
+    const auto parent = sceneWorld.CreateEntity().Unwrap();
+    const auto parentId = *sceneWorld.GetSceneId(parent);
+    ASSERT_TRUE(sceneWorld.SetName(parent, "Architecture").IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(entity.Unwrap(), parent).IsOk());
+    ASSERT_TRUE(coordinator.RequestSelection({.targets = {id}}).IsOk());
+    ASSERT_TRUE(coordinator.SetEntityLocked(parentId, true).IsOk());
+    EXPECT_FALSE(coordinator.CanTransformSelection());
+
+    auto locked = InspectorProjection::Project({.sceneWorld = &sceneWorld,
+                                                .reflection = &reflection.Unwrap(),
+                                                .frame = MakeFrame(selected, id),
+                                                .uiState = &state,
+                                                .readOnly = true,
+                                                .lockSource = coordinator.FindLockSource(id)});
+    ASSERT_TRUE(locked.IsOk());
+    EXPECT_TRUE(locked.Unwrap().Model().identity.locked);
+    EXPECT_EQ(locked.Unwrap().Model().identity.status, "Architecture");
+    ASSERT_NE(FindInspectorRow(locked.Unwrap().Model(), "Position"), nullptr);
+    EXPECT_EQ(
+        std::get<inspector::Float3RowModel>(*FindInspectorRow(locked.Unwrap().Model(), "Position"))
+            .access,
+        inspector::PropertyAccess::ReadOnly);
+
+    ASSERT_TRUE(
+        coordinator.DispatchInspector(commitEdit, owner, projection, reflection.Unwrap()).IsOk());
+    ASSERT_TRUE(coordinator
+                    .ObserveGizmo({.entityId = id,
+                                   .candidate = {.position = {3.0F, 2.0F, 1.0F}},
+                                   .available = true,
+                                   .usingGizmo = true,
+                                   .changed = true,
+                                   .started = true},
+                                  {.imageFocused = true})
+                    .IsOk());
+    EXPECT_FALSE(interaction.IsActive());
+    EXPECT_EQ(world.GetComponent<scene::Transform>(entity.Unwrap()).Unwrap().get().position,
+              math::float3{});
+    ASSERT_TRUE(coordinator.RenameEntity(id, "Blocked").IsOk());
+    EXPECT_EQ(sceneWorld.GetName(entity.Unwrap()), "Camera Rig");
+    ASSERT_TRUE(coordinator.MoveHierarchyEntities(selected, std::nullopt, 1).IsOk());
+    EXPECT_EQ(sceneWorld.GetParent(entity.Unwrap()), parent);
+
+    ASSERT_TRUE(coordinator.SetEntityLocked(parentId, false).IsOk());
+    ASSERT_TRUE(coordinator.SetEntityLocked(id, true).IsOk());
+    ASSERT_TRUE(coordinator.RequestSelection({.targets = {parentId}}).IsOk());
+    EXPECT_TRUE(coordinator.CanTransformSelection());
+    ASSERT_TRUE(coordinator.RenameEntity(parentId, "Arcade").IsOk());
+    EXPECT_EQ(sceneWorld.GetName(parent), "Arcade");
 }
 
 TEST_F(EditorScenePanelIntegration, InspectorMarksUnknownComponentsInIdentityStatus) {

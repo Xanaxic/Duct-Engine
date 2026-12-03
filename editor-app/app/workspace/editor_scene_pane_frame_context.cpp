@@ -159,7 +159,8 @@ auto ScenePaneFrameContext::DrawHierarchy(const PaneDrawContext& context) const 
     DUCT_TRY(RequireReady(pane.availability, "Hierarchy"));
     auto desc = pane.surface;
     desc.rect = ContentRect(context.contentRect);
-    desc.interactionEnabled = context.interactionEnabled;
+    desc.interactionEnabled = desc.interactionEnabled && context.interactionEnabled;
+    desc.foregroundCanvas = &context.foregroundCanvas;
     DUCT_TRY_ASSIGN(auto result, hierarchy::Draw(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.hierarchy, std::move(result.intents));
     return Result<void>::Ok();

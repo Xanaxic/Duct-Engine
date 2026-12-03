@@ -84,15 +84,13 @@ auto CreateDeleteEntitiesCommand(scene::World& world, std::span<const core::Scen
     for (const auto id : roots) {
         DUCT_TRY_ASSIGN(auto handle, ResolveRoot(world, id, "CreateDeleteEntitiesCommand"));
         Root root{.id = id};
-        if (const auto parent = world.GetParent(handle); parent.has_value()) {
-            DUCT_TRY_ASSIGN(
-                root.siblingIndex,
-                detail::FindSiblingIndex(world, *parent, handle, "CreateDeleteEntitiesCommand"));
-        }
+        DUCT_TRY_ASSIGN(root.siblingIndex,
+                        detail::FindSiblingIndex(world,
+                                                 world.GetParent(handle).value_or(ecs::kNullEntity),
+                                                 handle, "CreateDeleteEntitiesCommand"));
         ordered.push_back(root);
     }
     // Descending positions make inverse restoration valid even when several siblings are absent.
-    // Null positions (top-level roots) go last, retaining their input order.
     std::stable_sort(ordered.begin(), ordered.end(), [](const Root& left, const Root& right) {
         return left.siblingIndex > right.siblingIndex;
     });

@@ -231,7 +231,19 @@ auto ProductSurface::Impl::ProjectAssetBrowser(const DomainSession& domain)
 auto ProductSurface::Impl::BuildPendingFrame(const ProductSurfaceDrawDesc& desc)
     -> Result<std::pair<PendingProductFrame, SceneControlsProjection>> {
     PendingProductFrame next;
-    next.sceneDocumentGeneration = desc.domain->SceneEdit().DocumentGeneration();
+    auto& sceneEdit = desc.domain->SceneEdit();
+    next.sceneDocumentGeneration = sceneEdit.DocumentGeneration();
+    auto& tree = state.hierarchy;
+    if (tree.gestureDocumentGeneration != next.sceneDocumentGeneration ||
+        state.activePage != WorkspacePage::Scene || desc.engine->playWorld) {
+        for (const auto row : tree.gesture.autoExpanded) {
+            if (!row.entity.IsNull())
+                tree.collapsedEntities.insert(row.entity);
+        }
+        tree.gesture = {};
+        tree.gestureDocumentGeneration = next.sceneDocumentGeneration;
+        tree.pulsingLock.reset();
+    }
     next.sceneSelectionGeneration = desc.domain->SceneEdit().SelectionGeneration();
     next.propertyInputGeneration = desc.domain->SceneEdit().InspectorInputGeneration();
     // Import is global and Profiler still has a scene viewport.
@@ -277,6 +289,21 @@ auto ProductSurface::Impl::BuildPendingFrame(const ProductSurfaceDrawDesc& desc)
     const auto* displayedWorld = desc.engine->playWorld ? &desc.engine->playWorld->sceneWorld.get()
                                                         : desc.engine->sceneWorld;
     const bool sceneReadOnly = !desc.domain->CommandRouter().CanExecute().executable;
+    tree.pulseSeconds = std::max(0.0F, tree.pulseSeconds - desc.frameDeltaSeconds);
+    if (auto source = sceneEdit.TakeLockPulse(); displayedWorld && source) {
+        if (auto handle = displayedWorld->FindBySceneId(*source)) {
+            tree.pulsingLock = source;
+            tree.pulseSeconds = 0.5F;
+            tree.sceneRootExpanded = true;
+            tree.filter.clear();
+            tree.filterMode = hierarchy::FilterMode::All;
+            for (auto parent = displayedWorld->GetParent(*handle); parent;
+                 parent = displayedWorld->GetParent(*parent)) {
+                if (auto id = displayedWorld->GetSceneId(*parent))
+                    tree.collapsedEntities.erase(*id);
+            }
+        }
+    }
     if (!state.sceneVisualReview.has_value()) {
         DUCT_TRY_ASSIGN(auto hierarchy, HierarchyProjection::Project(
                                             {.sceneWorld = displayedWorld,
@@ -293,6 +320,9 @@ auto ProductSurface::Impl::BuildPendingFrame(const ProductSurfaceDrawDesc& desc)
         editingProperty = *key;
     }
     const auto inspectorAssets = desc.domain->ProjectAssets().Snapshot();
+    const auto lockSource = desc.frame.primarySelection
+                                ? sceneEdit.FindLockSource(*desc.frame.primarySelection)
+                                : std::nullopt;
     DUCT_TRY_ASSIGN(
         auto inspector,
         InspectorProjection::Project(
@@ -301,7 +331,8 @@ auto ProductSurface::Impl::BuildPendingFrame(const ProductSurfaceDrawDesc& desc)
              .frame = desc.frame,
              .uiState = &state.inspector,
              .editingProperty = editingProperty,
-             .readOnly = sceneReadOnly,
+             .readOnly = sceneReadOnly || lockSource.has_value(),
+             .lockSource = lockSource,
              .reflectionStatus =
                  [domain = desc.domain](auto id) {
                      return domain->Lighting() ? domain->Lighting()->ProbeState(id)
@@ -786,7 +817,10 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                             .fonts = {.body = desc.style->typography.body,
                                       .annotation = desc.style->typography.annotation},
                             .style = productUnitsStyle.hierarchy,
-                            .input = input}};
+                            .input = input,
+                            .interactionEnabled =
+                                desc.domain->CommandRouter().CanExecute().executable,
+                            .gesture = &impl_->state.hierarchy.gesture}};
         }
         paneFrame.inspector = InspectorPaneFrame{
             .availability = ready,

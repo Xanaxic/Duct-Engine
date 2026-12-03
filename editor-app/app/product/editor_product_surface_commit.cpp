@@ -259,6 +259,13 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                     desc.engine->playWorld ? desc.engine->playWorld->sceneWorld.get()
                                            : *desc.engine->sceneWorld,
                     kHierarchyCapabilities));
+                if (sceneEditing &&
+                    std::ranges::any_of(pending.paneIntents.hierarchy, [](const auto& intent) {
+                        return std::holds_alternative<hierarchy::FrameRowIntent>(intent);
+                    })) {
+                    DUCT_TRY(desc.domain->CommandRouter().ExecuteByName(
+                        "duct.command.view.frame_selected", *desc.services));
+                }
             }
         }
         auto& sceneEdit = desc.domain->SceneEdit();

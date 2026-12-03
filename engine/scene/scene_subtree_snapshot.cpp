@@ -89,6 +89,7 @@ class SceneSnapshotOperations final {
         const SubtreeIdentityMap& ids;
         const SubtreePlacement* placement;
         IdIndex idsBefore{};
+        std::vector<Entity> rootsBefore;
         TagIndex tagsBefore{};
         UnknownByEntity unknownBefore{};
         std::vector<Entity> dirtyEntitiesBefore{};
@@ -724,10 +725,11 @@ auto SceneSnapshotOperations::ValidateSnapshotEntities(const World& scene,
                 duct::ErrorSubsystem::Application);
         }
         rootFound |= entity.id == snapshot.rootId;
-        if (!entity.parentId.has_value() && entity.siblingIndex.has_value()) {
+        if (entity.id != snapshot.rootId && !entity.parentId.has_value() &&
+            entity.siblingIndex.has_value()) {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
-                "Scene subtree snapshot has a sibling index without a parent",
+                "Non-root scene subtree snapshot entity has a sibling index without a parent",
                 duct::ErrorSubsystem::Application);
         }
         if (entity.parentId.has_value() && entity.parentId->IsNull()) {
@@ -936,6 +938,14 @@ auto SceneSnapshotOperations::CaptureParentMetadata(const World& scene, Entity e
     -> duct::Result<void> {
     const auto* parent = scene.world_->TryGetComponent<Parent>(entity);
     if (parent == nullptr || parent->entity.IsNull()) {
+        const auto roots = scene.GetRootEntities();
+        const auto found = std::find(roots.begin(), roots.end(), entity);
+        if (found == roots.end()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Scene subtree root is not in root order",
+                                           duct::ErrorSubsystem::Application);
+        }
+        snapshot.siblingIndex = static_cast<std::size_t>(found - roots.begin());
         return duct::Result<void>::Ok();
     }
     const auto parentId = scene.GetSceneId(parent->entity);
@@ -1077,14 +1087,7 @@ auto SceneSnapshotOperations::CloneTo(const World& scene, World& destination)
     }
     DUCT_TRY(ValidateWorldState(scene));
     DUCT_TRY_ASSIGN(const auto store, scene.world_->GetSingleton<UnknownComponentStore>());
-    std::vector<Entity> roots;
-    scene.GetWorld().ForEachEntityWith<duct::scene::SceneId>(
-        [&](Entity entity, const duct::scene::SceneId&) {
-            const auto parent = scene.GetParent(entity);
-            if (!parent || parent->IsNull()) {
-                roots.push_back(entity);
-            }
-        });
+    const auto roots = scene.GetRootEntities();
     std::vector<SubtreeSnapshot> snapshots;
     snapshots.reserve(roots.size());
     SubtreeVisitContext forest;
@@ -1228,6 +1231,7 @@ void SceneSnapshotOperations::CollectHierarchyState(World& scene, RestoreContext
 auto SceneSnapshotOperations::SaveRestoreState(World& scene, RestoreContext& context)
     -> duct::Result<void> {
     context.idsBefore = scene.idToEntity_;
+    context.rootsBefore = scene.rootOrder_;
     context.tagsBefore = scene.tagIndex_;
     context.unknownBefore = context.unknownStore.byEntity;
     context.dirtyEntitiesBefore = context.dirtyQueue.entities;
@@ -1298,6 +1302,10 @@ auto SceneSnapshotOperations::RestoreHierarchyLinks(const SubtreeSnapshot& snaps
         const bool placedRoot = context.placement != nullptr && entity.id == snapshot.rootId;
         const auto parentId = placedRoot ? context.placement->parentId : entity.parentId;
         if (!parentId.has_value()) {
+            if (!placedRoot && entity.siblingIndex) {
+                DUCT_TRY(context.scene.ClearParentAt(context.createdById.at(entity.id),
+                                                     *entity.siblingIndex));
+            }
             continue;
         }
         Entity parent = Entity::Null();
@@ -1402,6 +1410,7 @@ auto SceneSnapshotOperations::Rollback(RestoreContext& context) -> duct::Result<
     }
 
     context.scene.idToEntity_ = context.idsBefore;
+    context.scene.rootOrder_ = std::move(context.rootsBefore);
     context.scene.tagIndex_ = context.tagsBefore;
     context.unknownStore.byEntity = context.unknownBefore;
     context.dirtyQueue.entities = context.dirtyEntitiesBefore;
@@ -1508,6 +1517,7 @@ auto SceneSnapshotOperations::CleanupDestroyedEntities(World& scene, const Destr
                 parentChildren->entities.end());
         }
     }
+    std::erase_if(scene.rootOrder_, [&](Entity root) { return context.targets.contains(root); });
     for (const auto id : context.removedIds) {
         scene.idToEntity_.erase(id);
         unknownStore.byEntity.erase(id);

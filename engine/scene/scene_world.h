@@ -122,6 +122,10 @@ class World {
     [[nodiscard]] auto SetParentAt(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent,
                                    std::size_t siblingIndex) -> duct::Result<void>;
     [[nodiscard]] auto ClearParent(duct::ecs::EntityHandle child) -> duct::Result<void>;
+    // Root insertion index is measured after removing child, if it is already a root.
+    [[nodiscard]] auto ClearParentAt(duct::ecs::EntityHandle child, std::size_t rootIndex)
+        -> duct::Result<void>;
+    [[nodiscard]] auto GetRootEntities() const -> std::vector<duct::ecs::EntityHandle>;
     [[nodiscard]] auto GetParent(duct::ecs::EntityHandle entity) const
         -> std::optional<duct::ecs::EntityHandle>;
     [[nodiscard]] auto GetChildren(duct::ecs::EntityHandle entity) const
@@ -158,6 +162,7 @@ class World {
                                          std::optional<std::size_t> siblingIndex)
         -> duct::Result<void>;
 
+    std::vector<duct::ecs::EntityHandle> rootOrder_;
     duct::ecs::World* world_ = nullptr;
     std::shared_ptr<const LightmapSet> lightmaps_;
     LightmapBakeSettings lightmapBakeSettings_{};

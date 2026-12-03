@@ -66,4 +66,22 @@ TEST(SceneHierarchyOrder, OutOfRangeInsertionLeavesHierarchyUnchanged) {
     ExpectChildren(sceneWorld, newParent, {});
 }
 
+TEST(SceneHierarchyOrder, RootSlotUsesOrderAfterRemoval) {
+    duct::ecs::World world;
+    duct::scene::World scene{world};
+    const auto a = scene.CreateEntity().Unwrap();
+    const auto b = scene.CreateEntity().Unwrap();
+    const auto c = scene.CreateEntity().Unwrap();
+
+    ASSERT_TRUE(scene.ClearParentAt(a, 2).IsOk());
+    EXPECT_EQ(scene.GetRootEntities(), (std::vector{b, c, a}));
+    ASSERT_TRUE(scene.SetParent(c, a).IsOk());
+    const auto rejected = scene.ClearParentAt(c, 3);
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(rejected.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(scene.GetParent(c), a);
+    ASSERT_TRUE(scene.ClearParentAt(c, 1).IsOk());
+    EXPECT_EQ(scene.GetRootEntities(), (std::vector{b, c, a}));
+}
+
 } // namespace
