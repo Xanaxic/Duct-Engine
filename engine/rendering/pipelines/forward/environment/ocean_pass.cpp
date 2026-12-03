@@ -160,9 +160,9 @@ struct DrawConstants {
     math::float4 optics, water, bubbles, whitecap, lighting, projection, absorption, shading,
         foamOptics;
     std::array<math::float4, 4> foamGrid;
-    math::float4 skyIrradianceHeight, skySunAndMediumRange;
+    math::float4 skyIrradianceHeight, skySunAndMediumRange, background;
 };
-static_assert(sizeof(DrawConstants) == 240);
+static_assert(sizeof(DrawConstants) == 256);
 
 struct DetailCopy {
     std::uint64_t offset;
@@ -782,8 +782,8 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
 auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view output,
                        FrameResourceContext frame, const scene_renderer::RenderOceanData& ocean,
                        const scene_renderer::RenderViewData& camera, unsigned height,
-                       float maxIblMip, float deltaSeconds, const PhysicalSkyReads& sky)
-    -> Result<OceanDrawBatch> {
+                       float maxIblMip, float deltaSeconds, const PhysicalSkyReads& sky,
+                       bool drawSkybox, ClearColor clearColor) -> Result<OceanDrawBatch> {
     auto& s = *state_;
     const bool perspective = camera.projectionMatrix.m[3][3] == 0.0F;
     auto frustum = math::BuildFrustumFromViewProjection(camera.viewProjectionMatrix);
@@ -885,7 +885,8 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
         world.foamOrigins,
         {sky.viewIrradiance.x, sky.viewIrradiance.y, sky.viewIrradiance.z, sky.viewHeightKm},
         {sky.sunDirection.x, sky.sunDirection.y, sky.sunDirection.z,
-         kOceanHorizonMediumRangeMetres}};
+         kOceanHorizonMediumRangeMetres},
+        {clearColor.r, clearColor.g, clearColor.b, drawSkybox ? 1.0F : 0.0F}};
     DUCT_TRY(
         s.gpu->GetDevice().WriteBuffer(slot.uniform, 0, std::as_bytes(std::span{&constants, 1})));
     OceanDrawBatch batch{.displacement = world.resources[Displacement],

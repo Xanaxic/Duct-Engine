@@ -53,6 +53,12 @@ existing aerial volume covers that range only in views drawing an ocean horizon.
 tangent, color converges to the same sky and fog without changing scene depth
 tests or the camera clip distances.
 
+Ocean uses the base Frame layout even in clustered or lightmapped viewports. It binds the
+view's sampled camera medium when present and only draws in lit, non-AO-only views. With
+no visible skybox, the horizon converges to the view's linear clear color instead of the
+IBL fallback. The editor eye masks the selected Ocean, Environment or directional light
+at view extraction; it never changes authored component state or Play visibility.
+
 ## Descriptor Set ABI
 
 | Set | Stage | Binding 0 | Binding 1 | Binding 2 | Binding 3 | Binding 4 | Binding 5 | Purpose |

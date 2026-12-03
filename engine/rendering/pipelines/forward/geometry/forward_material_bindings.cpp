@@ -680,7 +680,8 @@ auto MaterialBindings::BindFrame(
     rhi::BindGroupHandle* geometryFrameGroup, rhi::TextureHandle gtao,
     rhi::BufferBinding* mediumUniforms, rhi::BindGroupHandle* transparentGroup,
     const std::array<rhi::CombinedImageSamplerBinding, 2>& aerial,
-    rhi::BufferBinding* fogIrradianceUniforms) -> Result<rhi::BindGroupHandle> {
+    rhi::BufferBinding* fogIrradianceUniforms, rhi::BindGroupHandle* baseMediumGroup)
+    -> Result<rhi::BindGroupHandle> {
     DUCT_ASSERT(frame.frameSlot < frame.framesInFlight, "Invalid acquired frame slot");
     auto& slots = frameBindings_[output.value];
     if (slots.size() < frame.framesInFlight)
@@ -807,36 +808,47 @@ auto MaterialBindings::BindFrame(
                         "clustered_scene_frame_binding"));
         main = binding.clusteredBindGroup;
     }
-    if (transparentGroup) {
+    if (transparentGroup || baseMediumGroup) {
         writes[5].image = aerial[0]; // Frame[7] and Frame[8] are not sampled by BLEND for AO.
         writes[6].image = aerial[1];
-        const auto index = lightmapped ? 2U : clustered ? 1U : 0U;
-        const auto layout = lightmapped ? lightmappedFrameLayout_
-                            : clustered ? clusteredFrameLayout_
-                                        : frameBindGroupLayout_;
-        auto& previous = binding.froxelBindings[index];
-        if (uniforms.mediumFlags[3] != 0U) {
-            const SceneFrameBinding::FroxelBindings next{
-                {irradiance, geometry, probeData, aerial[0], aerial[1], writes[8].image},
-                localLights};
-            const auto sameImage = [](const auto& a, const auto& b) {
-                return a.texture == b.texture && a.sampler == b.sampler;
-            };
-            if (!previous || previous->lightTable.buffer != localLights.buffer ||
-                previous->lightTable.offset != localLights.offset ||
-                previous->lightTable.range != localLights.range ||
-                previous->lightTable.stride != localLights.stride ||
-                !std::ranges::equal(previous->images, next.images, sameImage)) {
+        const auto prepare = [&](unsigned index) -> Result<void> {
+            const auto layout = index == 2   ? lightmappedFrameLayout_
+                                : index == 1 ? clusteredFrameLayout_
+                                             : frameBindGroupLayout_;
+            auto& previous = binding.froxelBindings[index];
+            if (uniforms.mediumFlags[3] != 0U) {
+                const SceneFrameBinding::FroxelBindings next{
+                    {irradiance, geometry, probeData, aerial[0], aerial[1], writes[8].image},
+                    localLights};
+                const auto sameImage = [](const auto& a, const auto& b) {
+                    return a.texture == b.texture && a.sampler == b.sampler;
+                };
+                if (!previous || previous->lightTable.buffer != localLights.buffer ||
+                    previous->lightTable.offset != localLights.offset ||
+                    previous->lightTable.range != localLights.range ||
+                    previous->lightTable.stride != localLights.stride ||
+                    !std::ranges::equal(previous->images, next.images, sameImage)) {
+                    DUCT_TRY(update(binding.transparentGroups[index], layout,
+                                    kBaseWriteCount + index, "camera_medium_transparent_frame"));
+                    previous = next;
+                }
+            } else {
                 DUCT_TRY(update(binding.transparentGroups[index], layout, kBaseWriteCount + index,
                                 "camera_medium_transparent_frame"));
-                previous = next;
+                previous.reset();
             }
-        } else {
-            DUCT_TRY(update(binding.transparentGroups[index], layout, kBaseWriteCount + index,
-                            "camera_medium_transparent_frame"));
-            previous.reset();
+            return Result<void>::Ok();
+        };
+        const auto index = lightmapped ? 2U : clustered ? 1U : 0U;
+        if (transparentGroup) {
+            DUCT_TRY(prepare(index));
+            *transparentGroup = binding.transparentGroups[index];
         }
-        *transparentGroup = binding.transparentGroups[index];
+        if (baseMediumGroup) {
+            if (!transparentGroup || index != 0)
+                DUCT_TRY(prepare(0));
+            *baseMediumGroup = binding.transparentGroups[0];
+        }
     }
     DUCT_TRY_ASSIGN(
         auto uploadedVolume,

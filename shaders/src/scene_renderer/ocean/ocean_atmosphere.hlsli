@@ -81,6 +81,8 @@ float3 EnvironmentRadiance(float3 direction, float lod) {
 }
 
 float3 HorizonRadiance(float2 azimuth, float skyBlend) {
+    if (ocean.background.w == 0.0)
+        return ocean.background.rgb;
     const bool physical = ocean.skyIrradianceHeight.w > 0.0;
     const float horizontal = length(azimuth);
     const float2 directionXZ = horizontal > 1e-6 ? azimuth / horizontal : float2(0.0, 1.0);

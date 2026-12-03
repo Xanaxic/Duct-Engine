@@ -232,6 +232,7 @@ void RenderLightingSystem::CollectLocalLights(RenderLightingData& data) {
 void RenderLightingSystem::OnUpdate() {
     const duct::scene::DirectionalLight* selectedLight = nullptr;
     const duct::scene::LocalToWorld* selectedTransform = nullptr;
+    const scene::SceneId* selectedIdentity = nullptr;
     std::uint32_t lightCount = 0;
 
     world_.ForEachEntityWith<const duct::scene::DirectionalLight>(
@@ -240,6 +241,7 @@ void RenderLightingSystem::OnUpdate() {
             if (selectedLight == nullptr) {
                 selectedLight = &light;
                 selectedTransform = world_.TryGetComponent<duct::scene::LocalToWorld>(entity);
+                selectedIdentity = world_.TryGetComponent<scene::SceneId>(entity);
             }
         });
 
@@ -315,6 +317,8 @@ void RenderLightingSystem::OnUpdate() {
     }
 
     data.hasDirectionalLight = true;
+    if (selectedIdentity)
+        data.directionalEntity = selectedIdentity->value;
     data.castsShadow = light.castsShadow;
     // A nonpositive author distance has no shadow coverage; keep direct lighting alive.
     data.shadowDistance = std::max(light.shadowDistance, 0.0F);

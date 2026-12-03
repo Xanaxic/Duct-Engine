@@ -18,6 +18,7 @@ auto RenderOceanSystem::DeclareAccess() const -> ecs::SystemAccess {
     return ecs::SystemAccess{}
         .Reads<scene::OceanComponent>()
         .Reads<scene::LocalToWorld>()
+        .Reads<scene::SceneId>()
         .WritesResource<RenderOceanData>();
 }
 
@@ -45,7 +46,11 @@ void RenderOceanSystem::OnUpdate() {
                 }
                 return;
             }
-            data = {.hasOcean = true, .settings = ocean, .seaLevel = transform->matrix.m[3][1]};
+            const auto* identity = world_.TryGetComponent<scene::SceneId>(entity);
+            data = {.hasOcean = true,
+                    .settings = ocean,
+                    .seaLevel = transform->matrix.m[3][1],
+                    .sourceEntity = identity ? identity->value : core::SceneEntityId{}};
         });
     // Same policy as Environment: ambiguity disables the contribution, rather than
     // basing the winner on ECS storage order.

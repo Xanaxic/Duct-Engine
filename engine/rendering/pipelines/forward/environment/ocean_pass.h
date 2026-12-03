@@ -51,7 +51,8 @@ class OceanPass {
     auto Append(frame_graph::Builder& graph, render::WorldId world, std::string_view output,
                 rhi::FrameResourceContext frame, const scene_renderer::RenderOceanData& ocean,
                 const scene_renderer::RenderViewData& camera, unsigned height, float maxIblMip,
-                float deltaSeconds, const PhysicalSkyReads& sky) -> Result<OceanDrawBatch>;
+                float deltaSeconds, const PhysicalSkyReads& sky, bool drawSkybox,
+                rhi::ClearColor clearColor) -> Result<OceanDrawBatch>;
     auto Record(rhi::CommandList& commands, const OceanDrawBatch& batch, bool froxel,
                 rhi::BindGroupHandle frame, rhi::BindGroupHandle environment) -> Result<void>;
     auto ReleaseUnusedPrograms() -> Result<void>;

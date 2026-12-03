@@ -361,7 +361,9 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         for (std::size_t i = 0; i < preparedViews.size(); ++i) {
             const auto& view = *preparedViews[i].frame;
             const auto& settings = frameSettings_->views[i];
-            if (view.scene.ocean.hasOcean && view.view.camera.hasActiveCamera &&
+            if (std::holds_alternative<ViewLitShading>(settings.shading) &&
+                settings.indirectLightingView != render::IndirectLightingView::AOOnly &&
+                view.scene.ocean.hasOcean && view.view.camera.hasActiveCamera &&
                 !settings.captureReflectionRadiance) {
                 activeWorlds.push_back(view.view.worldId);
                 activeOutputs.push_back(settings.outputId.value);
@@ -745,10 +747,11 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 const auto& sky = frame.scene.environment.scene.physicalSky;
                 const auto sun = scene_renderer::ResolvePhysicalSun(sky, lighting);
                 if (aerial) {
-                    const bool oceanHorizon = frame.scene.ocean.hasOcean &&
-                                              view.camera.hasActiveCamera &&
-                                              view.camera.projectionMatrix.m[2][3] != 0.0F &&
-                                              !settings.captureReflectionRadiance;
+                    const bool oceanHorizon =
+                        settings.indirectLightingView != render::IndirectLightingView::AOOnly &&
+                        frame.scene.ocean.hasOcean && view.camera.hasActiveCamera &&
+                        view.camera.projectionMatrix.m[2][3] != 0.0F &&
+                        !settings.captureReflectionRadiance;
                     DUCT_TRY_ASSIGN(view.aerialParameters,
                                     BuildAerialParameters(
                                         view.camera, sky, sun,

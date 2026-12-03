@@ -32,6 +32,7 @@ struct OceanDraw {
     float4 foamGrid[4];  // world XZ origin and width
     float4 skyIrradianceHeight; // Physical Sky irradiance RGB and observer altitude (km)
     float4 skySunAndMediumRange; // Physical Sky sun direction, horizon medium range in metres
+    float4 background;  // Linear clear RGB, skybox drawn
 };
 
 #ifdef __spirv__

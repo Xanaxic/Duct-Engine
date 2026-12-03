@@ -236,6 +236,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         std::optional<AerialParameters> aerialParameters;
         bool allowsScreenSpaceAo = false;
         rhi::BindGroupHandle transparentFrameBindGroup{};
+        rhi::BindGroupHandle oceanFrameBindGroup{};
         struct SkyHistory {
             math::float3 direction{};
             bool physical = false;

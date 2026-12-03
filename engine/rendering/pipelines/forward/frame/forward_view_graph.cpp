@@ -874,7 +874,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             true));
 
     view.drawsOcean = false;
-    if (frame.scene.ocean.hasOcean && view.camera.hasActiveCamera &&
+    if (lit && view.settings.indirectLightingView != render::IndirectLightingView::AOOnly &&
+        frame.scene.ocean.hasOcean && view.camera.hasActiveCamera &&
         !view.settings.captureReflectionRadiance) {
         DUCT_TRY(oceanPass_.Ensure(*device_.gpuRuntime, *localShaderLibrary_,
                                    *device_.resourceRegistry, materialBindings_->FrameLayout(),
@@ -883,17 +884,15 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                         oceanPass_.Append(builder, frame.view.worldId, view.settings.outputId.value,
                                           *context.frameResource, frame.scene.ocean, view.camera,
                                           renderHeight, view.environment.maxPrefilterLod,
-                                          frameSettings_->deltaSeconds, skyReads));
+                                          frameSettings_->deltaSeconds, skyReads,
+                                          view.environment.drawSkybox, view.settings.clearColor));
         view.drawsOcean = ocean.count != 0 || ocean.horizon;
         if (view.drawsOcean)
             DUCT_TRY(appendLayer(
                 "ocean_surface", "Ocean",
                 [this, &view, ocean](rhi::CommandList& commands) {
                     return oceanPass_.Record(commands, ocean, view.medium.frame.Volumetric(),
-                                             view.transparentFrameBindGroup.IsValid()
-                                                 ? view.transparentFrameBindGroup
-                                                 : view.frameBindGroup,
-                                             view.environment.bindGroup);
+                                             view.oceanFrameBindGroup, view.environment.bindGroup);
                 },
                 false, &ocean));
     }

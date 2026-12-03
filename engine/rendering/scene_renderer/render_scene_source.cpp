@@ -216,10 +216,12 @@ struct RenderSceneSource::Impl::WorldState {
         return gatherError;
     }
 
-    auto ResolveEnvironment(const render::OutputId& output,
-                            const std::optional<RenderSceneEnvironmentFallback>& fallback,
-                            bool allowIncompleteAuthoring, const EnvironmentLease* previousLease,
-                            std::unique_ptr<EnvironmentLease>& pendingLease)
+    auto ResolveEnvironment(
+        const render::OutputId& output,
+        const std::optional<RenderSceneEnvironmentFallback>& fallback,
+        bool allowIncompleteAuthoring,
+        const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>& hiddenSceneIds,
+        const EnvironmentLease* previousLease, std::unique_ptr<EnvironmentLease>& pendingLease)
         -> Result<RenderSceneEnvironmentState> {
         auto environmentDataResult = world->GetSingleton<RenderEnvironmentData>();
         if (environmentDataResult.IsErr()) {
@@ -229,6 +231,8 @@ struct RenderSceneSource::Impl::WorldState {
         }
         RenderSceneEnvironmentState state;
         state.scene = environmentDataResult.Unwrap().get();
+        if (!state.scene.sourceEntity.IsNull() && hiddenSceneIds.contains(state.scene.sourceEntity))
+            return Result<RenderSceneEnvironmentState>::Ok({});
         state.resolvedStatus = state.scene.status;
 
         // Authoring may leave the slot empty or have conflicting active components. Neither
@@ -280,7 +284,10 @@ struct RenderSceneSource::Impl::WorldState {
                 duct::ErrorSubsystem::Rendering);
         }
 
-        if (fallback.has_value()) {
+        // Preview lighting bootstraps an empty editor scene, not one whose
+        // authored Environment has explicitly been turned off.
+        if (fallback.has_value() &&
+            !(allowIncompleteAuthoring && state.scene.hasAuthoredEnvironment)) {
             if (fallback->environmentAssetId.IsNull()) {
                 return Result<RenderSceneEnvironmentState>::Err(
                     ErrorCode::InvalidData,
@@ -495,7 +502,13 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
 
         world.sceneRenderer->RecycleRenderItemBatch(std::move(storage.items));
         const auto* lightmaps = world.sceneWorld->GetLightmaps();
-        const auto& lighting = lightingResult.Unwrap().get();
+        auto lighting = lightingResult.Unwrap().get();
+        if (!lighting.directionalEntity.IsNull() &&
+            hiddenSceneIds.contains(lighting.directionalEntity)) {
+            lighting.directionalLightHidden = true;
+            lighting.hasDirectionalLight = false;
+            lighting.castsShadow = false;
+        }
         const bool wantDirectionalCasters = lighting.hasDirectionalLight && lighting.castsShadow;
         const bool wantLocalCasters = lighting.hasLocalShadowLights;
         auto extract =
@@ -511,9 +524,9 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         const bool allowIncompleteAuthoring =
             request.frameKind == render::FrameKind::SceneWithUiComposite &&
             !request.captureReflectionRadiance;
-        auto environment =
-            world.ResolveEnvironment(request.outputId, request.environmentFallback,
-                                     allowIncompleteAuthoring, previousLease, pendingLease);
+        auto environment = world.ResolveEnvironment(request.outputId, request.environmentFallback,
+                                                    allowIncompleteAuthoring, hiddenSceneIds,
+                                                    previousLease, pendingLease);
         if (environment.IsErr()) {
             return Result<void>::Err(std::move(environment).TakeError());
         }
@@ -524,7 +537,8 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         frame.scene.lighting = lighting;
         frame.scene.environment = std::move(environment).Unwrap();
         DUCT_TRY_ASSIGN(const auto ocean, world.world->GetSingleton<RenderOceanData>());
-        frame.scene.ocean = ocean.get();
+        if (ocean.get().sourceEntity.IsNull() || !hiddenSceneIds.contains(ocean.get().sourceEntity))
+            frame.scene.ocean = ocean.get();
         const auto exposureIssue = frame.scene.environment.scene.exposureIssue;
         if (!request.captureReflectionRadiance &&
             exposureIssue != scene::ExposureFieldIssue::None) {

@@ -148,9 +148,10 @@ auto MockCommandList::SetIndexBuffer(duct::rhi::BufferHandle buffer, std::uint64
     return duct::rhi::ValidateIndexBufferBinding(buffer, offset);
 }
 
-auto MockCommandList::SetBindGroup(std::uint32_t slot, duct::rhi::PipelineHandle,
+auto MockCommandList::SetBindGroup(std::uint32_t slot, duct::rhi::PipelineHandle layout,
                                    duct::rhi::BindGroupHandle group) -> duct::Result<void> {
     recordedBindGroups.push_back(group);
+    recordedBindGroupLayouts.push_back(layout);
     recordedBindGroupSlots.push_back(slot);
     return duct::Result<void>::Ok();
 }
@@ -1902,13 +1903,15 @@ void MockDevice::DestroyShaderModule(duct::rhi::ShaderHandle handle) noexcept {
     }
 }
 
-[[nodiscard]] auto MockDevice::CreatePipelineLayout(const duct::rhi::PipelineLayoutDesc&)
+[[nodiscard]] auto MockDevice::CreatePipelineLayout(const duct::rhi::PipelineLayoutDesc& desc)
     -> duct::Result<duct::rhi::PipelineHandle> {
     const std::uint32_t index = nextPipelineIndex_++;
     if (index >= pipelines_.size()) {
         pipelines_.resize(index + 1);
     }
-    pipelines_[index] = MockPipeline{};
+    pipelines_[index] =
+        MockPipeline{.groupLayouts = {desc.bindGroupLayouts.begin(), desc.bindGroupLayouts.end()},
+                     .name = desc.debugName ? desc.debugName : ""};
     return duct::Result<duct::rhi::PipelineHandle>::Ok(duct::rhi::PipelineHandle(index, 1));
 }
 

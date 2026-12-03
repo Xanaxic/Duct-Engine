@@ -74,6 +74,8 @@ struct MockShader {
 
 struct MockPipeline {
     bool destroyed = false;
+    std::vector<duct::rhi::BindGroupLayoutHandle> groupLayouts;
+    std::string name;
 };
 
 class MockCommandList final : public duct::rhi::CommandList {
@@ -157,6 +159,7 @@ class MockCommandList final : public duct::rhi::CommandList {
                        std::span<const std::byte> bytes) -> duct::Result<void> override;
 
     std::vector<duct::rhi::ResourceBarrierDesc> recordedBarriers;
+    std::vector<duct::rhi::PipelineHandle> recordedBindGroupLayouts;
     std::vector<duct::rhi::BindGroupHandle> recordedBindGroups;
     std::vector<std::uint32_t> recordedBindGroupSlots;
     std::vector<std::vector<std::byte>> recordedPushConstants;
@@ -552,6 +555,17 @@ class MockDevice final : public duct::rhi::Device {
     [[nodiscard]] auto GetLastWaitForFrameCompletionContext() const
         -> duct::rhi::FrameResourceContext {
         return lastWaitForFrameCompletionContext_;
+    }
+
+    void SetWireframeFillForTest(bool supported) {
+        featureProfile_.supportsWireframeFill = supported;
+    }
+    [[nodiscard]] const auto& RecordedCommands() const noexcept { return commandList_; }
+    [[nodiscard]] const auto& RecordedPipeline(duct::rhi::PipelineHandle handle) const {
+        return pipelines_.at(handle.index);
+    }
+    [[nodiscard]] auto RecordedGroupLayout(duct::rhi::BindGroupHandle handle) const {
+        return bindGroups_.at(handle.index).layout;
     }
 
     [[nodiscard]] auto GetBindGroupFreed(std::uint32_t index) const -> bool {

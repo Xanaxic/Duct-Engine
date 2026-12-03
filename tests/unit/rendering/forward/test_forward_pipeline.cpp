@@ -30,6 +30,7 @@
 #include "engine/rendering/render_core/render_ids.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/rendering/scene_renderer/physical_sky.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
@@ -172,6 +173,13 @@ TEST(ForwardRenderPipeline, EditorCaptureAllowsIncompleteEnvironmentWithoutFallb
     EXPECT_TRUE(state.scene.bloom.enabled);
     EXPECT_TRUE(state.scene.physicalSky.fogEnabled);
 
+    environment.isActive = false;
+    ASSERT_TRUE(source->Capture({request}).IsOk());
+    const auto& disabled =
+        source->ReadFrame(request.serial, request.outputId).Unwrap().get().scene.environment;
+    EXPECT_EQ(disabled.Source(), scene_renderer::RenderEnvironmentSource::None);
+    EXPECT_FALSE(disabled.usedFallback);
+    environment.isActive = true;
     environment.skyMode = scene::SkyMode::Physical;
     ASSERT_TRUE(source->Capture({request}).IsOk());
     EXPECT_EQ(source->ReadFrame(request.serial, request.outputId)
@@ -991,6 +999,148 @@ TEST_F(ForwardProductTest, OceanReadsTheSameObserverSkyViewAsTheSkyDraw) {
                                         }))
             << prefix << " must sample the observer's Physical Sky View";
     }
+}
+
+TEST_F(ForwardProductTest, OceanEnvironmentAndSunEyesOnlyMaskTheSelectedView) {
+    using namespace duct;
+    const auto ocean = scene.CreateEntity().Unwrap();
+    const auto inactiveOcean = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::OceanComponent>(ocean).IsOk());
+    ASSERT_TRUE(world
+                    .AddComponent<scene::OceanComponent>(inactiveOcean,
+                                                         scene::OceanComponent{.isActive = false})
+                    .IsOk());
+    const auto env = scene.CreateEntity().Unwrap();
+    const auto inactiveEnv = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(world
+                    .AddComponent<scene::EnvironmentComponent>(
+                        env, scene::EnvironmentComponent{.skyMode = scene::SkyMode::Physical})
+                    .IsOk());
+    ASSERT_TRUE(world
+                    .AddComponent<scene::EnvironmentComponent>(
+                        inactiveEnv, scene::EnvironmentComponent{.isActive = false})
+                    .IsOk());
+
+    core::SceneEntityId sun{};
+    world.ForEachEntityWith<const scene::DirectionalLight, const scene::SceneId>(
+        [&](auto, const auto&, const auto& identity) { sun = identity.value; });
+    ASSERT_FALSE(sun.IsNull());
+    const std::array hidden{*scene.GetSceneId(ocean), *scene.GetSceneId(env), sun};
+    scene_renderer::RenderSceneCaptureRequest open{.serial = kForwardTestSerial,
+                                                   .worldId = source->MainWorldId(),
+                                                   .outputId = {"open"},
+                                                   .frameKind =
+                                                       render::FrameKind::SceneWithUiComposite,
+                                                   .extent = {1280, 720}};
+    auto masked = open;
+    masked.outputId = {"masked"};
+    masked.hiddenSceneEntityIds = hidden;
+    // Even a view with a preview fallback must not resolve it after an authored eye is closed.
+    masked.environmentFallback = scene_renderer::RenderSceneEnvironmentFallback{};
+    ASSERT_TRUE(source->Capture({masked, open}).IsOk());
+    const auto& visible = source->ReadFrame(kForwardTestSerial, open.outputId).Unwrap().get().scene;
+    const auto& invisible =
+        source->ReadFrame(kForwardTestSerial, masked.outputId).Unwrap().get().scene;
+    EXPECT_TRUE(visible.ocean.hasOcean);
+    EXPECT_TRUE(visible.environment.drawSkybox);
+    EXPECT_TRUE(visible.lighting.hasDirectionalLight);
+    EXPECT_FALSE(invisible.lighting.hasDirectionalLight);
+    EXPECT_FALSE(invisible.lighting.castsShadow);
+    const auto authorsSun =
+        scene_renderer::ResolvePhysicalSun(visible.environment.scene.physicalSky, visible.lighting);
+    const auto maskedSun = scene_renderer::ResolvePhysicalSun(visible.environment.scene.physicalSky,
+                                                              invisible.lighting);
+    EXPECT_EQ(maskedSun.direction, authorsSun.direction);
+    EXPECT_EQ(maskedSun.irradiance, authorsSun.irradiance);
+    EXPECT_EQ(maskedSun.diameter, 0.0F);
+    EXPECT_FALSE(invisible.ocean.hasOcean);
+    EXPECT_EQ(invisible.environment.resolvedStatus,
+              scene_renderer::RenderEnvironmentStatus::NoEnvironment);
+    EXPECT_FALSE(invisible.environment.usedFallback);
+    EXPECT_TRUE(world.TryGetComponent<scene::OceanComponent>(ocean)->isActive);
+    EXPECT_TRUE(world.TryGetComponent<scene::EnvironmentComponent>(env)->isActive);
+    EXPECT_FALSE(world.TryGetComponent<scene::OceanComponent>(inactiveOcean)->isActive);
+    EXPECT_FALSE(world.TryGetComponent<scene::EnvironmentComponent>(inactiveEnv)->isActive);
+}
+
+TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearColor) {
+    using namespace duct;
+    using namespace duct::render_pipeline_forward;
+    pipeline->Shutdown();
+    device.SetWireframeFillForTest(true);
+    auto created = PipelineInstance::Create(
+        {.device = MakeForwardDeviceServices(device, *gpu, assets, resources),
+         .shaderLibrary = *library,
+         .options = {.output = ViewportOutput::ViewportTexture,
+                     .environmentPolicy = EnvironmentPolicy::AllowNoEnvironment},
+         .sceneSource = source.get()});
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    pipeline = std::move(created).Unwrap();
+    const auto ocean = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(world
+                    .AddComponent<scene::OceanComponent>(
+                        ocean, scene::OceanComponent{.quality = scene::OceanQuality::Low})
+                    .IsOk());
+    const auto light = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        world.AddComponent<scene::PointLight>(light, scene::PointLight{.intensity = 2}).IsOk());
+    constexpr rhi::ClearColor clear{0.18F, 0.07F, 0.31F, 1.0F};
+    std::vector<scene_renderer::RenderSceneCaptureRequest> requests;
+    std::vector<PipelineViewSettings> views;
+    for (const auto* name : {"lit.front", "wire", "lit.back", "ao"}) {
+        requests.push_back({.serial = kForwardTestSerial,
+                            .worldId = source->MainWorldId(),
+                            .outputId = {name},
+                            .extent = {320, 240}});
+        views.push_back({.outputId = {name}, .clearColor = clear});
+    }
+    views[1].shading = ViewWireframeShading{};
+    views[3].indirectLightingView = render::IndirectLightingView::AOOnly;
+    ASSERT_TRUE(source->Capture(requests).IsOk());
+    ASSERT_TRUE(pipeline->BeginFrame({.snapshot = snapshot, .frameToken = token}).IsOk());
+    ASSERT_TRUE(pipeline->SetFrameSettings({.serial = kForwardTestSerial, .views = views}).IsOk());
+    const auto extracted = pipeline->Extract({.snapshot = snapshot, .frameContext = frameContext});
+    ASSERT_TRUE(extracted.IsOk()) << FormatError(extracted.GetError());
+    frame_graph::Graph graph;
+    const auto submitted =
+        SubmitPreparedMockFrame(*pipeline, device, snapshot, frameContext, &graph);
+    ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+
+    const auto& passes = graph.GetBuilder().GetDeclarations();
+    EXPECT_EQ(std::ranges::count_if(
+                  passes, [](const auto& pass) { return pass.name.starts_with("ocean_surface/"); }),
+              2);
+    EXPECT_TRUE(std::ranges::any_of(
+        passes, [](const auto& pass) { return pass.name.starts_with("local_light_clusters/"); }));
+    const auto& commands = device.RecordedCommands();
+    unsigned checkedFrames = 0;
+    unsigned checkedColors = 0;
+    for (std::size_t i = 0; i < commands.recordedBindGroups.size(); ++i) {
+        const auto& layout = device.RecordedPipeline(commands.recordedBindGroupLayouts[i]);
+        if (layout.name != "ocean_surface")
+            continue;
+        const auto group = commands.recordedBindGroups[i];
+        const auto slot = commands.recordedBindGroupSlots[i];
+        if (slot == 0) {
+            EXPECT_EQ(device.RecordedGroupLayout(group), layout.groupLayouts.at(0));
+            ++checkedFrames;
+        }
+        if (slot == 1) {
+            const auto& writes = device.GetBindGroupWrites(group);
+            const auto ubo = std::ranges::find(writes, 5U, &rhi::BindGroupWrite::binding);
+            ASSERT_NE(ubo, writes.end());
+            const auto& storage = device.GetMockBuffer(ubo->buffer.buffer).storage;
+            constexpr std::size_t backgroundOffset = 240;
+            std::array<float, 4> background{};
+            ASSERT_GE(storage.size(), backgroundOffset + sizeof(background));
+            std::memcpy(background.data(), storage.data() + backgroundOffset, sizeof(background));
+            EXPECT_EQ(background, (std::array{clear.r, clear.g, clear.b, 0.0F}));
+            ++checkedColors;
+        }
+    }
+    EXPECT_GE(checkedFrames, 2U);
+    EXPECT_GE(checkedColors, 2U);
+    ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
 }
 
 TEST_F(ForwardProductTest, LocalShadowLightsRequestOffscreenOpaqueAndMaskCasters) {
@@ -2247,6 +2397,58 @@ TEST(ForwardRenderPipeline, DeviceLostShutdownAbandonsTransientPoolWithoutComple
                   textureDestroyCounts[index - 1]);
     }
     EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
+TEST_F(ForwardProductTest, OceanMediumFrameKeepsBaseLayoutAlongsideLightmappedGeometry) {
+    using namespace duct;
+    using namespace duct::render_pipeline_forward;
+    const auto load = [&](const char* variant) {
+        return library->FindVariantStage(
+            {.shader = {"scene_renderer.forward"}, .variant = variant, .entryPoint = {"main"}},
+            shader::Stage::Fragment, device.GetBackend());
+    };
+    const auto base = load("standard_pbr");
+    ASSERT_TRUE(base.IsOk()) << FormatError(base.GetError());
+    const auto extended = load("lightmapped");
+    ASSERT_TRUE(extended.IsOk()) << FormatError(extended.GetError());
+    auto created = MaterialBindings::Create(
+        device, *gpu, shader::BuildPipelineLayoutDescriptor(base.Unwrap().reflection));
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    auto bindings = std::move(created).Unwrap();
+    const auto lightmapped = bindings->EnsureClusteredFrameLayout(
+        shader::BuildPipelineLayoutDescriptor(extended.Unwrap().reflection), true);
+    ASSERT_TRUE(lightmapped.IsOk()) << FormatError(lightmapped.GetError());
+
+    auto texture = gpu->CreateTexture({.width = 1,
+                                       .height = 1,
+                                       .format = rhi::Format::R16G16B16A16_SFloat,
+                                       .usage = rhi::TextureUsage::Sampled});
+    ASSERT_TRUE(texture.IsOk()) << FormatError(texture.GetError());
+    const auto image = texture.Unwrap();
+    const auto sampler = gpu->AcquireSampler({});
+    ASSERT_TRUE(sampler.IsOk()) << FormatError(sampler.GetError());
+    const auto sampled =
+        rhi::CombinedImageSamplerBinding{.texture = image, .sampler = sampler.Unwrap()};
+    rhi::BindGroupHandle transparent, ocean;
+    const auto frameGroup =
+        bindings->BindFrame({"layout.test"}, {.frameSlot = 0, .framesInFlight = 2}, {}, {}, sampled,
+                            sampled, sampled, {}, sampled, true, nullptr, image, nullptr, image,
+                            nullptr, &transparent, {sampled, sampled}, nullptr, &ocean);
+    ASSERT_TRUE(frameGroup.IsOk()) << FormatError(frameGroup.GetError());
+    EXPECT_EQ(device.RecordedGroupLayout(transparent), lightmapped.Unwrap());
+    EXPECT_EQ(device.RecordedGroupLayout(ocean), bindings->FrameLayout());
+    const auto& writes = device.GetBindGroupWrites(ocean);
+    for (const unsigned slot : {7U, 8U}) {
+        const auto found = std::ranges::find(writes, slot, &rhi::BindGroupWrite::binding);
+        ASSERT_NE(found, writes.end());
+        EXPECT_EQ(found->image.texture, image);
+    }
+    const auto retirement =
+        device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "test");
+    ASSERT_TRUE(retirement.IsOk());
+    bindings.reset();
+    ASSERT_TRUE(gpu->ReleaseSampler(sampler.Unwrap(), retirement.Unwrap()).IsOk());
+    ASSERT_TRUE(gpu->RetireTexture(image, retirement.Unwrap()).IsOk());
 }
 
 TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDeviceDestroy) {

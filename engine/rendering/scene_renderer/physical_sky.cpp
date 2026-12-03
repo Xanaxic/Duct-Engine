@@ -50,20 +50,23 @@ auto Medium(const scene::PhysicalSkySettings& sky) -> AtmosMedium {
 auto ResolvePhysicalSun(const scene::PhysicalSkySettings& sky,
                         const RenderLightingData& lighting) noexcept -> PhysicalSun {
     using namespace atmosphere;
-    const bool fallback = !lighting.hasDirectionalLight;
+    // Hiding the editor light removes the direct sun and disk, but keeps
+    // the atmosphere illuminated by the same authored sun.
+    const bool fallback = !lighting.hasDirectionalLight && !lighting.directionalLightHidden;
     const math::float3 direction =
         fallback ? kPhysicalSkyFallbackSunDirection : lighting.directionTowardLight;
     const auto source =
         fallback ? math::float3{1.0F, 1.0F, 1.0F} : lighting.color * lighting.intensity;
-    const auto diameter =
-        fallback ? scene::kDirectionalLightDefaultAngularDiameter : lighting.angularDiameter;
+    const auto diameter = lighting.directionalLightHidden ? 0.0F
+                          : fallback ? scene::kDirectionalLightDefaultAngularDiameter
+                                     : lighting.angularDiameter;
     const float mu = max(direction.y, AtmosHorizon(kReferenceHeightKm));
     return {direction,
             source * kSunCalibration,
             AtmosExpNegative(AtmosOpticalDepth(Medium(sky), kReferenceHeightKm, mu)),
             diameter,
             AtmosDiskVisibility(direction.y, diameter * 0.5F),
-            fallback};
+            fallback || lighting.directionalLightHidden};
 }
 
 void ApplyAtmosphericSun(RenderLightingData& lighting, const PhysicalSun& sun) noexcept {

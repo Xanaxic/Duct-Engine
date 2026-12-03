@@ -113,7 +113,8 @@ class MaterialBindings final {
               rhi::TextureHandle gtao, rhi::BufferBinding* mediumUniforms = nullptr,
               rhi::BindGroupHandle* transparentGroup = nullptr,
               const std::array<rhi::CombinedImageSamplerBinding, 2>& aerial = {},
-              rhi::BufferBinding* fogIrradianceUniforms = nullptr) -> Result<rhi::BindGroupHandle>;
+              rhi::BufferBinding* fogIrradianceUniforms = nullptr,
+              rhi::BindGroupHandle* baseMediumGroup = nullptr) -> Result<rhi::BindGroupHandle>;
     [[nodiscard]] auto EnsureClusteredFrameLayout(const shader::PipelineLayoutDescriptor& layout,
                                                   bool lightmapped = false)
         -> Result<rhi::BindGroupLayoutHandle>;

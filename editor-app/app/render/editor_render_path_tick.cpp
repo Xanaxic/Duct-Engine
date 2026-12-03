@@ -738,7 +738,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                                                         playOutput == view.outputId
                                                             ? std::vector<core::SceneEntityId>{}
                                                             : selectedEntities.Unwrap()};
-        view.hiddenSceneEntityIds = hiddenEntities.Unwrap();
+        if (playOutput != view.outputId)
+            view.hiddenSceneEntityIds = hiddenEntities.Unwrap();
     }
     auto requestedViews = impl_->renderViews;
     if (impl_->thumbnailView)

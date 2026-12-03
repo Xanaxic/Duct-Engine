@@ -66,6 +66,8 @@ struct RenderLightingData {
     float volumetricScattering = 1.0F;
     float contactShadowLength = 0.0F;
     float lightShaftIntensity = 0.0F;
+    core::SceneEntityId directionalEntity{};
+    bool directionalLightHidden = false;
 };
 
 } // namespace duct::scene_renderer

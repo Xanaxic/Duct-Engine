@@ -20,6 +20,7 @@ RenderEnvironmentSystem::RenderEnvironmentSystem(duct::ecs::World& world)
 auto RenderEnvironmentSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
     return duct::ecs::SystemAccess{}
         .Reads<duct::scene::EnvironmentComponent>()
+        .Reads<scene::SceneId>()
         .WritesResource<RenderEnvironmentData>();
 }
 
@@ -39,20 +40,24 @@ void RenderEnvironmentSystem::ClearLoggedIssue() noexcept {
 
 void RenderEnvironmentSystem::OnUpdate() {
     const duct::scene::EnvironmentComponent* selectedEnvironment = nullptr;
+    core::SceneEntityId sourceEntity{};
+    RenderEnvironmentData data;
     std::uint32_t activeCount = 0;
 
     world_.ForEachEntityWith<const duct::scene::EnvironmentComponent>(
-        [&](duct::ecs::EntityHandle, const duct::scene::EnvironmentComponent& environment) {
+        [&](duct::ecs::EntityHandle entity, const duct::scene::EnvironmentComponent& environment) {
+            data.hasAuthoredEnvironment = true;
             if (!environment.isActive) {
                 return;
             }
             ++activeCount;
             if (selectedEnvironment == nullptr) {
                 selectedEnvironment = &environment;
+                if (const auto* identity = world_.TryGetComponent<scene::SceneId>(entity))
+                    sourceEntity = identity->value;
             }
         });
 
-    RenderEnvironmentData data;
     data.activeEnvironmentCount = activeCount;
 
     if (activeCount == 0) {
@@ -76,6 +81,7 @@ void RenderEnvironmentSystem::OnUpdate() {
 
     ClearLoggedIssue();
     data.hasEnvironment = true;
+    data.sourceEntity = sourceEntity;
     data.status = selectedEnvironment->skyMode == scene::SkyMode::Hdri &&
                           selectedEnvironment->environment.IsNull()
                       ? RenderEnvironmentStatus::NullEnvironmentRef
