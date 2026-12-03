@@ -56,6 +56,7 @@ struct RowModel {
     bool expandable = false;
     bool expanded = false;
     bool selected = false;
+    bool primary = false;
     bool visible = true;
     bool locked = false;
     bool selectable = true;
@@ -132,6 +133,7 @@ struct Desc {
     Style style{};
     dgui::InputState input{};
     bool interactionEnabled = true;
+    bool focused = false;
     dgui::Canvas* foregroundCanvas = nullptr;
     GestureState* gesture = nullptr;
 };

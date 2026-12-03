@@ -91,6 +91,7 @@ class HierarchyProjection final {
         bool expandable = false;
         bool expanded = false;
         bool selected = false;
+        bool primary = false;
         bool visible = true;
         bool locked = false;
         bool selectable = true;

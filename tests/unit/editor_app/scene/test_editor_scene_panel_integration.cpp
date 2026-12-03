@@ -329,6 +329,41 @@ TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRea
     EXPECT_TRUE(withState.Unwrap().Model().rows[2].selectable);
 }
 
+TEST_F(EditorScenePanelIntegration, HierarchySortsNamesIgnoringCaseAndPreservesPrimaryIdentity) {
+    ecs::World world;
+    scene::World sceneWorld(world);
+    HierarchyUiState state;
+    const auto parent = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetName(parent, "Collection").IsOk());
+    constexpr std::array authored{"beta", "Alpha", "alpha", "Zebra"};
+    std::array<core::SceneEntityId, authored.size()> selected{};
+    for (std::size_t i = 0; i < authored.size(); ++i) {
+        const auto child = sceneWorld.CreateEntity().Unwrap();
+        ASSERT_TRUE(sceneWorld.SetName(child, authored[i]).IsOk());
+        ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
+        selected[i] = *sceneWorld.GetSceneId(child);
+    }
+
+    for (const auto sort :
+         {hierarchy::Sort::Manual, hierarchy::Sort::Name, hierarchy::Sort::Type}) {
+        state.sort = sort;
+        auto projected = HierarchyProjection::Project({.sceneWorld = &sceneWorld,
+                                                       .frame = MakeFrame(selected, selected[0]),
+                                                       .uiState = &state});
+        ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+        const auto rows = projected.Unwrap().Model().rows;
+        ASSERT_EQ(rows.size(), authored.size() + 2U);
+        const std::array sorted{"Alpha", "alpha", "beta", "Zebra"};
+        const auto& expected = sort == hierarchy::Sort::Manual ? authored : sorted;
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            EXPECT_EQ(rows[i + 2].label, expected[i]);
+            EXPECT_EQ(rows[i + 2].primary, rows[i + 2].entity == selected[0]);
+            EXPECT_TRUE(rows[i + 2].selected);
+        }
+        EXPECT_FALSE(rows.front().primary);
+    }
+}
+
 TEST_F(EditorScenePanelIntegration, EffectiveFlagsInheritOnlyDownwardAndPreserveLocalChildFlags) {
     ecs::World world;
     scene::World sceneWorld(world);

@@ -8,6 +8,7 @@
 #include "engine/scene/scene_world.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <functional>
 #include <unordered_map>
@@ -17,6 +18,15 @@
 namespace duct::editor {
 
 namespace {
+
+auto NameLess(std::string_view left, std::string_view right) -> bool {
+    const auto order = std::lexicographical_compare_three_way(
+        left.begin(), left.end(), right.begin(), right.end(), [](char a, char b) {
+            return std::tolower(static_cast<unsigned char>(a)) <=>
+                   std::tolower(static_cast<unsigned char>(b));
+        });
+    return order == 0 ? left < right : order < 0;
+}
 
 struct EntityRecord {
     ecs::EntityHandle handle{};
@@ -77,17 +87,17 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
     const auto sortSiblings = [&](std::vector<EntityRecord>& siblings) {
         if (projection.sort_ == hierarchy::Sort::Manual)
             return;
-        std::stable_sort(siblings.begin(), siblings.end(),
-                         [&](const auto& left, const auto& right) {
-                             const auto& world = *input.sceneWorld;
-                             if (projection.sort_ == hierarchy::Sort::Type) {
-                                 const auto a = EntityIdentityKind(world.GetWorld(), left.handle);
-                                 const auto b = EntityIdentityKind(world.GetWorld(), right.handle);
-                                 if (a != b)
-                                     return a < b;
-                             }
-                             return world.GetName(left.handle) < world.GetName(right.handle);
-                         });
+        std::stable_sort(
+            siblings.begin(), siblings.end(), [&](const auto& left, const auto& right) {
+                const auto& world = *input.sceneWorld;
+                if (projection.sort_ == hierarchy::Sort::Type) {
+                    const auto a = EntityIdentityKind(world.GetWorld(), left.handle);
+                    const auto b = EntityIdentityKind(world.GetWorld(), right.handle);
+                    if (a != b)
+                        return a < b;
+                }
+                return NameLess(world.GetName(left.handle), world.GetName(right.handle));
+            });
     };
 
     std::unordered_map<ecs::EntityHandle, core::SceneEntityId, ecs::EntityHandle::Hash> idsByHandle;
@@ -169,6 +179,7 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
             .selected =
                 std::find(input.frame.selectedEntities.begin(), input.frame.selectedEntities.end(),
                           record.id) != input.frame.selectedEntities.end(),
+            .primary = input.frame.primarySelection == record.id,
             .visible = !locallyHidden && !inheritedHidden,
             .locked = lockSource.has_value(),
             .selectable = !input.readOnly,
@@ -239,6 +250,7 @@ void HierarchyProjection::RebuildViews() {
             .expandable = row.expandable,
             .expanded = row.expanded,
             .selected = row.selected,
+            .primary = row.primary,
             .visible = row.visible,
             .locked = row.locked,
             .selectable = row.selectable,
