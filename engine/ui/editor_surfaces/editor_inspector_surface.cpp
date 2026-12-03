@@ -5,6 +5,7 @@
 #include "engine/core/math/angle.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_button.h"
@@ -442,33 +443,34 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
         label, color.value_or(context.desc.style.textSecondary), 12.0F);
 }
 
+[[nodiscard]] auto PropertyValueRect(const DrawContext& context, const Rect& section,
+                                     float y) noexcept -> Rect {
+    const float label = LabelWidth(context);
+    return {section.x + label + Scaled(context, 12.0F), y + Scaled(context, 2.0F),
+            std::max(0.0F, section.width - label - Scaled(context, 24.0F)), Scaled(context, 20.0F)};
+}
+
+template <typename Option>
+[[nodiscard]] auto MaxOptionWidth(const DrawContext& context, std::span<const Option> options)
+    -> Result<float> {
+    float widest = 0.0F;
+    for (const auto& option : options) {
+        DUCT_TRY_ASSIGN(auto size, Measure(context, context.desc.fonts.body, option.label));
+        widest = std::max(widest, size.x);
+    }
+    return Result<float>::Ok(widest);
+}
+
 [[nodiscard]] auto DrawSegmentedRow(DrawContext& context, const Rect& section, float y,
                                     const EnumRowModel& row) -> Result<void> {
     const auto& font = context.desc.fonts.body;
-    const float padding = Scaled(context, 12.0F);
-    const float inset = Scaled(context, 2.0F);
-    float maxLabelWidth = 0.0F;
-    for (const auto& option : row.options) {
-        DUCT_TRY_ASSIGN(const auto labelSize, Measure(context, font, option.label));
-        maxLabelWidth = std::max(maxLabelWidth, labelSize.x);
-    }
-    // Recover horizontal space from the caption before giving up the direct-choice controls.
-    DUCT_TRY_ASSIGN(const auto titleSize, Measure(context, font, row.label));
-    const float minGroupWidth =
-        (maxLabelWidth + 4.0F * inset) * static_cast<float>(row.options.size());
-    const float right = section.x + section.width - padding;
-    const float alignedLeft =
-        std::min(section.x + LabelWidth(context) + padding, right - minGroupWidth);
-    const bool showLabel = alignedLeft >= section.x + padding + titleSize.x + inset;
-    if (showLabel)
-        DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
-    const float left = showLabel ? alignedLeft : section.x + inset;
-    const Rect group{.x = left,
-                     .y = y + Scaled(context, 2.0F),
-                     .width = std::max(right - left, 0.0F),
-                     .height = Scaled(context, 20.0F)};
-    if (group.width <= 2.0F * inset)
-        return Result<void>::Ok();
+    DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
+    auto group = PropertyValueRect(context, section, y);
+    DUCT_TRY_ASSIGN(const auto maxOptionWidth, MaxOptionWidth(context, row.options));
+    const float segmentWidth = std::max(maxOptionWidth + Scaled(context, 24), Scaled(context, 76));
+    group.width =
+        std::min(group.width, std::clamp(segmentWidth * static_cast<float>(row.options.size()),
+                                         Scaled(context, 152), Scaled(context, 240)));
     const bool editable = context.desc.interactionEnabled && row.access == PropertyAccess::Editable;
     std::vector<editor_widgets::SegmentOption> segments;
     std::vector<std::string> ids;
@@ -502,12 +504,12 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto VectorField(const DrawContext& context, const Rect& section, float y,
+[[nodiscard]] auto VectorField(const DrawContext& context, const Rect& group,
                                std::size_t axis) noexcept -> dgui::Rect {
-    const float start = section.x + LabelWidth(context) + Scaled(context, 12);
-    const float width = (section.width - LabelWidth(context) - Scaled(context, 32)) / 3;
-    const float x = start + static_cast<float>(axis) * (width + Scaled(context, 4));
-    return {{x, y + Scaled(context, 2)}, {x + width, y + Scaled(context, 22)}};
+    const float gap = Scaled(context, 4);
+    const float width = std::max(0.0F, group.width - 2 * gap) / 3;
+    const float x = group.x + static_cast<float>(axis) * (width + gap);
+    return ToDguiRect({x, group.y, width, group.height});
 }
 
 [[nodiscard]] auto DrawBoolProperty(DrawContext& context, const Rect& propertyRow,
@@ -539,7 +541,7 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
 [[nodiscard]] auto DrawBoolRow(DrawContext& context, const Rect& section, float y,
                                const BoolRowModel& row) -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
-    const Rect checkbox{.x = VectorField(context, section, y, 0).min.x,
+    const Rect checkbox{.x = PropertyValueRect(context, section, y).x,
                         .y = y + Scaled(context, 2.5F),
                         .width = Scaled(context, 18.0F),
                         .height = Scaled(context, 18.0F)};
@@ -740,14 +742,22 @@ template <typename Row>
     -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
     constexpr bool integer = std::is_same_v<Row, IntegerRowModel>;
+    auto field = PropertyValueRect(context, section, y);
+    field.width = std::min(field.width, Scaled(context, 140));
+    if (field.width <= 0.0F)
+        return Result<void>::Ok();
     return DrawScalarProperty(
-        context, VectorField(context, section, y, 0), row,
+        context, ToDguiRect(field), row,
         PropertyId(integer ? "editor.inspector.integer." : "editor.inspector.float.", row.key));
 }
 
 [[nodiscard]] auto DrawFloat3Row(DrawContext& context, const Rect& section, float y,
                                  const Float3RowModel& row) -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
+    auto group = PropertyValueRect(context, section, y);
+    group.width = std::min(group.width, Scaled(context, 320));
+    if (group.width <= Scaled(context, 8))
+        return Result<void>::Ok();
     constexpr std::array axes{"X", "Y", "Z"};
     const std::array values{row.value.x, row.value.y, row.value.z};
     for (std::size_t axis = 0; axis < 3; ++axis) {
@@ -755,7 +765,7 @@ template <typename Row>
         DUCT_TRY_ASSIGN(auto edit, editor_widgets::NumberField(
                                        context.dguiContext, context.canvas,
                                        {.id = {.value = id},
-                                        .rect = VectorField(context, section, y, axis),
+                                        .rect = VectorField(context, group, axis),
                                         .value = values[axis],
                                         .unit = row.unit,
                                         .step = row.step,
@@ -820,8 +830,10 @@ template <typename Row>
 [[nodiscard]] auto DrawColorRow(DrawContext& context, const Rect& section, float y,
                                 const ColorRowModel& row) -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
-    return DrawColorProperty(context, VectorField(context, section, y, 0), row,
-                             PropertyId("editor.inspector.color.", row.key));
+    const auto field = VectorField(context, PropertyValueRect(context, section, y), 0);
+    if (field.Width() <= 0.0F)
+        return Result<void>::Ok();
+    return DrawColorProperty(context, field, row, PropertyId("editor.inspector.color.", row.key));
 }
 
 [[nodiscard]] auto RotationDegrees(const math::Quat& rotation) noexcept -> math::float3 {
@@ -837,6 +849,10 @@ template <typename Row>
 [[nodiscard]] auto DrawRotationRow(DrawContext& context, const Rect& section, float y,
                                    const RotationRowModel& row) -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
+    auto group = PropertyValueRect(context, section, y);
+    group.width = std::min(group.width, Scaled(context, 320));
+    if (group.width <= Scaled(context, 8))
+        return Result<void>::Ok();
     if (context.desc.rotationEdit == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Inspector rotation rows require owned edit state",
@@ -859,7 +875,7 @@ template <typename Row>
         DUCT_TRY_ASSIGN(edits[axis], editor_widgets::NumberField(
                                          context.dguiContext, context.canvas,
                                          {.id = {.value = id},
-                                          .rect = VectorField(context, section, y, axis),
+                                          .rect = VectorField(context, group, axis),
                                           .value = values[axis],
                                           .precision = 1,
                                           .unit = editor_widgets::NumberUnit::Degrees,
@@ -907,13 +923,6 @@ template <typename Row>
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto PropertySelectRect(const DrawContext& context, const Rect& section, float y)
-    -> Rect {
-    const float label = LabelWidth(context);
-    return {section.x + label + Scaled(context, 12.0F), y + Scaled(context, 2.0F),
-            section.width - label - Scaled(context, 24.0F), Scaled(context, 20.0F)};
-}
-
 template <typename Option>
 [[nodiscard]] auto DrawPropertySelect(DrawContext& context, UiKey key, const Rect& field,
                                       std::span<const Option> rows, std::size_t selected,
@@ -935,21 +944,47 @@ template <typename Option>
         }
     }
     const std::string controlId = PropertyId("editor.inspector.enum.", key);
+    const auto rect = ToDguiRect(field);
+    const bool disabled = !context.desc.interactionEnabled || access != PropertyAccess::Editable;
+    std::string_view label = options[selected].label;
+    dgui::TextElideResult elided;
+    if constexpr (std::is_same_v<Option, AssetChoice>) {
+        // Elide only the trigger; the popup retains the original path.
+        const auto& metrics = context.dguiContext.Style().metrics;
+        const float labelWidth =
+            std::max(0.0F, field.width - 2 * metrics.padSm - metrics.gapXs - Scaled(context, 9));
+        DUCT_TRY_ASSIGN(elided, context.canvas.ElideText(context.desc.fonts.body, label, labelWidth,
+                                                         dgui::TextElideMode::Middle));
+        label = elided.text;
+    }
+    const auto popupId = controlId + ".popup";
+    DUCT_TRY_ASSIGN(const auto open, dgui::IsPopupOpen(context.dguiContext, popupId));
     DUCT_TRY_ASSIGN(
-        auto selection,
-        editor_widgets::Select(
-            context.dguiContext, context.canvas,
-            {.id = {.value = controlId},
-             .rect = ToDguiRect(field),
-             .options = options,
-             .selectedOption = options[selected].id,
-             .fontRole = ui_theme::FontRole::Body,
-             .disabled = !context.desc.interactionEnabled || access != PropertyAccess::Editable,
-             .inset = true,
-             .triggerStyle = editor_widgets::SelectTriggerStyle::CompactInset}));
-    if (!selection.committedOption)
+        const auto trigger,
+        context.canvas.HitTarget({.id = {.value = controlId}, .rect = rect, .disabled = disabled}));
+    DUCT_TRY(editor_widgets::DrawSelectTrigger(
+        context.dguiContext, context.canvas,
+        {.rect = rect,
+         .label = label,
+         .fontRole = ui_theme::FontRole::Body,
+         .interaction = trigger,
+         .open = open,
+         .disabled = disabled,
+         .triggerStyle = editor_widgets::SelectTriggerStyle::CompactInset}));
+    DUCT_TRY_ASSIGN(auto popup, editor_widgets::SelectPopup(
+                                    context.dguiContext, context.canvas,
+                                    {.id = {.value = popupId},
+                                     .anchor = rect,
+                                     .options = options,
+                                     .selectedOption = options[selected].id,
+                                     .fontRole = ui_theme::FontRole::Body,
+                                     .region = editor_widgets::SelectPopupRegion::Inset,
+                                     .openRequested = !disabled && !open && trigger.pressed,
+                                     .closeRequested = disabled || (open && trigger.pressed),
+                                     .interactionEnabled = !disabled}));
+    if (!popup.committedOption)
         return Result<std::optional<std::size_t>>::Ok(std::nullopt);
-    const auto chosen = std::ranges::find(options, selection.committedOption->value,
+    const auto chosen = std::ranges::find(options, popup.committedOption->value,
                                           [](const auto& option) { return option.id.value; });
     if (chosen == options.end())
         return Result<std::optional<std::size_t>>::Err(
@@ -963,16 +998,12 @@ template <typename Option>
                                const EnumRowModel& row) -> Result<void> {
     const auto selected = std::ranges::find(row.options, row.rawValue, &EnumOptionModel::rawValue);
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
-    auto field = PropertySelectRect(context, section, y);
+    auto field = PropertyValueRect(context, section, y);
     if (field.width <= 0.0F)
         return Result<void>::Ok();
-    float widest = 0.0F;
-    for (const auto& option : row.options) {
-        DUCT_TRY_ASSIGN(auto size, Measure(context, context.desc.fonts.body, option.label));
-        widest = std::max(widest, size.x);
-    }
-    field.width = std::clamp(widest + Scaled(context, 30),
-                             std::min(field.width, Scaled(context, 96)), field.width);
+    DUCT_TRY_ASSIGN(const auto widest, MaxOptionWidth(context, row.options));
+    field.width = std::min(field.width, std::clamp(widest + Scaled(context, 30),
+                                                   Scaled(context, 108), Scaled(context, 200)));
     DUCT_TRY_ASSIGN(
         auto chosen,
         DrawPropertySelect(context, row.key, field, row.options,
@@ -990,7 +1021,12 @@ template <typename Option>
         return Result<void>::Err(ErrorCode::InvalidData, "Inspector asset selection is absent",
                                  ErrorSubsystem::Editor);
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
-    const auto field = PropertySelectRect(context, section, y);
+    auto field = PropertyValueRect(context, section, y);
+    if (field.width <= 0.0F)
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(const auto widest, MaxOptionWidth(context, row.choices));
+    field.width = std::min(field.width, std::clamp(widest + Scaled(context, 32),
+                                                   Scaled(context, 160), Scaled(context, 260)));
     DUCT_TRY_ASSIGN(
         auto chosen,
         DrawPropertySelect(context, row.key, field, row.choices,

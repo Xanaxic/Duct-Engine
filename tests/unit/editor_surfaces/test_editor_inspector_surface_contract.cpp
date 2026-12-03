@@ -20,6 +20,7 @@ namespace {
 struct InspectorFixture : duct::tests::ui_draw::Context {
     duct::editor::inspector::Fonts fonts;
     duct::editor_widgets::ColorPickerState colorPicker;
+    duct::editor::inspector::RotationEditState rotationEdit;
     std::string_view observedTarget;
     std::optional<duct::dgui::Rect> observedRect;
     auto Initialize(float userScale = 1.0F) -> duct::Result<void> {
@@ -64,7 +65,8 @@ struct InspectorFixture : duct::tests::ui_draw::Context {
                                  std::optional<duct::dgui::InputState> inputOverride = std::nullopt,
                                  float uiScale = 1.0F)
     -> duct::Result<duct::editor::inspector::DrawResult> {
-    duct::dgui::test::ImGuiWindowScope window{"inspector", 360.0F, 280.0F};
+    duct::dgui::test::ImGuiWindowScope window{"inspector", std::max(360.0F, rect.max.x + 10),
+                                              std::max(280.0F, rect.max.y + 10)};
     auto ui = fixture.ui;
     auto scaleEnvironment = duct::ui_runtime::MakeScaleEnvironment(1.0F, uiScale);
     if (scaleEnvironment.IsErr()) {
@@ -99,7 +101,8 @@ struct InspectorFixture : duct::tests::ui_draw::Context {
                                                  .style = MakeStyle(),
                                                  .input = inputOverride.value_or(input.Unwrap()),
                                                  .tooltipCanvas = &tooltipCanvas,
-                                                 .colorPicker = &fixture.colorPicker});
+                                                 .colorPicker = &fixture.colorPicker,
+                                                 .rotationEdit = &fixture.rotationEdit});
     fixture.observedRect.reset();
     if (!fixture.observedTarget.empty()) {
         auto target = frame.ObservedSemanticTarget();
@@ -433,53 +436,92 @@ TEST(EditorInspectorContract, DisabledResourceAndEditableEnumShareTriggerChromeA
     EXPECT_TRUE(drawn.Unwrap().intents.empty());
 }
 
-TEST(EditorInspectorContract, PropertyFieldsShareValueAlignmentAndEnumUsesNaturalWidth) {
-    dgui::test::ImGuiContextGuard guard(360, 280);
+TEST(EditorInspectorContract, ValueControlsAlignAndRespectComfortWidthsOnWideAndNarrowPanes) {
+    dgui::test::ImGuiContextGuard guard(720, 560);
     InspectorFixture fixture;
     ASSERT_TRUE(fixture.Initialize().IsOk());
     dgui::Runtime runtime;
-    constexpr std::array options{inspector::EnumOptionModel{.label = "Perspective", .rawValue = 0}};
-    const std::array rows{
+    constexpr auto longLabel =
+        "Environment/Studio/Natural Lighting/Very Long Afternoon Panorama.ductenv";
+    constexpr std::array segments{inspector::EnumOptionModel{.label = "HDRI"},
+                                  inspector::EnumOptionModel{.label = "Physical", .rawValue = 1}};
+    constexpr std::array shortAsset{inspector::AssetChoice{.label = "None"}};
+    constexpr std::array longAsset{inspector::AssetChoice{.label = longLabel}};
+    constexpr std::array shortEnum{inspector::EnumOptionModel{.label = "Perspective"}};
+    constexpr std::array longEnum{inspector::EnumOptionModel{.label = longLabel}};
+    std::array rows{
         inspector::RowModel{
-            inspector::FloatRowModel{.key = UiKey{1}, .label = "Intensity", .value = 1}},
+            inspector::EnumRowModel{.key = UiKey{1},
+                                    .label = "Sky Mode",
+                                    .options = segments,
+                                    .presentation = inspector::EnumPresentation::Segments}},
         inspector::RowModel{
-            inspector::IntegerRowModel{.key = UiKey{2}, .label = "Priority", .value = 1}},
+            inspector::AssetChoiceRowModel{.key = UiKey{2},
+                                           .label = "Environment",
+                                           .choices = shortAsset,
+                                           .access = inspector::PropertyAccess::Editable}},
         inspector::RowModel{
-            inspector::ColorRowModel{.key = UiKey{3}, .label = "Color", .value = {1, 1, 1}}},
-        inspector::RowModel{inspector::BoolRowModel{.key = UiKey{4},
-                                                    .label = "Casts Shadow",
-                                                    .access = inspector::PropertyAccess::Editable}},
-        inspector::RowModel{inspector::Float3RowModel{.key = UiKey{5}, .label = "Position"}},
-        inspector::RowModel{
-            inspector::EnumRowModel{.key = UiKey{6}, .label = "Projection", .options = options}}};
+            inspector::EnumRowModel{.key = UiKey{3}, .label = "Projection", .options = shortEnum}},
+        inspector::RowModel{inspector::Float3RowModel{.key = UiKey{4}, .label = "Position"}},
+        inspector::RowModel{inspector::RotationRowModel{.key = UiKey{5}, .label = "Rotation"}},
+        inspector::RowModel{inspector::FloatRowModel{.key = UiKey{6}, .label = "Compensation"}},
+        inspector::RowModel{inspector::IntegerRowModel{.key = UiKey{7}, .label = "Samples"}},
+        inspector::RowModel{inspector::ColorRowModel{.key = UiKey{8}, .label = "Tint"}},
+        inspector::RowModel{inspector::BoolRowModel{
+            .key = UiKey{9}, .label = "Active", .access = inspector::PropertyAccess::Editable}},
+    };
     const std::array sections{inspector::SectionModel{
-        .key = UiKey{20}, .title = "Properties", .bodySurfaceHeight = 144, .rows = rows}};
+        .key = UiKey{20}, .title = "Properties", .bodySurfaceHeight = 216, .rows = rows}};
     const inspector::Model model{
         .identity = {.name = "Entity", .typeLabel = "Scene Entity", .status = "Editable"},
         .sections = sections};
-    constexpr std::array targets{"editor.inspector.float.1.0",  "editor.inspector.integer.2.0",
-                                 "editor.inspector.color.3.0",  "editor.inspector.bool.4.0",
-                                 "editor.inspector.float3.5.0", "editor.inspector.float3.5.2",
-                                 "editor.inspector.enum.6.0"};
-    std::array<dgui::Rect, targets.size()> bounds{};
-    for (std::size_t index = 0; index < targets.size(); ++index) {
-        SCOPED_TRACE(targets[index]);
-        fixture.observedTarget = targets[index];
-        const auto drawn = DrawInspector(runtime, fixture, model, {{10, 10}, {330, 277}});
-        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
-        ASSERT_TRUE(fixture.observedRect.has_value());
-        bounds[index] = *fixture.observedRect;
+    constexpr std::array targets{"editor.inspector.segment.1.0",  "editor.inspector.segment.1.1",
+                                 "editor.inspector.enum.2.0",     "editor.inspector.enum.3.0",
+                                 "editor.inspector.float3.4.0",   "editor.inspector.float3.4.2",
+                                 "editor.inspector.rotation.5.0", "editor.inspector.rotation.5.2",
+                                 "editor.inspector.float.6.0",    "editor.inspector.integer.7.0",
+                                 "editor.inspector.color.8.0",    "editor.inspector.bool.9.0"};
+    for (const float paneWidth : {600.0F, 260.0F}) {
+        SCOPED_TRACE(paneWidth);
+        const auto draw = [&](std::string_view target) {
+            fixture.observedTarget = target;
+            return DrawInspector(runtime, fixture, model, {{10, 10}, {10 + paneWidth, 450}});
+        };
+        for (const bool longLabels : {false, true}) {
+            SCOPED_TRACE(longLabels);
+            std::get<inspector::AssetChoiceRowModel>(rows[1]).choices =
+                longLabels ? std::span{longAsset} : std::span{shortAsset};
+            std::get<inspector::EnumRowModel>(rows[2]).options =
+                longLabels ? std::span{longEnum} : std::span{shortEnum};
+            std::array<dgui::Rect, targets.size()> bounds{};
+            for (std::size_t i = 0; i < targets.size(); ++i) {
+                SCOPED_TRACE(targets[i]);
+                const auto drawn = draw(targets[i]);
+                ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+                ASSERT_TRUE(fixture.observedRect);
+                bounds[i] = *fixture.observedRect;
+            }
+            const float right = 10 + paneWidth - 12;
+            const float left = 10 + std::min(paneWidth * 0.38F, 160.0F) + 12;
+            const float colWidth = right - left;
+            const auto width = [&](std::size_t i, std::size_t j = 0U) {
+                return j == 0U ? bounds[i].Width() : bounds[j].max.x - bounds[i].min.x;
+            };
+            // SegmentedControl's hit boxes are inset two pixels from its shell.
+            EXPECT_NEAR(bounds[0].min.x - 2, left, 0.001F);
+            EXPECT_NEAR(width(0, 1) + 4, std::min(colWidth, 152.0F), 0.001F);
+            EXPECT_NEAR(width(2), std::min(colWidth, longLabels ? 260.0F : 160.0F), 0.001F);
+            EXPECT_NEAR(width(3), std::min(colWidth, longLabels ? 200.0F : 108.0F), 0.001F);
+            EXPECT_NEAR(width(4, 5), std::min(colWidth, 320.0F), 0.001F);
+            EXPECT_NEAR(width(6, 7), std::min(colWidth, 320.0F), 0.001F);
+            EXPECT_NEAR(width(8), std::min(colWidth, 140.0F), 0.001F);
+            EXPECT_NEAR(width(9), std::min(colWidth, 140.0F), 0.001F);
+            for (const auto i : {2U, 3U, 4U, 6U, 8U, 9U, 10U, 11U})
+                EXPECT_NEAR(bounds[i].min.x, left, 0.001F);
+            for (const auto& bound : bounds)
+                EXPECT_LE(bound.max.x, right + 0.001F);
+        }
     }
-    const auto& x = bounds[4];
-    for (std::size_t index = 0; index < 3; ++index) {
-        EXPECT_FLOAT_EQ(bounds[index].min.x, x.min.x);
-        EXPECT_FLOAT_EQ(bounds[index].Width(), x.Width());
-    }
-    EXPECT_FLOAT_EQ(bounds[3].min.x, x.min.x);
-    EXPECT_FLOAT_EQ(bounds[6].min.x, x.min.x);
-    EXPECT_FLOAT_EQ(bounds[6].Width(), 96);
-    EXPECT_FLOAT_EQ(bounds[6].Height(), x.Height());
-    EXPECT_LT(bounds[6].max.x, bounds[5].max.x);
 }
 
 TEST(EditorInspectorContract, RejectsDuplicateSectionIds) {
