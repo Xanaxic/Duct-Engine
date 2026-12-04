@@ -219,6 +219,9 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
         projection.rowStorage_.clear();
         projection.ProjectGroups(input, std::move(entityRows));
     }
+    const auto& collapsed = input.uiState->collapsedFilterRows;
+    for (auto& row : projection.rowStorage_)
+        row.filterCollapsed = row.expandable && collapsed.contains(row.address);
     projection.RebuildViews();
     DUCT_TRY(hierarchy::ValidateModel(projection.model_));
     return Result<HierarchyProjection>::Ok(std::move(projection));
@@ -251,12 +254,25 @@ auto HierarchyProjection::operator=(HierarchyProjection&& other) noexcept -> Hie
     return *this;
 }
 
+auto HierarchyAddressHash::operator()(const HierarchyAddress& address) const noexcept
+    -> std::size_t {
+    if (address.kind == HierarchyAddressKind::Entity)
+        return core::SceneEntityIdHash{}(address.entity);
+    if (const auto* layer = std::get_if<scene::SceneLayerId>(&address.group))
+        return scene::SceneLayerIdHash{}(*layer);
+    if (const auto* set = std::get_if<scene::SelectionSetId>(&address.group))
+        return scene::SelectionSetIdHash{}(*set);
+    return 0;
+}
+
 void SelectHierarchyTab(HierarchyUiState& state, hierarchy::Tab tab) {
     if (state.activeTab == tab)
         return;
-    for (const auto row : state.gesture.autoExpanded) {
-        if (!row.entity.IsNull())
-            state.collapsedEntities.insert(row.entity);
+    if (state.filter.empty() && state.filterMode == hierarchy::FilterMode::All) {
+        for (const auto row : state.gesture.autoExpanded) {
+            if (!row.entity.IsNull())
+                state.collapsedEntities.insert(row.entity);
+        }
     }
     state.activeTab = tab;
     state.filter.clear();
@@ -265,7 +281,7 @@ void SelectHierarchyTab(HierarchyUiState& state, hierarchy::Tab tab) {
     state.gesture = {};
     state.nameEdit.reset();
     state.groupFocus.reset();
-    state.collapsedFilterGroups.clear();
+    state.collapsedFilterRows.clear();
     state.revealEntity.reset();
 }
 
@@ -290,6 +306,7 @@ void LocateHierarchyLock(HierarchyUiState& state, const scene::World& world,
     }
     state.filter.clear();
     state.filterMode = hierarchy::FilterMode::All;
+    state.collapsedFilterRows.clear();
     state.pulsingLock = source;
     state.pulseSeconds = 0.5F;
 }
@@ -392,8 +409,6 @@ void HierarchyProjection::ProjectGroups(const HierarchyProjectorInput& input,
                               std::ranges::any_of(selected, [&](auto id) { return !belongs(id); }),
                     .canRemove = editable && std::ranges::any_of(selected, belongs)},
             .focused = state.groupFocus == address,
-            .filterCollapsed = std::ranges::find(state.collapsedFilterGroups, group) !=
-                               state.collapsedFilterGroups.end(),
         });
         for (auto id : members) {
             auto row = memberRow(id);

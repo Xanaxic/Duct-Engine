@@ -785,6 +785,12 @@ auto SceneEditCoordinator::CreateLayer(std::string name, std::array<std::uint8_t
     return Result<scene::SceneLayerId>::Ok(id);
 }
 
+auto SceneEditCoordinator::MoveGroup(std::variant<scene::SceneLayerId, scene::SelectionSetId> id,
+                                     std::size_t index) -> Result<void> {
+    return ExecuteGroupCommand(
+        std::make_unique<editor_documents::MoveSceneGroupCommand>(id, index));
+}
+
 auto SceneEditCoordinator::DeleteLayer(scene::SceneLayerId id) -> Result<void> {
     return ExecuteGroupCommand(std::make_unique<editor_documents::DeleteLayerCommand>(id), true);
 }

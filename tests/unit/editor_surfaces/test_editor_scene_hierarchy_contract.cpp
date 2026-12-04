@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <unordered_set>
 #include <utility>
@@ -152,7 +153,7 @@ TEST(EditorSceneHierarchyContract, EveryRowKindHasItsOwnIconAtBothRasterScales) 
         EXPECT_EQ(dense.Unwrap().pixelWidth, 2U * normal.Unwrap().pixelWidth);
         EXPECT_EQ(dense.Unwrap().pixelHeight, 2U * normal.Unwrap().pixelHeight);
     }
-    EXPECT_EQ(roles.size(), 15U);
+    EXPECT_EQ(roles.size(), last + 1);
 }
 
 TEST(EditorSceneHierarchyContract, IdentityTintGroupsTypesAndPreservesRowStates) {
@@ -238,6 +239,17 @@ TEST(EditorSceneHierarchyContract, FilterKeepsAncestorPathWithoutChangingExpansi
     const std::vector<std::size_t> expected{0, 1, 2};
     EXPECT_EQ(projected.Unwrap(), expected);
     EXPECT_FALSE(model.rows[0].expanded);
+
+    auto rows = kSceneRows;
+    rows[1].filterCollapsed = true;
+    const hierarchy::Model folded{.rows = rows, .filter = model.filter};
+    auto foldedProjection = hierarchy::ProjectRows(folded);
+    ASSERT_TRUE(foldedProjection.IsOk());
+    EXPECT_EQ(foldedProjection.Unwrap(), (std::vector<std::size_t>{0, 1}));
+
+    auto cleared = hierarchy::ProjectRows({.rows = rows});
+    ASSERT_TRUE(cleared.IsOk());
+    EXPECT_EQ(cleared.Unwrap(), (std::vector<std::size_t>{0}));
 }
 
 TEST(EditorSceneHierarchyContract, RejectsFlatTabsWithHierarchyState) {
@@ -387,7 +399,8 @@ TEST_P(HierarchyDropZones, ReleaseResolvesTheAuthoredInsertionSlot) {
     HierarchyFixture fixture;
     ASSERT_TRUE(fixture.Initialize().IsOk());
     dgui::Runtime runtime;
-    auto rows = kSceneRows;
+    std::vector rows(kSceneRows.begin(), kSceneRows.end());
+    rows.push_back({.key = UiKey{5}, .label = "Lantern", .depth = 2});
     rows[0].expanded = true;
     rows[0].selectable = false;
     rows[1].locked = sample.lockedTarget;
@@ -436,9 +449,10 @@ TEST_P(HierarchyDropZones, ReleaseResolvesTheAuthoredInsertionSlot) {
 INSTANTIATE_TEST_SUITE_P(SceneSlots, HierarchyDropZones,
                          ::testing::Values(HierarchyDropCase{94, 149, false, UiKey{1}, 0},
                                            HierarchyDropCase{103, 149, false, UiKey{2}, 1},
-                                           HierarchyDropCase{113, 149, false, UiKey{2}, 0},
+                                           HierarchyDropCase{113, 149, false, UiKey{}, 0},
                                            HierarchyDropCase{137, 149, false, UiKey{2}, 1},
-                                           HierarchyDropCase{172, 127, false, UiKey{1}, 2},
+                                           HierarchyDropCase{194, 127, false, UiKey{1}, 2},
+                                           HierarchyDropCase{157, 103, false, UiKey{1}, 1},
                                            HierarchyDropCase{103, 149, true, UiKey{}, 0},
                                            HierarchyDropCase{103, 149, false, UiKey{}, 0, true},
                                            HierarchyDropCase{149, 149, false, UiKey{}, 0}));
@@ -503,10 +517,10 @@ TEST(EditorSceneHierarchyInteraction,
     dgui::test::QueuePrimaryMouseButton(true);
     const auto second = draw();
     ASSERT_TRUE(second.IsOk());
-    const auto* collapse = FindIntent<hierarchy::SetRowExpandedIntent>(second.Unwrap());
-    ASSERT_NE(collapse, nullptr);
-    EXPECT_FALSE(collapse->expanded);
-    EXPECT_EQ(collapse->key, UiKey{2});
+    EXPECT_EQ(FindIntent<hierarchy::SetRowExpandedIntent>(second.Unwrap()), nullptr);
+    const auto* frame = FindIntent<hierarchy::FrameRowIntent>(second.Unwrap());
+    ASSERT_NE(frame, nullptr);
+    EXPECT_EQ(frame->key, UiKey{2});
 }
 
 class HierarchySearchHighlight : public ::testing::TestWithParam<float> {};
@@ -540,6 +554,59 @@ TEST_P(HierarchySearchHighlight, DrawsOnlyTheMatchingLabelSegmentInNeutralHighli
 
 INSTANTIATE_TEST_SUITE_P(UiScale, HierarchySearchHighlight, ::testing::Values(1.0F, 1.25F, 1.5F));
 
+TEST(EditorSceneHierarchyInteraction, DisclosureTogglesOnlyOnReleaseOnEveryTab) {
+    for (const auto tab : {hierarchy::Tab::Scene, hierarchy::Tab::Layers, hierarchy::Tab::Sets}) {
+        SCOPED_TRACE(static_cast<int>(tab));
+        dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+        HierarchyFixture fixture;
+        ASSERT_TRUE(fixture.Initialize().IsOk());
+        dgui::Runtime runtime;
+        const bool group = tab != hierarchy::Tab::Scene;
+        const auto kind = tab == hierarchy::Tab::Layers ? hierarchy::RowKind::Layer
+                          : group                       ? hierarchy::RowKind::SelectionSet
+                                                        : hierarchy::RowKind::SceneRoot;
+        const std::array rows{
+            hierarchy::RowModel{.key = UiKey{1},
+                                .label = "Parent",
+                                .kind = kind,
+                                .expandable = true,
+                                .selectable = false,
+                                .group = group
+                                             ? std::optional{hierarchy::GroupRow{.memberCount = 1}}
+                                             : std::nullopt},
+            hierarchy::RowModel{.key = UiKey{2},
+                                .label = "Child",
+                                .depth = 1,
+                                .groupKey = group ? UiKey{1} : UiKey{}},
+        };
+        const hierarchy::Model model{.activeTab = tab, .rows = rows};
+        const auto draw = [&] {
+            return DrawHierarchy(runtime, fixture, {{10, 10}, {344, 350}}, 1, &model);
+        };
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueueMousePosition(24, 79);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueuePrimaryMouseButton(true);
+        const auto press = draw();
+        ASSERT_TRUE(press.IsOk());
+        EXPECT_TRUE(press.Unwrap().intents.empty());
+        dgui::test::QueuePrimaryMouseButton(false);
+        const auto release = draw();
+        ASSERT_TRUE(release.IsOk());
+        const auto& intents = release.Unwrap().intents;
+        const auto found = std::ranges::find_if(intents, [](const auto& intent) {
+            return std::holds_alternative<hierarchy::SetRowExpandedIntent>(intent);
+        });
+        ASSERT_NE(found, intents.end());
+        EXPECT_EQ(std::get<hierarchy::SetRowExpandedIntent>(*found).key, UiKey{1});
+        EXPECT_TRUE(std::get<hierarchy::SetRowExpandedIntent>(*found).expanded);
+        EXPECT_EQ(intents.size(), group ? 2U : 1U);
+        EXPECT_FALSE(std::ranges::any_of(intents, [](const auto& intent) {
+            return std::holds_alternative<hierarchy::SelectRowIntent>(intent);
+        }));
+    }
+}
+
 TEST(EditorSceneHierarchyInteraction, GroupsFilterByHeaderOrMatchingMember) {
     const std::array rows{
         hierarchy::RowModel{.key = UiKey{1},
@@ -563,6 +630,84 @@ TEST(EditorSceneHierarchyInteraction, GroupsFilterByHeaderOrMatchingMember) {
     EXPECT_EQ(hierarchy::ProjectRows(model).Unwrap(), (std::vector<std::size_t>{0, 1}));
     model.filter = "not found";
     EXPECT_TRUE(hierarchy::ProjectRows(model).Unwrap().empty());
+}
+
+TEST(EditorSceneHierarchyInteraction, GroupTitlesDragWholeBranchesWithoutMovingMembers) {
+    for (const auto tab : {hierarchy::Tab::Layers, hierarchy::Tab::Sets}) {
+        SCOPED_TRACE(static_cast<int>(tab));
+        dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+        HierarchyFixture fixture;
+        ASSERT_TRUE(fixture.Initialize().IsOk());
+        dgui::Runtime runtime;
+        const bool layers = tab == hierarchy::Tab::Layers;
+        const auto kind = layers ? hierarchy::RowKind::Layer : hierarchy::RowKind::SelectionSet;
+        const std::array rows{
+            hierarchy::RowModel{.key = UiKey{1},
+                                .label = "First",
+                                .kind = kind,
+                                .group = hierarchy::GroupRow{.editable = !layers}},
+            hierarchy::RowModel{.key = UiKey{2},
+                                .label = "Front",
+                                .kind = kind,
+                                .expandable = true,
+                                .expanded = true,
+                                .group = hierarchy::GroupRow{.memberCount = 1, .editable = true}},
+            hierarchy::RowModel{.key = UiKey{3},
+                                .label = "Selected member",
+                                .depth = 1,
+                                .selected = true,
+                                .groupKey = UiKey{2}},
+            hierarchy::RowModel{.key = UiKey{4},
+                                .label = "Back",
+                                .kind = kind,
+                                .group = hierarchy::GroupRow{.editable = true}},
+        };
+        const hierarchy::Model model{.activeTab = tab, .rows = rows};
+        const auto draw = [&] {
+            return DrawHierarchy(runtime, fixture, {{10, 10}, {344, 350}}, 1, &model);
+        };
+        const auto drag = [&](float from, float to) {
+            dgui::test::QueueMousePosition(110, from);
+            EXPECT_TRUE(draw().IsOk());
+            dgui::test::QueuePrimaryMouseButton(true);
+            EXPECT_TRUE(draw().IsOk());
+            dgui::test::QueueMousePosition(110, to);
+            EXPECT_TRUE(draw().IsOk());
+            dgui::test::QueuePrimaryMouseButton(false);
+            return draw();
+        };
+        ASSERT_TRUE(draw().IsOk());
+        const auto movedUp = drag(148, 97);
+        ASSERT_TRUE(movedUp.IsOk());
+        const auto* before = FindIntent<hierarchy::ReorderGroupIntent>(movedUp.Unwrap());
+        ASSERT_NE(before, nullptr);
+        EXPECT_EQ(before->key, UiKey{4});
+        EXPECT_EQ(before->index, 1U);
+        EXPECT_EQ(FindIntent<hierarchy::DropGroupMembersIntent>(movedUp.Unwrap()), nullptr);
+
+        const auto movedDown = drag(103, 156);
+        ASSERT_TRUE(movedDown.IsOk());
+        const auto* after = FindIntent<hierarchy::ReorderGroupIntent>(movedDown.Unwrap());
+        ASSERT_NE(after, nullptr);
+        EXPECT_EQ(after->key, UiKey{2});
+        EXPECT_EQ(after->index, 2U);
+
+        const auto tail = drag(103, 235);
+        ASSERT_TRUE(tail.IsOk());
+        const auto* last = FindIntent<hierarchy::ReorderGroupIntent>(tail.Unwrap());
+        ASSERT_NE(last, nullptr);
+        EXPECT_EQ(last->key, UiKey{2});
+        EXPECT_EQ(last->index, 2U);
+
+        if (layers) {
+            const auto fixed = drag(103, 73);
+            ASSERT_TRUE(fixed.IsOk());
+            EXPECT_EQ(FindIntent<hierarchy::ReorderGroupIntent>(fixed.Unwrap()), nullptr);
+            const auto defaultSource = drag(79, 156);
+            ASSERT_TRUE(defaultSource.IsOk());
+            EXPECT_EQ(FindIntent<hierarchy::ReorderGroupIntent>(defaultSource.Unwrap()), nullptr);
+        }
+    }
 }
 
 TEST(EditorSceneHierarchyInteraction, GroupControlsKeepSelectionAndDropOntoTheTargetHeader) {
@@ -631,12 +776,20 @@ TEST(EditorSceneHierarchyInteraction, GroupControlsKeepSelectionAndDropOntoTheTa
     EXPECT_TRUE(hasAccentVertex(74, 35)); // Layers tab underline.
     EXPECT_TRUE(hasAccentVertex(10, 69)); // Focused group row indicator.
 
-    ASSERT_TRUE(click(110, 80).IsOk());
-    fixture.gesture.groupClickSeconds = 0.0F;
-    const auto folded = draw();
-    ASSERT_TRUE(folded.IsOk());
-    ASSERT_NE(FindIntent<hierarchy::SetRowExpandedIntent>(folded.Unwrap()), nullptr);
-    EXPECT_EQ(FindIntent<hierarchy::SelectRowIntent>(folded.Unwrap()), nullptr);
+    const auto title = click(110, 80);
+    ASSERT_TRUE(title.IsOk());
+    EXPECT_EQ(FindIntent<hierarchy::SetRowExpandedIntent>(title.Unwrap()), nullptr);
+    EXPECT_EQ(FindIntent<hierarchy::SelectRowIntent>(title.Unwrap()), nullptr);
+    dgui::test::QueuePrimaryMouseButton(true);
+    const auto secondClick = draw();
+    ASSERT_TRUE(secondClick.IsOk());
+    EXPECT_EQ(FindIntent<hierarchy::SetRowExpandedIntent>(secondClick.Unwrap()), nullptr);
+    dgui::test::QueuePrimaryMouseButton(false);
+    const auto releasedTitle = draw();
+    ASSERT_TRUE(releasedTitle.IsOk());
+    const auto* selectedMembers = FindIntent<hierarchy::GroupActionIntent>(releasedTitle.Unwrap());
+    ASSERT_NE(selectedMembers, nullptr);
+    EXPECT_EQ(selectedMembers->action, hierarchy::GroupAction::SelectMembers);
 
     for (const auto [x, action] : {std::pair{252.0F, hierarchy::GroupAction::AddSelected},
                                    std::pair{272.0F, hierarchy::GroupAction::RemoveSelected},

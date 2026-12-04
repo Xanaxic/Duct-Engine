@@ -19,6 +19,22 @@ auto MissingGroup(std::string_view message) -> Result<void> {
                              ErrorSubsystem::Application);
 }
 
+// index is the destination after removing the source; membership never changes.
+template <typename Group, typename Id>
+auto MoveGroup(std::vector<Group>& groups, Id id, std::size_t index) -> Result<void> {
+    if (index >= groups.size())
+        return InvalidGroup("Group insertion index is out of range");
+    const auto from = std::ranges::find(groups, id, &Group::id);
+    if (from == groups.end())
+        return MissingGroup("Group is missing");
+    const auto to = groups.begin() + static_cast<std::ptrdiff_t>(index);
+    if (from < to)
+        std::rotate(from, from + 1, to + 1);
+    else if (to < from)
+        std::rotate(to, from, from + 1);
+    return Result<void>::Ok();
+}
+
 auto HasGroupName(std::string_view name) -> bool {
     return name.find_first_not_of(" \t\r\n\f\v") != std::string_view::npos;
 }
@@ -59,6 +75,12 @@ auto World::CreateLayer(std::string name, std::array<std::uint8_t, 3> colorSrgb)
     const auto id = GenerateSceneLayerIdV4();
     DUCT_TRY(InsertLayerAt({id, std::move(name), colorSrgb}, layers_.size()));
     return Result<SceneLayerId>::Ok(id);
+}
+
+auto World::MoveLayer(SceneLayerId id, std::size_t index) -> Result<void> {
+    if (id.IsNull() || index == 0)
+        return InvalidGroup("Default layer stays first");
+    return MoveGroup(layers_, id, index);
 }
 
 auto World::InsertLayerAt(SceneLayer layer, std::size_t index) -> Result<void> {
@@ -140,6 +162,10 @@ auto World::CreateSelectionSet(std::string name, std::span<const core::SceneEnti
     DUCT_TRY(InsertSelectionSetAt({id, std::move(name), {members.begin(), members.end()}},
                                   selectionSets_.size()));
     return Result<SelectionSetId>::Ok(id);
+}
+
+auto World::MoveSelectionSet(SelectionSetId id, std::size_t index) -> Result<void> {
+    return MoveGroup(selectionSets_, id, index);
 }
 
 auto World::InsertSelectionSetAt(SelectionSet set, std::size_t index) -> Result<void> {

@@ -21,6 +21,7 @@
 #include <span>
 #include <string>
 #include <unordered_set>
+#include <variant>
 #include <vector>
 
 namespace duct::editor_framework {
@@ -121,6 +122,8 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto CreateSelectionSetFromSelection() -> Result<scene::SelectionSetId>;
     [[nodiscard]] auto CreateLayer(std::string name, std::array<std::uint8_t, 3> colorSrgb)
         -> Result<scene::SceneLayerId>;
+    [[nodiscard]] auto MoveGroup(std::variant<scene::SceneLayerId, scene::SelectionSetId> id,
+                                 std::size_t index) -> Result<void>;
     [[nodiscard]] auto DeleteLayer(scene::SceneLayerId id) -> Result<void>;
     [[nodiscard]] auto RenameLayer(scene::SceneLayerId id, std::string name) -> Result<void>;
     [[nodiscard]] auto SetLayerColor(scene::SceneLayerId id, std::array<std::uint8_t, 3> colorSrgb)

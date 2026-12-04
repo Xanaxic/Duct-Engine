@@ -328,6 +328,28 @@ TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRea
     EXPECT_FALSE(withState.Unwrap().Model().rows[1].visible);
     EXPECT_TRUE(withState.Unwrap().Model().rows[2].locked);
     EXPECT_TRUE(withState.Unwrap().Model().rows[2].selectable);
+
+    const auto visible = [&] {
+        auto current = HierarchyProjection::Project({.sceneWorld = &sceneWorld,
+                                                     .frame = MakeFrame(selectedChild, childId),
+                                                     .uiState = &state,
+                                                     .capabilities = capabilities});
+        if (current.IsErr())
+            return Result<std::vector<std::size_t>>::Err(std::move(current).TakeError());
+        return hierarchy::ProjectRows(current.Unwrap().Model());
+    };
+    const auto apply = [&](hierarchy::Intent intent) {
+        return DispatchHierarchyIntents(state, projection, {&intent, 1}, sceneEdit, sceneWorld,
+                                        capabilities);
+    };
+    ASSERT_TRUE(apply(hierarchy::SetRowExpandedIntent{.key = parentKey, .expanded = true}).IsOk());
+    ASSERT_TRUE(apply(hierarchy::SetFilterIntent{.filter = "loading"}).IsOk());
+    EXPECT_EQ(visible().Unwrap(), (std::vector<std::size_t>{0, 1, 2}));
+    ASSERT_TRUE(apply(hierarchy::SetRowExpandedIntent{.key = parentKey, .expanded = false}).IsOk());
+    EXPECT_EQ(visible().Unwrap(), (std::vector<std::size_t>{0, 1}));
+    ASSERT_TRUE(apply(hierarchy::SetFilterIntent{}).IsOk());
+    EXPECT_EQ(visible().Unwrap(), (std::vector<std::size_t>{0, 1, 2}));
+    EXPECT_FALSE(state.collapsedEntities.contains(parentId));
 }
 
 TEST_F(EditorScenePanelIntegration, HierarchySortsNamesIgnoringCaseAndPreservesPrimaryIdentity) {
@@ -495,6 +517,21 @@ TEST_F(EditorScenePanelIntegration, GroupActionsAndLockLocationPreserveSceneEnti
     EXPECT_TRUE(world.FindBySceneId(aId));
     ASSERT_TRUE(editContext_.commandStack.Undo(document.Unwrap()->CommandContext()).IsOk());
     EXPECT_EQ(world.FindSelectionSet(set)->members, (std::vector{aId}));
+
+    const auto otherSet = world.CreateSelectionSet("Other", {}).Unwrap();
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::ReorderGroupIntent{key("Selection Set"), 1}));
+    ASSERT_EQ(world.GetSelectionSets()[0].id, otherSet);
+    EXPECT_EQ(world.FindSelectionSet(set)->members, (std::vector{aId}));
+    ASSERT_TRUE(editContext_.commandStack.Undo(document.Unwrap()->CommandContext()).IsOk());
+    EXPECT_EQ(world.GetSelectionSets()[0].id, set);
+
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::SelectTabIntent{hierarchy::Tab::Layers}));
+    const auto background = world.CreateLayer("Background", {0, 0, 0}).Unwrap();
+    ASSERT_NO_FATAL_FAILURE(apply(hierarchy::ReorderGroupIntent{key("Lighting"), 2}));
+    ASSERT_EQ(world.GetLayers()[1].id, background);
+    ASSERT_EQ(world.GetLayers()[2].id, layer);
+    ASSERT_TRUE(editContext_.commandStack.Undo(document.Unwrap()->CommandContext()).IsOk());
+    EXPECT_EQ(world.GetLayers()[1].id, layer);
 }
 
 TEST_F(EditorScenePanelIntegration, LayerFlagsAreIndependentAndProtectAuthoredSceneEdits) {

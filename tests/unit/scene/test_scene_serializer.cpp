@@ -669,13 +669,15 @@ TEST(SceneSerializer, GroupsRoundTripDeterministicallyAndRejectMalformedReferenc
     const scene::SelectionSetId stage{31, 32};
     const scene::SelectionSetId actors{41, 42};
     ASSERT_TRUE(world.InsertLayerAt({lights, "A", {1, 2, 3}, true, false}, 1).IsOk());
-    ASSERT_TRUE(world.InsertLayerAt({props, "B", {4, 5, 6}, false, true}, 1).IsOk());
+    ASSERT_TRUE(world.InsertLayerAt({props, "B", {4, 5, 6}, false, true}, 2).IsOk());
+    ASSERT_TRUE(world.MoveLayer(props, 1).IsOk());
     ASSERT_TRUE(world.SetLayerColor(scene::kDefaultSceneLayerId, {7, 8, 9}).IsOk());
     ASSERT_TRUE(world.SetLayerFlags(scene::kDefaultSceneLayerId, false, true).IsOk());
     ASSERT_TRUE(world.SetEntityLayer(b, lights).IsOk());
     ASSERT_TRUE(world.SetEntityLayer(a, props).IsOk());
     ASSERT_TRUE(world.InsertSelectionSetAt({stage, "C", {b, a}}, 0).IsOk());
-    ASSERT_TRUE(world.InsertSelectionSetAt({actors, "D", {a}}, 1).IsOk());
+    ASSERT_TRUE(world.InsertSelectionSetAt({actors, "D", {a}}, 0).IsOk());
+    ASSERT_TRUE(world.MoveSelectionSet(stage, 0).IsOk());
     const auto saved = serializer.Save(world);
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
 

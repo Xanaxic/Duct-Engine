@@ -53,6 +53,7 @@ class World {
     [[nodiscard]] auto FindLayer(SceneLayerId id) const noexcept -> const SceneLayer*;
     [[nodiscard]] auto CreateLayer(std::string name, std::array<std::uint8_t, 3> colorSrgb)
         -> Result<SceneLayerId>;
+    [[nodiscard]] auto MoveLayer(scene::SceneLayerId id, std::size_t index) -> Result<void>;
     [[nodiscard]] auto InsertLayerAt(SceneLayer layer, std::size_t index) -> Result<void>;
     [[nodiscard]] auto RemoveLayer(SceneLayerId id) -> Result<void>;
     [[nodiscard]] auto RenameLayer(SceneLayerId id, std::string name) -> Result<void>;
@@ -68,6 +69,8 @@ class World {
     [[nodiscard]] auto CreateSelectionSet(std::string name,
                                           std::span<const core::SceneEntityId> members)
         -> Result<SelectionSetId>;
+    [[nodiscard]] auto MoveSelectionSet(scene::SelectionSetId id, std::size_t index)
+        -> Result<void>;
     [[nodiscard]] auto InsertSelectionSetAt(SelectionSet set, std::size_t index) -> Result<void>;
     [[nodiscard]] auto RemoveSelectionSet(SelectionSetId id) -> Result<void>;
     [[nodiscard]] auto RenameSelectionSet(SelectionSetId id, std::string name) -> Result<void>;

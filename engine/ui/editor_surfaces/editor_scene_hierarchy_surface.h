@@ -149,8 +149,6 @@ struct GestureState {
     bool doublePress = false;
     RowRef contextRow{};
     RowRef paletteRow{};
-    RowRef pendingGroupClick{};
-    float groupClickSeconds = 0.0F;
 };
 
 struct Desc {
@@ -252,6 +250,10 @@ struct SetLayerColorIntent {
     UiKey key{};
     std::size_t paletteIndex = 0;
 };
+struct ReorderGroupIntent {
+    UiKey key{};
+    std::size_t index = 0;
+};
 struct DropGroupMembersIntent {
     UiKey group{};
     std::vector<UiKey> sources;
@@ -260,14 +262,13 @@ struct FrameRowIntent {
     UiKey key{};
 };
 
-using Intent =
-    std::variant<SelectTabIntent, SetFilterIntent, SelectRowIntent, SetRowExpandedIntent,
-                 SetRowVisibleIntent, SetRowLockedIntent, SetScrollIntent, OpenRowContextMenuIntent,
-                 OpenEmptyContextMenuIntent, BeginRenameIntent, SetRenameDraftIntent,
-                 CommitRenameIntent, CancelRenameIntent, MoveRowsIntent, PulseLockSourceIntent,
-                 SetSortIntent, SetFilterModeIntent, ClearFlagsIntent, ExpandAllIntent,
-                 DeselectAllIntent, FrameRowIntent, NewGroupIntent, FocusRowIntent,
-                 GroupActionIntent, SetLayerColorIntent, DropGroupMembersIntent>;
+using Intent = std::variant<
+    SelectTabIntent, SetFilterIntent, SelectRowIntent, SetRowExpandedIntent, SetRowVisibleIntent,
+    SetRowLockedIntent, SetScrollIntent, OpenRowContextMenuIntent, OpenEmptyContextMenuIntent,
+    BeginRenameIntent, SetRenameDraftIntent, CommitRenameIntent, CancelRenameIntent, MoveRowsIntent,
+    PulseLockSourceIntent, SetSortIntent, SetFilterModeIntent, ClearFlagsIntent, ExpandAllIntent,
+    DeselectAllIntent, FrameRowIntent, NewGroupIntent, FocusRowIntent, GroupActionIntent,
+    SetLayerColorIntent, ReorderGroupIntent, DropGroupMembersIntent>;
 
 struct DrawResult {
     std::vector<Intent> intents;

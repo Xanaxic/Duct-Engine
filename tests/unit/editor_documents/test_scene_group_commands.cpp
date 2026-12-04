@@ -75,6 +75,32 @@ TEST_F(GroupCommandTest, LayerCommandsPreserveIdentityOrderAndMemberAssignments)
     }));
 }
 
+TEST_F(GroupCommandTest, ReorderKeepsGroupMembershipAndSupportsUndoRedo) {
+    const auto light = world.CreateLayer("Lights", {1, 2, 3}).Unwrap();
+    const auto props = world.CreateLayer("Props", {4, 5, 6}).Unwrap();
+    const auto firstSet = world.CreateSelectionSet("First", std::array{a, b}).Unwrap();
+    const auto secondSet = world.CreateSelectionSet("Second", std::array{b, c}).Unwrap();
+    ASSERT_TRUE(world.SetEntityLayer(a, props).IsOk());
+    ASSERT_TRUE(world.SetLayerFlags(props, true, true).IsOk());
+
+    EXPECT_TRUE(world.MoveLayer(scene::kDefaultSceneLayerId, 1).IsErr());
+    EXPECT_TRUE(world.MoveLayer(props, 0).IsErr());
+    ASSERT_NO_FATAL_FAILURE(
+        RoundTrip(std::make_unique<MoveSceneGroupCommand>(props, 1), [&](bool applied) {
+            EXPECT_EQ(world.GetLayers()[0].id, scene::kDefaultSceneLayerId);
+            EXPECT_EQ(world.GetLayers()[1].id, applied ? props : light);
+            EXPECT_EQ(world.GetEntityLayer(a), props);
+            EXPECT_TRUE(world.FindLayer(props)->locked);
+            EXPECT_TRUE(world.FindLayer(props)->hidden);
+        }));
+    ASSERT_NO_FATAL_FAILURE(
+        RoundTrip(std::make_unique<MoveSceneGroupCommand>(firstSet, 1), [&](bool applied) {
+            EXPECT_EQ(world.GetSelectionSets()[0].id, applied ? secondSet : firstSet);
+            EXPECT_EQ(world.FindSelectionSet(firstSet)->members, (std::vector{a, b}));
+            EXPECT_EQ(world.FindSelectionSet(secondSet)->members, (std::vector{b, c}));
+        }));
+}
+
 TEST_F(GroupCommandTest, SetCommandsAndMultiDeleteRestoreExactMemberOrder) {
     ASSERT_TRUE(world.InitializeSnapshotCodecs().IsOk());
     const auto id = scene::GenerateSelectionSetIdV4();

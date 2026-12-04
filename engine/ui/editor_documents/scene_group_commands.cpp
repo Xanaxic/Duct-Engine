@@ -6,6 +6,8 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_support_internal.h"
 
+#include <algorithm>
+
 namespace duct::editor_documents {
 namespace {
 
@@ -24,6 +26,29 @@ auto ValidateEntities(const scene::World& world, std::span<const core::SceneEnti
 }
 
 } // namespace
+
+auto MoveSceneGroupCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto world, detail::ResolveSceneWorld(ctx, "MoveSceneGroupCommand"));
+    const auto apply = [&](auto id, auto groups, auto move) -> Result<void> {
+        const auto from = std::ranges::find(groups, id, [](const auto& group) { return group.id; });
+        if (from == groups.end())
+            return InvalidTarget("Group to reorder is missing");
+        DUCT_TRY((world->*move)(id, index_));
+        before_ = static_cast<std::size_t>(from - groups.begin());
+        return Result<void>::Ok();
+    };
+    if (const auto* layer = std::get_if<scene::SceneLayerId>(&target_))
+        return apply(*layer, world->GetLayers(), &scene::World::MoveLayer);
+    return apply(std::get<scene::SelectionSetId>(target_), world->GetSelectionSets(),
+                 &scene::World::MoveSelectionSet);
+}
+
+auto MoveSceneGroupCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto world, detail::ResolveSceneWorld(ctx, "MoveSceneGroupCommand"));
+    if (const auto* layer = std::get_if<scene::SceneLayerId>(&target_))
+        return world->MoveLayer(*layer, before_);
+    return world->MoveSelectionSet(std::get<scene::SelectionSetId>(target_), before_);
+}
 
 auto CreateLayerCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
     DUCT_TRY_ASSIGN(auto world, detail::ResolveSceneWorld(ctx, "CreateLayerCommand"));

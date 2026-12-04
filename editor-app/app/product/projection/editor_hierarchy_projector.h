@@ -34,6 +34,10 @@ struct HierarchyAddress {
     bool operator==(const HierarchyAddress&) const = default;
 };
 
+struct HierarchyAddressHash {
+    [[nodiscard]] auto operator()(const HierarchyAddress& address) const noexcept -> std::size_t;
+};
+
 struct HierarchyNameEdit {
     core::SceneEntityId entity{};
     HierarchyGroupId group{};
@@ -51,7 +55,7 @@ struct HierarchyUiState {
     std::unordered_set<scene::SceneLayerId, scene::SceneLayerIdHash> collapsedLayers{};
     std::unordered_set<scene::SelectionSetId, scene::SelectionSetIdHash> collapsedSets{};
     std::optional<HierarchyAddress> groupFocus{};
-    std::vector<HierarchyGroupId> collapsedFilterGroups{};
+    std::unordered_set<HierarchyAddress, HierarchyAddressHash> collapsedFilterRows{};
     std::optional<core::SceneEntityId> revealEntity{};
     std::optional<HierarchyNameEdit> nameEdit{};
     hierarchy::Sort sort = hierarchy::Sort::Manual;

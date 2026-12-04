@@ -85,6 +85,7 @@ void RevealSceneEntity(HierarchyUiState& state, const scene::World& world, core:
     SelectHierarchyTab(state, hierarchy::Tab::Scene);
     state.filter.clear();
     state.filterMode = hierarchy::FilterMode::All;
+    state.collapsedFilterRows.clear();
     state.sceneRootExpanded = true;
     for (auto child = world.FindBySceneId(id); child; child = world.GetParent(*child)) {
         if (auto ancestor = world.GetSceneId(*child); ancestor && *ancestor != id)
@@ -271,6 +272,7 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
                 continue;
             }
             next.filter.clear();
+            next.collapsedFilterRows.clear();
             BeginGroupRename(next, world, group, sceneEdit.DocumentGeneration());
             continue;
         }
@@ -288,6 +290,19 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             }
             continue;
         }
+        if (const auto* order = std::get_if<hierarchy::ReorderGroupIntent>(&intent)) {
+            DUCT_TRY_ASSIGN(auto address, projection.Resolve(order->key));
+            if (const auto* layer = std::get_if<scene::SceneLayerId>(&address.group);
+                address.kind == HierarchyAddressKind::Group &&
+                next.activeTab == hierarchy::Tab::Layers && layer && !layer->IsNull()) {
+                DUCT_TRY(sceneEdit.MoveGroup(*layer, order->index));
+            } else if (const auto* set = std::get_if<scene::SelectionSetId>(&address.group);
+                       address.kind == HierarchyAddressKind::Group &&
+                       next.activeTab == hierarchy::Tab::Sets && set) {
+                DUCT_TRY(sceneEdit.MoveGroup(*set, order->index));
+            }
+            continue;
+        }
         if (const auto* drop = std::get_if<hierarchy::DropGroupMembersIntent>(&intent)) {
             DUCT_TRY_ASSIGN(auto group, projection.Resolve(drop->group));
             std::vector<core::SceneEntityId> sources;
@@ -302,7 +317,7 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
         }
         if (const auto* filter = std::get_if<hierarchy::SetFilterIntent>(&intent)) {
             if (next.filter != filter->filter)
-                next.collapsedFilterGroups.clear();
+                next.collapsedFilterRows.clear();
             next.filter = filter->filter;
             continue;
         }
@@ -321,6 +336,8 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             continue;
         }
         if (const auto* mode = std::get_if<hierarchy::SetFilterModeIntent>(&intent)) {
+            if (next.filterMode != mode->mode)
+                next.collapsedFilterRows.clear();
             next.filterMode = mode->mode;
             next.scrollOffset = 0.0F;
             continue;
@@ -342,13 +359,18 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             continue;
         }
         if (const auto* expand = std::get_if<hierarchy::ExpandAllIntent>(&intent)) {
-            if (next.activeTab != hierarchy::Tab::Scene && !next.filter.empty()) {
-                next.collapsedFilterGroups.clear();
+            if (!next.filter.empty() || next.filterMode != hierarchy::FilterMode::All) {
+                next.collapsedFilterRows.clear();
                 if (!expand->expanded) {
                     for (const auto& row : projection.Model().rows) {
-                        if (row.group) {
-                            DUCT_TRY_ASSIGN(auto address, projection.Resolve(row.key));
-                            next.collapsedFilterGroups.push_back(address.group);
+                        if (row.expandable && row.kind != hierarchy::RowKind::SceneRoot) {
+                            if (row.group) {
+                                DUCT_TRY_ASSIGN(auto address, projection.Resolve(row.key));
+                                next.collapsedFilterRows.insert(address);
+                            } else {
+                                next.collapsedFilterRows.insert(
+                                    {.kind = HierarchyAddressKind::Entity, .entity = row.entity});
+                            }
                         }
                     }
                 }
@@ -476,42 +498,42 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             continue;
         }
         if (const auto* expanded = std::get_if<hierarchy::SetRowExpandedIntent>(&intent)) {
-            if (address.kind == HierarchyAddressKind::Group) {
-                if (!next.filter.empty()) {
-                    std::erase(next.collapsedFilterGroups, address.group);
-                    if (!expanded->expanded)
-                        next.collapsedFilterGroups.push_back(address.group);
-                    continue;
-                }
-                const auto update = [&](auto& collapsed, auto id) {
-                    if (expanded->expanded)
-                        collapsed.erase(id);
-                    else
-                        collapsed.insert(id);
-                };
-                if (const auto* layer = std::get_if<scene::SceneLayerId>(&address.group))
-                    update(next.collapsedLayers, *layer);
+            const bool filtering =
+                !next.filter.empty() || next.filterMode != hierarchy::FilterMode::All;
+            const auto update = [&](auto& collapsed, auto id) {
+                if (expanded->expanded)
+                    collapsed.erase(id);
                 else
-                    update(next.collapsedSets, std::get<scene::SelectionSetId>(address.group));
-                continue;
-            }
-            if (address.kind == HierarchyAddressKind::SceneRoot) {
-                next.sceneRootExpanded = expanded->expanded;
-            } else if (expanded->expanded) {
-                next.collapsedEntities.erase(address.entity);
-            } else {
-                next.collapsedEntities.insert(address.entity);
-            }
-            if (expanded->recursive) {
+                    collapsed.insert(id);
+            };
+            const auto applyExpansion = [&](const HierarchyAddress& target) {
+                if (filtering) {
+                    update(next.collapsedFilterRows, target);
+                    return;
+                }
+                switch (target.kind) {
+                case HierarchyAddressKind::SceneRoot:
+                    next.sceneRootExpanded = expanded->expanded;
+                    break;
+                case HierarchyAddressKind::Entity:
+                    update(next.collapsedEntities, target.entity);
+                    break;
+                case HierarchyAddressKind::Group:
+                    if (const auto* layer = std::get_if<scene::SceneLayerId>(&target.group))
+                        update(next.collapsedLayers, *layer);
+                    else
+                        update(next.collapsedSets, std::get<scene::SelectionSetId>(target.group));
+                    break;
+                }
+            };
+            applyExpansion(address);
+            if (expanded->recursive && address.kind != HierarchyAddressKind::Group) {
                 const auto rows = projection.Model().rows;
                 const auto base = std::ranges::find(rows, key, &hierarchy::RowModel::key);
                 for (auto row = base + 1; row != rows.end() && row->depth > base->depth; ++row) {
-                    if (!row->expandable)
-                        continue;
-                    if (expanded->expanded)
-                        next.collapsedEntities.erase(row->entity);
-                    else
-                        next.collapsedEntities.insert(row->entity);
+                    if (row->expandable)
+                        applyExpansion(
+                            {.kind = HierarchyAddressKind::Entity, .entity = row->entity});
                 }
             }
             continue;

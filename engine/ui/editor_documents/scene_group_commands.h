@@ -5,10 +5,25 @@
 #include <cstddef>
 #include <span>
 #include <utility>
+#include <variant>
 
 namespace duct::editor_documents {
 
 enum class SelectionSetMemberEdit { Add, Remove };
+
+class MoveSceneGroupCommand final : public editor_framework::ICommand {
+  public:
+    using Target = std::variant<scene::SceneLayerId, scene::SelectionSetId>;
+    MoveSceneGroupCommand(Target target, std::size_t index) : target_(target), index_(index) {}
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    [[nodiscard]] auto Label() const -> std::string_view override { return "Reorder Scene Group"; }
+
+  private:
+    Target target_;
+    std::size_t index_;
+    std::size_t before_ = 0;
+};
 
 class CreateLayerCommand final : public editor_framework::ICommand {
   public:
