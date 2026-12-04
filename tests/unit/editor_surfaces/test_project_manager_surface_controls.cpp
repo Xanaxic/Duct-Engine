@@ -11,6 +11,7 @@
 #include <cmath>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -350,6 +351,89 @@ TEST(ProjectManagerControls, PathFieldReturnsBrowseClickWithoutChangingText) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(result.Unwrap().browseClicked);
     EXPECT_EQ(path, expected);
+}
+
+TEST(ProjectManagerSurface, ProjectScrollbarKeepsItsThumbSizeWhileDraggingAcrossRows) {
+    using namespace duct::editor::project_manager;
+    duct::dgui::test::ImGuiContextGuard guard{1200.0F, 800.0F};
+    ControlsFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    SurfaceState state{};
+    std::array<std::string, 12> ids;
+    std::array<ProjectView, 12> projects{};
+    for (std::size_t i = 0; i < projects.size(); ++i) {
+        ids[i] = "project." + std::to_string(i);
+        projects[i] = {.stableId = ids[i],
+                       .name = "Sample project",
+                       .path = "D:/Sample",
+                       .meta = "Recently opened",
+                       .engineVersion = "Duct",
+                       .created = "Today",
+                       .lastEdited = "Today",
+                       .projectType = "Scene"};
+    }
+
+    constexpr std::array templates{TemplateView{.stableId = "empty-project",
+                                                .name = "Empty Project",
+                                                .category = "Built-in",
+                                                .descriptionLine1 = "An empty scene",
+                                                .descriptionLine2 = "Ready to edit",
+                                                .engineVersion = "Duct"}};
+    constexpr SummaryView summary{.statusEngineText = "Duct",
+                                  .projectCountText = "Recent projects",
+                                  .lastScanText = "Recent projects index",
+                                  .updateActionLabel = "Check for Updates",
+                                  .templateCountText = "1 template",
+                                  .newProjectEngineText = "Duct",
+                                  .customTemplateEngineText = "Duct"};
+    constexpr std::string_view kThumb = "pm.project_list.scrollbar.thumb";
+    const auto draw = [&](std::span<const ProjectView> visibleProjects,
+                          std::optional<duct::dgui::Rect>& thumb) {
+        duct::dgui::test::ImGuiWindowScope window{"project manager scrollbar", 1200.0F, 800.0F};
+        auto begun = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+        ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+        auto frame = std::move(begun).Unwrap();
+        ASSERT_TRUE(frame.ObserveSemanticTarget(kThumb).IsOk());
+        auto drawn = DrawSurface(
+            frame, fixture.fonts,
+            ContentView{.projects = visibleProjects, .templates = templates, .summary = summary},
+            state, std::nullopt, 0.0F);
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+        auto observed = frame.ObservedSemanticTarget();
+        thumb = observed.IsOk() ? std::optional{observed.Unwrap().logicalRect} : std::nullopt;
+        EXPECT_TRUE(frame.End().IsOk());
+    };
+
+    std::optional<duct::dgui::Rect> thumb;
+    ASSERT_NO_FATAL_FAILURE(draw(projects, thumb));
+    ASSERT_NO_FATAL_FAILURE(draw(projects, thumb));
+    ASSERT_TRUE(thumb);
+    const auto initial = *thumb;
+    const float x = (initial.min.x + initial.max.x) * 0.5F;
+    const float y = (initial.min.y + initial.max.y) * 0.5F;
+    duct::dgui::test::QueueMousePosition(x, y);
+    ASSERT_NO_FATAL_FAILURE(draw(projects, thumb));
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_NO_FATAL_FAILURE(draw(projects, thumb));
+
+    float previousY = initial.min.y;
+    for (const float delta : {25.0F, 75.0F, 150.0F, 250.0F}) {
+        SCOPED_TRACE(delta);
+        duct::dgui::test::QueueMousePosition(x, y + delta);
+        ASSERT_NO_FATAL_FAILURE(draw(projects, thumb));
+        ASSERT_TRUE(thumb);
+        EXPECT_FLOAT_EQ(thumb->Height(), initial.Height());
+        EXPECT_GT(thumb->min.y, previousY);
+        previousY = thumb->min.y;
+    }
+
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    ASSERT_NO_FATAL_FAILURE(draw(projects, thumb));
+    const auto oneProject = std::span<const ProjectView>{projects}.first(1);
+    ASSERT_NO_FATAL_FAILURE(draw(oneProject, thumb));
+    ASSERT_NO_FATAL_FAILURE(draw(oneProject, thumb));
+    EXPECT_FALSE(thumb);
 }
 
 TEST(ProjectManagerSurface, DrawsEmptyProjectCollectionWithoutInvalidSelection) {

@@ -92,13 +92,21 @@ namespace duct::editor::project_manager {
                                         "Try a different project name or path.", {}, min, max));
             }
         }
-        for (const std::size_t sourceIndex : visible) {
-            const dgui::Vec2 rowMin = child.canvas.CursorScreenPosition();
+        if (!visible.empty()) {
+            const auto listOrigin = child.canvas.CursorScreenPosition();
             const float width = child.canvas.ContentRegionAvailable().x;
-            const dgui::Vec2 rowMax{rowMin.x + width, rowMin.y + layout.projectRowHeight};
-            DUCT_TRY(ComposeProjectRow(child, layout, rowMin, rowMax, content.projects[sourceIndex],
-                                       sourceIndex, state));
-            DUCT_TRY(AddCanvasDummy(child, dgui::Vec2{0.0F, layout.projectRowGap}));
+            const float stride = layout.projectRowHeight + layout.projectRowGap;
+            for (std::size_t row = 0; row < visible.size(); ++row) {
+                const dgui::Vec2 rowMin{listOrigin.x,
+                                        listOrigin.y + static_cast<float>(row) * stride};
+                const dgui::Vec2 rowMax{rowMin.x + width, rowMin.y + layout.projectRowHeight};
+                const auto sourceIndex = visible[row];
+                DUCT_TRY(ComposeProjectRow(child, layout, rowMin, rowMax,
+                                           content.projects[sourceIndex], sourceIndex, state));
+            }
+            // Clipped row hit targets must not contribute to the scroll extent.
+            DUCT_TRY(SetCanvasCursor(child, listOrigin));
+            DUCT_TRY(AddCanvasDummy(child, {width, static_cast<float>(visible.size()) * stride}));
         }
     }
     return Result<void>::Ok();
