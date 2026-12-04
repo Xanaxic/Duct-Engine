@@ -311,6 +311,8 @@ float3 EvaluateDirectLight(float3 normal, float3 viewDir, float3 lightDir, float
 #include "../local_lighting/local_light_shading.inc"
 #endif
 
+#include "../shared/opaque_water_receiver.hlsli"
+
 float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     const MaterialUvGradients gradients = ComputeMaterialUvGradients(input.uv, input.uv1);
     const uint bank = input.materialSelector >> 31u;
@@ -365,6 +367,7 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
 
     const float nDotV = max(abs(dot(normal, viewDir)), 1e-4);
     const float3 f0 = lerp(0.04.xxx, albedo, metallic);
+    float solarVisibility=1;
     float3 direct = 0.0.xxx;
     if (viewLengthSq > kVectorEpsilon && lightLengthSq > kVectorEpsilon && lightIntensity > 0.0) {
         direct = EvaluateDirectLight(normal, viewDir, lightDir, nDotV, albedo, f0, metallic,
@@ -433,6 +436,7 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
         if ((environmentFlags.w & 4u) != 0u && material.alphaParams.y < 1.5)
             csm = min(csm, gtaoTexture.Load(int3(int2(input.position.xy), 0)).g);
         direct *= csm;
+        solarVisibility=csm;
     }
 #endif
 #ifdef DUCT_CLUSTERED_LIGHTS
@@ -454,5 +458,12 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
                                                  environmentFlags.y);
     if (material.alphaParams.y >= 1.5 && (mediumFlags.x | mediumFlags.y) != 0u)
         color = ApplyTransparentMedium(color, input.position.xy, input.worldPosition);
-    return float4(max(color, 0.0.xxx), alpha);
+    float outputAlpha=alpha;
+    if ((environmentFlags.w & 8u) && material.alphaParams.y<1.5) {
+        // Carry diffuse response only: neither specular highlights, emission nor local
+        // lights are a source of refracted sunlight. Indirect-only has no solar term.
+        float3 response=albedo*(1-f0)*(1-metallic)*solarVisibility;
+        outputAlpha=PackWaterDiffuse(environmentFlags.y==2u?0:response);
+    }
+    return float4(max(color, 0.0.xxx), outputAlpha);
 }

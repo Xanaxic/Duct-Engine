@@ -1079,8 +1079,8 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
                      (*entry)->schemaVersion == 7) ||
                     (environment && record.schemaVersion >= 1 && record.schemaVersion <= 7 &&
                      (*entry)->schemaVersion == 8) ||
-                    (ocean && (record.schemaVersion == 1 || record.schemaVersion == 2) &&
-                     (*entry)->schemaVersion == 3) ||
+                    (ocean && record.schemaVersion >= 1 && record.schemaVersion <= 3 &&
+                     (*entry)->schemaVersion == 4) ||
                     (meshRenderer && record.schemaVersion >= 1 && record.schemaVersion <= 2 &&
                      (*entry)->schemaVersion == 3))) {
             auto readRes = (*entry)->readPayload(world, entity, *registry_, record.payload);

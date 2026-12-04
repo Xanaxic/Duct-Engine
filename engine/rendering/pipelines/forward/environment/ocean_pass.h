@@ -6,6 +6,7 @@
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_ocean.h"
 
+#include <functional>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -23,10 +24,30 @@ class Library;
 namespace duct::render_pipeline_forward {
 
 struct PhysicalSkyReads;
+struct DrawCommand;
 
 inline constexpr float kOceanHorizonMediumRangeMetres = 25000.0F;
 
+struct OceanReceiverInputs {
+    frame_graph::ResourceHandle color, depth, normal, output;
+    unsigned width, height;
+    rhi::Format format;
+    const math::float4x4& inverseViewProjection;
+    float sunRadius;
+};
+struct OceanReceiverFrame {
+    using Resource = frame_graph::ResourceHandle;
+    Resource color{}, sourceDepth{}, depth{}, normal{};
+    rhi::BindGroupHandle surface{}, copy{};
+};
+// Opaque meshes that cross the still-water plane. The caller declares the current pass's reads
+// of their frame uploads; the world's first ocean view rasterizes them for contact foam.
+struct OceanContactGeometry {
+    std::span<const DrawCommand> draws;
+    std::function<Result<void>(frame_graph::Builder&)> declareReads;
+};
 struct OceanDrawBatch {
+    OceanReceiverFrame receivers{};
     frame_graph::ResourceHandle displacement = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle slope = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle derivatives = frame_graph::kInvalidResourceHandle;
@@ -50,15 +71,20 @@ class OceanPass {
         -> Result<void>;
     auto Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
                 resource::Registry& resources, rhi::BindGroupLayoutHandle frame,
-                rhi::BindGroupLayoutHandle environment, rhi::Format color, rhi::Format depth)
-        -> Result<void>;
+                rhi::BindGroupLayoutHandle environment, rhi::BindGroupLayoutHandle shadow,
+                rhi::Format color, rhi::Format depth) -> Result<void>;
     auto Append(frame_graph::Builder& graph, render::WorldId world, std::string_view output,
                 rhi::FrameResourceContext frame, const scene_renderer::RenderOceanData& ocean,
                 const scene_renderer::RenderViewData& camera, unsigned height, float maxIblMip,
                 float deltaSeconds, const PhysicalSkyReads& sky, bool drawSkybox,
-                rhi::ClearColor clearColor, math::float4 sun) -> Result<OceanDrawBatch>;
+                rhi::ClearColor clearColor, math::float4 sun, const OceanContactGeometry& contact,
+                const OceanReceiverInputs& inputs) -> Result<OceanDrawBatch>;
+    auto BindReceivers(const OceanReceiverFrame& frame,
+                       const frame_graph::Physicalization& physical, rhi::TextureHandle normal)
+        -> Result<void>;
     auto Record(rhi::CommandList& commands, const OceanDrawBatch& batch, bool froxel,
-                rhi::BindGroupHandle frame, rhi::BindGroupHandle environment) -> Result<void>;
+                rhi::BindGroupHandle frame, rhi::BindGroupHandle environment,
+                rhi::BindGroupHandle shadow) -> Result<void>;
     auto ReleaseUnusedPrograms() -> Result<void>;
     void EndFrame(bool submitted) noexcept;
     auto Destroy(rhi::GpuRetirementToken token) -> Result<void>;

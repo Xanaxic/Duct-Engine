@@ -1,5 +1,8 @@
 // Water optics and foam shading from OpenGL-Engine 28e730a, ocean_fft_plan.frag.
 #include "ocean_surface_shared.hlsli"
+#ifdef DUCT_CSM
+#include "../shadows/shadow_sampling.hlsl"
+#endif
 #ifdef __spirv__
 [[vk::binding(1, 1), vk::combinedImageSampler]]
 #endif
@@ -74,6 +77,31 @@ Texture2D<float> macroSkyVisibility : register(t11, space1);
 [[vk::binding(11, 1), vk::combinedImageSampler]]
 #endif
 SamplerState macroSkySampler : register(s11, space1);
+
+#ifdef __spirv__
+[[vk::binding(12, 1), vk::combinedImageSampler]]
+#endif
+Texture2D<float4> opaqueColor : register(t12, space1);
+#ifdef __spirv__
+[[vk::binding(12, 1), vk::combinedImageSampler]]
+#endif
+SamplerState opaqueColorSampler : register(s12, space1);
+#ifdef __spirv__
+[[vk::binding(13, 1), vk::combinedImageSampler]]
+#endif
+Texture2D<float> opaqueDepth : register(t13, space1);
+#ifdef __spirv__
+[[vk::binding(13, 1), vk::combinedImageSampler]]
+#endif
+SamplerState opaqueDepthSampler : register(s13, space1);
+#ifdef __spirv__
+[[vk::binding(14, 1), vk::combinedImageSampler]]
+#endif
+Texture2D<float4> opaqueNormal : register(t14, space1);
+#ifdef __spirv__
+[[vk::binding(14, 1), vk::combinedImageSampler]]
+#endif
+SamplerState opaqueNormalSampler : register(s14, space1);
 
 float2 MacroVisibility(float3 position, float2 rest) {
     const float2 worldGrid = (position.xz - ocean.macroAnchor.xy) / 1024.0;
@@ -399,7 +427,7 @@ float LocalWaterExitDistance(float3 position, float3 direction, WaterSurface sur
 }
 
 float3 WaterScattering(WaterSurface surface, float3 V, float3 L, float3 sun, float3 sky,
-                     float bubbleCoverage,
+                     float bubbleCoverage, float waterLimit, float3 finiteRay,
                      out float lightPath, out float3 directScatter) {
     float3 sigmaS = max((ocean.water.rgb), float3(0.0, 0.0, 0.0));
     float3 sigmaT = max((ocean.absorption.rgb) + sigmaS, 1e-4);
@@ -407,9 +435,9 @@ float3 WaterScattering(WaterSurface surface, float3 V, float3 L, float3 sun, flo
     // Face the visible water boundary before entering the medium. Detail
     // normals still drive surface glints; they cannot carve the water volume.
     if (dot(macroNormal, V) < 0.05) macroNormal = normalize(macroNormal + V * (0.05 - dot(macroNormal, V)));
-    float3 viewRay = refract(-V, macroNormal, 1.0 / kWaterEta);
+    float3 viewRay = waterLimit < 1e8 ? finiteRay : refract(-V, macroNormal, 1.0 / kWaterEta);
     float viewLimit = LocalWaterExitDistance(-macroNormal * 0.02, viewRay, surface);
-    float reach = min(max((ocean.absorption.w), 1.0), viewLimit);
+    float reach = min(min(max(ocean.absorption.w, 1.0), viewLimit), waterLimit);
     float3 scatter = float3(0.0, 0.0, 0.0);
     directScatter = float3(0.0, 0.0, 0.0);
     lightPath = 0.0;
@@ -595,6 +623,10 @@ float3 FoamNormal(float3 normal, float2 heightGradient, float3 px, float3 py) {
     return normalize(normal - gradient * (ocean.foamOptics.z) * 4.0);
 }
 
+#include "../shared/opaque_water_receiver.hlsli"
+#include "ocean_caustic_optics.hlsli"
+#include "ocean_waterline.hlsli"
+
 float4 main(SurfaceVaryings input) : SV_Target0 {
     const float3 vWorldPos = input.world;
     const float2 rest = input.rest;
@@ -633,6 +665,10 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
         FoamCoverage(rest, restDx, restDy, activeFoam, residualFoam, ageBlend, driftScaleGradient, coarseWeight,
                      activeCoverage, residualCoverage, foamRelief, plumeDetail);
     }
+    const float3 geometricN = GeometricWaterNormal(cross(tz, tx));
+    WaterlineSample waterline = (WaterlineSample)0;
+    if (shadeSurface)
+        waterline = RefractedReceiver(uv, input.position.z, vWorldPos, geometricN, distanceToEye);
     const float relief = foamRelief * (1.0 - smoothstep(20.0, 80.0, distanceToEye));
     const float2 reliefGradient = float2(ddx(relief), ddy(relief));
     [branch] if (!shadeSurface)
@@ -640,8 +676,13 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
 
     // A below-horizon sun cannot light either the sea or its foam.
     const float2 macroVisibility = MacroVisibility(vWorldPos, rest);
+    float sceneShadow = 1.0;
+#ifdef DUCT_CSM
+    if (L.y > 0.0 && lightDirectionIntensity.w > 0.0)
+        sceneShadow = SampleShadowCSM(vWorldPos, geometricN, L, input.position.xy);
+#endif
     const float3 sun = lightColorAmbient.xyz * lightDirectionIntensity.w
-                       * smoothstep(-0.015, 0.035, L.y) * macroVisibility.x;
+                       * smoothstep(-0.015, 0.035, L.y) * macroVisibility.x * sceneShadow;
     const float foam = 1.0 - (1.0 - activeCoverage) * (1.0 - residualCoverage);
     if (uint(ocean.foamOptics.w) == 13u)
         return float4(activeCoverage, (1.0 - activeCoverage) * residualCoverage, foam, 1.0);
@@ -674,15 +715,47 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
     const float breakingCore = smoothstep(0.12, 0.72, 1.0 - exp(-1.2 * activeFoam));
     const float bubbleCoverage = plumeDetail * breakingCore
                                * (0.9 + 0.1 * (1.0 - exp(-0.6 * youngTrail)));
+    const float waterLimit = waterline.solid ? waterline.distance : 1e8;
+    const float3 path = waterline.position - vWorldPos;
+    const float3 waterRay = waterline.solid && waterLimit > 1e-6 ? path / waterLimit : -V;
+    // Start at the same rasterized boundary for colour, attenuation and reflection.
+    const float waterEdge = waterline.solid ? smoothstep(0, 0.08, waterline.distance) : 1.0;
     float3 scatter = WaterScattering(surface, V, L, sun, skyIrradiance * macroVisibility.y,
-                                     bubbleCoverage, lightPath, directScatter);
+                                     bubbleCoverage, waterLimit, waterRay, lightPath, directScatter);
     const float3 horizon = HorizonRadiance(ray.direction.xz, 0.0);
     const float skyVisibility = smoothstep(-0.16, 0.18, R.y);
     float3 reflectedWater = scatter * 0.55 + horizon * 0.25;
     [branch] if (skyVisibility > 0.0)
         reflectedWater = lerp(reflectedWater, EnvironmentRadiance(R, reflectionMip), skyVisibility);
     const float3 reflection = F * reflectedWater * ocean.lighting.x;
-    float3 color = (1.0 - F) * scatter + specular + reflection;
+    float3 transmitted = 0;
+    if (waterline.solid) {
+        float3 hdr = waterline.opaqueHdr;
+        const float3 sigma = ocean.absorption.rgb + ocean.water.rgb;
+        const float causticEdge = waterEdge * smoothstep(0, 0.08, max(vWorldPos.y - waterline.position.y, 0));
+        if (ocean.interaction.y * causticEdge > 0 && ocean.interaction.z > 0 && L.y > 0 &&
+            lightDirectionIntensity.w > 0) {
+            ReceiverHit receiver;
+            if (ReadReceiver(waterline.uv, receiver)) {
+                float3 nr = ReceiverNormal(receiver);
+                if (dot(nr, nr) > 0.5) {
+                    // Decode the packed material at a real texel. Filtering this
+                    // tag as if it were opacity would mix RGB bitfields.
+                    float packed = opaqueColor.Load(int3(receiver.uv * ReceiverExtent(), 0)).a;
+                    float3 response = UnpackWaterDiffuse(packed) * lightColorAmbient.rgb *
+                                      lightDirectionIntensity.w / kPi;
+                    receiver.p = waterline.position;
+                    float3 incoming = ReceiverSunlight(receiver, nr, L, sigma, input.position.xy);
+                    float3 air = min(hdr, response * max(dot(nr, L), 0));
+                    float strength = ocean.interaction.y * causticEdge;
+                    hdr = max(0, hdr + response * incoming * strength - air * saturate(strength));
+                }
+            }
+        }
+        transmitted = hdr * exp(-sigma * waterLimit);
+    }
+    float3 color = (1 - waterEdge * F) * (waterEdge * scatter + transmitted)
+                 + waterEdge * (specular + reflection);
 
     [branch] if (hasFoam && foam > 0.0) {
         const float3 Nfoam = FoamNormal(N, reliefGradient, worldDx, worldDy);

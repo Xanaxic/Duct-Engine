@@ -7,6 +7,7 @@ void RenderItemBatch::Clear() noexcept {
     items_.clear();
     staticMeshItems_.clear();
     shadowCasterItems_.clear();
+    oceanContactItems_.clear();
     shadowCasterBounds_.clear();
     skinnedMeshItems_.clear();
     particleItems_.clear();

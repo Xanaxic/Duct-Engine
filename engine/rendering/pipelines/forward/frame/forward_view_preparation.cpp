@@ -804,7 +804,12 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             view.shadowsEnabled, settings.indirectLightingView, &probes,
             view.settings.enableDepthNormalPrepass, view.taa, view.fogGrid.has_value(),
             std::holds_alternative<ViewLitShading>(view.settings.shading), &materialView,
-            deferSurfacePipelines);
+            deferSurfacePipelines,
+            !view.preparingLocalShadows &&
+                    std::holds_alternative<ViewLitShading>(settings.shading) &&
+                    settings.indirectLightingView != render::IndirectLightingView::AOOnly
+                ? frame.visibility.items.GetOceanContactItems()
+                : std::span<const scene_renderer::RenderItem>{});
         if (geometry.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
@@ -952,6 +957,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             draws.alphaTest.clear();
             draws.transparent.clear();
             draws.shadowCasters.clear();
+            draws.oceanContact.clear();
             draws.geometry.clear();
             for (auto& cascade : draws.cascadeCasters)
                 cascade.clear();

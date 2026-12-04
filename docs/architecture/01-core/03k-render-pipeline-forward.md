@@ -194,6 +194,38 @@ The final pass transfers capped radiance from sky to geometry, upsamples each te
 same-class prepass coverage and retains source alpha. It does not modify Froxel scattering or
 introduce a second solar contribution.
 
+### Water receivers
+
+A lit ocean mesh reads opaque linear HDR **before** camera medium and light shafts. When that
+image is also the water render target, Forward snapshots it before drawing water; otherwise it
+reads the original directly. The ocean samples an immutable R32F copy of opaque depth and writes
+the actual scene depth attachment. These per-view images are not requested by ocean-free views.
+
+For views with caustics, bit 3 of `environmentFlags.w` lets opaque and alpha-tested materials
+pack their shadowed diffuse reflectance in the half-float HDR alpha channel after coverage testing.
+Water point-loads it at the validated receiver. The correction applies to directional diffuse
+light, not emission, IBL or local lights. Transparent materials retain their ordinary alpha.
+Receiver positions use the rasterized view's jittered matrices and point depth; normals use the
+published view normal or a same-surface depth difference.
+
+Waterline refraction approaches zero with optical thickness. Dry foreground rejects an offset;
+a clear refracted ray instead sees deep water. At a submerged silhouette, filter only the solid
+members of the bilinear footprint. The original water pixel supplies the shore depth.
+
+Contact foam comes from opaque mesh parts that cross the still-water plane; parts wholly above or
+below it do not touch the sea. Once per world and frame, before the foam source, the ocean
+rasterizes them from above into four cross-sections, at ±0.5 and ±1.5 significant amplitudes
+around sea level, over the 64 m and 256 m foam domains. Opposite surfaces cancel in each signed
+winding count, so contact meshes must be closed or heightfields. Six Euclidean jump-flood steps
+turn every cross-section into a signed horizontal distance in metres. The foam source
+interpolates it at each water parcel's displaced position and instantaneous height, so the
+contact follows run-up on a slope. Parcels that reach geometry add foam in proportion to sea
+energy, surge height and exposure to the mean wave direction; gentle slopes count as head-on
+because waves refract over them. Near geometry foam cannot flow inward, a return flow carries it
+seaward, and it keeps the breaking-crest lifetime. Contact foam is then transported, aged and
+shaded with the same history as whitecaps. The water draw reuses directional cascades for direct
+sunlight and for the light entering the water above a caustic receiver.
+
 ### Temporal anti-aliasing
 
 Editor and standalone Runtime load anti-aliasing from the project's `engine.toml`:

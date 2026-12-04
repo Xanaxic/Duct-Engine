@@ -34,6 +34,10 @@ class RenderItemBatch {
     void AddShadowCasterItem(RenderItem item, math::AABB worldBounds);
 
     [[nodiscard]] auto GetItems() const noexcept -> std::span<const RenderItem>;
+    void AddOceanContactItem(const RenderItem& item) { oceanContactItems_.push_back(item); }
+    [[nodiscard]] auto GetOceanContactItems() const noexcept -> std::span<const RenderItem> {
+        return oceanContactItems_;
+    }
     [[nodiscard]] auto GetShadowCasterItems() const noexcept -> std::span<const RenderItem>;
     [[nodiscard]] auto GetShadowCasterBounds() const noexcept -> std::span<const math::AABB>;
     [[nodiscard]] auto GetStaticMeshItems() const noexcept -> std::span<const RenderItem>;
@@ -52,6 +56,7 @@ class RenderItemBatch {
     std::vector<RenderItem> items_;
     std::vector<RenderItem> staticMeshItems_;
     std::vector<RenderItem> shadowCasterItems_;
+    std::vector<RenderItem> oceanContactItems_;
     std::vector<math::AABB> shadowCasterBounds_;
     std::vector<RenderItem> skinnedMeshItems_;
     std::vector<RenderItem> particleItems_;

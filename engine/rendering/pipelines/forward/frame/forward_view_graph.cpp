@@ -281,7 +281,13 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     }
     const bool hasProbePreviews =
         !view.reflectionProbePreviews.empty() || view.irradianceProbePreviewCount != 0;
-    const bool hasFollowingScenePass = hasTransparentPass || hasProbePreviews;
+    const bool oceanEligible =
+        lit && view.settings.indirectLightingView != render::IndirectLightingView::AOOnly &&
+        frame.scene.ocean.hasOcean && view.camera.hasActiveCamera &&
+        !view.settings.captureReflectionRadiance;
+    if (oceanEligible && frame.scene.ocean.settings.causticsStrength > 0.0F)
+        view.frameUniforms.environmentFlags[3] |= kOceanDiffuseReceiver;
+    const bool hasFollowingScenePass = hasTransparentPass || hasProbePreviews || oceanEligible;
     const bool hasOverlayPasses =
         !view.settings.captureReflectionRadiance && !overlayPasses_.empty();
     const bool sceneDepthMustStore = hasFollowingScenePass || preserveSceneDepth_ ||
@@ -844,9 +850,20 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                   graphics));
             DUCT_TRY(builder.Read(ocean->macroSky, rhi::ResourceState::ShaderRead, FragmentShader,
                                   graphics));
+            if (ocean->count != 0) {
+                const auto& receivers = ocean->receivers;
+                for (const auto input : {receivers.color, receivers.depth, receivers.normal})
+                    if (input != frame_graph::kInvalidResourceHandle)
+                        DUCT_TRY(builder.Read(input, rhi::ResourceState::ShaderRead, FragmentShader,
+                                              graphics));
+            }
             if (ocean->count != 0)
                 DUCT_TRY(builder.Read(ocean->patches, rhi::ResourceState::ShaderRead, VertexShader,
                                       graphics));
+            if (ocean->count != 0 && view.csmEnabled)
+                for (const auto cascade : view.shadowMaps)
+                    DUCT_TRY(builder.Read(cascade, rhi::ResourceState::ShaderRead, FragmentShader,
+                                          graphics));
             DUCT_TRY(skyReads.Declare(builder, true));
             DUCT_TRY(view.medium.frame.ReadAerial(builder, FragmentShader));
             if (HasFrameUploads())
@@ -865,6 +882,56 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             builder.SetDepthAttachment(sceneDepthResource, rhi::LoadOp::Load, rhi::StoreOp::Store));
         return Result<void>::Ok();
     };
+    view.drawsOcean = false;
+    view.oceanReceivers = {};
+    if (oceanEligible) {
+        DUCT_TRY(oceanPass_.Ensure(
+            *device_.gpuRuntime, *localShaderLibrary_, *device_.resourceRegistry,
+            materialBindings_->FrameLayout(), environment_->Layout(),
+            view.csmEnabled ? materialBindings_->ShadowLayout() : rhi::BindGroupLayoutHandle{},
+            sceneColorFormat, sceneDepthFormat));
+        // View masking suppresses lighting in that view, not the world's shared sun field.
+        const auto& light = frame.scene.lighting;
+        const auto& direction = light.directionTowardLight;
+        const math::float4 oceanSun =
+            (light.hasDirectionalLight || light.directionalLightHidden) && light.intensity > 0.0F
+                ? math::float4{direction.x, direction.y, direction.z, 0.0F}
+                : math::float4{};
+        const auto& contactDraws = view.draws.oceanContact;
+        const OceanContactGeometry oceanContact{
+            .draws = contactDraws,
+            .declareReads = [this, &contactDraws](frame_graph::Builder& graph) -> Result<void> {
+                for (const auto& draw : contactDraws)
+                    DUCT_TRY(ReadDrawUploads(graph, draw, true));
+                return Result<void>::Ok();
+            }};
+        DUCT_TRY_ASSIGN(
+            const auto ocean,
+            oceanPass_.Append(
+                builder, frame.view.worldId, view.settings.outputId.value, *context.frameResource,
+                frame.scene.ocean, view.camera, renderHeight, view.environment.maxPrefilterLod,
+                frameSettings_->deltaSeconds, skyReads, view.environment.drawSkybox,
+                view.settings.clearColor, oceanSun, oceanContact,
+                {sceneColorResource, sceneDepthResource,
+                 sceneViewNormal ? sceneViewNormal->resource : frame_graph::kInvalidResourceHandle,
+                 composedResource, renderWidth, renderHeight, sceneColorFormat,
+                 view.frameUniforms.inverseViewProjection,
+                 light.hasDirectionalLight && light.intensity > 0.0F ? 0.5F * light.angularDiameter
+                                                                     : 0.0F}));
+        view.oceanReceivers = ocean.receivers;
+        view.drawsOcean = ocean.count != 0 || ocean.horizon;
+        if (view.drawsOcean)
+            DUCT_TRY(appendLayer(
+                "ocean_surface", "Ocean",
+                [this, &view, ocean](rhi::CommandList& commands) {
+                    return oceanPass_.Record(commands, ocean, view.medium.frame.Volumetric(),
+                                             view.oceanFrameBindGroup, view.environment.bindGroup,
+                                             view.csmEnabled ? view.shadowBindGroup
+                                                             : rhi::BindGroupHandle{});
+                },
+                false, &ocean));
+    }
+
     if (!view.reflectionProbePreviews.empty())
         DUCT_TRY(appendLayer("reflection_probe_previews", "Reflection probe previews",
                              [this, &view](rhi::CommandList& commands) {
@@ -880,38 +947,6 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                                         view.irradianceProbePreviewCount);
             },
             true));
-
-    view.drawsOcean = false;
-    if (lit && view.settings.indirectLightingView != render::IndirectLightingView::AOOnly &&
-        frame.scene.ocean.hasOcean && view.camera.hasActiveCamera &&
-        !view.settings.captureReflectionRadiance) {
-        DUCT_TRY(oceanPass_.Ensure(*device_.gpuRuntime, *localShaderLibrary_,
-                                   *device_.resourceRegistry, materialBindings_->FrameLayout(),
-                                   environment_->Layout(), sceneColorFormat, sceneDepthFormat));
-        // View masking suppresses lighting in that view, not the world's shared sun field.
-        const auto& light = frame.scene.lighting;
-        const auto& direction = light.directionTowardLight;
-        const math::float4 oceanSun =
-            (light.hasDirectionalLight || light.directionalLightHidden) && light.intensity > 0.0F
-                ? math::float4{direction.x, direction.y, direction.z, 0.0F}
-                : math::float4{};
-        DUCT_TRY_ASSIGN(const auto ocean,
-                        oceanPass_.Append(builder, frame.view.worldId, view.settings.outputId.value,
-                                          *context.frameResource, frame.scene.ocean, view.camera,
-                                          renderHeight, view.environment.maxPrefilterLod,
-                                          frameSettings_->deltaSeconds, skyReads,
-                                          view.environment.drawSkybox, view.settings.clearColor,
-                                          oceanSun));
-        view.drawsOcean = ocean.count != 0 || ocean.horizon;
-        if (view.drawsOcean)
-            DUCT_TRY(appendLayer(
-                "ocean_surface", "Ocean",
-                [this, &view, ocean](rhi::CommandList& commands) {
-                    return oceanPass_.Record(commands, ocean, view.medium.frame.Volumetric(),
-                                             view.oceanFrameBindGroup, view.environment.bindGroup);
-                },
-                false, &ocean));
-    }
 
     if (hasTransparentPass) {
         auto transparentPassResult = builder.BeginPass(

@@ -19,24 +19,7 @@ cbuffer SceneFrameUniforms : register(b0, space0) {
 };
 
 
-struct OceanDraw {
-    float4 optics;       // sea level, wave scale, roughness, normal strength
-    float4 water;        // scattering RGB, view scatter strength
-    float4 bubbles;      // bubble RGB, choppiness
-    float4 whitecap;     // foam RGB, foam enabled
-    float4 lighting;     // environment strength, light scatter, perspective flag, FFT size
-    float4 projection;   // pixel height, tan(vertical FOV/2), time, maximum IBL mip
-    float4 absorption;   // extinction RGB and scattering reach
-    float4 shading;      // sun sharpness, transmission, fade scale, altitude blend
-    float4 foamOptics;   // strength, old tint, grain, debug view
-    float4 foamGrid[4];  // world XZ origin and width
-    float4 skyIrradianceHeight; // Physical Sky irradiance RGB and observer altitude (km)
-    float4 skySunAndMediumRange; // Physical Sky sun direction, horizon medium range in metres
-    float4 background;  // Linear clear RGB, skybox drawn
-    float4 capillary;    // Unresolved spectral tail covariance, slope strength
-    float4 macroAnchor, macroObserver, macroSettings;
-    float4 foamTransport; // downwind heading, relative air speed, surface wind, spindrift strength
-};
+#include "ocean_draw.hlsli"
 
 #ifdef __spirv__
 [[vk::binding(5, 1)]]

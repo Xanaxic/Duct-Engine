@@ -936,7 +936,9 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                            const scene_renderer::ViewReflectionProbes* reflectionProbes,
                            bool depthPrepassed, bool useMipBias, bool volumetric, bool lit,
                            const render_residency::MaterialTextureView* materialView,
-                           bool deferSurfacePipelines) -> Result<void> {
+                           bool deferSurfacePipelines,
+                           std::span<const scene_renderer::RenderItem> contactItems)
+    -> Result<void> {
     draws.opaqueColor = {};
     draws.transparentColor = {};
     draws.pendingUploads = false;
@@ -945,7 +947,8 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
     draws.transparent.clear();
     draws.geometry.clear();
     draws.shadowCasters.clear();
-    if (items.empty() && draws.visibleShadowCasterIndices.empty()) {
+    draws.oceanContact.clear();
+    if (items.empty() && draws.visibleShadowCasterIndices.empty() && contactItems.empty()) {
         return Result<void>::Ok();
     }
 
@@ -964,8 +967,8 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
     transparentItems.reserve(items.size());
 
     auto appendItem = [&](const scene_renderer::RenderItem& item,
-                          std::vector<DrawCommand>& outCommands,
-                          bool clipped = false) -> Result<void> {
+                          std::vector<DrawCommand>& outCommands, bool clipped = false,
+                          bool positionOnly = false) -> Result<void> {
         if (item.kind != scene_renderer::RenderItemKind::StaticMesh) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Forward geometry pass only supports static mesh RenderItems",
@@ -1019,6 +1022,16 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         const auto indexCount =
             replacedMesh ? meshGpu.subMeshes[item.submeshIndex].indexCount : item.indexCount;
 
+        if (positionOnly) {
+            outCommands.push_back(
+                DrawCommand{.vertexBuffer = meshGpu.vertexBuffer,
+                            .indexBuffer = meshGpu.indexBuffer,
+                            .firstIndex = firstIndex,
+                            .indexCount = indexCount,
+                            .model = item.worldFromLocal,
+                            .reflected = IsReflectedTransform(item.worldFromLocal)});
+            return Result<void>::Ok();
+        }
         const bool caster = item.queue == scene_renderer::RenderQueue::ShadowCaster;
         DUCT_TRY_ASSIGN(const auto asset, resources.Get(item.resolvedMaterial));
         const auto& material = asset.get();
@@ -1154,6 +1167,9 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         DUCT_TRY(
             appendItem(shadowCasters[index], draws.shadowCasters, draws.clippedShadowCasters[i]));
     }
+
+    for (const auto& item : contactItems)
+        DUCT_TRY(appendItem(item, draws.oceanContact, false, true));
 
     if (!transparentItems.empty()) {
         auto sortOrder = SortTransparentRenderItems(transparentItems, viewMatrix);

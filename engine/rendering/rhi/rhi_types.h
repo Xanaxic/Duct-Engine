@@ -47,6 +47,7 @@ enum class Format : std::uint32_t {
     R8_UInt,
     R32_UInt,
     R32G32B32A32_SFloat,
+    R32G32_SFloat,
 };
 
 [[nodiscard]] constexpr auto FormatBlockLayout(Format format) noexcept -> core::TextureBlockLayout {
@@ -64,6 +65,7 @@ enum class Format : std::uint32_t {
     case Format::R32G32B32A32_SFloat:
         return {false, 1, 1, 1, 16};
     case Format::R16G16B16A16_SFloat:
+    case Format::R32G32_SFloat:
         return {false, 1, 1, 1, 8};
     case Format::D16_UNorm:
     case Format::R16_SFloat:
@@ -100,6 +102,8 @@ enum class Format : std::uint32_t {
         return "R8G8B8A8_SRGB";
     case Format::R32G32B32A32_SFloat:
         return "R32G32B32A32_SFloat";
+    case Format::R32G32_SFloat:
+        return "R32G32_SFloat";
     case Format::R16G16B16A16_SFloat:
         return "R16G16B16A16_SFloat";
     case Format::R16G16_SFloat:

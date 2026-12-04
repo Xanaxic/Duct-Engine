@@ -15,6 +15,34 @@ namespace {
 
 namespace scene = duct::scene;
 
+TEST(OceanComponent, SceneInteractionControlsHaveIndependentDefaultsAndRanges) {
+    using Ocean = scene::OceanComponent;
+    struct Control {
+        const char* name;
+        float Ocean::* member;
+        float defaultValue;
+        float maximum;
+    };
+    constexpr std::array controls{
+        Control{"Refraction Strength", &Ocean::refractionStrength, 1.0F, 1.0F},
+        Control{"Caustics Strength", &Ocean::causticsStrength, 1.0F, 2.0F},
+        Control{"Contact Foam Width", &Ocean::contactFoamWidth, 0.65F, 3.0F},
+    };
+    for (const auto& [name, member, defaultValue, maximum] : controls) {
+        SCOPED_TRACE(name);
+        Ocean ocean;
+        EXPECT_FLOAT_EQ(ocean.*member, defaultValue);
+        ocean.*member = 0.0F;
+        EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::None);
+        ocean.*member = maximum;
+        EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::None);
+        ocean.*member = -0.01F;
+        EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::ScalarRange);
+        ocean.*member = std::nextafter(maximum, std::numeric_limits<float>::infinity());
+        EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::ScalarRange);
+    }
+}
+
 TEST(OceanComponent, FoamDefaultsAndPresetEditsPreserveAuthoredOptics) {
     scene::OceanComponent ocean;
     EXPECT_FLOAT_EQ(ocean.foamFreshDecay, 1.5F);

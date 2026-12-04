@@ -1,12 +1,14 @@
 #include "ocean_surface_shared.hlsli"
 #include "ocean_atmosphere.hlsli"
+#include "ocean_horizon_varyings.hlsli"
 
 struct HorizonSample {
     float4 color : SV_Target0;
     float depth : SV_DepthGreaterEqual;
 };
 
-HorizonSample main(float2 uv : TEXCOORD0) {
+HorizonSample main(HorizonVaryings input) {
+    const float2 uv = input.uv;
     const MediumRay ray = MediumPixelRay(uv);
     const float pixelAngle = max(fwidth(ray.direction.y), 1e-6);
     const float height = ocean.optics.x - ray.origin.y;

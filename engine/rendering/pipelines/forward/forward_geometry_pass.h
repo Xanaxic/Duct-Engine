@@ -97,6 +97,7 @@ struct GeometryDraws {
     std::vector<DrawCommand> alphaTest;
     std::vector<DrawCommand> transparent;
     std::vector<DrawCommand> shadowCasters;
+    std::vector<DrawCommand> oceanContact;
     std::vector<std::size_t> visibleShadowCasterIndices;
     std::array<std::vector<std::size_t>, kShadowCascadeCount> cascadeCasters;
     std::vector<std::vector<std::size_t>> localShadowFaceCasters;
@@ -168,7 +169,8 @@ class GeometryPass final {
             const scene_renderer::ViewReflectionProbes* reflectionProbes = nullptr,
             bool depthPrepassed = false, bool useMipBias = false, bool volumetric = false,
             bool lit = true, const render_residency::MaterialTextureView* materialView = nullptr,
-            bool deferSurfacePipelines = false) -> Result<void>;
+            bool deferSurfacePipelines = false,
+            std::span<const scene_renderer::RenderItem> contactItems = {}) -> Result<void>;
 
     [[nodiscard]] auto FinalizeSurfacePipelines(GeometryDraws& draws, bool shadowed,
                                                 render::IndirectLightingView indirectView,

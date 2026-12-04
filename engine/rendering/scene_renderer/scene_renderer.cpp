@@ -48,7 +48,8 @@ SceneRenderer::SceneRenderer(duct::ecs::World& world, duct::resource::Registry& 
 auto SceneRenderer::OnUpdate(
     const RenderViewData& view, const ViewCullingResult& culling,
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hiddenSceneEntityIds,
-    bool collectShadowCasters, const scene::LightmapSet* lightmaps) -> duct::Result<void> {
+    bool collectShadowCasters, const scene::LightmapSet* lightmaps, const math::AABB* oceanContact)
+    -> duct::Result<void> {
     DUCT_PROFILE_SCOPE("Extract render items", duct::profiler::Owner::Scene);
     renderItemBatch_.Clear();
     renderItemBatch_.SetFrameSerial(++extractionFrameSerial_);
@@ -125,7 +126,7 @@ auto SceneRenderer::OnUpdate(
         if (culled) {
             ++metrics_.culledEntityCount;
             addVisibility(VisibilityClassification::Culled, VisibilityReason::CulledByFrustum);
-            if (!collectShadowCasters)
+            if (!collectShadowCasters && !oceanContact)
                 return;
         }
         if (!culled)
@@ -242,6 +243,17 @@ auto SceneRenderer::OnUpdate(
         };
 
         const auto modelMatrix = ltw.matrix;
+        const auto withinContact = [&](const math::AABB& local) {
+            if (!oceanContact)
+                return false;
+            const auto box = math::TransformAABB(modelMatrix, local);
+            return box.min.x <= oceanContact->max.x && box.max.x >= oceanContact->min.x &&
+                   box.min.y <= oceanContact->max.y && box.max.y >= oceanContact->min.y &&
+                   box.min.z <= oceanContact->max.z && box.max.z >= oceanContact->min.z;
+        };
+        const bool contactMesh = withinContact(mesh.GetAsset().bounds.aabb);
+        if (culled && !collectShadowCasters && !contactMesh)
+            return;
         std::uint32_t submeshIndex = 0;
         bool emittedVisibility = false;
 
@@ -293,6 +305,8 @@ auto SceneRenderer::OnUpdate(
             item.motion.hasPreviousTransform = false;
             item.motion.writesMotionVector = false;
 
+            if (contactMesh && item.queue == RenderQueue::Opaque && withinContact(bounds))
+                renderItemBatch_.AddOceanContactItem(item);
             if (collectShadowCasters && resolved->material->IsShadowCaster()) {
                 auto caster = item;
                 if (culled) {

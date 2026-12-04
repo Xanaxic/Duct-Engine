@@ -509,11 +509,19 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
             lighting.hasDirectionalLight = false;
             lighting.castsShadow = false;
         }
+        DUCT_TRY_ASSIGN(const auto ocean, world.world->GetSingleton<RenderOceanData>());
+        const auto& oceanData = ocean.get();
+        const bool oceanVisible =
+            oceanData.sourceEntity.IsNull() || !hiddenSceneIds.contains(oceanData.sourceEntity);
+        std::optional<math::AABB> contact;
+        if (oceanVisible && oceanData.hasOcean && oceanData.settings.foamEnabled &&
+            oceanData.settings.contactFoamWidth > 0 && !request.captureReflectionRadiance)
+            contact = OceanContactVolume(viewData.cameraPosition, oceanData.seaLevel);
         const bool wantDirectionalCasters = lighting.hasDirectionalLight && lighting.castsShadow;
         const bool wantLocalCasters = lighting.hasLocalShadowLights;
-        auto extract =
-            world.sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds,
-                                          wantDirectionalCasters || wantLocalCasters, lightmaps);
+        auto extract = world.sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds,
+                                                     wantDirectionalCasters || wantLocalCasters,
+                                                     lightmaps, contact ? &*contact : nullptr);
         const auto extractionMetrics = world.sceneRenderer->GetFrameMetrics();
         storage.items = world.sceneRenderer->TakeRenderItemBatch();
         if (extract.IsErr()) {
@@ -536,9 +544,8 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         frame.scene.candidates = std::move(candidates);
         frame.scene.lighting = lighting;
         frame.scene.environment = std::move(environment).Unwrap();
-        DUCT_TRY_ASSIGN(const auto ocean, world.world->GetSingleton<RenderOceanData>());
-        if (ocean.get().sourceEntity.IsNull() || !hiddenSceneIds.contains(ocean.get().sourceEntity))
-            frame.scene.ocean = ocean.get();
+        if (oceanVisible)
+            frame.scene.ocean = oceanData;
         const auto exposureIssue = frame.scene.environment.scene.exposureIssue;
         if (!request.captureReflectionRadiance &&
             exposureIssue != scene::ExposureFieldIssue::None) {

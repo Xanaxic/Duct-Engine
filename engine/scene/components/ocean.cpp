@@ -82,6 +82,10 @@ DUCT_PROPERTY(waveOcclusionStrength, "Wave Occlusion")
 DUCT_VERSION(3)
 DUCT_PROPERTY(langmuirStrength, "Langmuir Strength")
 DUCT_PROPERTY(spindriftStrength, "Spindrift Strength")
+DUCT_VERSION(4)
+DUCT_PROPERTY(refractionStrength, "Refraction Strength")
+DUCT_PROPERTY(causticsStrength, "Caustics Strength")
+DUCT_PROPERTY(contactFoamWidth, "Contact Foam Width")
 DUCT_REFLECT_END()
 
 namespace duct::scene {
@@ -109,6 +113,12 @@ constexpr std::array kScalarFields{
     OceanScalarField{&OceanComponent::waterDepth, "waterDepth", "Water Depth", 5, 500},
     OceanScalarField{&OceanComponent::scatteringReach, "scatteringReach", "Scattering Reach", 1,
                      40},
+    OceanScalarField{&OceanComponent::refractionStrength, "refractionStrength",
+                     "Refraction Strength", 0, 1},
+    OceanScalarField{&OceanComponent::causticsStrength, "causticsStrength", "Caustics Strength", 0,
+                     2},
+    OceanScalarField{&OceanComponent::contactFoamWidth, "contactFoamWidth", "Contact Foam Width", 0,
+                     3},
     OceanScalarField{&OceanComponent::roughness, "roughness", "Reflection Roughness", 0.01F, 1},
     OceanScalarField{&OceanComponent::sunGlintSharpness, "sunGlintSharpness", "Sun Glint Sharp",
                      0.25F, 3},

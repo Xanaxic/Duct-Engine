@@ -8,11 +8,13 @@
 #include "engine/core/math/vec2.h"
 #include "engine/core/math/vec4.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
 #include "engine/rendering/pipelines/forward/forward_shader_layout.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
 #include <algorithm>
@@ -64,6 +66,10 @@ enum ProgramId {
     MacroMips,
     MacroSunTrace,
     MacroSkyTrace,
+    DepthCopy,
+    ContactSeed,
+    ContactJump,
+    ContactDistance,
     ProgramCount
 };
 enum FieldId {
@@ -92,6 +98,17 @@ enum FieldId {
 constexpr std::array<float, 4> kFoamLengths{4096, 1024, 256, 64};
 constexpr float kMixedLayerDepth = 7.0F;
 constexpr float kLangmuirSpacing = 2.0F * kMixedLayerDepth;
+// Contact fields share the two finest foam domains: level 0 is cascade 3, level 1 cascade 2.
+constexpr unsigned kContactLevels = 2;
+constexpr unsigned kContactSide = 512;
+// Foam domains snap by 16 texels of at least 256 per side, so 16 m at 256 m.
+static_assert(kFoamLengths[2] == scene_renderer::kOceanContactDomain &&
+              16.0F * kFoamLengths[2] / 256.0F == scene_renderer::kOceanContactSnap);
+// Cross-section heights in significant amplitudes; beyond them distance extrapolates linearly.
+constexpr std::array<float, 4> kContactSectionSpan{-1.5F, -0.5F, 0.5F, 1.5F};
+constexpr unsigned kContactFirstJump = 32;
+// Return flow off a fully exposed wall, m/s. The source scales it by exposure and sea energy.
+constexpr float kContactBackwash = 0.3F;
 
 struct Simulation {
     unsigned size, logSize, axis;
@@ -104,16 +121,24 @@ struct Simulation {
     float capillaryWindSpeed = 0, unused = 0;
 };
 struct FoamSourceConstants {
-    std::array<math::float4, 4> origins;
+    std::array<math::float4, 2> origins; // world XZ of the four foam domains, two per vector
     math::float4 camera, wave, birth, transport;
+    math::float4 contact;         // impact width (m), significant amplitude (m), heading, backwash
+    math::float4 contactSections; // cross-section heights relative to sea level (m)
 };
 struct FoamStepConstants {
     std::array<math::float4, 4> origins;
     math::float4 rates, step;
 };
+struct ContactSliceConstants {
+    math::float4x4 clip;   // object position to the level's orthographic clip space
+    math::float4 height;   // object position to world height
+    math::float4 sections; // world heights of the cross-sections
+};
 static_assert(sizeof(Simulation) == 80);
 static_assert(sizeof(FoamSourceConstants) == 128);
 static_assert(sizeof(FoamStepConstants) == 96);
+static_assert(sizeof(ContactSliceConstants) == 96);
 
 auto SpectrumParameters(const scene::OceanComponent& ocean, unsigned n, double time) -> Simulation {
     constexpr float g = 9.81F;
@@ -147,15 +172,22 @@ auto SpectrumParameters(const scene::OceanComponent& ocean, unsigned n, double t
             ocean.seed};
 }
 
-// Integrate the first angular moment of the directional branch spectrum.
-auto StokesDrift(const Simulation& sim) -> math::float2 {
+// Unit wave-scale moments of the authored directional spectrum.
+struct SpectrumMoments {
+    math::float2 stokes;          // surface Stokes drift, m/s
+    math::float2 energyDirection; // energy-weighted mean propagation, unnormalised
+    float heightVariance = 0;     // m²
+};
+
+// Integrate the zeroth and first angular moments of the directional branch spectrum.
+auto IntegrateSpectrum(const Simulation& sim) -> SpectrumMoments {
     constexpr double g = 9.81;
     constexpr double pi = 3.14159265358979323846;
     constexpr std::array lengths{2048., 256., 64., 16., 0.5};
     constexpr std::array offset{-0.1396, 0.0873, -0.2618, 0.3491};
     constexpr std::array scale{1.0, 0.9, 1.1, 1.4};
     constexpr unsigned bins = 256;
-    double x = 0.0, z = 0.0;
+    double x = 0.0, z = 0.0, energyX = 0.0, energyZ = 0.0, variance = 0.0;
     for (const bool swell : {false, true}) {
         const double speed = swell ? 5.0 : sim.windSpeed;
         const double fetch = swell ? sim.swellFetch : sim.fetch;
@@ -168,7 +200,7 @@ auto StokesDrift(const Simulation& sim) -> math::float2 {
             const double low = 2.0 * pi / lengths[band], high = 2.0 * pi / lengths[band + 1];
             const double start = std::log(0.9 * low), step = (std::log(high) - start) / bins;
             const double amplitude = sim.scale * scale[band] * (swell ? sim.swellIntensity : 1.0);
-            double magnitude = 0.0;
+            double magnitude = 0.0, bandVariance = 0.0, bandMoment = 0.0;
             for (unsigned i = 0; i < bins; ++i) {
                 const double k = std::exp(start + (i + 0.5) * step);
                 const double kh = k * sim.depth;
@@ -205,17 +237,27 @@ auto StokesDrift(const Simulation& sim) -> math::float2 {
                 const double depthFactor = 1.0 + 0.5 / (sinhKh * sinhKh);
                 // Both conjugates of a traveling branch contribute to its height variance.
                 const double branch = 8.0 * amplitude * amplitude * power * tma * derivative / k;
-                magnitude += 2.0 * omega * k * k * k * step * branch * moment * window *
-                             std::exp(-fade * fade) * depthFactor;
+                const double spread = window * std::exp(-fade * fade);
+                magnitude +=
+                    2.0 * omega * k * k * k * step * branch * moment * spread * depthFactor;
+                // The spreading function integrates to one over direction.
+                const double cell = k * k * step * branch * spread;
+                bandVariance += cell;
+                bandMoment += cell * moment;
             }
             const double heading =
                 sim.windDirection + offset[band] + (swell ? sim.swellDirection : 0.0);
             // Positive inverse FFT with exp(+i wt) moves a crest toward -k.
             x -= magnitude * std::cos(heading);
             z -= magnitude * std::sin(heading);
+            energyX -= bandMoment * std::cos(heading);
+            energyZ -= bandMoment * std::sin(heading);
+            variance += bandVariance;
         }
     }
-    return {static_cast<float>(x), static_cast<float>(z)};
+    return {.stokes = {static_cast<float>(x), static_cast<float>(z)},
+            .energyDirection = {static_cast<float>(energyX), static_cast<float>(energyZ)},
+            .heightVariance = static_cast<float>(variance)};
 }
 
 auto SurfaceWind(float seaState) -> float {
@@ -245,6 +287,17 @@ struct MacroTraceConstants {
 };
 static_assert(sizeof(MacroTraceConstants) == 64);
 
+// Signed horizontal distance from water to opaque geometry, per foam level and cross-section.
+struct ContactField {
+    TextureHandle sections{}, distance{};
+    std::array<TextureHandle, 2> seeds{};
+    // The foam source reads the distance field only through `source`, on frames that wrote it.
+    BindGroupHandle seed{}, resolve{}, source{};
+    std::array<BindGroupHandle, 2> jump{};
+    fg::ResourceHandle distanceResource = fg::kInvalidResourceHandle;
+    bool recorded = false, initialized = false;
+};
+
 struct WorldOcean {
     std::array<TextureHandle, FieldCount> textures{};
     std::array<BindGroupHandle, ProgramCount> groups{};
@@ -258,14 +311,15 @@ struct WorldOcean {
     unsigned size = 0;
     double time = 0.0, acceptedTime = 0.0;
     math::float3 capillaryTail{};
-    math::float2 stokes{};
+    SpectrumMoments moments{};
     MacroConstants macro{};
+    ContactField contact{};
     bool initialized = false, recorded = false;
 };
 
 struct DrawSlot {
     BufferHandle staging{}, storage{}, uniform{};
-    BindGroupHandle group{};
+    BindGroupHandle group{}, depthCopy{};
     std::uint64_t capacity = 0;
     TextureHandle displacement{}, foam{}, skyView{};
 };
@@ -276,13 +330,25 @@ struct DrawConstants {
     std::array<math::float4, 4> foamGrid;
     math::float4 skyIrradianceHeight, skySunAndMediumRange, background, capillary;
     MacroConstants macro;
-    math::float4 foamTransport;
+    math::float4 foamTransport, interaction;
+    math::float4x4 view, inverseVp;
 };
-static_assert(sizeof(DrawConstants) == 336);
+static_assert(sizeof(DrawConstants) == 480);
 
-struct DetailCopy {
+struct FoamMipCopy {
     std::uint64_t offset;
     std::uint32_t pitch, width, height;
+};
+
+struct FoamTile {
+    const char* name;
+    const char* asset;
+    TextureHandle texture{};
+    BufferHandle staging{};
+    std::vector<FoamMipCopy> copies{};
+    fg::ResourceHandle resource = fg::kInvalidResourceHandle;
+    std::uint64_t bytes = 0;
+    bool recorded = false, initialized = false;
 };
 
 auto Token(Device& device) -> Result<GpuRetirementToken> {
@@ -418,6 +484,24 @@ auto Dispatch(CommandList& cmd, const Program& p, BindGroupHandle group,
     return cmd.Dispatch(x, y, z);
 }
 
+auto MakeOceanSurface(Device& device, ShaderHandle vertex, ShaderHandle fragment,
+                      PipelineHandle layout, Format color, Format depth) -> Result<PipelineHandle> {
+    const VertexAttributeDesc position{.format = VertexFormat::Float32x2,
+                                       .semanticName = "POSITION"};
+    const VertexBufferLayoutDesc grid{.stride = sizeof(math::float2), .attributes = {&position, 1}};
+    return device.CreateGraphicsPipeline({.vertexShader = vertex,
+                                          .fragmentShader = fragment,
+                                          .pipelineLayout = layout,
+                                          .colorAttachmentFormat = color,
+                                          .vertexBuffers = {&grid, 1},
+                                          .depthStencil = {.depthTestEnable = true,
+                                                           .depthWriteEnable = true,
+                                                           .depthCompareOp = CompareOp::Less,
+                                                           .depthAttachmentFormat = depth},
+                                          .cullMode = CullMode::None,
+                                          .debugName = "ocean_surface"});
+}
+
 } // namespace
 
 struct OceanPass::State {
@@ -425,21 +509,44 @@ struct OceanPass::State {
     std::map<std::uint64_t, WorldOcean> worlds;
     std::map<std::string, std::vector<DrawSlot>, std::less<>> views;
     std::array<Program, ProgramCount> programs{};
-    std::array<PipelineHandle, 2> surface{}, horizon{};
+    std::array<PipelineHandle, 2> surface{}, horizon{}, shadowed{}, slice{};
+    PipelineHandle shadowedLayout{}, sliceLayout{};
+    std::array<ShaderHandle, 2> shadowedFragments{};
+    ShaderHandle sliceVertex{}, sliceFragment{};
     std::array<ShaderHandle, 2> fragment{}, horizonFragment{};
     ShaderHandle vertex{}, horizonVertex{};
     BindGroupLayoutHandle surfaceGroup{};
     PipelineHandle surfaceLayout{};
     SamplerHandle point{}, linear{}, capillarySampler{}, visibilitySampler{};
-    BufferHandle vertices{}, indices{}, detailStaging{};
-    TextureHandle detail{};
-    std::vector<DetailCopy> detailCopies;
-    fg::ResourceHandle detailResource = fg::kInvalidResourceHandle;
-    std::uint64_t detailBytes = 0;
-    bool detailRecorded = false, detailInitialized = false;
+    BufferHandle vertices{}, indices{};
+    FoamTile detail{"ocean_foam_detail", "/engine/textures/ocean/foam_detail.ducttex"};
     GpuRetirementToken lastUse{};
     bool recorded = false;
     bool unused = false;
+
+    auto MakeShadowed(const shader::Library& shaders, BindGroupLayoutHandle frame,
+                      BindGroupLayoutHandle environment, BindGroupLayoutHandle shadow, Format color,
+                      Format depth) -> Result<void> {
+        if (!shadow.IsValid() || shadowed[1].IsValid())
+            return Result<void>::Ok();
+        auto& device = gpu->GetDevice();
+        const std::array layouts{frame, surfaceGroup, environment, shadow};
+        DUCT_TRY_ASSIGN(shadowedLayout,
+                        device.CreatePipelineLayout(
+                            {.bindGroupLayouts = layouts, .debugName = "ocean_surface_shadowed"}));
+        for (unsigned i = 0; i < 2; ++i) {
+            DUCT_TRY_ASSIGN(const auto packageFragment,
+                            shaders.FindVariantStage({.shader = {"scene_renderer.ocean_surface"},
+                                                      .variant = i ? "shadowed_froxel" : "shadowed",
+                                                      .entryPoint = {"main"}},
+                                                     shader::Stage::Fragment, device.GetBackend()));
+            DUCT_TRY_ASSIGN(shadowedFragments[i],
+                            LoadShaderModule(device, packageFragment, "ocean_shadowed_ps"));
+            DUCT_TRY_ASSIGN(shadowed[i], MakeOceanSurface(device, vertex, shadowedFragments[i],
+                                                          shadowedLayout, color, depth));
+        }
+        return Result<void>::Ok();
+    }
 
     auto Retire(WorldOcean& world, GpuRetirementToken token) -> Result<void> {
         const auto retireGroups = [&](auto& groups) -> Result<void> {
@@ -454,19 +561,34 @@ struct OceanPass::State {
         DUCT_TRY(retireGroups(world.foamGroups));
         for (auto& groups : world.mipGroups)
             DUCT_TRY(retireGroups(groups));
+        auto& contact = world.contact;
+        for (auto* group : {&contact.seed, &contact.resolve, &contact.source, &contact.jump[0],
+                            &contact.jump[1]}) {
+            if (group->IsValid())
+                DUCT_TRY(gpu->RetireBindGroup(*group, token));
+            group->Reset();
+        }
         for (auto& texture : world.textures) {
             if (texture.IsValid())
                 DUCT_TRY(gpu->RetireTexture(texture, token));
             texture.Reset();
+        }
+        for (auto* texture :
+             {&contact.sections, &contact.distance, &contact.seeds[0], &contact.seeds[1]}) {
+            if (texture->IsValid())
+                DUCT_TRY(gpu->RetireTexture(*texture, token));
+            texture->Reset();
         }
         world = {};
         return Result<void>::Ok();
     }
 
     auto Retire(DrawSlot& slot, GpuRetirementToken token) -> Result<void> {
-        if (slot.group.IsValid())
-            DUCT_TRY(gpu->RetireBindGroup(slot.group, token));
-        slot.group.Reset();
+        for (auto* group : {&slot.group, &slot.depthCopy}) {
+            if (group->IsValid())
+                DUCT_TRY(gpu->RetireBindGroup(*group, token));
+            group->Reset();
+        }
         for (auto* buffer : {&slot.staging, &slot.storage, &slot.uniform}) {
             if (buffer->IsValid())
                 DUCT_TRY(gpu->RetireBuffer(*buffer, token));
@@ -500,8 +622,11 @@ struct OceanPass::State {
                              MacroScatter, MacroSunTrace, MacroSkyTrace}) {
             DUCT_TRY_ASSIGN(world.groups[i], allocate(i));
         }
+        DUCT_TRY(MakeContact(world.contact));
         const auto& g = world.groups;
         const auto& t = world.textures;
+        // The base foam source group never samples slot 5, but the dispatch still needs a
+        // resident array there; the contact group binds the distance field instead.
         const std::array writes{
             Storage(g[Init], 0, t[Spectrum]),
             Sample(g[Evolve], 0, t[Spectrum], point),
@@ -523,6 +648,7 @@ struct OceanPass::State {
             Storage(g[FoamSource], 2, t[Birth]),
             Storage(g[FoamSource], 4, t[FoamVelocity]),
             Sample(g[FoamSource], 3, t[Slope], linear),
+            Sample(g[FoamSource], 5, t[Derivatives], visibilitySampler),
             Storage(g[CapillaryInit], 0, t[CapillarySpectrum]),
             Sample(g[CapillaryEvolve], 0, t[CapillarySpectrum], point),
             Storage(g[CapillaryEvolve], 1, t[CapillaryA]),
@@ -545,6 +671,15 @@ struct OceanPass::State {
             Sample(g[MacroSkyTrace], 1, t[MacroVertices], point),
             Storage(g[MacroSkyTrace], 2, t[MacroSky])};
         DUCT_TRY(gpu->UpdateBindGroup(writes));
+        const auto source = world.contact.source;
+        const std::array contactSource{
+            Sample(source, 0, t[Displacement], linear),
+            Sample(source, 1, t[Derivatives], linear),
+            Storage(source, 2, t[Birth]),
+            Sample(source, 3, t[Slope], linear),
+            Storage(source, 4, t[FoamVelocity]),
+            Sample(source, 5, world.contact.distance, visibilitySampler)};
+        DUCT_TRY(gpu->UpdateBindGroup(contactSource));
         for (unsigned i = 0; i < 2; ++i) {
             DUCT_TRY_ASSIGN(world.foamGroups[i], allocate(FoamStep));
             const auto group = world.foamGroups[i];
@@ -570,19 +705,63 @@ struct OceanPass::State {
         return Result<void>::Ok();
     }
 
-    auto MakeDetail(resource::Registry& resources) -> Result<void> {
-        DUCT_TRY_ASSIGN(const auto handle, resources.Load<resource::TextureResource>(
-                                               "/engine/textures/ocean/foam_detail.ducttex"));
+    auto MakeContact(ContactField& contact) -> Result<void> {
+        const auto texture = [&](unsigned width, unsigned layers, Format format,
+                                 TextureUsage usage) {
+            return gpu->CreateTexture({.width = width,
+                                       .height = kContactSide,
+                                       .arrayLayers = layers,
+                                       .format = format,
+                                       .usage = usage,
+                                       .debugName = "ocean_contact_image"});
+        };
+        // Both levels' cross-sections share one attachment, side by side.
+        DUCT_TRY_ASSIGN(contact.sections,
+                        texture(kContactLevels * kContactSide, 1, kHdr,
+                                TextureUsage::ColorAttachment | TextureUsage::Sampled));
+        for (auto& seeds : contact.seeds) {
+            DUCT_TRY_ASSIGN(
+                seeds, texture(kContactSide, kContactLevels, Format::R32G32B32A32_SFloat, kUsage));
+        }
+        DUCT_TRY_ASSIGN(contact.distance, texture(kContactSide, kContactLevels, kHdr, kUsage));
+        const auto allocate = [&](ProgramId program) {
+            return gpu->AllocateBindGroup({.layout = programs[program].group,
+                                           .kind = gpu_runtime::DescriptorKind::StorageTexture,
+                                           .debugName = "ocean_contact_bindings"});
+        };
+        DUCT_TRY_ASSIGN(contact.seed, allocate(ContactSeed));
+        for (auto& jump : contact.jump) {
+            DUCT_TRY_ASSIGN(jump, allocate(ContactJump));
+        }
+        DUCT_TRY_ASSIGN(contact.resolve, allocate(ContactDistance));
+        DUCT_TRY_ASSIGN(contact.source, allocate(FoamSource));
+        // Jumps alternate from seeds[0]; an even count leaves the nearest seeds there.
+        static_assert(std::bit_width(kContactFirstJump) % 2 == 0);
+        const auto& seeds = contact.seeds;
+        const std::array writes{Sample(contact.seed, 0, contact.sections, point),
+                                Storage(contact.seed, 2, seeds[0]),
+                                Sample(contact.jump[0], 0, seeds[0], point),
+                                Storage(contact.jump[0], 2, seeds[1]),
+                                Sample(contact.jump[1], 0, seeds[1], point),
+                                Storage(contact.jump[1], 2, seeds[0]),
+                                Sample(contact.resolve, 0, seeds[0], point),
+                                Storage(contact.resolve, 2, contact.distance)};
+        return gpu->UpdateBindGroup(writes);
+    }
+
+    auto MakeFoamTile(resource::Registry& resources, FoamTile& tile) -> Result<void> {
+        DUCT_TRY_ASSIGN(const auto handle, resources.Load<resource::TextureResource>(tile.asset));
+        const std::string uploadName = std::string(tile.name) + "_upload";
         auto setup = [&]() -> Result<void> {
             DUCT_TRY_ASSIGN(const auto loaded, resources.Get(handle));
             const auto& source = loaded.get();
-            DUCT_TRY_ASSIGN(detail, gpu->CreateTexture(
-                                        {.width = source.GetWidth(),
-                                         .height = source.GetHeight(),
-                                         .mipLevels = source.GetMipLevels(),
-                                         .format = Format::R8G8B8A8_UNorm,
-                                         .usage = TextureUsage::Sampled | TextureUsage::TransferDst,
-                                         .debugName = "ocean_foam_detail"}));
+            DUCT_TRY_ASSIGN(tile.texture, gpu->CreateTexture({.width = source.GetWidth(),
+                                                              .height = source.GetHeight(),
+                                                              .mipLevels = source.GetMipLevels(),
+                                                              .format = Format::R8G8B8A8_UNorm,
+                                                              .usage = TextureUsage::Sampled |
+                                                                       TextureUsage::TransferDst,
+                                                              .debugName = tile.name}));
             const auto& limits = gpu->GetDevice().GetFeatureProfile().limits;
             const auto align = [](std::uint64_t v, std::uint64_t a) {
                 return ((v + a - 1) / a) * a;
@@ -597,20 +776,19 @@ struct OceanPass::State {
                 const unsigned height = std::max(1U, source.GetHeight() >> mip);
                 const auto offset = align(pixels.size(), offsetAlignment);
                 const auto pitch = static_cast<unsigned>(align(width * 4, rowAlignment));
-                detailCopies.push_back({offset, pitch, width, height});
+                tile.copies.push_back({offset, pitch, width, height});
                 pixels.resize(offset + static_cast<std::uint64_t>(pitch) * height);
                 const auto bytes = source.GetMipData(mip);
                 for (unsigned row = 0; row < height; ++row)
                     std::memcpy(pixels.data() + offset + row * pitch,
                                 bytes.data() + row * width * 4, width * 4);
             }
-            detailBytes = pixels.size();
-            DUCT_TRY_ASSIGN(detailStaging,
-                            gpu->CreateBuffer({.size = detailBytes,
-                                               .usage = BufferUsage::TransferSrc,
-                                               .memoryUsage = MemoryUsage::CpuToGpu,
-                                               .debugName = "ocean_foam_detail_upload"}));
-            return gpu->GetDevice().WriteBuffer(detailStaging, 0, pixels);
+            tile.bytes = pixels.size();
+            DUCT_TRY_ASSIGN(tile.staging, gpu->CreateBuffer({.size = tile.bytes,
+                                                             .usage = BufferUsage::TransferSrc,
+                                                             .memoryUsage = MemoryUsage::CpuToGpu,
+                                                             .debugName = uploadName.c_str()}));
+            return gpu->GetDevice().WriteBuffer(tile.staging, 0, pixels);
         }();
         auto unloaded = resources.Unload(handle);
         if (setup.IsErr()) {
@@ -622,39 +800,41 @@ struct OceanPass::State {
         return unloaded;
     }
 
-    auto RecordDetail(fg::Builder& graph) -> Result<void> {
-        if (detailRecorded)
+    auto RecordFoamTile(fg::Builder& graph, FoamTile& tile) -> Result<void> {
+        if (tile.recorded)
             return Result<void>::Ok();
-        detailResource = graph.ImportTexture(
-            "ocean_foam_detail", detail,
-            {.width = detailCopies.front().width,
-             .height = detailCopies.front().height,
-             .mipLevels = static_cast<unsigned>(detailCopies.size()),
+        tile.resource = graph.ImportTexture(
+            tile.name, tile.texture,
+            {.width = tile.copies.front().width,
+             .height = tile.copies.front().height,
+             .mipLevels = static_cast<unsigned>(tile.copies.size()),
              .usage = TextureUsage::Sampled | TextureUsage::TransferDst,
              .format = Format::R8G8B8A8_UNorm,
-             .initialState = detailInitialized ? ResourceState::ShaderRead : FreshState(),
+             .initialState = tile.initialized ? ResourceState::ShaderRead : FreshState(),
              .discardContentsBeforeFirstWrite =
-                 !detailInitialized && FreshState() == ResourceState::Undefined,
+                 !tile.initialized && FreshState() == ResourceState::Undefined,
              .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
              .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
              .outputKind = fg::FrameOutputKind::Offscreen,
              .outputPolicy = fg::FrameOutputPolicy::SameFrame,
              .finalShaderReadStages = ShaderStageMask::Fragment});
-        if (!detailInitialized) {
+        if (!tile.initialized) {
+            const std::string uploadName = std::string(tile.name) + "_upload";
             const auto staging = graph.ImportBuffer(
-                "ocean_foam_detail_upload", detailStaging,
-                {.sizeBytes = detailBytes,
+                uploadName.c_str(), tile.staging,
+                {.sizeBytes = tile.bytes,
                  .usage = BufferUsage::TransferSrc,
                  .memoryUsage = MemoryUsage::CpuToGpu,
                  .initialState = ResourceState::CopySrc,
                  .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
                  .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
-            DUCT_TRY(graph.BeginPass("ocean_foam_detail_upload", fg::PassType::Copy,
-                                     [this](auto& context) -> Result<void> {
-                                         for (unsigned mip = 0; mip < detailCopies.size(); ++mip) {
-                                             const auto copy = detailCopies[mip];
+            DUCT_TRY(graph.BeginPass(uploadName, fg::PassType::Copy,
+                                     [&tile](auto& context) -> Result<void> {
+                                         for (unsigned mip = 0; mip < tile.copies.size(); ++mip) {
+                                             const auto copy = tile.copies[mip];
                                              DUCT_TRY(context.commandList.CopyBufferToTexture(
-                                                 detailStaging, copy.offset, copy.pitch, detail,
+                                                 tile.staging, copy.offset, copy.pitch,
+                                                 tile.texture,
                                                  {.destinationSubresource = {.mipLevel = mip},
                                                   .width = copy.width,
                                                   .height = copy.height}));
@@ -664,16 +844,41 @@ struct OceanPass::State {
                                      {.preferredQueue = GpuQueueClass::Graphics}));
             DUCT_TRY(graph.Read(staging, ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
                                 kGraphics));
-            DUCT_TRY(graph.Write(detailResource, ResourceState::CopyDst,
+            DUCT_TRY(graph.Write(tile.resource, ResourceState::CopyDst,
                                  fg::FrameAccessStage::Transfer, kGraphics));
         }
-        detailRecorded = true;
+        tile.recorded = true;
         return Result<void>::Ok();
     }
 
     auto FreshState() const -> ResourceState {
         return gpu->GetDevice().GetBackend() == Backend::D3D12 ? ResourceState::Common
                                                                : ResourceState::Undefined;
+    }
+
+    auto Import(fg::Builder& graph, const char* name, TextureHandle texture, unsigned width,
+                unsigned height, unsigned mips, unsigned layers, Format format, TextureUsage usage,
+                bool initialized) -> fg::ResourceHandle {
+        // Discarding first writes must be copy or storage writes; a fresh attachment starts in
+        // Common, like the other persistent attachments.
+        const auto fresh =
+            HasAnyFlag(usage, TextureUsage::Storage) ? FreshState() : ResourceState::Common;
+        return graph.ImportTexture(
+            name, texture,
+            {.width = width,
+             .height = height,
+             .mipLevels = mips,
+             .arrayLayers = layers,
+             .usage = usage,
+             .format = format,
+             .initialState = initialized ? ResourceState::ShaderRead : fresh,
+             .discardContentsBeforeFirstWrite = !initialized && fresh == ResourceState::Undefined,
+             .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+             .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+             .outputKind = fg::FrameOutputKind::Offscreen,
+             .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+             .initialShaderReadStages = kSampleStages,
+             .finalShaderReadStages = kSampleStages});
     }
 
     auto Downsample(fg::Builder& graph, const WorldOcean& world, FieldId field, std::string name)
@@ -702,9 +907,146 @@ struct OceanPass::State {
         return graph.ReadWriteStorage(world.resources[field]);
     }
 
+    // Rasterize the opaque cross-sections at four water heights over both fine foam domains,
+    // then jump-flood each one into a signed horizontal distance in metres.
+    auto AppendContact(fg::Builder& graph, WorldOcean& world, const OceanContactGeometry& geometry,
+                       float seaLevel, math::float4 offsets, const std::string& suffix)
+        -> Result<void> {
+        auto& contact = world.contact;
+        const auto sections =
+            Import(graph, "ocean_contact_sections", contact.sections, kContactLevels * kContactSide,
+                   kContactSide, 1, 1, kHdr, TextureUsage::ColorAttachment | TextureUsage::Sampled,
+                   contact.initialized);
+        std::array<fg::ResourceHandle, 2> seeds{};
+        for (unsigned i = 0; i < seeds.size(); ++i)
+            seeds[i] =
+                Import(graph, "ocean_contact_seeds", contact.seeds[i], kContactSide, kContactSide,
+                       1, kContactLevels, Format::R32G32B32A32_SFloat, kUsage, contact.initialized);
+        contact.distanceResource =
+            Import(graph, "ocean_contact_distance", contact.distance, kContactSide, kContactSide, 1,
+                   kContactLevels, kHdr, kUsage, contact.initialized);
+
+        // Winding counts above each section height need every surface up to the mesh tops.
+        constexpr float ceiling = 2000.0F;
+        const float top = seaLevel + ceiling, bottom = seaLevel + offsets.x;
+        std::array<math::float4x4, kContactLevels> projections{};
+        for (unsigned level = 0; level < kContactLevels; ++level) {
+            const auto domain = world.foamOrigins[3 - level];
+            const float scale = 2.0F / domain.z;
+            // Logical raster: world +X right, +Z down, looking along -Y.
+            auto& p = projections[level];
+            p.m[0][0] = scale;
+            p.m[2][1] = scale;
+            p.m[1][2] = -1.0F / (top - bottom);
+            p.m[3][0] = -1.0F - domain.x * scale;
+            p.m[3][1] = -1.0F - domain.y * scale;
+            p.m[3][2] = top / (top - bottom);
+            p.m[3][3] = 1.0F;
+        }
+        const math::float4 heights{seaLevel + offsets.x, seaLevel + offsets.y, seaLevel + offsets.z,
+                                   seaLevel + offsets.w};
+        DUCT_TRY(graph.BeginPass(
+            "ocean_contact_sections" + suffix, fg::PassType::Graphics,
+            [this, sections, draws = geometry.draws, projections,
+             heights](auto& ctx) -> Result<void> {
+                auto& commands = ctx.commandList;
+                DUCT_TRY_ASSIGN(const auto image,
+                                ctx.ResolveTexture(sections, fg::FrameAccessIntent::Write));
+                DUCT_TRY_ASSIGN(const auto finalState, ctx.ResolveAttachmentFinalState(sections));
+                RenderingInfo info;
+                info.colorAttachment.target.kind = RenderingAttachmentTargetKind::Texture;
+                info.colorAttachment.target.texture = image;
+                info.colorAttachment.format = kHdr;
+                info.colorAttachment.clearColor = {0, 0, 0, 0};
+                info.colorAttachment.loadOp = LoadOp::Clear;
+                info.colorAttachment.storeOp = StoreOp::Store;
+                info.colorAttachment.finalState = finalState;
+                info.renderWidth = kContactLevels * kContactSide;
+                info.renderHeight = kContactSide;
+                info.transitionPolicy = RenderingTransitionPolicy::External;
+                DUCT_TRY(commands.BeginRendering(info));
+                auto drawn = [&]() -> Result<void> {
+                    PipelineHandle active{};
+                    for (unsigned level = 0; level < kContactLevels; ++level) {
+                        const unsigned x = level * kContactSide;
+                        DUCT_TRY(commands.SetViewport(
+                            {static_cast<float>(x), 0, kContactSide, kContactSide, 0, 1}));
+                        DUCT_TRY(commands.SetScissor(
+                            {static_cast<std::int32_t>(x), 0, kContactSide, kContactSide}));
+                        for (const auto& draw : draws) {
+                            const auto pipeline = slice[draw.reflected];
+                            if (pipeline != active) {
+                                DUCT_TRY(commands.SetPipeline(pipeline));
+                                active = pipeline;
+                            }
+                            const auto& m = draw.model;
+                            const ContactSliceConstants push{
+                                projections[level] * m,
+                                {m.m[0][1], m.m[1][1], m.m[2][1], m.m[3][1]},
+                                heights};
+                            DUCT_TRY(commands.PushConstants(sliceLayout, ShaderStageMask::Vertex, 0,
+                                                            std::as_bytes(std::span{&push, 1})));
+                            DUCT_TRY(commands.SetVertexBuffer(draw.vertexBuffer));
+                            DUCT_TRY(commands.SetIndexBuffer(draw.indexBuffer));
+                            DUCT_TRY(commands.DrawIndexed(draw.indexCount, 1, draw.firstIndex,
+                                                          draw.vertexOffset));
+                        }
+                    }
+                    return Result<void>::Ok();
+                }();
+                auto ended = commands.EndRendering();
+                if (drawn.IsErr()) {
+                    auto error = std::move(drawn).TakeError();
+                    if (ended.IsErr())
+                        error = std::move(error).WithRelated(std::move(ended).TakeError());
+                    return Result<void>::Err(std::move(error));
+                }
+                return ended;
+            },
+            {.displayName = "Ocean contact cross-sections"}));
+        DUCT_TRY(graph.SetColorAttachment(sections, LoadOp::Clear, StoreOp::Store));
+        DUCT_TRY(geometry.declareReads(graph));
+
+        const auto flood = [&](ProgramId index, BindGroupHandle group, std::string name,
+                               std::uint32_t step) {
+            const auto display = name;
+            return graph.BeginPass(
+                std::move(name) + suffix, fg::PassType::Compute,
+                [program = programs[index], group, step](auto& ctx) {
+                    const auto constants =
+                        step ? std::as_bytes(std::span{&step, 1}) : std::span<const std::byte>{};
+                    return Dispatch(ctx.commandList, program, group, constants, kContactSide / 8,
+                                    kContactSide / 8, kContactLevels);
+                },
+                {.displayName = display, .preferredQueue = GpuQueueClass::Graphics});
+        };
+        const auto read = [&](fg::ResourceHandle image) {
+            return graph.Read(image, ResourceState::ShaderRead, kCompute, kGraphics);
+        };
+        const auto write = [&](fg::ResourceHandle image) {
+            return graph.Write(image, ResourceState::ShaderWrite, kCompute, kGraphics);
+        };
+        DUCT_TRY(flood(ContactSeed, contact.seed, "ocean_contact_seed", 0));
+        DUCT_TRY(read(sections));
+        DUCT_TRY(write(seeds[0]));
+        unsigned input = 0;
+        for (std::uint32_t step = kContactFirstJump; step != 0; step /= 2) {
+            DUCT_TRY(flood(ContactJump, contact.jump[input],
+                           "ocean_contact_jfa_" + std::to_string(step), step));
+            DUCT_TRY(read(seeds[input]));
+            input ^= 1;
+            DUCT_TRY(write(seeds[input]));
+        }
+        DUCT_TRY(flood(ContactDistance, contact.resolve, "ocean_contact_distance", 0));
+        DUCT_TRY(read(seeds[input]));
+        DUCT_TRY(write(contact.distanceResource));
+        contact.recorded = true;
+        return Result<void>::Ok();
+    }
+
     auto Simulate(fg::Builder& graph, WorldOcean& world, render::WorldId id,
                   const scene::OceanComponent& ocean, math::float3 camera, float seaLevel, float dt,
-                  math::float4 sun) -> Result<void> {
+                  math::float4 sun, const OceanContactGeometry& contactGeometry) -> Result<void> {
         if (world.recorded)
             return Result<void>::Ok();
         const unsigned n = world.size;
@@ -719,12 +1061,12 @@ struct OceanPass::State {
         const auto simulation = SpectrumParameters(ocean, n, world.time);
         const bool spectrumChanged = !world.initialized || world.spectrum != world.acceptedSpectrum;
         if (spectrumChanged)
-            world.stokes = StokesDrift(simulation);
+            world.moments = IntegrateSpectrum(simulation);
         const float surfaceWind = SurfaceWind(ocean.seaState);
         // Authored heading points into the O1 spectral lobe; physical downwind is -k.
         const float downstream = simulation.windDirection + math::kPi;
         const math::float2 wind{std::cos(downstream), std::sin(downstream)};
-        const auto stokes = world.stokes * (ocean.waveScale * ocean.waveScale);
+        const auto stokes = world.moments.stokes * (ocean.waveScale * ocean.waveScale);
         const auto drift = stokes + wind * (0.015F * surfaceWind);
         const float waterFriction =
             surfaceWind * std::sqrt(0.001F * (0.8F + 0.065F * surfaceWind) * (1.225F / 1025.0F));
@@ -734,12 +1076,15 @@ struct OceanPass::State {
         const float langmuirGain = 5.4F + 4.75F * lightWindGain - 2.15F * strongWindGain;
         const float convergence = langmuirGain * ocean.langmuirStrength *
                                   std::cbrt(waterFriction * waterFriction * math::Length(stokes));
+        const float contactWidth = ocean.foamEnabled ? ocean.contactFoamWidth : 0.0F;
+        const bool contact = contactWidth > 0.0F && !contactGeometry.draws.empty();
         const unsigned foamSide = FieldSide(Birth, n);
         const float foamSize = static_cast<float>(foamSide);
         const float minTexel = kFoamLengths.back() / foamSize;
         // max(smoothstep(.15,.30,sigma) / sigma) < 3.5. The four averaged
         // faces contribute at most (sqrt(2) + 4)/2 times that velocity bound.
-        const float maxVelocity = 3.51F * (math::Length(drift) + convergence);
+        const float maxVelocity =
+            3.51F * (math::Length(drift) + convergence + (contact ? kContactBackwash : 0.0F));
         const float rate =
             3.0F * maxVelocity / minTexel + 4.0F * ocean.foamDiffusion / (minTexel * minTexel);
         constexpr unsigned maxFoamSteps = 8;
@@ -754,23 +1099,9 @@ struct OceanPass::State {
             const bool initialized = i != FoamA && i != FoamB
                                          ? world.initialized
                                          : (world.acceptedFoamMask & (1U << (i - FoamA))) != 0;
-            r[i] = graph.ImportTexture(
-                "ocean_fft_image", world.textures[i],
-                {.width = FieldSide(i, n),
-                 .height = FieldSide(i, n),
-                 .mipLevels = MipCount(i, FieldSide(i, n)),
-                 .arrayLayers = Layers(i),
-                 .usage = kUsage,
-                 .format = FieldFormat(i),
-                 .initialState = initialized ? ResourceState::ShaderRead : FreshState(),
-                 .discardContentsBeforeFirstWrite =
-                     !initialized && FreshState() == ResourceState::Undefined,
-                 .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
-                 .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
-                 .outputKind = fg::FrameOutputKind::Offscreen,
-                 .outputPolicy = fg::FrameOutputPolicy::SameFrame,
-                 .initialShaderReadStages = kSampleStages,
-                 .finalShaderReadStages = kSampleStages});
+            const unsigned side = FieldSide(i, n);
+            r[i] = Import(graph, "ocean_fft_image", world.textures[i], side, side,
+                          MipCount(i, side), Layers(i), FieldFormat(i), kUsage, initialized);
         }
         const std::string suffix = "/" + std::to_string(id.value);
         const auto pass = [&](ProgramId index, BindGroupHandle group, std::string name,
@@ -894,20 +1225,38 @@ struct OceanPass::State {
             world.foamOrigins[i] = {std::floor(camera.x / snap) * snap - length * 0.5F,
                                     std::floor(camera.z / snap) * snap - length * 0.5F, length, 0};
         }
+        // Cross-sections span the significant crest and trough heights at this wave scale.
+        const float amplitude = std::clamp(
+            2.0F * std::sqrt(world.moments.heightVariance) * ocean.waveScale, 0.05F, 10.0F);
+        const math::float4 sectionOffsets{
+            amplitude * kContactSectionSpan[0], amplitude * kContactSectionSpan[1],
+            amplitude * kContactSectionSpan[2], amplitude * kContactSectionSpan[3]};
+        if (contact)
+            DUCT_TRY(
+                AppendContact(graph, world, contactGeometry, seaLevel, sectionOffsets, suffix));
+        const auto energy = world.moments.energyDirection;
+        const float heading =
+            math::Length(energy) > 0.0F ? std::atan2(energy.y, energy.x) : downstream;
         // Keep breaking crests dense; the residual sheet has its own area response.
         const float birthRate = ocean.foamEnabled ? 7.5F : 0.0F;
+        const auto& o = world.foamOrigins;
         const FoamSourceConstants source{
-            world.foamOrigins,
+            {{{o[0].x, o[0].y, o[1].x, o[1].y}, {o[2].x, o[2].y, o[3].x, o[3].y}}},
             {camera.x, (camera.y - seaLevel) * ocean.lodAltitudeBlend, camera.z,
              ocean.fadeDistanceScale},
             {size, ocean.waveScale, ocean.choppiness, ocean.foamCurvFull},
             {ocean.foamJacobianThreshold, convergence, birthRate, kLangmuirSpacing},
-            {drift.x, drift.y, downstream, static_cast<float>(world.time)}};
-        DUCT_TRY(pass(FoamSource, world.groups[FoamSource], "ocean_foam_source", source,
-                      foamSide / 8, foamSide / 8, 4));
+            {drift.x, drift.y, downstream, static_cast<float>(world.time)},
+            {contact ? contactWidth : 0.0F, amplitude, heading, kContactBackwash},
+            sectionOffsets};
+        DUCT_TRY(pass(FoamSource, contact ? world.contact.source : world.groups[FoamSource],
+                      "ocean_foam_source", source, foamSide / 8, foamSide / 8, 4));
         DUCT_TRY(read(Displacement));
         DUCT_TRY(read(Derivatives));
         DUCT_TRY(read(Slope));
+        if (contact)
+            DUCT_TRY(graph.Read(world.contact.distanceResource, ResourceState::ShaderRead, kCompute,
+                                kGraphics));
         DUCT_TRY(write(Birth));
         DUCT_TRY(write(FoamVelocity));
         // Set the reaction strength from the maximum birth/transfer rate and
@@ -961,10 +1310,10 @@ bool OceanPass::IsPrepared() const noexcept {
 
 auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
                        resource::Registry& resources, BindGroupLayoutHandle frame,
-                       BindGroupLayoutHandle environment, Format color, Format depth)
-    -> Result<void> {
+                       BindGroupLayoutHandle environment, BindGroupLayoutHandle shadow,
+                       Format color, Format depth) -> Result<void> {
     if (state_)
-        return Result<void>::Ok();
+        return state_->MakeShadowed(shaders, frame, environment, shadow, color, depth);
     state_ = std::make_unique<State>();
     auto& s = *state_;
     s.gpu = &gpu;
@@ -994,7 +1343,11 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
                                    "scene_renderer.ocean_macro_scatter",
                                    "scene_renderer.ocean_macro_mips",
                                    "scene_renderer.ocean_macro_sun",
-                                   "scene_renderer.ocean_macro_sky"};
+                                   "scene_renderer.ocean_macro_sky",
+                                   "scene_renderer.ocean_depth_copy",
+                                   "scene_renderer.ocean_contact_seed",
+                                   "scene_renderer.ocean_contact_jfa",
+                                   "scene_renderer.ocean_contact_distance"};
         const auto package = [&](const char* name, shader::Stage stage,
                                  const char* variant = "default") {
             return shaders.FindVariantStage(
@@ -1008,8 +1361,9 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
             DUCT_TRY_ASSIGN(const auto group, FindLayoutGroup(layout, "PostprocessInput"));
             DUCT_TRY_ASSIGN(program.group, CreateBindGroupLayout(device, *group, names[i]));
             const unsigned size =
-                i == MacroScatter || i == MacroVerticesBuild ? sizeof(MacroConstants)
-                : i == MacroSunTrace || i == MacroSkyTrace   ? sizeof(MacroTraceConstants)
+                i == ContactJump                               ? sizeof(std::uint32_t)
+                : i == MacroScatter || i == MacroVerticesBuild ? sizeof(MacroConstants)
+                : i == MacroSunTrace || i == MacroSkyTrace     ? sizeof(MacroTraceConstants)
                 : i <= Assemble || (i >= CapillaryInit && i <= CapillaryAssemble)
                     ? sizeof(Simulation)
                 : i == FoamSource                        ? sizeof(FoamSourceConstants)
@@ -1044,27 +1398,13 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
                         package("scene_renderer.ocean_horizon", shader::Stage::Vertex));
         DUCT_TRY_ASSIGN(s.horizonVertex,
                         LoadShaderModule(device, horizonVertex, "ocean_horizon_vs"));
-        const VertexAttributeDesc attribute{.format = VertexFormat::Float32x2,
-                                            .semanticName = "POSITION"};
-        const VertexBufferLayoutDesc gridLayout{.stride = sizeof(math::float2),
-                                                .attributes = {&attribute, 1}};
         for (unsigned i = 0; i < 2; ++i) {
             DUCT_TRY_ASSIGN(const auto fragment,
                             package("scene_renderer.ocean_surface", shader::Stage::Fragment,
                                     i ? "froxel" : "default"));
             DUCT_TRY_ASSIGN(s.fragment[i], LoadShaderModule(device, fragment, "ocean_surface_ps"));
-            DUCT_TRY_ASSIGN(s.surface[i], device.CreateGraphicsPipeline(
-                                              {.vertexShader = s.vertex,
-                                               .fragmentShader = s.fragment[i],
-                                               .pipelineLayout = s.surfaceLayout,
-                                               .colorAttachmentFormat = color,
-                                               .vertexBuffers = {&gridLayout, 1},
-                                               .depthStencil = {.depthTestEnable = true,
-                                                                .depthWriteEnable = true,
-                                                                .depthCompareOp = CompareOp::Less,
-                                                                .depthAttachmentFormat = depth},
-                                               .cullMode = CullMode::None,
-                                               .debugName = "ocean_surface"}));
+            DUCT_TRY_ASSIGN(s.surface[i], MakeOceanSurface(device, s.vertex, s.fragment[i],
+                                                           s.surfaceLayout, color, depth));
             DUCT_TRY_ASSIGN(const auto farFragment,
                             package("scene_renderer.ocean_horizon", shader::Stage::Fragment,
                                     i ? "froxel" : "default"));
@@ -1082,6 +1422,41 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
                                                .cullMode = CullMode::None,
                                                .debugName = "ocean_horizon"}));
         }
+        DUCT_TRY_ASSIGN(const auto sliceVs,
+                        package("scene_renderer.ocean_contact_slice", shader::Stage::Vertex));
+        DUCT_TRY_ASSIGN(const auto slicePs,
+                        package("scene_renderer.ocean_contact_slice", shader::Stage::Fragment));
+        DUCT_TRY_ASSIGN(s.sliceVertex, LoadShaderModule(device, sliceVs, "ocean_contact_slice_vs"));
+        DUCT_TRY_ASSIGN(s.sliceFragment,
+                        LoadShaderModule(device, slicePs, "ocean_contact_slice_ps"));
+        const PushConstantRange slicePush{.stages = ShaderStageMask::Vertex,
+                                          .size = sizeof(ContactSliceConstants)};
+        DUCT_TRY_ASSIGN(s.sliceLayout,
+                        device.CreatePipelineLayout({.pushConstantRanges = {&slicePush, 1},
+                                                     .debugName = "ocean_contact_slice"}));
+        const VertexAttributeDesc slicePosition{.format = VertexFormat::Float32x3,
+                                                .semanticName = "POSITION"};
+        const VertexBufferLayoutDesc meshLayout{.stride = sizeof(resource::StaticMeshVertex),
+                                                .attributes = {&slicePosition, 1}};
+        // Signed winding counts accumulate in every channel, one per section height.
+        constexpr ColorBlendState sum{.blendEnable = true,
+                                      .dstColorBlendFactor = BlendFactor::One,
+                                      .dstAlphaBlendFactor = BlendFactor::One};
+        for (unsigned mirrored = 0; mirrored < s.slice.size(); ++mirrored) {
+            DUCT_TRY_ASSIGN(
+                s.slice[mirrored],
+                device.CreateGraphicsPipeline(
+                    {.vertexShader = s.sliceVertex,
+                     .fragmentShader = s.sliceFragment,
+                     .pipelineLayout = s.sliceLayout,
+                     .colorAttachmentFormat = kHdr,
+                     .vertexBuffers = {&meshLayout, 1},
+                     .colorBlend = sum,
+                     .cullMode = CullMode::None,
+                     .frontFace = mirrored ? FrontFace::Clockwise : FrontFace::CounterClockwise,
+                     .debugName = "ocean_contact_slice"}));
+        }
+        DUCT_TRY(s.MakeShadowed(shaders, frame, environment, shadow, color, depth));
         DUCT_TRY_ASSIGN(s.point, gpu.AcquireSampler({.minFilter = FilterMode::Nearest,
                                                      .magFilter = FilterMode::Nearest,
                                                      .mipFilter = FilterMode::Nearest,
@@ -1135,7 +1510,7 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
                                                      .memoryUsage = MemoryUsage::CpuToGpu,
                                                      .debugName = "ocean_static_grid"}));
         DUCT_TRY(device.WriteBuffer(s.indices, 0, std::as_bytes(std::span{indices})));
-        return s.MakeDetail(resources);
+        return s.MakeFoamTile(resources, s.detail);
     };
     auto result = create();
     s.unused = result.IsErr();
@@ -1146,7 +1521,8 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
                        FrameResourceContext frame, const scene_renderer::RenderOceanData& ocean,
                        const scene_renderer::RenderViewData& camera, unsigned height,
                        float maxIblMip, float deltaSeconds, const PhysicalSkyReads& sky,
-                       bool drawSkybox, ClearColor clearColor, math::float4 sun)
+                       bool drawSkybox, ClearColor clearColor, math::float4 sun,
+                       const OceanContactGeometry& contact, const OceanReceiverInputs& inputs)
     -> Result<OceanDrawBatch> {
     auto& s = *state_;
     const bool perspective = camera.projectionMatrix.m[3][3] == 0.0F;
@@ -1173,10 +1549,10 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
         world.acceptedTime = time;
     }
     DUCT_TRY(s.Simulate(graph, world, id, ocean.settings, camera.cameraPosition, ocean.seaLevel,
-                        deltaSeconds, sun));
+                        deltaSeconds, sun, contact));
     if (patches.empty() && !perspective)
         return Result<OceanDrawBatch>::Ok({});
-    DUCT_TRY(s.RecordDetail(graph));
+    DUCT_TRY(s.RecordFoamTile(graph, s.detail));
     auto& slots = s.views[std::string(output)];
     if (slots.size() < frame.framesInFlight * 2)
         slots.resize(frame.framesInFlight * 2);
@@ -1215,20 +1591,23 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
                                       .stride = sizeof(OceanPatchInstance)}},
             Sample(slot.group, 1, d, s.linear),
             Sample(slot.group, 2, world.textures[Slope], s.linear),
-            Sample(slot.group, 3, f, s.linear), Sample(slot.group, 4, s.detail, s.linear),
+            Sample(slot.group, 3, f, s.linear), Sample(slot.group, 4, s.detail.texture, s.linear),
             BindGroupWrite{.bindGroup = slot.group,
                            .binding = 5,
                            .type = BindingType::UniformBuffer,
                            .buffer = {.buffer = slot.uniform, .range = uniformRange}},
             // HDRI does not read the LUT. Keep the shared layout fully bound
             // with an already-resident 2D image; no placeholder allocation.
-            Sample(slot.group, 6, sky.viewTexture.IsValid() ? sky.viewTexture : s.detail,
+            Sample(slot.group, 6, sky.viewTexture.IsValid() ? sky.viewTexture : s.detail.texture,
                    sky.viewTexture.IsValid() ? sky.viewSampler : s.linear),
             Sample(slot.group, 7, world.textures[Derivatives], s.linear),
             Sample(slot.group, 8, world.textures[CapillarySlope], s.capillarySampler),
             Sample(slot.group, 9, world.textures[CapillaryMoments], s.capillarySampler),
             Sample(slot.group, 10, world.textures[MacroSun], s.visibilitySampler),
-            Sample(slot.group, 11, world.textures[MacroSky], s.visibilitySampler)};
+            Sample(slot.group, 11, world.textures[MacroSky], s.visibilitySampler),
+            Sample(slot.group, 12, s.detail.texture, s.point),
+            Sample(slot.group, 13, s.detail.texture, s.point),
+            Sample(slot.group, 14, s.detail.texture, s.point)};
         DUCT_TRY(s.gpu->UpdateBindGroup(writes));
         slot.capacity = capacity;
         slot.displacement = d;
@@ -1240,8 +1619,8 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
     const float downstream = o.windDirectionDeg * math::kPi / 180.0F + math::kPi;
     const math::float2 wind{std::cos(downstream), std::sin(downstream)};
     const float surfaceWind = SurfaceWind(o.seaState);
-    const float relativeWind =
-        math::Length(wind * (0.985F * surfaceWind) - world.stokes * (o.waveScale * o.waveScale));
+    const float relativeWind = math::Length(wind * (0.985F * surfaceWind) -
+                                            world.moments.stokes * (o.waveScale * o.waveScale));
     const DrawConstants constants{
         {ocean.seaLevel, o.waveScale, o.roughness, o.normalStrength},
         {o.waterScatterColor.x, o.waterScatterColor.y, o.waterScatterColor.z,
@@ -1262,14 +1641,18 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
         {clearColor.r, clearColor.g, clearColor.b, drawSkybox ? 1.0F : 0.0F},
         {world.capillaryTail.x, world.capillaryTail.y, world.capillaryTail.z, o.capillaryStrength},
         world.macro,
-        {downstream, relativeWind, surfaceWind, o.spindriftStrength}};
+        {downstream, relativeWind, surfaceWind, o.spindriftStrength},
+        {o.refractionStrength, o.causticsStrength, inputs.sunRadius,
+         inputs.normal != fg::kInvalidResourceHandle ? 1.0F : 0.0F},
+        camera.viewMatrix,
+        inputs.inverseViewProjection};
     DUCT_TRY(
         s.gpu->GetDevice().WriteBuffer(slot.uniform, 0, std::as_bytes(std::span{&constants, 1})));
     OceanDrawBatch batch{.displacement = world.resources[Displacement],
                          .slope = world.resources[Slope],
                          .derivatives = world.resources[Derivatives],
                          .foam = world.resources[FoamA + world.foamIndex],
-                         .detail = s.detailResource,
+                         .detail = s.detail.resource,
                          .capillarySlope = world.resources[CapillarySlope],
                          .capillaryMoments = world.resources[CapillaryMoments],
                          .macroSun = world.resources[MacroSun],
@@ -1307,26 +1690,101 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
     DUCT_TRY(
         graph.Write(storage, ResourceState::CopyDst, fg::FrameAccessStage::Transfer, kGraphics));
     batch.patches = storage;
+    auto& r = batch.receivers;
+    const unsigned w = inputs.width, h = inputs.height;
+    r.color = inputs.color;
+    r.sourceDepth = inputs.depth;
+    r.normal = inputs.normal;
+    r.surface = slot.group;
+    if (inputs.color == inputs.output) {
+        DUCT_TRY_ASSIGN(r.color, graph.CreateTexture(
+                                     {.width = w,
+                                      .height = h,
+                                      .usage = TextureUsage::TransferDst | TextureUsage::Sampled,
+                                      .format = inputs.format,
+                                      .debugName = "ocean_opaque_color_copy"}));
+        DUCT_TRY(graph.BeginPass(
+            "ocean_opaque_color/" + std::string(output), fg::PassType::Copy,
+            [src = inputs.color, dst = r.color, w, h](auto& ctx) -> Result<void> {
+                DUCT_TRY_ASSIGN(auto source, ctx.ResolveTexture(src, fg::FrameAccessIntent::Read));
+                DUCT_TRY_ASSIGN(auto target, ctx.ResolveTexture(dst, fg::FrameAccessIntent::Write));
+                return ctx.commandList.CopyTextureRegion(
+                    {.kind = RenderingAttachmentTargetKind::Texture, .texture = source}, target,
+                    {.width = w, .height = h});
+            },
+            {.displayName = "Ocean opaque radiance", .preferredQueue = GpuQueueClass::Graphics}));
+        DUCT_TRY(graph.Read(inputs.color, ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                            kGraphics));
+        DUCT_TRY(graph.Write(r.color, ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
+                             kGraphics));
+    }
+    DUCT_TRY_ASSIGN(r.depth, graph.CreateTexture({.width = w,
+                                                  .height = h,
+                                                  .usage = kUsage,
+                                                  .format = Format::R32_SFloat,
+                                                  .debugName = "ocean_opaque_depth"}));
+    if (!slot.depthCopy.IsValid()) {
+        DUCT_TRY_ASSIGN(slot.depthCopy, s.gpu->AllocateBindGroup(
+                                            {.layout = s.programs[DepthCopy].group,
+                                             .kind = gpu_runtime::DescriptorKind::StorageTexture,
+                                             .debugName = "ocean_opaque_depth"}));
+    }
+    DUCT_TRY(graph.BeginPass(
+        "ocean_opaque_depth/" + std::string(output), fg::PassType::Compute,
+        [pipeline = s.programs[DepthCopy], bindings = slot.depthCopy, w, h](auto& ctx) {
+            return Dispatch(ctx.commandList, pipeline, bindings, {}, (w + 7) / 8, (h + 7) / 8, 1);
+        },
+        {.displayName = "ocean_opaque_depth", .preferredQueue = GpuQueueClass::Graphics}));
+    r.copy = slot.depthCopy;
+    DUCT_TRY(graph.Read(inputs.depth, ResourceState::ShaderRead, kCompute, kGraphics));
+    DUCT_TRY(graph.Write(r.depth, ResourceState::ShaderWrite, kCompute, kGraphics, true));
     return Result<OceanDrawBatch>::Ok(batch);
 }
 
+auto OceanPass::BindReceivers(const OceanReceiverFrame& r, const fg::Physicalization& physical,
+                              TextureHandle normal) -> Result<void> {
+    auto& s = *state_;
+    auto resolve = [&](fg::ResourceHandle id) -> Result<TextureHandle> {
+        auto it = physical.textureHandles.find(id);
+        if (it == physical.textureHandles.end() || !it->second.IsValid())
+            return Result<TextureHandle>::Err(ErrorCode::InvalidState,
+                                              "Ocean receiver texture was not physicalized",
+                                              ErrorSubsystem::Rendering);
+        return Result<TextureHandle>::Ok(it->second);
+    };
+    DUCT_TRY_ASSIGN(auto src, resolve(r.sourceDepth));
+    DUCT_TRY_ASSIGN(auto depth, resolve(r.depth));
+    DUCT_TRY_ASSIGN(auto hdr, resolve(r.color));
+    const auto n = r.normal != fg::kInvalidResourceHandle ? normal : s.detail.texture;
+    const std::array reads{Sample(r.surface, 12, hdr, s.visibilitySampler),
+                           Sample(r.surface, 13, depth, s.point), Sample(r.surface, 14, n, s.point),
+                           Sample(r.copy, 0, src, s.point), Storage(r.copy, 1, depth)};
+    return s.gpu->UpdateBindGroup(reads);
+}
+
 auto OceanPass::Record(CommandList& command, const OceanDrawBatch& batch, bool froxel,
-                       BindGroupHandle frame, BindGroupHandle environment) -> Result<void> {
+                       BindGroupHandle frame, BindGroupHandle environment, BindGroupHandle shadow)
+    -> Result<void> {
     const auto& s = *state_;
-    const auto bind = [&](PipelineHandle pipeline) -> Result<void> {
+    const auto bind = [&](PipelineHandle pipeline, PipelineHandle layout) -> Result<void> {
         DUCT_TRY(command.SetPipeline(pipeline));
-        DUCT_TRY(command.SetBindGroup(0, s.surfaceLayout, frame));
-        DUCT_TRY(command.SetBindGroup(1, s.surfaceLayout, batch.group));
-        return command.SetBindGroup(2, s.surfaceLayout, environment);
+        DUCT_TRY(command.SetBindGroup(0, layout, frame));
+        DUCT_TRY(command.SetBindGroup(1, layout, batch.group));
+        return command.SetBindGroup(2, layout, environment);
     };
     if (batch.count != 0) {
-        DUCT_TRY(bind(s.surface[froxel]));
+        if (shadow.IsValid()) {
+            DUCT_TRY(bind(s.shadowed[froxel], s.shadowedLayout));
+            DUCT_TRY(command.SetBindGroup(3, s.shadowedLayout, shadow));
+        } else {
+            DUCT_TRY(bind(s.surface[froxel], s.surfaceLayout));
+        }
         DUCT_TRY(command.SetVertexBuffer(s.vertices));
         DUCT_TRY(command.SetIndexBuffer(s.indices));
         DUCT_TRY(command.DrawIndexed(kIndexCount, batch.count, 0, 0, 0));
     }
     if (batch.horizon) {
-        DUCT_TRY(bind(s.horizon[froxel]));
+        DUCT_TRY(bind(s.horizon[froxel], s.surfaceLayout));
         DUCT_TRY(command.Draw(3));
     }
     return Result<void>::Ok();
@@ -1382,14 +1840,16 @@ void OceanPass::EndFrame(bool submitted) noexcept {
             world.acceptedFoamMask = world.foamMask;
             world.acceptedFoamOrigins = world.foamOrigins;
             world.initialized = true;
+            world.contact.initialized |= world.contact.recorded;
         }
         world.recorded = false;
+        world.contact.recorded = false;
     }
     if (s.recorded && submitted)
         s.lastUse = s.gpu->GetDevice().LastSubmittedRetirementToken();
     s.recorded = false;
-    s.detailInitialized |= s.detailRecorded && submitted;
-    s.detailRecorded = false;
+    s.detail.initialized |= s.detail.recorded && submitted;
+    s.detail.recorded = false;
 }
 
 auto OceanPass::Destroy(GpuRetirementToken token) -> Result<void> {
@@ -1405,10 +1865,13 @@ auto OceanPass::Destroy(GpuRetirementToken token) -> Result<void> {
             DUCT_TRY(s.Retire(slot, token));
     for (auto& [id, world] : s.worlds)
         DUCT_TRY(s.Retire(world, token));
-    if (s.detail.IsValid())
-        DUCT_TRY(s.gpu->RetireTexture(s.detail, token));
-    s.detail.Reset();
-    for (auto* buffer : {&s.vertices, &s.indices, &s.detailStaging}) {
+    if (s.detail.texture.IsValid())
+        DUCT_TRY(s.gpu->RetireTexture(s.detail.texture, token));
+    if (s.detail.staging.IsValid())
+        DUCT_TRY(s.gpu->RetireBuffer(s.detail.staging, token));
+    s.detail.texture.Reset();
+    s.detail.staging.Reset();
+    for (auto* buffer : {&s.vertices, &s.indices}) {
         if (buffer->IsValid())
             DUCT_TRY(s.gpu->RetireBuffer(*buffer, token));
         buffer->Reset();
@@ -1416,10 +1879,18 @@ auto OceanPass::Destroy(GpuRetirementToken token) -> Result<void> {
     for (auto sampler : {s.point, s.linear, s.capillarySampler, s.visibilitySampler})
         if (sampler.IsValid())
             DUCT_TRY(s.gpu->ReleaseSampler(sampler, token));
-    for (const auto& pipelines : {s.surface, s.horizon})
+    for (const auto& pipelines : {s.surface, s.horizon, s.shadowed, s.slice})
         for (auto pipeline : pipelines)
             if (pipeline.IsValid())
                 device.DestroyGraphicsPipeline(pipeline);
+    if (s.shadowedLayout.IsValid())
+        device.DestroyPipelineLayout(s.shadowedLayout);
+    if (s.sliceLayout.IsValid())
+        device.DestroyPipelineLayout(s.sliceLayout);
+    for (const auto shader :
+         {s.sliceVertex, s.sliceFragment, s.shadowedFragments[0], s.shadowedFragments[1]})
+        if (shader.IsValid())
+            device.DestroyShaderModule(shader);
     if (s.surfaceLayout.IsValid())
         device.DestroyPipelineLayout(s.surfaceLayout);
     if (s.surfaceGroup.IsValid())

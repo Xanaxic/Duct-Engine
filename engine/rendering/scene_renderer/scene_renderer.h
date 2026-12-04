@@ -31,8 +31,8 @@ class SceneRenderer {
     auto OnUpdate(const RenderViewData& view, const ViewCullingResult& culling,
                   const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>*
                       hiddenSceneEntityIds = nullptr,
-                  bool collectShadowCasters = false, const scene::LightmapSet* lightmaps = nullptr)
-        -> duct::Result<void>;
+                  bool collectShadowCasters = false, const scene::LightmapSet* lightmaps = nullptr,
+                  const math::AABB* oceanContact = nullptr) -> duct::Result<void>;
 
     [[nodiscard]] auto GetRenderItemBatch() const -> const RenderItemBatch&;
     [[nodiscard]] auto TakeRenderItemBatch() -> RenderItemBatch;

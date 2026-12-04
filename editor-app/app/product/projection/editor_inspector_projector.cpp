@@ -1056,7 +1056,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                        name == "shortWaveFade" || name == "waterDepth"
                                    ? swell
                                : name.starts_with("foam") || name == "langmuirStrength" ||
-                                       name == "spindriftStrength"
+                                       name == "spindriftStrength" || name == "contactFoamWidth"
                                    ? foam
                                : name == "quality" || name == "timeScale" || name == "repeatTime" ||
                                        name == "seed" || name == "fadeDistanceScale" ||

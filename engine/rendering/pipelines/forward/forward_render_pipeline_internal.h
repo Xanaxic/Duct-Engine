@@ -228,6 +228,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         bool shadowsEnabled = false;
         PreparedEnvironment environment;
         PhysicalSkyView physicalSky;
+        OceanReceiverFrame oceanReceivers{};
         bool drawsOcean = false;
         MediumView medium;
         VolumetricFogView volumetricFog;

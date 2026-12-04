@@ -37,6 +37,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #ifndef DUCT_SCENE_COMPAT_FIXTURE_DIR
@@ -980,6 +981,9 @@ TEST(SceneSerializer, OceanPersistsAndSurvivesSubtreeSnapshots) {
     authored.waveOcclusionStrength = 0.75F;
     authored.langmuirStrength = 0.35F;
     authored.spindriftStrength = 0.6F;
+    authored.refractionStrength = 0.4F;
+    authored.causticsStrength = 1.5F;
+    authored.contactFoamWidth = 1.2F;
     authored.foamFreshDecay = 0.5F;
     authored.foamOldDecay = 0.03F;
     authored.foamAgingTransfer = 0.7F;
@@ -995,13 +999,21 @@ TEST(SceneSerializer, OceanPersistsAndSurvivesSubtreeSnapshots) {
     const auto record = std::ranges::find(records, scene::OceanComponent::StaticTypeHash(),
                                           &SceneRecordView::typeHash);
     ASSERT_NE(record, records.end());
-    EXPECT_EQ(record->schemaVersion, 3U);
-    duct::ecs::World decodedEcs, clonedEcs;
-    scene::World decoded(decodedEcs), clone(clonedEcs);
+    EXPECT_EQ(record->schemaVersion, 4U);
+    duct::ecs::World decodedEcs, clonedEcs, restoredEcs;
+    scene::World decoded(decodedEcs), clone(clonedEcs), restored(restoredEcs);
     ASSERT_TRUE(serializer.Load(decoded, saved.Unwrap()).IsOk());
     ASSERT_TRUE(world.InitializeSnapshotCodecs().IsOk());
     ASSERT_TRUE(world.CloneTo(clone).IsOk());
-    for (const auto* candidate : {&decoded, &clone}) {
+    const auto snapshot = world.CaptureSubtree(entity);
+    ASSERT_TRUE(snapshot.IsOk()) << FormatError(snapshot.GetError());
+    ASSERT_TRUE(restored.InitializeSnapshotCodecs().IsOk());
+    const auto restoredSubtree = restored.RestoreSubtree(snapshot.Unwrap());
+    ASSERT_TRUE(restoredSubtree.IsOk()) << FormatError(restoredSubtree.GetError());
+    for (const auto& [candidate, path] :
+         {std::pair{&decoded, "scene file"}, std::pair{&clone, "scene clone"},
+          std::pair{&restored, "subtree restore"}}) {
+        SCOPED_TRACE(path);
         const auto found = candidate->FindBySceneId(*world.GetSceneId(entity));
         ASSERT_TRUE(found);
         const auto* ocean = candidate->GetWorld().TryGetComponent<scene::OceanComponent>(*found);
@@ -1015,6 +1027,9 @@ TEST(SceneSerializer, OceanPersistsAndSurvivesSubtreeSnapshots) {
         EXPECT_FLOAT_EQ(ocean->waveOcclusionStrength, authored.waveOcclusionStrength);
         EXPECT_FLOAT_EQ(ocean->langmuirStrength, authored.langmuirStrength);
         EXPECT_FLOAT_EQ(ocean->spindriftStrength, authored.spindriftStrength);
+        EXPECT_FLOAT_EQ(ocean->refractionStrength, authored.refractionStrength);
+        EXPECT_FLOAT_EQ(ocean->causticsStrength, authored.causticsStrength);
+        EXPECT_FLOAT_EQ(ocean->contactFoamWidth, authored.contactFoamWidth);
         EXPECT_FLOAT_EQ(ocean->foamFreshDecay, authored.foamFreshDecay);
         EXPECT_FLOAT_EQ(ocean->foamOldDecay, authored.foamOldDecay);
         EXPECT_FLOAT_EQ(ocean->foamAgingTransfer, authored.foamAgingTransfer);
@@ -1025,7 +1040,7 @@ TEST(SceneSerializer, OceanPersistsAndSurvivesSubtreeSnapshots) {
     }
 }
 
-TEST(SceneSerializer, OceanEarlierSchemasPreserveAuthoredDecayAndDefaultFoamControls) {
+TEST(SceneSerializer, OceanEarlierSchemasPreserveAuthoredValuesAndDefaultMissingFields) {
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     ecs::World originalEcs;
@@ -1036,7 +1051,7 @@ TEST(SceneSerializer, OceanEarlierSchemasPreserveAuthoredDecayAndDefaultFoamCont
     ASSERT_TRUE(saved.IsOk());
 
     const auto hash = scene::OceanComponent::StaticTypeHash();
-    for (const std::uint32_t version : {1U, 2U}) {
+    for (const std::uint32_t version : {1U, 2U, 3U}) {
         SCOPED_TRACE(version);
         auto schema = types.GetComponentType(hash).Unwrap().get();
         schema.schemaVersion = version;
@@ -1056,13 +1071,16 @@ TEST(SceneSerializer, OceanEarlierSchemasPreserveAuthoredDecayAndDefaultFoamCont
         ASSERT_TRUE(payloadTypes.RegisterComponent(std::move(schema)).IsOk());
 
         const scene::OceanComponent authored{.capillaryStrength = 0.25F,
+                                             .waveOcclusionStrength = 0.75F,
                                              .shortWaveFade = 0.42F,
                                              .bubbleColor = {0.8F, 0.9F, 1.0F},
                                              .foamFreshDecay = 4.0F,
                                              .foamOldDecay = 0.4F,
                                              .foamAgingTransfer = 1.25F,
                                              .foamDiffusion = 0.04F,
-                                             .foamOldColorScale = 0.68F};
+                                             .foamOldColorScale = 0.68F,
+                                             .langmuirStrength = 0.4F,
+                                             .spindriftStrength = 0.6F};
         serial::BinaryWriter writer(payloadTypes);
         writer.BeginDocument();
         ASSERT_TRUE(writer.WriteObject(&authored, hash).IsOk());
@@ -1080,10 +1098,15 @@ TEST(SceneSerializer, OceanEarlierSchemasPreserveAuthoredDecayAndDefaultFoamCont
         const auto* ocean = restoredEcs.TryGetComponent<scene::OceanComponent>(*found);
         ASSERT_NE(ocean, nullptr);
         EXPECT_FLOAT_EQ(ocean->shortWaveFade, authored.shortWaveFade);
-        EXPECT_FLOAT_EQ(ocean->capillaryStrength, version == 1 ? 0.40F : 0.25F);
-        EXPECT_FLOAT_EQ(ocean->waveOcclusionStrength, 1.0F);
-        EXPECT_FLOAT_EQ(ocean->langmuirStrength, 1.0F);
-        EXPECT_FLOAT_EQ(ocean->spindriftStrength, 1.0F);
+        EXPECT_FLOAT_EQ(ocean->capillaryStrength,
+                        version >= 2 ? authored.capillaryStrength : 0.40F);
+        EXPECT_FLOAT_EQ(ocean->waveOcclusionStrength,
+                        version >= 2 ? authored.waveOcclusionStrength : 1.0F);
+        EXPECT_FLOAT_EQ(ocean->langmuirStrength, version >= 3 ? authored.langmuirStrength : 1.0F);
+        EXPECT_FLOAT_EQ(ocean->spindriftStrength, version >= 3 ? authored.spindriftStrength : 1.0F);
+        EXPECT_FLOAT_EQ(ocean->refractionStrength, 1.0F);
+        EXPECT_FLOAT_EQ(ocean->causticsStrength, 1.0F);
+        EXPECT_FLOAT_EQ(ocean->contactFoamWidth, 0.65F);
         EXPECT_FLOAT_EQ(ocean->foamFreshDecay, authored.foamFreshDecay);
         EXPECT_FLOAT_EQ(ocean->foamOldDecay, authored.foamOldDecay);
         EXPECT_FLOAT_EQ(ocean->foamAgingTransfer, authored.foamAgingTransfer);

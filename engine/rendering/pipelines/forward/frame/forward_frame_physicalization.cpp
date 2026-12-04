@@ -490,6 +490,9 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
             }
             sceneViewNormal = found->second;
         }
+        if (view->oceanReceivers.copy.IsValid())
+            DUCT_TRY(
+                oceanPass_.BindReceivers(view->oceanReceivers, physicalization, sceneViewNormal));
         auto screenVisibility = view->gtaoFallback;
         if (view->gtaoFrame.IsActive()) {
             if (view->gtaoSlots.size() < frameResource.framesInFlight)

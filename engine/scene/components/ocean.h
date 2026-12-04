@@ -50,6 +50,9 @@ struct OceanComponent {
 
     math::float3 absorption{0.35F, 0.055F, 0.025F};
     math::float3 waterScatterColor{0.008F, 0.060F, 0.035F};
+    float refractionStrength = 1.0F;
+    float causticsStrength = 1.0F;
+    float contactFoamWidth = 0.65F;
     float scatteringReach = 12.0F;
     float roughness = 0.23F;
     float sunGlintSharpness = 1.0F;

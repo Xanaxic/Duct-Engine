@@ -992,6 +992,70 @@ TEST_F(ForwardProductTest, OceanGraphAndResourcesFollowTheActiveScene) {
         EXPECT_TRUE(device.GetPipelineDestroyed(static_cast<std::uint32_t>(i)));
 }
 
+TEST_F(ForwardProductTest, OceanContactFieldFeedsFoamOnlyFromMeshesCrossingStillWater) {
+    using namespace duct;
+    ecs::EntityHandle mesh;
+    world.ForEachEntityWith<scene::MeshRenderer>([&](auto entity, auto&) { mesh = entity; });
+    const auto ocean = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.SetTransform(ocean, {}).IsOk());
+    ASSERT_TRUE(world
+                    .AddComponent<scene::OceanComponent>(
+                        ocean, scene::OceanComponent{.quality = scene::OceanQuality::Low})
+                    .IsOk());
+    const auto renderAt = [&](float height, frame_graph::Graph& observed) {
+        ASSERT_TRUE(scene.SetTransform(mesh, {.position = {0, height, 0}}).IsOk());
+        ASSERT_NO_FATAL_FAILURE(Prepare());
+        const auto submitted =
+            SubmitPreparedMockFrame(*pipeline, device, snapshot, frameContext, &observed);
+        ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+        ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
+    };
+
+    frame_graph::Graph crossing;
+    ASSERT_NO_FATAL_FAILURE(renderAt(0.0F, crossing));
+    const auto& passes = crossing.GetBuilder().GetDeclarations();
+    const auto index = [&](std::string_view name) {
+        return std::distance(passes.begin(), std::ranges::find_if(passes, [&](const auto& p) {
+                                 return p.name.starts_with(name);
+                             }));
+    };
+    const auto end = std::ssize(passes);
+    auto previous = index("ocean_contact_sections/");
+    ASSERT_LT(previous, end);
+    for (const auto* name : {"ocean_contact_seed/", "ocean_contact_jfa_32/", "ocean_contact_jfa_1/",
+                             "ocean_contact_distance/", "ocean_foam_source/"}) {
+        const auto current = index(name);
+        ASSERT_LT(current, end) << name;
+        EXPECT_LT(previous, current) << name;
+        previous = current;
+    }
+    const auto& distance = passes[index("ocean_contact_distance/")];
+    const auto& foamSource = passes[index("ocean_foam_source/")];
+    EXPECT_TRUE(std::ranges::any_of(distance.uses, [&](const auto& written) {
+        return written.state == rhi::ResourceState::ShaderWrite &&
+               std::ranges::any_of(foamSource.uses, [&](const auto& read) {
+                   return read.resource == written.resource &&
+                          read.state == rhi::ResourceState::ShaderRead;
+               });
+    }));
+
+    // Wholly above or below the still water, a mesh does not touch the sea.
+    for (const float height : {10.0F, -10.0F}) {
+        frame_graph::Graph apart;
+        ASSERT_NO_FATAL_FAILURE(renderAt(height, apart));
+        const auto& declarations = apart.GetBuilder().GetDeclarations();
+        EXPECT_NE(std::ranges::find_if(
+                      declarations,
+                      [](const auto& p) { return p.name.starts_with("ocean_foam_source/"); }),
+                  declarations.end());
+        EXPECT_EQ(
+            std::ranges::count_if(
+                declarations, [](const auto& p) { return p.name.starts_with("ocean_contact_"); }),
+            0)
+            << height;
+    }
+}
+
 TEST_F(ForwardProductTest, OceanReadsTheSameObserverSkyViewAsTheSkyDraw) {
     using namespace duct;
     auto created = scene.CreateEntity();
