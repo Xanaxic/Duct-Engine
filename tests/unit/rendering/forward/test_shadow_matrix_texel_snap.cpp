@@ -1,3 +1,4 @@
+#include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
 #include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
 #include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
@@ -205,6 +206,53 @@ TEST(CascadedShadows, TexelDepthConversionTracksWorldSizeAcrossCascadesAndDepthR
             EXPECT_NEAR(converted * cascade.depthRange, worldOffset, 0.00001F);
         }
     }
+}
+
+TEST(RefractedShadow, MapsTheSunlitPathBelowStillWaterToItsEntryPoint) {
+    using render_pipeline_forward::BuildRefractedShadow;
+    constexpr float sea = 1.5F;
+    const math::float3 eye{100.3F, 6, -40.7F};
+    EXPECT_FALSE(BuildRefractedShadow(eye, sea, {0.3F, -0.2F, 0.4F}).has_value());
+    EXPECT_FALSE(BuildRefractedShadow(eye, sea, {0.6F, 0.0F, 0.8F}).has_value());
+
+    const math::float3 towardSun{0.5F, 0.6F, -0.4F};
+    const auto built = BuildRefractedShadow(eye, sea, towardSun);
+    ASSERT_TRUE(built.has_value());
+    math::float3 ray;
+    ASSERT_TRUE(math::Refract(-math::Normalize(towardSun), {0, 1, 0}, 1.0F / 1.333F, ray));
+    const math::float3 entry{97.0F, sea, -31.0F};
+    for (std::size_t level = 0; level < render_pipeline_forward::kRefractedShadowLevels; ++level) {
+        SCOPED_TRACE(level);
+        const auto& clipFromWorld = built->clipFromWorld[level];
+        const float extent = render_pipeline_forward::kRefractedShadowExtent[level];
+        const float texel = extent / render_pipeline_forward::kRefractedShadowSize;
+        // The level centres on the eye's column, snapped to whole texels.
+        const auto centre = clipFromWorld * math::float4{eye.x, sea, eye.z, 1};
+        EXPECT_LE(std::abs(centre.x) * 0.5F * extent, 0.5F * texel + 1e-4F);
+        EXPECT_LE(std::abs(centre.y) * 0.5F * extent, 0.5F * texel + 1e-4F);
+        const auto atEntry = clipFromWorld * math::float4{entry.x, entry.y, entry.z, 1};
+        EXPECT_NEAR(atEntry.z, 0, 1e-6F);
+        for (const float path : {0.5F, 7.0F, 40.0F}) {
+            const auto p = entry + ray * path;
+            const auto clip = clipFromWorld * math::float4{p.x, p.y, p.z, 1};
+            EXPECT_NEAR(clip.x, atEntry.x, 1e-4F) << path;
+            EXPECT_NEAR(clip.y, atEntry.y, 1e-4F) << path;
+            EXPECT_NEAR(clip.z, path / render_pipeline_forward::kRefractedShadowPath, 1e-5F);
+            EXPECT_NEAR(clip.w, 1, 1e-6F);
+        }
+        // Above the still water lies before the near plane.
+        EXPECT_LT((clipFromWorld * math::float4{entry.x, sea + 0.5F, entry.z, 1}).z, 0);
+    }
+
+    // Casters above the water belong to the cascades alone.
+    render_pipeline_forward::GeometryDraws draws;
+    const std::array bounds{math::AABB{{96, sea + 1, -32}, {98, sea + 1.25F, -30}},
+                            math::AABB{{96, sea - 3, -32}, {98, sea - 2, -30}},
+                            math::AABB{{96, sea - 3, -32}, {98, sea + 1, -30}}};
+    render_pipeline_forward::CullShadowCasters(draws, bounds, {}, nullptr, built->clipFromWorld);
+    EXPECT_EQ(draws.visibleShadowCasterIndices, (std::vector<std::size_t>{1, 2}));
+    for (const auto& level : draws.refractedShadowCasters)
+        EXPECT_EQ(level, (std::vector<std::size_t>{0, 1}));
 }
 
 } // namespace

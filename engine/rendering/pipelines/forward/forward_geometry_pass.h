@@ -100,6 +100,7 @@ struct GeometryDraws {
     std::vector<DrawCommand> oceanContact;
     std::vector<std::size_t> visibleShadowCasterIndices;
     std::array<std::vector<std::size_t>, kShadowCascadeCount> cascadeCasters;
+    std::vector<std::vector<std::size_t>> refractedShadowCasters;
     std::vector<std::vector<std::size_t>> localShadowFaceCasters;
     std::vector<bool> clippedShadowCasters;
     std::vector<IndexedGeometryRecord> geometry;
@@ -114,10 +115,12 @@ struct GeometryDraws {
                                         const DrawCommand& draw) -> Result<void>;
 
 // Cull extracted bounds before Prepare: only the union of visible casters may touch residency.
-// Cascade lists index prepared shadowCasters; visibleShadowCasterIndices indexes extraction.
+// Cascade and refracted-shadow lists index prepared shadowCasters; visibleShadowCasterIndices
+// indexes extraction. Every orthographic matrix maps its box to XY [-1,1], Z [0,1].
 void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBounds,
                        std::span<const CascadeData> cascades,
-                       const LocalShadowPlan* local = nullptr);
+                       const LocalShadowPlan* local = nullptr,
+                       std::span<const math::float4x4> refracted = {});
 
 class GeometryPass final {
   public:

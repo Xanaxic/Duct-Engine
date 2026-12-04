@@ -708,9 +708,14 @@ auto GeometryPass::GetOrCreateShadowPipeline(bool masked, bool doubleSided,
 }
 
 void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBounds,
-                       std::span<const CascadeData> cascades, const LocalShadowPlan* local) {
+                       std::span<const CascadeData> cascades, const LocalShadowPlan* local,
+                       std::span<const math::float4x4> refracted) {
     draws.visibleShadowCasterIndices.clear();
     for (auto& visible : draws.cascadeCasters) {
+        visible.clear();
+    }
+    draws.refractedShadowCasters.resize(refracted.size());
+    for (auto& visible : draws.refractedShadowCasters) {
         visible.clear();
     }
     draws.localShadowFaceCasters.clear();
@@ -722,17 +727,24 @@ void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBo
             localFrustums[i] =
                 math::BuildFrustumFromViewProjection(local->faces[i].logicalWorldToClip);
     }
+    const auto inside = [](const math::float4x4& shadowMatrix, const math::AABB& world) {
+        const auto bounds = math::TransformAABB(shadowMatrix, world);
+        return !(bounds.max.x < -1 || bounds.min.x > 1 || bounds.max.y < -1 || bounds.min.y > 1 ||
+                 bounds.max.z < 0 || bounds.min.z > 1);
+    };
     for (std::size_t caster = 0; caster < worldBounds.size(); ++caster) {
         const auto preparedIndex = draws.visibleShadowCasterIndices.size();
         bool visible = false;
         for (std::size_t cascade = 0; cascade < cascades.size(); ++cascade) {
-            // The orthographic shadow matrix maps its light-space box to XY [-1,1], Z [0,1].
-            const auto bounds =
-                math::TransformAABB(cascades[cascade].shadowMatrix, worldBounds[caster]);
-            if (bounds.max.x < -1 || bounds.min.x > 1 || bounds.max.y < -1 || bounds.min.y > 1 ||
-                bounds.max.z < 0 || bounds.min.z > 1)
+            if (!inside(cascades[cascade].shadowMatrix, worldBounds[caster]))
                 continue;
             draws.cascadeCasters[cascade].push_back(preparedIndex);
+            visible = true;
+        }
+        for (std::size_t level = 0; level < refracted.size(); ++level) {
+            if (!inside(refracted[level], worldBounds[caster]))
+                continue;
+            draws.refractedShadowCasters[level].push_back(preparedIndex);
             visible = true;
         }
         bool clipped = false;

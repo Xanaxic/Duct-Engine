@@ -177,6 +177,7 @@ struct SpectrumMoments {
     math::float2 stokes;          // surface Stokes drift, m/s
     math::float2 energyDirection; // energy-weighted mean propagation, unnormalised
     float heightVariance = 0;     // m²
+    float slopeVariance = 0;      // σ² of both slope components together
 };
 
 // Integrate the zeroth and first angular moments of the directional branch spectrum.
@@ -187,7 +188,7 @@ auto IntegrateSpectrum(const Simulation& sim) -> SpectrumMoments {
     constexpr std::array offset{-0.1396, 0.0873, -0.2618, 0.3491};
     constexpr std::array scale{1.0, 0.9, 1.1, 1.4};
     constexpr unsigned bins = 256;
-    double x = 0.0, z = 0.0, energyX = 0.0, energyZ = 0.0, variance = 0.0;
+    double x = 0.0, z = 0.0, energyX = 0.0, energyZ = 0.0, variance = 0.0, slope = 0.0;
     for (const bool swell : {false, true}) {
         const double speed = swell ? 5.0 : sim.windSpeed;
         const double fetch = swell ? sim.swellFetch : sim.fetch;
@@ -244,6 +245,7 @@ auto IntegrateSpectrum(const Simulation& sim) -> SpectrumMoments {
                 const double cell = k * k * step * branch * spread;
                 bandVariance += cell;
                 bandMoment += cell * moment;
+                slope += k * k * cell;
             }
             const double heading =
                 sim.windDirection + offset[band] + (swell ? sim.swellDirection : 0.0);
@@ -257,7 +259,8 @@ auto IntegrateSpectrum(const Simulation& sim) -> SpectrumMoments {
     }
     return {.stokes = {static_cast<float>(x), static_cast<float>(z)},
             .energyDirection = {static_cast<float>(energyX), static_cast<float>(energyZ)},
-            .heightVariance = static_cast<float>(variance)};
+            .heightVariance = static_cast<float>(variance),
+            .slopeVariance = static_cast<float>(slope)};
 }
 
 auto SurfaceWind(float seaState) -> float {
@@ -311,6 +314,7 @@ struct WorldOcean {
     unsigned size = 0;
     double time = 0.0, acceptedTime = 0.0;
     math::float3 capillaryTail{};
+    float shortWaveSlope = 0.0F;
     SpectrumMoments moments{};
     MacroConstants macro{};
     ContactField contact{};
@@ -395,17 +399,37 @@ auto FieldSide(unsigned field, unsigned n) -> unsigned {
     }
 }
 
+// Elfouhaily et al. short-wave curvature B_h(k) and its upwind spreading delta(k). The capillary
+// cascade draws these waves; CapillaryTail adds what lies beyond its Nyquist.
+struct ShortWaves {
+    double km, cm, alpha, cp, r;
+
+    explicit ShortWaves(const Simulation& sim) {
+        km = std::sqrt(1025.0 * 9.81 / 0.074);
+        cm = std::sqrt(2.0 * 9.81 / km);
+        const double wind = sim.capillaryWindSpeed;
+        r = wind * std::sqrt(0.001 * (0.8 + 0.065 * wind)) / cm;
+        alpha = std::max(0.0, 0.01 * (1.0 + (r <= 1.0 ? 1.0 : 3.0) * std::log(r)));
+        cp = 9.81 / (22.0 * std::pow(wind * sim.fetch / (9.81 * 9.81), -0.33));
+    }
+    [[nodiscard]] auto Curvature(double k) const -> double {
+        const double c = std::sqrt(9.81 / k * (1.0 + k * k / (km * km)));
+        const double t = k / km - 1.0;
+        return 0.5 * alpha * cm / c * std::exp(-0.25 * t * t);
+    }
+    [[nodiscard]] auto Spreading(double k) const -> double {
+        const double c = std::sqrt(9.81 / k * (1.0 + k * k / (km * km)));
+        return std::tanh(std::log(2.0) / 4.0 + 4.0 * std::pow(c / cp, 2.5) +
+                         0.13 * r * std::pow(cm / c, 2.5));
+    }
+};
+
 auto CapillaryTail(const Simulation& sim) -> math::float3 {
     if (sim.capillaryWindSpeed <= 0.0F)
         return {};
-    const double km = std::sqrt(1025.0 * 9.81 / 0.074);
-    const double cm = std::sqrt(2.0 * 9.81 / km);
-    const double wind = sim.capillaryWindSpeed;
-    const double r = wind * std::sqrt(0.001 * (0.8 + 0.065 * wind)) / cm;
-    const double alpha = std::max(0.0, 0.01 * (1.0 + (r <= 1.0 ? 1.0 : 3.0) * std::log(r)));
-    const double cp = 9.81 / (22.0 * std::pow(wind * sim.fetch / (9.81 * 9.81), -0.33));
+    const ShortWaves waves(sim);
     const double nyquist = math::kPi * sim.size / 4.0;
-    const double lower = std::log(0.8 * nyquist), upper = std::log(16.0 * km);
+    const double lower = std::log(0.8 * nyquist), upper = std::log(16.0 * waves.km);
     const double interval = (upper - lower) / 512.0;
     double along = 0.0, across = 0.0;
     // Integrate k^2 P2 d^2k in log(k); angular second moments are analytic.
@@ -413,17 +437,27 @@ auto CapillaryTail(const Simulation& sim) -> math::float3 {
         const double k = std::exp(lower + (i + 0.5) * interval);
         const double u = std::clamp((k / nyquist - 0.8) / 0.2, 0.0, 1.0);
         const double missing = u * u * (3.0 - 2.0 * u);
-        const double c = std::sqrt(9.81 / k * (1.0 + k * k / (km * km)));
-        const double t = k / km - 1.0;
-        const double power = 0.5 * alpha * cm / c * std::exp(-0.25 * t * t);
-        const double delta = std::tanh(std::log(2.0) / 4.0 + 4.0 * std::pow(c / cp, 2.5) +
-                                       0.13 * r * std::pow(cm / c, 2.5));
+        const double power = waves.Curvature(k);
+        const double delta = waves.Spreading(k);
         along += missing * power * (0.5 + delta * 0.25) * interval;
         across += missing * power * (0.5 - delta * 0.25) * interval;
     }
     const double x = std::cos(sim.windDirection), z = std::sin(sim.windDirection);
     return {float(along * x * x + across * z * z), float((along - across) * x * z),
             float(along * z * z + across * x * x)};
+}
+
+// Total slope variance of the short-wave branch, which the capillary cascade joins at 4π rad/m.
+auto ShortWaveSlopeVariance(const Simulation& sim) -> float {
+    if (sim.capillaryWindSpeed <= 0.0F)
+        return 0.0F;
+    const ShortWaves waves(sim);
+    const double lower = std::log(4.0 * math::kPi), upper = std::log(16.0 * waves.km);
+    const double interval = (upper - lower) / 512.0;
+    double variance = 0.0;
+    for (unsigned i = 0; i < 512; ++i)
+        variance += waves.Curvature(std::exp(lower + (i + 0.5) * interval)) * interval;
+    return static_cast<float>(variance);
 }
 
 auto Layers(unsigned field) -> unsigned {
@@ -1160,6 +1194,7 @@ struct OceanPass::State {
         capillary.capillaryWindSpeed = surfaceWind;
         if (spectrumChanged) {
             world.capillaryTail = CapillaryTail(capillary);
+            world.shortWaveSlope = ShortWaveSlopeVariance(capillary);
             DUCT_TRY(pass(CapillaryInit, world.groups[CapillaryInit], "ocean_capillary_init",
                           capillary, micro / 8, micro / 8, 1));
             DUCT_TRY(write(CapillarySpectrum));
@@ -1621,6 +1656,10 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
     const float surfaceWind = SurfaceWind(o.seaState);
     const float relativeWind = math::Length(wind * (0.985F * surfaceWind) -
                                             world.moments.stokes * (o.waveScale * o.waveScale));
+    // Drawn slopes scale with waveScale; capillaries additionally with their strength.
+    const float capillarySlope = o.capillaryStrength * o.waveScale;
+    const float slopeVariance = o.waveScale * o.waveScale * world.moments.slopeVariance +
+                                capillarySlope * capillarySlope * world.shortWaveSlope;
     const DrawConstants constants{
         {ocean.seaLevel, o.waveScale, o.roughness, o.normalStrength},
         {o.waterScatterColor.x, o.waterScatterColor.y, o.waterScatterColor.z,
@@ -1659,7 +1698,8 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
                          .macroSky = world.resources[MacroSky],
                          .group = slot.group,
                          .count = static_cast<unsigned>(patches.size()),
-                         .horizon = perspective};
+                         .horizon = perspective,
+                         .waveSlope = std::sqrt(2.0F * slopeVariance)};
     if (patches.empty())
         return Result<OceanDrawBatch>::Ok(batch);
     DUCT_TRY(s.gpu->GetDevice().WriteBuffer(slot.staging, 0, bytes));

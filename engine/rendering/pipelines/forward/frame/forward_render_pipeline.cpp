@@ -647,7 +647,8 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
     shadowFallbacks_ = {};
     if (std::ranges::any_of(activeViews_, [](const auto* view) {
             return view->fogGrid.has_value() ||
-                   (view->shadowsEnabled && (!view->csmEnabled || !view->localShadowsEnabled));
+                   (view->shadowsEnabled &&
+                    (!view->csmEnabled || !view->localShadowsEnabled || !view->refractedShadow));
         })) {
         DUCT_TRY_ASSIGN(shadowFallbacks_,
                         materialBindings_->AppendShadowFallbacks(context.frameGraph.GetBuilder()));

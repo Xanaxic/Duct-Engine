@@ -61,6 +61,9 @@ struct OceanDrawBatch {
     rhi::BindGroupHandle group{};
     unsigned count = 0;
     bool horizon = false;
+    // RMS slope of the drawn waves, √(2σ²). Underwater sunlight spreads over it: within a
+    // penumbra the waves sway a shadow's edge faster than the eye follows it.
+    float waveSlope = 0.0F;
 };
 
 class OceanPass {

@@ -24,9 +24,11 @@ TEST(ForwardFrameUniforms, ForwardFrameUniformLayout) {
 
 TEST(ForwardFrameUniforms, ShadowUniformLayoutMatchesTheShaderBlocks) {
     using S = render_pipeline_forward::ShadowUniforms;
-    static_assert(sizeof(S) == 368);
+    static_assert(sizeof(S) == 512);
     static_assert(offsetof(S, flags) == 336);
     static_assert(offsetof(S, pcssParams) == 352);
+    static_assert(offsetof(S, refractedShadow) == 368);
+    static_assert(offsetof(S, underwater) == 496);
 }
 
 TEST(ForwardFrameUniforms, BuildFrameUniformsDisablesDirectionalLight) {

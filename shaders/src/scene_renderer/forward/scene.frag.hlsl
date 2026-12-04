@@ -431,10 +431,26 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
     // The directional shadow only attenuates this term; local lights are added below.
     [branch]
     if (any(direct != 0.0)) {
-        float csm =
-            SampleShadowCSM(input.worldPosition, geometricNormal, lightDir, input.position.xy);
-        if ((environmentFlags.w & 4u) != 0u && material.alphaParams.y < 1.5)
-            csm = min(csm, gtaoTexture.Load(int3(int2(input.position.xy), 0)).g);
+        float csm;
+        // Below the still water of a caustic view, the sun arrives along its refraction. The
+        // water reads this visibility back for both the sun it removes and its caustics.
+        [branch]
+        if (underwaterSun.w != 0.0 && material.alphaParams.y < 1.5 &&
+            input.worldPosition.y < underwaterSun.x) {
+            const uint2 texel = uint2(input.position.xy);
+            const float noise =
+                float(ShadowNoiseBits(texel.x * 1973u + texel.y * 9277u + shadowFlags.w * 26699u) &
+                      0xffffu) / 65536.0;
+            csm = WaterReceiverVisibility(UnderwaterSunVisibility(input.worldPosition,
+                                                                  geometricNormal, lightDir,
+                                                                  input.position.xy),
+                                          noise);
+        } else {
+            csm = SampleShadowCSM(input.worldPosition, geometricNormal, lightDir,
+                                  input.position.xy);
+            if ((environmentFlags.w & 4u) != 0u && material.alphaParams.y < 1.5)
+                csm = min(csm, gtaoTexture.Load(int3(int2(input.position.xy), 0)).g);
+        }
         direct *= csm;
         solarVisibility=csm;
     }
@@ -462,8 +478,9 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
     if ((environmentFlags.w & 8u) && material.alphaParams.y<1.5) {
         // Carry diffuse response only: neither specular highlights, emission nor local
         // lights are a source of refracted sunlight. Indirect-only has no solar term.
-        float3 response=albedo*(1-f0)*(1-metallic)*solarVisibility;
-        outputAlpha=PackWaterDiffuse(environmentFlags.y==2u?0:response);
+        // Water removes this pixel's sun as shadowed here and applies its own visibility.
+        float3 response=albedo*(1-f0)*(1-metallic);
+        outputAlpha=PackWaterReceiver(environmentFlags.y==2u?0:response, solarVisibility);
     }
     return float4(max(color, 0.0.xxx), outputAlpha);
 }

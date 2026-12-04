@@ -589,6 +589,10 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                     DUCT_TRY_ASSIGN(maps[i], shadowTexture(view->shadowMaps[i]));
                 }
             }
+            rhi::TextureHandle refracted;
+            if (view->refractedShadowMap != frame_graph::kInvalidResourceHandle) {
+                DUCT_TRY_ASSIGN(refracted, shadowTexture(view->refractedShadowMap));
+            }
             rhi::TextureHandle atlas;
             rhi::BufferHandle metadata;
             if (view->localShadowsEnabled) {
@@ -609,7 +613,7 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
             DUCT_TRY_ASSIGN(view->shadowBindGroup,
                             materialBindings_->UploadShadowUniforms(
                                 view->settings.outputId, frameResource, view->shadowUniforms, maps,
-                                atlas, metadata));
+                                refracted, atlas, metadata));
         }
     }
     if (readsIndexedMaterials)

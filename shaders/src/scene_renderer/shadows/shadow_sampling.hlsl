@@ -10,6 +10,9 @@ cbuffer ShadowUniforms : register(b0, space3) {
     float4 offsetsBlend;
     uint4 shadowFlags;
     float4 pcssParams;
+    float4x4 refractedShadowMatrix[2];
+    // Still-water height, mapped underwater path (m), RMS wave slope √(2σ²), map present.
+    float4 underwaterSun;
 };
 #ifdef __spirv__
 // Pinned DXC rejects vk::combinedImageSampler on resource arrays. Emit the same
@@ -42,6 +45,14 @@ SamplerState uLocalShadowSampler : register(s5, space3);
 [[vk::binding(6, 3)]]
 #endif
 StructuredBuffer<uint> uLocalShadowMetadata : register(t6, space3);
+#ifdef __spirv__
+[[vk::binding(7, 3), vk::combinedImageSampler]]
+#endif
+Texture2D<float> uRefractedShadow : register(t7, space3);
+#ifdef __spirv__
+[[vk::binding(7, 3), vk::combinedImageSampler]]
+#endif
+SamplerState uRefractedShadowSampler : register(s7, space3);
 
 #define DUCT_SHADOW_FRAC frac
 #define DUCT_SHADOW_UINT asuint
@@ -84,3 +95,4 @@ float4 GatherCsmDepth(int cascade, float2 uv) {
 #define DUCT_CSM_VIEW viewForwardNear
 #define DUCT_CSM_SPLIT splitDepth
 #include "../../common/csm_shadows.inc"
+#include "refracted_sun.hlsli"

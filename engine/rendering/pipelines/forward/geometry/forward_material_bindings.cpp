@@ -459,7 +459,8 @@ auto MaterialBindings::UploadShadowUniforms(const render::OutputId& outputId,
                                             rhi::FrameResourceContext frameResource,
                                             const ShadowUniforms& uniforms,
                                             std::span<const rhi::TextureHandle, 4> textures,
-                                            rhi::TextureHandle atlas, rhi::BufferHandle metadata)
+                                            rhi::TextureHandle refracted, rhi::TextureHandle atlas,
+                                            rhi::BufferHandle metadata)
     -> Result<rhi::BindGroupHandle> {
     DUCT_ASSERT(frameResource.frameSlot < frameResource.framesInFlight,
                 "Invalid acquired frame slot");
@@ -484,7 +485,7 @@ auto MaterialBindings::UploadShadowUniforms(const render::OutputId& outputId,
     }
     // Physicalization follows acquisition of this retired frame slot. Its descriptors may now
     // change.
-    std::array<rhi::BindGroupWrite, 7> writes{};
+    std::array<rhi::BindGroupWrite, 8> writes{};
     writes[0] = {.bindGroup = binding.bindGroup,
                  .binding = 0,
                  .type = rhi::BindingType::UniformBuffer,
@@ -509,6 +510,11 @@ auto MaterialBindings::UploadShadowUniforms(const render::OutputId& outputId,
                  .buffer = {.buffer = uniforms.flags[1] != 0 ? metadata : shadowFallbackMetadata_,
                             .range = uniforms.flags[1] != 0 ? sizeof(LocalShadowMetadata) : 16,
                             .stride = 4}};
+    writes[7] = {.bindGroup = binding.bindGroup,
+                 .binding = 7,
+                 .type = rhi::BindingType::CombinedImageSampler,
+                 .image = {.texture = refracted.IsValid() ? refracted : shadowFallbackDepth_,
+                           .sampler = viewNormalSampler_}};
     DUCT_TRY(gpuRuntime_->UpdateBindGroup(writes));
     DUCT_TRY_ASSIGN(auto uploaded,
                     gpuRuntime_->UploadBuffer({.dst = binding.ubo,

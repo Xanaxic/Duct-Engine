@@ -20,8 +20,8 @@ vertex|scene_renderer.forward|standard_pbr|vertex|TANGENT|3|float4|32|72
 vertex|scene_renderer.forward|standard_pbr|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|standard_pbr|vertex|COLOR0|5|float4|56|72
 vertex|scene_renderer.forward|standard_pbr|vertex|TEXCOORD3|7|uint|0|4|2|instance
-package|scene_renderer.forward|standard_pbr|1|13|fragment|main|spirv|compiled/scene_renderer/forward/scene.frag.spv|dxc.1.9.2602.24.d355aa836|dc71739d6da934ca8640e0d198988e5c0bf2167dad46447e806a8e4c5508f520
-package|scene_renderer.forward|standard_pbr|1|13|fragment|main|dxil|compiled/scene_renderer/forward/scene.frag.dxil|dxc.1.9.2602.24.d355aa836|94ed6e3d3b0463b96aa7593d6461ffc9ee2b8af6f27db5204e7a8272525aafd0
+package|scene_renderer.forward|standard_pbr|1|13|fragment|main|spirv|compiled/scene_renderer/forward/scene.frag.spv|dxc.1.9.2602.24.d355aa836|200fb9b7c250458b809764b1d581620f591c25689260042abd06598b5ec76ac1
+package|scene_renderer.forward|standard_pbr|1|13|fragment|main|dxil|compiled/scene_renderer/forward/scene.frag.dxil|dxc.1.9.2602.24.d355aa836|a562df4b7af468ba5598f4b3bc02598816e8f85ff45621911e596d6ea0f010d8
 require|scene_renderer.forward|standard_pbr|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|standard_pbr|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|standard_pbr|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -154,8 +154,8 @@ vertex|scene_renderer.forward|shadowed|vertex|TANGENT|3|float4|32|72
 vertex|scene_renderer.forward|shadowed|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|shadowed|vertex|COLOR0|5|float4|56|72
 vertex|scene_renderer.forward|shadowed|vertex|TEXCOORD3|7|uint|0|4|2|instance
-package|scene_renderer.forward|shadowed|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed.frag.spv|dxc.1.9.2602.24.d355aa836|012ebe3e4d5fb2720f6ff37739c4c90c88a7cfa62558d43f2417a398d28f935b
-package|scene_renderer.forward|shadowed|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed.frag.dxil|dxc.1.9.2602.24.d355aa836|548fec42ded5acbb0c1e5901b822fd80941896a8a47bc1a293fa53203a7c8b43
+package|scene_renderer.forward|shadowed|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed.frag.spv|dxc.1.9.2602.24.d355aa836|f3e1ba20256c20c4da5833cf82999deb21d31fe44a599fbc4999bd8f0ee19d24
+package|scene_renderer.forward|shadowed|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed.frag.dxil|dxc.1.9.2602.24.d355aa836|1dda4126fcdd6b0a69669e31aef6aff0bb62ba010834be8c0f946731bf42e46d
 require|scene_renderer.forward|shadowed|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -176,6 +176,7 @@ resource|scene_renderer.forward|shadowed|fragment|Shadow|ShadowUniforms|0|unifor
 resource|scene_renderer.forward|shadowed|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 package|scene_renderer.shadow_depth|default|1|0|vertex|main|spirv|compiled/scene_renderer/shadows/shadow_depth.vert.spv|dxc.1.9.2602.24.d355aa836|3d0def8c6f86d3fbb6cedb38f097fbc06bf498065549463a634a1823a9a7c2d9
 package|scene_renderer.shadow_depth|default|1|0|vertex|main|dxil|compiled/scene_renderer/shadows/shadow_depth.vert.dxil|dxc.1.9.2602.24.d355aa836|8bae98ee678e3d17b33f9eb2a5ccb3b0d0eb5cd2ad9cec26fef2db4b926d2eab
 push|scene_renderer.shadow_depth|default|vertex|ShadowDepthPush|vertex|0|128
@@ -219,8 +220,8 @@ require|scene_renderer.shadow_depth_clipped|masked|fragment|ps_6_0|indexed_mater
 resource|scene_renderer.shadow_depth_clipped|masked|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.shadow_depth_clipped|masked|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
 resource|scene_renderer.shadow_depth_clipped|masked|fragment|SceneResources|MaterialSamplers|2|sampler|fragment|256|none|0
-package|scene_renderer.forward|indirect_debug|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_indirect_debug.frag.spv|dxc.1.9.2602.24.d355aa836|0b11d84fc3b4072a509502d3c7ed44dc9606952210b74e4a1169aa245b336fe2
-package|scene_renderer.forward|indirect_debug|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_indirect_debug.frag.dxil|dxc.1.9.2602.24.d355aa836|fd6ae7f7ea4716d16b182c2564c6034945627ed1668acbca976fbe4ff15a722a
+package|scene_renderer.forward|indirect_debug|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_indirect_debug.frag.spv|dxc.1.9.2602.24.d355aa836|9c07412bef18b1767c3e2ae9ca253cf942cbba500ff70fb9348bb650570d6180
+package|scene_renderer.forward|indirect_debug|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_indirect_debug.frag.dxil|dxc.1.9.2602.24.d355aa836|2299369fab99bce23e6d9e1c59a67379646ae503d4a850eee77e36fa4e6d4e24
 require|scene_renderer.forward|indirect_debug|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|indirect_debug|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|indirect_debug|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -237,8 +238,8 @@ resource|scene_renderer.forward|indirect_debug|fragment|Environment|environmentC
 resource|scene_renderer.forward|indirect_debug|fragment|Environment|irradianceCubemap|2|combined_image_sampler|fragment
 resource|scene_renderer.forward|indirect_debug|fragment|Environment|prefilterCubemap|3|combined_image_sampler|fragment
 resource|scene_renderer.forward|indirect_debug|fragment|Environment|brdfLutTexture|4|combined_image_sampler|fragment
-package|scene_renderer.forward|shadowed_indirect_debug|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_indirect_debug.frag.spv|dxc.1.9.2602.24.d355aa836|ceb1c63b5af5fe1ba704b37182a21612353b239a6e139de2c369761ac5791d96
-package|scene_renderer.forward|shadowed_indirect_debug|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_indirect_debug.frag.dxil|dxc.1.9.2602.24.d355aa836|4d313bcf078c28fa8c3851ae6db833d12eada35b94530f8a439d39b050069c6e
+package|scene_renderer.forward|shadowed_indirect_debug|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_indirect_debug.frag.spv|dxc.1.9.2602.24.d355aa836|e82f0a25596e6a004421184c06d164ebb5136c0c6ac08da697bcf70c07fd2257
+package|scene_renderer.forward|shadowed_indirect_debug|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_indirect_debug.frag.dxil|dxc.1.9.2602.24.d355aa836|c6c3668602fa980b278f3b283af3e874ff56668d340d3d4545f4eda0bf4cac66
 require|scene_renderer.forward|shadowed_indirect_debug|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_indirect_debug|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_indirect_debug|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -259,6 +260,7 @@ resource|scene_renderer.forward|shadowed_indirect_debug|fragment|Shadow|ShadowUn
 resource|scene_renderer.forward|shadowed_indirect_debug|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_indirect_debug|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_indirect_debug|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed_indirect_debug|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 package|scene_renderer.forward|local_reflections|1|12|vertex|main|spirv|compiled/scene_renderer/forward/scene.vert.spv|dxc.1.9.2602.24.d355aa836|b67f779b59daa888c6baf84ab2993cda6537d2d473fd4df6e9068beea29ec7cd
 package|scene_renderer.forward|local_reflections|1|12|vertex|main|dxil|compiled/scene_renderer/forward/scene.vert.dxil|dxc.1.9.2602.24.d355aa836|e2dbd609eb84c8e11286065f14b8d0acc2f92efbabfb7c632ba06b6d68b1f9ec
 resource|scene_renderer.forward|local_reflections|vertex|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
@@ -270,8 +272,8 @@ vertex|scene_renderer.forward|local_reflections|vertex|TANGENT|3|float4|32|72
 vertex|scene_renderer.forward|local_reflections|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|local_reflections|vertex|COLOR0|5|float4|56|72
 vertex|scene_renderer.forward|local_reflections|vertex|TEXCOORD3|7|uint|0|4|2|instance
-package|scene_renderer.forward|local_reflections|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_local_reflections.frag.spv|dxc.1.9.2602.24.d355aa836|767b1e626cffee5943a85b131053571b65dc49c62c15a83c83542fc83ef42233
-package|scene_renderer.forward|local_reflections|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_local_reflections.frag.dxil|dxc.1.9.2602.24.d355aa836|69d3d26f9903e992ee7b82203f656848a996e2928f510995a4f5cc74ff5d0e74
+package|scene_renderer.forward|local_reflections|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_local_reflections.frag.spv|dxc.1.9.2602.24.d355aa836|1476971ea8ec31ccd2bdc248968718229a7e4f2b2024646eca4f748f3ba3aaeb
+package|scene_renderer.forward|local_reflections|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_local_reflections.frag.dxil|dxc.1.9.2602.24.d355aa836|0803208e973d60a61f59419385317206c7e35c31a31524b4f01c9d83ee628ae3
 require|scene_renderer.forward|local_reflections|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|local_reflections|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|local_reflections|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -307,8 +309,8 @@ vertex|scene_renderer.forward|shadowed_local_reflections|vertex|TANGENT|3|float4
 vertex|scene_renderer.forward|shadowed_local_reflections|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|shadowed_local_reflections|vertex|COLOR0|5|float4|56|72
 vertex|scene_renderer.forward|shadowed_local_reflections|vertex|TEXCOORD3|7|uint|0|4|2|instance
-package|scene_renderer.forward|shadowed_local_reflections|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections.frag.spv|dxc.1.9.2602.24.d355aa836|41860cd877b20a854895f9581ea51d1ced92b9f4c4700fb54d3242febbe37457
-package|scene_renderer.forward|shadowed_local_reflections|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections.frag.dxil|dxc.1.9.2602.24.d355aa836|9991c23360569abce6be81f584362aa75b5c1f665819fc88dd7d476acdf91df9
+package|scene_renderer.forward|shadowed_local_reflections|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections.frag.spv|dxc.1.9.2602.24.d355aa836|9e36919354430a6ad27b3ac8ced02b897bfc5babe0c8ece3e70ab8f6df102819
+package|scene_renderer.forward|shadowed_local_reflections|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections.frag.dxil|dxc.1.9.2602.24.d355aa836|1ede7ba73a015c95249d8ee0b416cd9292269c8cbd9103affe8fb9a6c92b7488
 require|scene_renderer.forward|shadowed_local_reflections|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -329,6 +331,7 @@ resource|scene_renderer.forward|shadowed_local_reflections|fragment|Shadow|Shado
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed_local_reflections|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Environment|reflectionProbe0|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Environment|reflectionProbe1|6|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Environment|reflectionProbe2|7|combined_image_sampler|fragment
@@ -337,8 +340,8 @@ resource|scene_renderer.forward|shadowed_local_reflections|fragment|Environment|
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Environment|reflectionProbe5|10|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Environment|reflectionProbe6|11|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
-package|scene_renderer.forward|local_reflections_indirect_debug|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_local_reflections_indirect_debug.frag.spv|dxc.1.9.2602.24.d355aa836|5e6ff530fbc4a7cc792f2068c6a51fb571706c236bc28c14d1c0bedef85d036a
-package|scene_renderer.forward|local_reflections_indirect_debug|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_local_reflections_indirect_debug.frag.dxil|dxc.1.9.2602.24.d355aa836|aa2089ed08c2d6ca8e8ef1bdbac63153a5734f2b838d074ae40ad2b8853e77a5
+package|scene_renderer.forward|local_reflections_indirect_debug|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_local_reflections_indirect_debug.frag.spv|dxc.1.9.2602.24.d355aa836|cc2233b5fca3902847c42737ecf69c145c9eebb92744596e2185c07bea71814a
+package|scene_renderer.forward|local_reflections_indirect_debug|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_local_reflections_indirect_debug.frag.dxil|dxc.1.9.2602.24.d355aa836|011e2c9d218f93288db2731253430c47f4aa10d3869f508ded99309c08d69840
 require|scene_renderer.forward|local_reflections_indirect_debug|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -363,8 +366,8 @@ resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|Enviro
 resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|Environment|reflectionProbe5|10|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|Environment|reflectionProbe6|11|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
-package|scene_renderer.forward|shadowed_local_reflections_indirect_debug|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections_indirect_debug.frag.spv|dxc.1.9.2602.24.d355aa836|7010fa6ad9a945bec55011e91cb7e84524fecf5a4fd0e421072ff0d478194a46
-package|scene_renderer.forward|shadowed_local_reflections_indirect_debug|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections_indirect_debug.frag.dxil|dxc.1.9.2602.24.d355aa836|828c357a24f30c884a4054d947e366f77251b4dd76aa9bc792ede982d82f956d
+package|scene_renderer.forward|shadowed_local_reflections_indirect_debug|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections_indirect_debug.frag.spv|dxc.1.9.2602.24.d355aa836|ad98c66530c6753cf6bf95864a0110de38f3febb337ce178f36780e3953f12a9
+package|scene_renderer.forward|shadowed_local_reflections_indirect_debug|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections_indirect_debug.frag.dxil|dxc.1.9.2602.24.d355aa836|7b4f391c6e03540c76e436360d30e138a074952070c37b2bcc42c68eb920fe9d
 require|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -385,6 +388,7 @@ resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragme
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|Environment|reflectionProbe0|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|Environment|reflectionProbe1|6|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|Environment|reflectionProbe2|7|combined_image_sampler|fragment
@@ -395,8 +399,8 @@ resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragme
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
 
 # Local-light variants reuse the existing vertex packages.
-package|scene_renderer.forward|clustered|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_clustered.frag.spv|dxc.1.9.2602.24.d355aa836|1d0ec473f844e685bc30d13db0982ce28cac7db04043620a56906ae623e8a408
-package|scene_renderer.forward|clustered|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_clustered.frag.dxil|dxc.1.9.2602.24.d355aa836|4c53197cafd14f7cee0737b37f006a0e4d4604eddf8beab2a96b12b0cb7800af
+package|scene_renderer.forward|clustered|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_clustered.frag.spv|dxc.1.9.2602.24.d355aa836|c678c157e97f0340e64610c5c06b634bb453039b63c8e38890297da0261cabd3
+package|scene_renderer.forward|clustered|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_clustered.frag.dxil|dxc.1.9.2602.24.d355aa836|d02696b3338d758bf344635b95c730fb775c64ac8bedc88b8c2105caaf66a53f
 require|scene_renderer.forward|clustered|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|clustered|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|clustered|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -414,8 +418,8 @@ resource|scene_renderer.forward|clustered|fragment|Environment|irradianceCubemap
 resource|scene_renderer.forward|clustered|fragment|Environment|prefilterCubemap|3|combined_image_sampler|fragment
 resource|scene_renderer.forward|clustered|fragment|Environment|brdfLutTexture|4|combined_image_sampler|fragment
 resource|scene_renderer.forward|clustered|fragment|Frame|lightTable|5|read_only_storage_buffer|fragment
-package|scene_renderer.forward|shadowed_clustered|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_clustered.frag.spv|dxc.1.9.2602.24.d355aa836|a112076d8ac12b17825f4d8f35550ca4b2229d9be18cf894902ffcdaf039b3e8
-package|scene_renderer.forward|shadowed_clustered|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_clustered.frag.dxil|dxc.1.9.2602.24.d355aa836|9677ab2fdab30487f7c0d20dc6ae97ddeda9fc6b84dad2446298d8b247c23821
+package|scene_renderer.forward|shadowed_clustered|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_clustered.frag.spv|dxc.1.9.2602.24.d355aa836|b235c6f8c4493550ecd9945bbd636b5746446a4dd3e1aa3c0f81cf4896b7a62a
+package|scene_renderer.forward|shadowed_clustered|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_clustered.frag.dxil|dxc.1.9.2602.24.d355aa836|1886f9f67da355077bf6862078f1cf0a4a3b9a17383698c388fa9c5eae9a1b48
 require|scene_renderer.forward|shadowed_clustered|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_clustered|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_clustered|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -436,9 +440,10 @@ resource|scene_renderer.forward|shadowed_clustered|fragment|Shadow|ShadowUniform
 resource|scene_renderer.forward|shadowed_clustered|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_clustered|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_clustered|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed_clustered|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_clustered|fragment|Frame|lightTable|5|read_only_storage_buffer|fragment
-package|scene_renderer.forward|local_reflections_clustered|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_local_reflections_clustered.frag.spv|dxc.1.9.2602.24.d355aa836|e92b2a7aff604591dc4e4c88469ecce39f22394213f8cbcd5e11d9453065eb70
-package|scene_renderer.forward|local_reflections_clustered|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_local_reflections_clustered.frag.dxil|dxc.1.9.2602.24.d355aa836|f651606cedbfa7d09d567ba0ede2d57d77cb8564d64da4a6c4f4d9e75c5fcb80
+package|scene_renderer.forward|local_reflections_clustered|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_local_reflections_clustered.frag.spv|dxc.1.9.2602.24.d355aa836|ef91c85064ce51858dbc69c88c24fdf4ae7119da137f167f8bd5cc81d60f8615
+package|scene_renderer.forward|local_reflections_clustered|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_local_reflections_clustered.frag.dxil|dxc.1.9.2602.24.d355aa836|9cdd63c5f04db86923e7df4d212292a8c4ad62a96a5210c77bb33554740d8ce5
 require|scene_renderer.forward|local_reflections_clustered|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|local_reflections_clustered|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|local_reflections_clustered|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -464,8 +469,8 @@ resource|scene_renderer.forward|local_reflections_clustered|fragment|Environment
 resource|scene_renderer.forward|local_reflections_clustered|fragment|Environment|reflectionProbe6|11|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_clustered|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_clustered|fragment|Frame|lightTable|5|read_only_storage_buffer|fragment
-package|scene_renderer.forward|shadowed_local_reflections_clustered|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections_clustered.frag.spv|dxc.1.9.2602.24.d355aa836|27a2767cc0ac26b0751e35762b9fb48c8b37557a68c89e6af77a106c88bb3268
-package|scene_renderer.forward|shadowed_local_reflections_clustered|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections_clustered.frag.dxil|dxc.1.9.2602.24.d355aa836|cfbbf093ad22202d0c78327df583e7ae680de141004d9d2643f4229c171e6d9d
+package|scene_renderer.forward|shadowed_local_reflections_clustered|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections_clustered.frag.spv|dxc.1.9.2602.24.d355aa836|b26eda30aa58a223864b9d53f909c086287c7d9e355cf0bc5e78542233020ace
+package|scene_renderer.forward|shadowed_local_reflections_clustered|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections_clustered.frag.dxil|dxc.1.9.2602.24.d355aa836|826e29daee704bd43838bdc2a08bb0f45aa61183f3ab147ca2f427013f416a88
 require|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -486,6 +491,7 @@ resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|Sh
 resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|Environment|reflectionProbe0|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|Environment|reflectionProbe1|6|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|Environment|reflectionProbe2|7|combined_image_sampler|fragment
@@ -574,8 +580,8 @@ vertex|scene_renderer.forward|lightmapped|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|lightmapped|vertex|COLOR0|5|float4|56|72
 vertex|scene_renderer.forward|lightmapped|vertex|TEXCOORD2|6|float4|0|16|1|instance
 vertex|scene_renderer.forward|lightmapped|vertex|TEXCOORD3|7|uint|0|4|2|instance
-package|scene_renderer.forward|lightmapped|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_lightmapped.frag.spv|dxc.1.9.2602.24.d355aa836|d485fced5f30a8d7685b129de71742cd742de0b2b56d96cced6e4c3ac2dc9565
-package|scene_renderer.forward|lightmapped|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_lightmapped.frag.dxil|dxc.1.9.2602.24.d355aa836|64fdb94797803305528a637844ff6f9d70380b5db162bf3c574a3764a34e7e7c
+package|scene_renderer.forward|lightmapped|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_lightmapped.frag.spv|dxc.1.9.2602.24.d355aa836|65022a5371f846c9697e22bd0688d0cad3484d129b62099b06a1caafcaa8b8a7
+package|scene_renderer.forward|lightmapped|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_lightmapped.frag.dxil|dxc.1.9.2602.24.d355aa836|ffd6852b6ed4b288c5c7bc53a0413c0a839a8f1b9473b89c1957c30920dde85f
 require|scene_renderer.forward|lightmapped|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|lightmapped|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|lightmapped|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -606,8 +612,8 @@ vertex|scene_renderer.forward|local_reflections_lightmapped|vertex|TEXCOORD1|4|f
 vertex|scene_renderer.forward|local_reflections_lightmapped|vertex|COLOR0|5|float4|56|72
 vertex|scene_renderer.forward|local_reflections_lightmapped|vertex|TEXCOORD2|6|float4|0|16|1|instance
 vertex|scene_renderer.forward|local_reflections_lightmapped|vertex|TEXCOORD3|7|uint|0|4|2|instance
-package|scene_renderer.forward|local_reflections_lightmapped|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_local_reflections_lightmapped.frag.spv|dxc.1.9.2602.24.d355aa836|0f985b8b9309afc6e596eeb164942606740acd9c8e47850daffa5ce7369a95f7
-package|scene_renderer.forward|local_reflections_lightmapped|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_local_reflections_lightmapped.frag.dxil|dxc.1.9.2602.24.d355aa836|17a19bcfb38ae6d436779459b95e4540e9c4b37a2cc5b584068f5716df155046
+package|scene_renderer.forward|local_reflections_lightmapped|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_local_reflections_lightmapped.frag.spv|dxc.1.9.2602.24.d355aa836|4831ab4926ace959e46c4479c31d5e91f6ab84697f3b1710c9540c54a07d14f5
+package|scene_renderer.forward|local_reflections_lightmapped|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_local_reflections_lightmapped.frag.dxil|dxc.1.9.2602.24.d355aa836|be6ba55359f90f6bc037312e5ca60fb6e69e25ea2843f1a0621e648d3ebeb5e5
 require|scene_renderer.forward|local_reflections_lightmapped|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|local_reflections_lightmapped|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|local_reflections_lightmapped|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -646,8 +652,8 @@ vertex|scene_renderer.forward|shadowed_lightmapped|vertex|TEXCOORD1|4|float2|48|
 vertex|scene_renderer.forward|shadowed_lightmapped|vertex|COLOR0|5|float4|56|72
 vertex|scene_renderer.forward|shadowed_lightmapped|vertex|TEXCOORD2|6|float4|0|16|1|instance
 vertex|scene_renderer.forward|shadowed_lightmapped|vertex|TEXCOORD3|7|uint|0|4|2|instance
-package|scene_renderer.forward|shadowed_lightmapped|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_lightmapped.frag.spv|dxc.1.9.2602.24.d355aa836|1e46642996f53cb87ef4af90575a0c4ae5240f37c41c8aaf230aa022df7a747f
-package|scene_renderer.forward|shadowed_lightmapped|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_lightmapped.frag.dxil|dxc.1.9.2602.24.d355aa836|23b90a8b0cd156ee00c7ef6bbeb09f6fef5c7901b978b834d339440f0b91d072
+package|scene_renderer.forward|shadowed_lightmapped|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_lightmapped.frag.spv|dxc.1.9.2602.24.d355aa836|20779490e4d72fa5b062bc4b62afa0df43c6d5057babf561c5b50a1cc78edba8
+package|scene_renderer.forward|shadowed_lightmapped|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_lightmapped.frag.dxil|dxc.1.9.2602.24.d355aa836|eab3581c461d15e70e5dbb59b2fde429d1dd3c57e2ed7e98bd974d7bbc5525d9
 require|scene_renderer.forward|shadowed_lightmapped|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_lightmapped|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_lightmapped|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -668,6 +674,7 @@ resource|scene_renderer.forward|shadowed_lightmapped|fragment|Shadow|ShadowUnifo
 resource|scene_renderer.forward|shadowed_lightmapped|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_lightmapped|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_lightmapped|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed_lightmapped|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_lightmapped|fragment|Frame|lightTable|5|read_only_storage_buffer|fragment
 resource|scene_renderer.forward|shadowed_lightmapped|fragment|Frame|lightmapAtlas|6|combined_image_sampler|fragment
 package|scene_renderer.forward|shadowed_local_reflections_lightmapped|1|12|vertex|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_lightmapped.vert.spv|dxc.1.9.2602.24.d355aa836|10dce5427126512aa948d5e83dc0e8ca23572db679f4905f1fd9ebe157677797
@@ -682,8 +689,8 @@ vertex|scene_renderer.forward|shadowed_local_reflections_lightmapped|vertex|TEXC
 vertex|scene_renderer.forward|shadowed_local_reflections_lightmapped|vertex|COLOR0|5|float4|56|72
 vertex|scene_renderer.forward|shadowed_local_reflections_lightmapped|vertex|TEXCOORD2|6|float4|0|16|1|instance
 vertex|scene_renderer.forward|shadowed_local_reflections_lightmapped|vertex|TEXCOORD3|7|uint|0|4|2|instance
-package|scene_renderer.forward|shadowed_local_reflections_lightmapped|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections_lightmapped.frag.spv|dxc.1.9.2602.24.d355aa836|7d4d8f03967e334c09d4cd3163c90ec0ad7a8a57847930db0cd4cdb7db64d2c4
-package|scene_renderer.forward|shadowed_local_reflections_lightmapped|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections_lightmapped.frag.dxil|dxc.1.9.2602.24.d355aa836|514e1561d968c608d4d2bcbc2c0d841b99a8543704d53ad4240cca427aa29e92
+package|scene_renderer.forward|shadowed_local_reflections_lightmapped|1|13|fragment|main|spirv|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections_lightmapped.frag.spv|dxc.1.9.2602.24.d355aa836|049bbef463d781e8c58565d5e71ffe56e322ccb72ccc25f03b88cd245d5cd648
+package|scene_renderer.forward|shadowed_local_reflections_lightmapped|1|13|fragment|main|dxil|compiled/scene_renderer/forward/variants/scene_shadowed_local_reflections_lightmapped.frag.dxil|dxc.1.9.2602.24.d355aa836|e9781f49f91477ad9d62eb398dbc949c223148d9c6c3fe2a8572776b7c69c714
 require|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -704,6 +711,7 @@ resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Environment|reflectionProbe0|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Environment|reflectionProbe1|6|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Environment|reflectionProbe2|7|combined_image_sampler|fragment
@@ -996,8 +1004,8 @@ package|rhi.volume_texture_read|default|1|0|compute|main|spirv|compiled/tests/vo
 package|rhi.volume_texture_read|default|1|0|compute|main|dxil|compiled/tests/volume_texture_read.comp.dxil|dxc.1.9.2602.24.d355aa836|959b48d460e9a7491aca96bb9b9d97744f32636e65575780018fa25dec1c14e9
 resource|rhi.volume_texture_read|default|compute|PostprocessInput|volumeSource|0|combined_image_sampler|compute
 resource|rhi.volume_texture_read|default|compute|PostprocessInput|pixels|1|storage_texture|compute
-package|scene_renderer.forward|clustered_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_clustered_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|ae376298ec8d9ef6a52dfb6e0e59f5a3ffbd48e3b3ae13d582fb40b07503f941
-package|scene_renderer.forward|clustered_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_clustered_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|2024007f6bde6d88802068a9a6a11b25bbf44543aed5f9bca56673249a287680
+package|scene_renderer.forward|clustered_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_clustered_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|f6bc93257f0708b09d0e2e10a4988a76cae233cddf4e1dca103bcadb6fb74bca
+package|scene_renderer.forward|clustered_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_clustered_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|78bdd6893ba5d9795fd882b6cc30076be28e94ec779e4886199afca0b108bace
 require|scene_renderer.forward|clustered_froxel|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|clustered_froxel|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|clustered_froxel|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -1015,8 +1023,8 @@ resource|scene_renderer.forward|clustered_froxel|fragment|Environment|irradiance
 resource|scene_renderer.forward|clustered_froxel|fragment|Environment|prefilterCubemap|3|combined_image_sampler|fragment
 resource|scene_renderer.forward|clustered_froxel|fragment|Environment|brdfLutTexture|4|combined_image_sampler|fragment
 resource|scene_renderer.forward|clustered_froxel|fragment|Frame|lightTable|5|read_only_storage_buffer|fragment
-package|scene_renderer.forward|standard_pbr_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|0fd29361bd332f81431fac60fc41278d7d71af6c65f20d2d4f185c40834f4ca5
-package|scene_renderer.forward|standard_pbr_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|1c9735a09d45691f464e83791e7c5c4ab6d8f11bd217ab220cfd5aca91b1a805
+package|scene_renderer.forward|standard_pbr_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|c303b0546a125da49aeba0058ed21c4d8dc99c86c5c68377611e38302383e3d6
+package|scene_renderer.forward|standard_pbr_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|013c43577d7d37c9b050a3e831a070861e2cddd6f06e4f4634120b44985e34d6
 require|scene_renderer.forward|standard_pbr_froxel|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|standard_pbr_froxel|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|standard_pbr_froxel|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -1033,8 +1041,8 @@ resource|scene_renderer.forward|standard_pbr_froxel|fragment|Environment|environ
 resource|scene_renderer.forward|standard_pbr_froxel|fragment|Environment|irradianceCubemap|2|combined_image_sampler|fragment
 resource|scene_renderer.forward|standard_pbr_froxel|fragment|Environment|prefilterCubemap|3|combined_image_sampler|fragment
 resource|scene_renderer.forward|standard_pbr_froxel|fragment|Environment|brdfLutTexture|4|combined_image_sampler|fragment
-package|scene_renderer.forward|lightmapped_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_lightmapped_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|ab7bb9167dfedb509cf975a348144d49faf6157ee415425251f657a487dd0f90
-package|scene_renderer.forward|lightmapped_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_lightmapped_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|4a4156f989678e4f32e17b6f90b9406adc3cac5120b54c36a39ad1ce7a7620dc
+package|scene_renderer.forward|lightmapped_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_lightmapped_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|e818a0dce3281c15d30f681781fdde530d008de0cd2a42ff5d9d1dbc06a1fd40
+package|scene_renderer.forward|lightmapped_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_lightmapped_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|63b509d11e4342cc745952afa223c62da003afd1772f99ea5b139c51ffe4982d
 require|scene_renderer.forward|lightmapped_froxel|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|lightmapped_froxel|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|lightmapped_froxel|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -1053,8 +1061,8 @@ resource|scene_renderer.forward|lightmapped_froxel|fragment|Environment|prefilte
 resource|scene_renderer.forward|lightmapped_froxel|fragment|Environment|brdfLutTexture|4|combined_image_sampler|fragment
 resource|scene_renderer.forward|lightmapped_froxel|fragment|Frame|lightTable|5|read_only_storage_buffer|fragment
 resource|scene_renderer.forward|lightmapped_froxel|fragment|Frame|lightmapAtlas|6|combined_image_sampler|fragment
-package|scene_renderer.forward|local_reflections_clustered_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_local_reflections_clustered_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|1d63a1652f6702d5f109f4f7b9e1fadd53e701f19d8e8b017a6e753026782dd2
-package|scene_renderer.forward|local_reflections_clustered_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_local_reflections_clustered_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|3a6dd4a458c1cc0fd8e5b3a4664b2005c3bb60f2211e343a2b6278987059ab6d
+package|scene_renderer.forward|local_reflections_clustered_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_local_reflections_clustered_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|0770e7f762c07cb7de2a7e2464bdad1b45b4169ebd74a9295542b227a1235e89
+package|scene_renderer.forward|local_reflections_clustered_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_local_reflections_clustered_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|4314221abef21b5efd811741d979a51837b9f0c1fef0be53ac083d1d7edb3414
 require|scene_renderer.forward|local_reflections_clustered_froxel|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|local_reflections_clustered_froxel|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|local_reflections_clustered_froxel|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -1080,8 +1088,8 @@ resource|scene_renderer.forward|local_reflections_clustered_froxel|fragment|Envi
 resource|scene_renderer.forward|local_reflections_clustered_froxel|fragment|Environment|reflectionProbe6|11|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_clustered_froxel|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_clustered_froxel|fragment|Frame|lightTable|5|read_only_storage_buffer|fragment
-package|scene_renderer.forward|local_reflections_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_local_reflections_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|013ef35c608bb3c0cb902ba526343a1955b6a17af76b83f48b8568e343513489
-package|scene_renderer.forward|local_reflections_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_local_reflections_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|8823d324e942231c8d83aaca9adf6ded6dface8fa4d67c0fcf3bdbd99c6a7c2e
+package|scene_renderer.forward|local_reflections_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_local_reflections_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|518bee047db6e33f5a3e073f0482bc2aa5d7dcf72fcfcec2d506a1cb438cb4ec
+package|scene_renderer.forward|local_reflections_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_local_reflections_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|6bc04f6524d3614da02e727828b61a929bd6689ec70a7f65b0d7314e9f5683f9
 require|scene_renderer.forward|local_reflections_froxel|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|local_reflections_froxel|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|local_reflections_froxel|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -1106,8 +1114,8 @@ resource|scene_renderer.forward|local_reflections_froxel|fragment|Environment|re
 resource|scene_renderer.forward|local_reflections_froxel|fragment|Environment|reflectionProbe5|10|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_froxel|fragment|Environment|reflectionProbe6|11|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_froxel|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
-package|scene_renderer.forward|local_reflections_lightmapped_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_local_reflections_lightmapped_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|e9023354634af5d3e5f2009a324c7cd345f65dd101b2cc1fa19e860e39f51201
-package|scene_renderer.forward|local_reflections_lightmapped_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_local_reflections_lightmapped_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|9a86ed75e931e033e3d1f3c32a15edd5f835a00413f5c9e945aacb49f7f1edc3
+package|scene_renderer.forward|local_reflections_lightmapped_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_local_reflections_lightmapped_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|71733ef896d60df1f564ded0cb1d7198ee36d3a4b471c913e7cae4ec036f2e79
+package|scene_renderer.forward|local_reflections_lightmapped_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_local_reflections_lightmapped_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|a7a82e3719dd2deacf43844aa00060d1d2bdf925cd4dd1668112d0189beb63b3
 require|scene_renderer.forward|local_reflections_lightmapped_froxel|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|local_reflections_lightmapped_froxel|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|local_reflections_lightmapped_froxel|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -1134,8 +1142,8 @@ resource|scene_renderer.forward|local_reflections_lightmapped_froxel|fragment|En
 resource|scene_renderer.forward|local_reflections_lightmapped_froxel|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_lightmapped_froxel|fragment|Frame|lightTable|5|read_only_storage_buffer|fragment
 resource|scene_renderer.forward|local_reflections_lightmapped_froxel|fragment|Frame|lightmapAtlas|6|combined_image_sampler|fragment
-package|scene_renderer.forward|shadowed_clustered_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_clustered_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|67a6e874049432b67014b025a5a1a94dc873c149ed27ab9a39ff95c63c2a98d0
-package|scene_renderer.forward|shadowed_clustered_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_clustered_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|2df25338c1dcdfa5283282b377f8011b79b815dfc938447bb4ff0123b0aa8627
+package|scene_renderer.forward|shadowed_clustered_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_clustered_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|8fd8aefb3c9f7f7df8cf3da7eb4140bc3314217a916be5744f4344cf7b678c0e
+package|scene_renderer.forward|shadowed_clustered_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_clustered_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|a68cbae51eddc8b7e81a616687bbb331eabab49d6efcc99e329eedc6daddbf51
 require|scene_renderer.forward|shadowed_clustered_froxel|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_clustered_froxel|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_clustered_froxel|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -1156,9 +1164,10 @@ resource|scene_renderer.forward|shadowed_clustered_froxel|fragment|Shadow|Shadow
 resource|scene_renderer.forward|shadowed_clustered_froxel|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_clustered_froxel|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_clustered_froxel|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed_clustered_froxel|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_clustered_froxel|fragment|Frame|lightTable|5|read_only_storage_buffer|fragment
-package|scene_renderer.forward|shadowed_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|13d4e54f912c8baf91491499e7d0091252a6b21571bd801c9b1c5eb721d109e8
-package|scene_renderer.forward|shadowed_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|0d3d1db16dd49692daccc210ff9cced9a989b1b01cf4647eca3a1d459028c23c
+package|scene_renderer.forward|shadowed_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|356d61bffbda3fe0a0117e6bfa779656cbafb994abf4db4f172fc08b8ff4f4b2
+package|scene_renderer.forward|shadowed_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|a9be12ec36a436b94c73a82e952db727d1fbb4f07cdfb1f40cf765813f7aef43
 require|scene_renderer.forward|shadowed_froxel|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_froxel|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_froxel|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -1179,8 +1188,9 @@ resource|scene_renderer.forward|shadowed_froxel|fragment|Shadow|ShadowUniforms|0
 resource|scene_renderer.forward|shadowed_froxel|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_froxel|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_froxel|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
-package|scene_renderer.forward|shadowed_lightmapped_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_lightmapped_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|313169d9eb6538aadabc206c79a071abf8a8998454ebf7596c603bd6b71fc0f3
-package|scene_renderer.forward|shadowed_lightmapped_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_lightmapped_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|28c2c76cd86101e525ecce2abf589439d2651a889f5eabe2d43e7bf962c56434
+resource|scene_renderer.forward|shadowed_froxel|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
+package|scene_renderer.forward|shadowed_lightmapped_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_lightmapped_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|a63f4a461525c7ab54f6cffceeb6dda25d488412867dd80b42d38ab53f8b519b
+package|scene_renderer.forward|shadowed_lightmapped_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_lightmapped_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|3d417459d1d79ecd45d22505b0d9cc8604157313b2eeaf76b49e3bd7eea0a60d
 require|scene_renderer.forward|shadowed_lightmapped_froxel|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_lightmapped_froxel|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_lightmapped_froxel|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -1201,10 +1211,11 @@ resource|scene_renderer.forward|shadowed_lightmapped_froxel|fragment|Shadow|Shad
 resource|scene_renderer.forward|shadowed_lightmapped_froxel|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_lightmapped_froxel|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_lightmapped_froxel|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed_lightmapped_froxel|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_lightmapped_froxel|fragment|Frame|lightTable|5|read_only_storage_buffer|fragment
 resource|scene_renderer.forward|shadowed_lightmapped_froxel|fragment|Frame|lightmapAtlas|6|combined_image_sampler|fragment
-package|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_local_reflections_clustered_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|175a2541ee04351fc99ed3afc0736ff8e17c1f096295a039b84d10f81be14331
-package|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_local_reflections_clustered_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|cbfdc8913ac3b73503f5d7484ed16693fa862915640039fa5c520ffd1280c9af
+package|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_local_reflections_clustered_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|47bdcdf0a3f3a3535991d090e9498bbca8166e04e3081f5f60efdd0fd26b5a82
+package|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_local_reflections_clustered_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|02b32fe9f407894d62575a952567ecb01b3465a4544bcaffc805131cb3cae29f
 require|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -1225,6 +1236,7 @@ resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|frag
 resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|Environment|reflectionProbe0|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|Environment|reflectionProbe1|6|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|Environment|reflectionProbe2|7|combined_image_sampler|fragment
@@ -1234,8 +1246,8 @@ resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|frag
 resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|Environment|reflectionProbe6|11|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_clustered_froxel|fragment|Frame|lightTable|5|read_only_storage_buffer|fragment
-package|scene_renderer.forward|shadowed_local_reflections_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_local_reflections_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|d4850da9fd9b06f2044ac9b48061a1729e19ffd9e977df5169254eae5ff4ca6a
-package|scene_renderer.forward|shadowed_local_reflections_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_local_reflections_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|48c713e8e041627fa9b5bb3b1e551e52eb15ac7f4fdfdb6cda2dbaa59690fd5b
+package|scene_renderer.forward|shadowed_local_reflections_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_local_reflections_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|70ae6a6bdb620a2b21df7b43df3b7a14ce9958bf2fd0445af2c2f7b52288e77d
+package|scene_renderer.forward|shadowed_local_reflections_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_local_reflections_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|64b62665a7ef09ba6c3da89445ac504adad2bf92137e926a643e0f8496e7ee1a
 require|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -1256,6 +1268,7 @@ resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|Shado
 resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|Environment|reflectionProbe0|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|Environment|reflectionProbe1|6|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|Environment|reflectionProbe2|7|combined_image_sampler|fragment
@@ -1264,8 +1277,8 @@ resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|Envir
 resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|Environment|reflectionProbe5|10|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|Environment|reflectionProbe6|11|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_froxel|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
-package|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_local_reflections_lightmapped_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|3f608aa2e63453b8c373ec36e823c1dd63f276d983341eb443491aae0667e023
-package|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_local_reflections_lightmapped_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|ed582c32dbe234b305f371f244a7a9db620ccc76991b550ae00f3ac09a2bd670
+package|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_local_reflections_lightmapped_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|3144e5cce9bb0b12b2ddb2389a5b03c0d649d1f0a1220462e74bf742a2b28380
+package|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/forward/variants/froxel/scene_shadowed_local_reflections_lightmapped_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|4de48d792d79e2875365ca416fe5d3273b839d592b88c8f33b2e597c03726e59
 require|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|fragment|ps_6_0|indexed_material_table
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|fragment|SceneResources|MaterialRecords|0|read_only_storage_buffer|fragment|1|none|272
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|fragment|SceneResources|MaterialTextures|1|sampled_texture|fragment|4096|float_2d|0
@@ -1286,6 +1299,7 @@ resource|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|fr
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|fragment|Shadow|uLocalShadowAtlas|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|fragment|Shadow|uLocalShadowMetadata|6|read_only_storage_buffer|fragment
+resource|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|fragment|Shadow|uRefractedShadow|7|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|fragment|Environment|reflectionProbe0|5|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|fragment|Environment|reflectionProbe1|6|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped_froxel|fragment|Environment|reflectionProbe2|7|combined_image_sampler|fragment
@@ -1475,8 +1489,8 @@ resource|scene_renderer.ocean_surface|default|vertex|Ocean|patches|0|read_only_s
 resource|scene_renderer.ocean_surface|default|vertex|Ocean|displacement|1|combined_image_sampler|vertex+fragment
 resource|scene_renderer.ocean_surface|default|vertex|Ocean|ocean|5|uniform|vertex+fragment
 vertex|scene_renderer.ocean_surface|default|vertex|POSITION|0|float2|0|8
-package|scene_renderer.ocean_surface|default|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface.frag.spv|dxc.1.9.2602.24.d355aa836|92dcdbc366242030c8f2b03e88c8828ead9c1bda561f909cd48020b93730ba9a
-package|scene_renderer.ocean_surface|default|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface.frag.dxil|dxc.1.9.2602.24.d355aa836|c76fbb2cd71abc05242a8188596ab8708047f759b72ec17d7b7e02cf7233d1e1
+package|scene_renderer.ocean_surface|default|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface.frag.spv|dxc.1.9.2602.24.d355aa836|3f59e371ab3de992bec39a68cbaaa9f47031f8522bcfb580ec03d07718365bec
+package|scene_renderer.ocean_surface|default|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface.frag.dxil|dxc.1.9.2602.24.d355aa836|16f90efc7c6204a6679725c925a9969ae4471646019c62d7c7a193278e2ca9e9
 resource|scene_renderer.ocean_surface|default|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.ocean_surface|default|fragment|Frame|aerialRadiance|7|combined_image_sampler|fragment
 resource|scene_renderer.ocean_surface|default|fragment|Frame|aerialOpticalDepth|8|combined_image_sampler|fragment
@@ -1504,8 +1518,8 @@ resource|scene_renderer.ocean_surface|froxel|vertex|Ocean|patches|0|read_only_st
 resource|scene_renderer.ocean_surface|froxel|vertex|Ocean|displacement|1|combined_image_sampler|vertex+fragment
 resource|scene_renderer.ocean_surface|froxel|vertex|Ocean|ocean|5|uniform|vertex+fragment
 vertex|scene_renderer.ocean_surface|froxel|vertex|POSITION|0|float2|0|8
-package|scene_renderer.ocean_surface|froxel|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|741010b158d3ae0b08bec9ff9e11250b3dee83ee329794b8a6bbfd98adadb080
-package|scene_renderer.ocean_surface|froxel|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|501b30f4747270ec2e795d1064ec4239023c604b08834af96873fba89cbc10ed
+package|scene_renderer.ocean_surface|froxel|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|70a329d18c5210394765e35e7356bdbf9e72b3e5e18c7e460485e2d6f4905601
+package|scene_renderer.ocean_surface|froxel|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|8a3fe78779d086729710689db015c5cf76f6ac9a2625e047f579b7fbed1f64fa
 resource|scene_renderer.ocean_surface|froxel|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.ocean_surface|froxel|fragment|Frame|aerialRadiance|7|combined_image_sampler|fragment
 resource|scene_renderer.ocean_surface|froxel|fragment|Frame|integratedFog|8|combined_image_sampler|fragment
@@ -1626,8 +1640,8 @@ package|scene_renderer.ocean_contact_slice|default|1|0|fragment|main|spirv|compi
 package|scene_renderer.ocean_contact_slice|default|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_contact_slice.frag.dxil|dxc.1.9.2602.24.d355aa836|f6db466dfbee54c9c21f3eef0d1c3c376fa17541702f55096007722b7bd9d8e0
 push|scene_renderer.ocean_contact_slice|default|vertex|SlicePush|vertex|0|96
 vertex|scene_renderer.ocean_contact_slice|default|vertex|POSITION|0|float3|0|72
-package|scene_renderer.ocean_surface|shadowed|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface_shadowed.frag.spv|dxc.1.9.2602.24.d355aa836|7bba0a6d185d25f8fd20377224bfb5a3ab08f39fe8e0ea3d05db2a1bc770ca4b
-package|scene_renderer.ocean_surface|shadowed|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface_shadowed.frag.dxil|dxc.1.9.2602.24.d355aa836|11c2f2252aa412bc85e0dbf5edc61dd1e17eef9ed6e5859cb9546219526b59a4
+package|scene_renderer.ocean_surface|shadowed|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface_shadowed.frag.spv|dxc.1.9.2602.24.d355aa836|1a6b7f37b2ca07f2e47aff6782afe1263c41207e228d7276ab01a2b9081dda35
+package|scene_renderer.ocean_surface|shadowed|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface_shadowed.frag.dxil|dxc.1.9.2602.24.d355aa836|e4769e53e72c4073d5ae0c50c213a715311bbb49248e28e0dadde080911f5ac8
 resource|scene_renderer.ocean_surface|shadowed|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.ocean_surface|shadowed|fragment|Frame|aerialRadiance|7|combined_image_sampler|fragment
 resource|scene_renderer.ocean_surface|shadowed|fragment|Frame|aerialOpticalDepth|8|combined_image_sampler|fragment
@@ -1650,8 +1664,8 @@ resource|scene_renderer.ocean_surface|shadowed|fragment|Environment|irradianceCu
 resource|scene_renderer.ocean_surface|shadowed|fragment|Environment|prefilterCubemap|3|combined_image_sampler|fragment
 resource|scene_renderer.ocean_surface|shadowed|fragment|Shadow|ShadowUniforms|0|uniform|fragment
 resource|scene_renderer.ocean_surface|shadowed|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
-package|scene_renderer.ocean_surface|shadowed_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface_shadowed_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|ffdf64b04c86d3b1eeb2b02c892ce0abc90cf49cc08f0a1153304b946e3088d4
-package|scene_renderer.ocean_surface|shadowed_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface_shadowed_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|2ccf4f58c6931b8dd3e6fc250facf40480aaa7569b625b4671354009f9144352
+package|scene_renderer.ocean_surface|shadowed_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface_shadowed_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|d5709bc384ae164770ef914bfc667b9bc74caa4944f83d15bc5cc410ef047051
+package|scene_renderer.ocean_surface|shadowed_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface_shadowed_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|6e7e9884fcb38cbbdd6206c80f84c85e16f295fe6915a54354f6ec16a8d934ec
 resource|scene_renderer.ocean_surface|shadowed_froxel|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.ocean_surface|shadowed_froxel|fragment|Frame|aerialRadiance|7|combined_image_sampler|fragment
 resource|scene_renderer.ocean_surface|shadowed_froxel|fragment|Frame|integratedFog|8|combined_image_sampler|fragment

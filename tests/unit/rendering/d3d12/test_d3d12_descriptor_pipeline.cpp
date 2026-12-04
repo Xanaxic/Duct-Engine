@@ -746,7 +746,7 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
                   1);
         if (pkg.variant.starts_with("shadowed")) {
             const auto& shadow = entries[3];
-            ASSERT_EQ(shadow.size(), 4U) << pkg.variant;
+            ASSERT_EQ(shadow.size(), 5U) << pkg.variant;
             const std::array expected{
                 BindGroupLayoutEntry{0, BindingType::UniformBuffer, ShaderStageMask::Fragment, 1},
                 BindGroupLayoutEntry{1, BindingType::CombinedImageSampler,
@@ -754,6 +754,8 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
                 BindGroupLayoutEntry{5, BindingType::CombinedImageSampler,
                                      ShaderStageMask::Fragment, 1},
                 BindGroupLayoutEntry{6, BindingType::ReadOnlyStorageBuffer,
+                                     ShaderStageMask::Fragment, 1},
+                BindGroupLayoutEntry{7, BindingType::CombinedImageSampler,
                                      ShaderStageMask::Fragment, 1},
             };
             for (const auto& slot : expected) {
@@ -791,7 +793,7 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
                 if (entry.type == BindingType::CombinedImageSampler &&
                     HasAnyFlag(entry.stages, ShaderStageMask::Fragment))
                     combined += entry.count;
-        EXPECT_EQ(combined, 23U);
+        EXPECT_EQ(combined, 24U);
         if (froxel)
             continue;
         const auto frameUbo = std::ranges::find(entries[0], 0U, &BindGroupLayoutEntry::binding);

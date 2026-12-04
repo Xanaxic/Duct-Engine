@@ -202,11 +202,21 @@ reads the original directly. The ocean samples an immutable R32F copy of opaque 
 the actual scene depth attachment. These per-view images are not requested by ocean-free views.
 
 For views with caustics, bit 3 of `environmentFlags.w` lets opaque and alpha-tested materials
-pack their shadowed diffuse reflectance in the half-float HDR alpha channel after coverage testing.
-Water point-loads it at the validated receiver. The correction applies to directional diffuse
-light, not emission, IBL or local lights. Transparent materials retain their ordinary alpha.
-Receiver positions use the rasterized view's jittered matrices and point depth; normals use the
-published view normal or a same-surface depth difference.
+pack their unshadowed diffuse reflectance and the sun visibility they applied in the half-float
+HDR alpha channel after coverage testing. Water point-loads both at the validated receiver,
+removes exactly that sun and adds the caustic sunlight with the same visibility, so caustics end
+where the opaque shadow ends. The correction applies to directional diffuse light, not emission,
+IBL or local lights. Transparent materials retain their ordinary alpha. Receiver positions use
+the rasterized view's jittered matrices and point depth; normals use the published view normal
+or a same-surface depth difference.
+
+Below the still water of a caustic view with cascades, the sun reaches opaque receivers along its
+refraction. Casters above the water shade the entry point through the cascades; submerged casters
+shade the underwater path through a refracted shadow atlas of two camera-centred levels, 64 m and
+256 m wide, whose depth runs along the refracted ray from the still water. Both treat the sun as
+an extended source: its refracted disk widened by the RMS slope of the drawn waves. Penumbrae
+therefore grow with the distance to the caster and with sea roughness, and a waving shadow edge
+reads as a soft, moving boundary rather than a cut-out. Underwater receivers skip contact shadows.
 
 Waterline refraction approaches zero with optical thickness. Dry foreground rejects an offset;
 a clear refracted ray instead sees deep water. At a submerged silhouette, filter only the solid
@@ -224,7 +234,7 @@ energy, surge height and exposure to the mean wave direction; gentle slopes coun
 because waves refract over them. Near geometry foam cannot flow inward, a return flow carries it
 seaward, and it keeps the breaking-crest lifetime. Contact foam is then transported, aged and
 shaded with the same history as whitecaps. The water draw reuses directional cascades for direct
-sunlight and for the light entering the water above a caustic receiver.
+sunlight on its surface.
 
 ### Temporal anti-aliasing
 
@@ -678,15 +688,17 @@ existing semantics. No by-source diagnostic menu is added.
 - GeometryPass 在创建期复制普通阴影所需的 shader package；矩形灯裁剪阴影按需从
   Forward 持有的 Shader Library 查找。开启阴影时才创建对应 RHI shader/layout/PSO。
   关闭时仍使用原 `standard_pbr` shader/layout。
-  FrameUniforms 的原 192 B 字段偏移不变。ShadowUniforms 为 368 B：4×matrix（0）、splits（256）、
+  FrameUniforms 的原 192 B 字段偏移不变。ShadowUniforms 为 512 B：4×matrix（0）、splits（256）、
   texelWorld（272）、depthRange（288）、view-forward/near（304）、depth/normal/blend/distance-fade（320）、
   flags（336：CSM、局部阴影、采集空间噪声、时域相位）、PCSS 参数（352：半角正切、贴图尺寸倒数、
-  贴图尺寸、0）。
+  贴图尺寸、0）、两级折射阳光 matrix（368）、水下参数（496：静水高度、映射水下路径、波面 RMS 斜率、
+  折射图存在）。
   有效 far>0 时在 90%～100% far 线性淡出（100 m 时 90–100 m）；far≤0 时用实际覆盖
   `[near, far]` 的末尾 10%，宽度 `0.1*(far-near)`，起点 `far-width`。例如 [-100,-1]
   在 -10.9～-1 淡出，far=0 不零除。保留正 far 外观的分段规则跨零不连续；范围外按受光处理。
   Shadow group 位于 set/space 3：UBO 0、
-  非比较最近点深度数组 1/count 4，与 Atlas 5 共用 ClampToEdge sampler；14,352 B 只读元数据 6。
+  非比较最近点深度数组 1/count 4，与 Atlas 5、折射阳光 Atlas 7 共用 ClampToEdge sampler；
+  14,352 B 只读元数据 6。
   scene model push 在 D3D12 space 4。统一表后最重 Forward 根签名仍为 25 DWORD。
 - MaterialBindings 按 OutputId × 实际 RHI frameSlot 持有 shadow UBO/bind group，在该 slot 退休并
   physicalize 后更新；四个数组元素均初始化再绑定。移除 view 后随最后提交 token 退休；sampler 经

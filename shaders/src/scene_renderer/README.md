@@ -104,12 +104,14 @@ at view extraction; it never changes authored component state or Play visibility
 | 0 | Vertex, Fragment | `SceneFrameUniforms { mat4 viewProjection; mat4 inverseViewProjection; vec4 cameraPosition; vec4 lightDirectionIntensity; vec4 lightColorAmbient; uvec4 environmentFlags; }` | - | - | - | - | - | Per-frame camera, light, and environment flags |
 | 1 | Fragment | `MaterialRecords` (272 B structured rows) | `MaterialTextures[4096]` | `MaterialSamplers[256]` | - | - | - | Indexed color and MASK material data |
 | 2 | Fragment | `EnvironmentUniforms { vec4 params; }` | `samplerCube environmentCubemap` | `samplerCube irradianceCubemap` | `samplerCube prefilterCubemap` | `sampler2D brdfLutTexture` | - | Per-active-environment skybox and IBL data |
-| 3 | Fragment (shadowed variants) | `ShadowUniforms` (368 bytes) | `sampler2D uShadowMaps[4]` | - | - | - | `uLocalShadowAtlas` | Nearest ClampToEdge, no comparison on either depth binding. Slot 6 binds read-only local face records. |
+| 3 | Fragment (shadowed variants) | `ShadowUniforms` (512 bytes) | `sampler2D uShadowMaps[4]` | - | - | - | `uLocalShadowAtlas` | Nearest ClampToEdge, no comparison on any depth binding. Slot 6 binds read-only local face records; slot 7 the refracted sun atlas. |
 | - | Vertex | push constant `ModelPushConstant { mat4 model; }` | - | - | - | - | - | Per-draw transform |
 
 `ShadowUniforms.flags` at byte 336 holds CSM enable, local enable, capture noise domain and
 TAA phase. The float4 at byte 352 stores the tangent of the half diameter, reciprocal cascade
-size, size and zero. Scene `DirectionalLight` schema 4 stores `angularDiameter` in radians;
+size, size and zero. Bytes 368–495 hold the two refracted sun levels' world-to-clip matrices;
+the float4 at 496 holds still-water height, mapped underwater path, RMS wave slope and the
+map-present flag. Scene `DirectionalLight` schema 4 stores `angularDiameter` in radians;
 schema 3 defaults to 0.53°.
 
 ## Depth and view-normal variants

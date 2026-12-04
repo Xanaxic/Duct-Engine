@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec4.h"
+#include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
 #include "engine/rendering/render_core/render_indirect_lighting.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_irradiance_volume.h"
@@ -148,8 +149,13 @@ struct alignas(16) ShadowUniforms {
     // Directional enabled, local enabled, capture-space noise, committed TAA phase.
     std::array<std::uint32_t, 4> flags{};
     math::float4 pcssParams{}; // tan(half diameter), reciprocal map size, map size, reserved
+    // Sunlight below the still water: world to each refracted shadow level's logical clip.
+    std::array<math::float4x4, kRefractedShadowLevels> refractedShadow{};
+    // Still-water height, mapped underwater path (m), RMS wave slope √(2σ²), refracted shadow
+    // present.
+    math::float4 underwater{};
 };
-static_assert(sizeof(ShadowUniforms) == 368);
+static_assert(sizeof(ShadowUniforms) == 512);
 static_assert(offsetof(ShadowUniforms, splitDepth) == 256);
 static_assert(offsetof(ShadowUniforms, texelWorld) == 272);
 static_assert(offsetof(ShadowUniforms, depthRange) == 288);
@@ -157,6 +163,8 @@ static_assert(offsetof(ShadowUniforms, viewForwardNear) == 304);
 static_assert(offsetof(ShadowUniforms, offsetsBlend) == 320);
 static_assert(offsetof(ShadowUniforms, flags) == 336);
 static_assert(offsetof(ShadowUniforms, pcssParams) == 352);
+static_assert(offsetof(ShadowUniforms, refractedShadow) == 368);
+static_assert(offsetof(ShadowUniforms, underwater) == 496);
 
 #if defined(_MSC_VER)
 #pragma warning(pop)

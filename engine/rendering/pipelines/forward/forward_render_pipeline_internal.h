@@ -228,6 +228,11 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         bool shadowsEnabled = false;
         PreparedEnvironment environment;
         PhysicalSkyView physicalSky;
+        // Lit camera views draw the world's ocean. With cascades and caustics they also map
+        // sunlight refracted below the still water.
+        bool oceanEligible = false;
+        std::optional<RefractedShadow> refractedShadow;
+        frame_graph::ResourceHandle refractedShadowMap = frame_graph::kInvalidResourceHandle;
         OceanReceiverFrame oceanReceivers{};
         bool drawsOcean = false;
         MediumView medium;

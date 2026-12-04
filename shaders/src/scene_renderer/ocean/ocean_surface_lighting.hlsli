@@ -741,12 +741,15 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
                 if (dot(nr, nr) > 0.5) {
                     // Decode the packed material at a real texel. Filtering this
                     // tag as if it were opacity would mix RGB bitfields.
-                    float packed = opaqueColor.Load(int3(receiver.uv * ReceiverExtent(), 0)).a;
-                    float3 response = UnpackWaterDiffuse(packed) * lightColorAmbient.rgb *
+                    const WaterReceiver material =
+                        UnpackWaterReceiver(opaqueColor.Load(int3(receiver.uv * ReceiverExtent(), 0)).a);
+                    float3 response = material.diffuse * lightColorAmbient.rgb *
                                       lightDirectionIntensity.w / kPi;
                     receiver.p = waterline.position;
-                    float3 incoming = ReceiverSunlight(receiver, nr, L, sigma, input.position.xy);
-                    float3 air = min(hdr, response * max(dot(nr, L), 0));
+                    float3 incoming =
+                        ReceiverSunlight(receiver, nr, L, sigma, material.sunVisibility);
+                    // Remove the sun exactly as the opaque pass shadowed it.
+                    float3 air = min(hdr, response * max(dot(nr, L), 0) * material.sunVisibility);
                     float strength = ocean.interaction.y * causticEdge;
                     hdr = max(0, hdr + response * incoming * strength - air * saturate(strength));
                 }

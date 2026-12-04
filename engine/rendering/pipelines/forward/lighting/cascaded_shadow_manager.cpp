@@ -2,6 +2,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/math/vec2.h"
 #include "engine/core/math/vec4.h"
 
 #include <algorithm>
@@ -186,6 +187,41 @@ auto CascadedShadowManager::Update(const scene_renderer::RenderViewData& camera,
     viewForward_ = {-camera.viewMatrix.m[0][2], -camera.viewMatrix.m[1][2],
                     -camera.viewMatrix.m[2][2]};
     return Result<bool>::Ok(true);
+}
+
+auto BuildRefractedShadow(math::float3 eye, float seaLevel, math::float3 towardLight)
+    -> std::optional<RefractedShadow> {
+    const float length = std::sqrt(math::Dot(towardLight, towardLight));
+    if (!(length > 0.0F) || !(towardLight.y > 0.0F))
+        return std::nullopt;
+    const math::float3 light = towardLight / length;
+    // Snell refraction through the still water, with the established green-water index.
+    constexpr float eta = 1.0F / 1.333F;
+    const float cosine = std::sqrt(1.0F - eta * eta * (1.0F - light.y * light.y));
+    // A ray reaching depth d entered the water this far towards the sun, per metre of depth.
+    const math::float2 entry{eta * light.x / cosine, eta * light.z / cosine};
+    const float depthScale = 1.0F / (kRefractedShadowPath * cosine);
+    RefractedShadow shadow;
+    for (std::uint32_t level = 0; level < kRefractedShadowLevels; ++level) {
+        const float extent = kRefractedShadowExtent[level];
+        const float texel = extent / static_cast<float>(kRefractedShadowSize);
+        // Whole-texel centres keep the map fixed in the world while the camera moves.
+        const math::float2 centre{std::round(eye.x / texel) * texel,
+                                  std::round(eye.z / texel) * texel};
+        const float scale = 2.0F / extent;
+        auto& m = shadow.clipFromWorld[level];
+        // Entry column: x + entry.x * (seaLevel - y), likewise for rows along z.
+        m.m[0][0] = scale;
+        m.m[1][0] = -scale * entry.x;
+        m.m[3][0] = scale * (entry.x * seaLevel - centre.x);
+        m.m[1][1] = -scale * entry.y;
+        m.m[2][1] = scale;
+        m.m[3][1] = scale * (entry.y * seaLevel - centre.y);
+        m.m[1][2] = -depthScale;
+        m.m[3][2] = depthScale * seaLevel;
+        m.m[3][3] = 1.0F;
+    }
+    return shadow;
 }
 
 } // namespace duct::render_pipeline_forward

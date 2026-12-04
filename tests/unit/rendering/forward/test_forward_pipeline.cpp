@@ -1056,6 +1056,62 @@ TEST_F(ForwardProductTest, OceanContactFieldFeedsFoamOnlyFromMeshesCrossingStill
     }
 }
 
+TEST_F(ForwardProductTest, OceanCausticsMapSunlightRefractedBelowStillWater) {
+    using namespace duct;
+    // The sample sun sets below the horizon; raise it so light enters the water.
+    ecs::EntityHandle sun;
+    world.ForEachEntityWith<scene::DirectionalLight>([&](auto id, auto&) { sun = id; });
+    ASSERT_TRUE(
+        scene
+            .SetTransform(
+                sun,
+                {.rotation = math::TryFromToRotation({0, 0, -1}, {0.35F, 0.8F, -0.45F}).Unwrap()})
+            .IsOk());
+    const auto ocean = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.SetTransform(ocean, {}).IsOk());
+    ASSERT_TRUE(world
+                    .AddComponent<scene::OceanComponent>(
+                        ocean, scene::OceanComponent{.quality = scene::OceanQuality::Low})
+                    .IsOk());
+    const auto render = [&](frame_graph::Graph& observed) {
+        ASSERT_NO_FATAL_FAILURE(Prepare());
+        const auto submitted =
+            SubmitPreparedMockFrame(*pipeline, device, snapshot, frameContext, &observed);
+        ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+        ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
+    };
+    const auto find = [](const frame_graph::Graph& graph, std::string_view name) {
+        const auto& passes = graph.GetBuilder().GetDeclarations();
+        return std::ranges::find_if(passes,
+                                    [&](const auto& p) { return p.name.starts_with(name); });
+    };
+
+    frame_graph::Graph caustic;
+    ASSERT_NO_FATAL_FAILURE(render(caustic));
+    const auto end = caustic.GetBuilder().GetDeclarations().end();
+    const auto refracted = find(caustic, "shadow_depth_refracted/");
+    ASSERT_NE(refracted, end);
+    // Opaque receivers take their underwater sun from it; water reads that sun back.
+    for (const auto* reader : {"scene_color/", "ocean_surface/"}) {
+        const auto pass = find(caustic, reader);
+        ASSERT_NE(pass, end) << reader;
+        EXPECT_LT(refracted, pass) << reader;
+        EXPECT_TRUE(std::ranges::any_of(refracted->uses, [&](const auto& written) {
+            return written.state == rhi::ResourceState::DepthWrite &&
+                   std::ranges::any_of(pass->uses, [&](const auto& read) {
+                       return read.resource == written.resource &&
+                              read.state == rhi::ResourceState::ShaderRead;
+                   });
+        })) << reader;
+    }
+
+    world.TryGetComponent<scene::OceanComponent>(ocean)->causticsStrength = 0.0F;
+    frame_graph::Graph plain;
+    ASSERT_NO_FATAL_FAILURE(render(plain));
+    EXPECT_NE(find(plain, "ocean_surface/"), plain.GetBuilder().GetDeclarations().end());
+    EXPECT_EQ(find(plain, "shadow_depth_refracted/"), plain.GetBuilder().GetDeclarations().end());
+}
+
 TEST_F(ForwardProductTest, OceanReadsTheSameObserverSkyViewAsTheSkyDraw) {
     using namespace duct;
     auto created = scene.CreateEntity();

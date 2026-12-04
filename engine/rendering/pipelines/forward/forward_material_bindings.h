@@ -123,11 +123,13 @@ class MaterialBindings final {
     [[nodiscard]] auto ShadowLayout() const noexcept -> rhi::BindGroupLayoutHandle {
         return shadowLayout_;
     }
+    // An invalid refracted map binds the fallback; ShadowUniforms.underwater.w then stays zero.
     [[nodiscard]] auto UploadShadowUniforms(const render::OutputId& outputId,
                                             rhi::FrameResourceContext frameResource,
                                             const ShadowUniforms& uniforms,
                                             std::span<const rhi::TextureHandle, 4> textures,
-                                            rhi::TextureHandle atlas, rhi::BufferHandle metadata)
+                                            rhi::TextureHandle refracted, rhi::TextureHandle atlas,
+                                            rhi::BufferHandle metadata)
         -> Result<rhi::BindGroupHandle>;
     struct ShadowFallbacks {
         frame_graph::ResourceHandle depth = frame_graph::kInvalidResourceHandle;

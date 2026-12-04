@@ -127,7 +127,9 @@ float CausticWaveShimmerSingle(float2 worldXZ, float time) {
     return pow(clamp(abs(c), 0.0, 1.4), 8.0);
 }
 
-float3 ReceiverSunlight(ReceiverHit receiver, float3 nr, float3 L, float3 sigma, float2 screenPos) {
+// The receiver's sun visibility is the opaque pass's own, so the sun added here matches the sun
+// removed from its radiance.
+float3 ReceiverSunlight(ReceiverHit receiver, float3 nr, float3 L, float3 sigma, float visibility) {
     float3 up = float3(0, 1, 0);
     float nominalDepth = max(0, ocean.optics.x - receiver.p.y);
     float3 green = refract(-L, up, 1 / kWaterIor.g);
@@ -163,10 +165,7 @@ float3 ReceiverSunlight(ReceiverHit receiver, float3 nr, float3 L, float3 sigma,
             CausticWaveShimmerSingle(dispB, t)) * shimmerKeep;
         network = 0.78 * vor + 0.32 * mdl;
     }
-    float sun = MacroVisibility(wave.p, anchor).x;
-#ifdef DUCT_CSM
-    sun *= SampleShadowCSM(wave.p, float3(0, 1, 0), L, screenPos);
-#endif
+    float sun = MacroVisibility(wave.p, anchor).x * visibility;
     float3 base = lerp(flat, focused, 0.65);
     float3 detail = network * (0.48 * flat + 0.52 * base);
     return sun * (0.72 * base + 1.55 * detail);

@@ -18,6 +18,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -281,10 +282,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     }
     const bool hasProbePreviews =
         !view.reflectionProbePreviews.empty() || view.irradianceProbePreviewCount != 0;
-    const bool oceanEligible =
-        lit && view.settings.indirectLightingView != render::IndirectLightingView::AOOnly &&
-        frame.scene.ocean.hasOcean && view.camera.hasActiveCamera &&
-        !view.settings.captureReflectionRadiance;
+    const bool oceanEligible = view.oceanEligible;
     if (oceanEligible && frame.scene.ocean.settings.causticsStrength > 0.0F)
         view.frameUniforms.environmentFlags[3] |= kOceanDiffuseReceiver;
     const bool hasFollowingScenePass = hasTransparentPass || hasProbePreviews || oceanEligible;
@@ -353,6 +351,73 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                       frame_graph::FrameQueueIntent::Graphics));
             DUCT_TRY(builder.SetDepthAttachment(resource, rhi::LoadOp::Clear, rhi::StoreOp::Store));
         }
+    }
+    view.refractedShadowMap = frame_graph::kInvalidResourceHandle;
+    if (view.refractedShadow) {
+        constexpr std::uint32_t side = kRefractedShadowSize;
+        constexpr std::uint32_t width = kRefractedShadowLevels * side;
+        DUCT_TRY_ASSIGN(
+            view.refractedShadowMap,
+            builder.CreateTexture(
+                {.width = width,
+                 .height = side,
+                 .usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled,
+                 .format = rhi::Format::D32_SFloat,
+                 .optimizedClearValue = rhi::TextureOptimizedClearValue{.depth = 1.0F},
+                 .debugName = "shadow_map_refracted"}));
+        DUCT_TRY(builder.BeginPass(
+            "shadow_depth_refracted/" + view.settings.outputId.value,
+            frame_graph::PassType::Graphics,
+            [&view,
+             resource = view.refractedShadowMap](frame_graph::ExecuteContext& ctx) -> Result<void> {
+                DUCT_TRY_ASSIGN(auto texture, ctx.ResolveTexture(
+                                                  resource, frame_graph::FrameAccessIntent::Write));
+                rhi::RenderingInfo info;
+                info.hasColor = false;
+                info.hasDepth = true;
+                info.renderWidth = width;
+                info.renderHeight = side;
+                info.transitionPolicy = rhi::RenderingTransitionPolicy::External;
+                info.depthAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
+                info.depthAttachment.target.texture = texture;
+                info.depthAttachment.format = rhi::Format::D32_SFloat;
+                info.depthAttachment.loadOp = rhi::LoadOp::Clear;
+                info.depthAttachment.storeOp = rhi::StoreOp::Store;
+                info.depthAttachment.clearDepth = 1.0F;
+                info.depthAttachment.finalState = rhi::ResourceState::DepthWrite;
+                DUCT_TRY(ctx.commandList.BeginRendering(info));
+                auto draw = [&]() -> Result<void> {
+                    for (std::uint32_t level = 0; level < kRefractedShadowLevels; ++level) {
+                        const auto x = level * side;
+                        DUCT_TRY(ctx.commandList.SetViewport({static_cast<float>(x), 0,
+                                                              static_cast<float>(side),
+                                                              static_cast<float>(side), 0, 1}));
+                        DUCT_TRY(ctx.commandList.SetScissor(
+                            {static_cast<std::int32_t>(x), 0, side, side}));
+                        DUCT_TRY(view.casterGeometry->RecordShadowFace(
+                            ctx.commandList, view.draws, view.refractedShadow->clipFromWorld[level],
+                            view.draws.refractedShadowCasters[level]));
+                    }
+                    return Result<void>::Ok();
+                }();
+                return EndRendering(ctx.commandList, std::move(draw));
+            },
+            {.owner = profiler::Owner::Scene, .displayName = "Shadow depth refracted"}));
+        // Both lists ascend by prepared index; a caster in both levels is read once.
+        static_assert(kRefractedShadowLevels == 2);
+        std::vector<std::size_t> casters;
+        std::ranges::set_union(view.draws.refractedShadowCasters[0],
+                               view.draws.refractedShadowCasters[1], std::back_inserter(casters));
+        if (HasFrameUploads()) {
+            for (const auto index : casters)
+                DUCT_TRY(ReadDrawUploads(builder, view.draws.shadowCasters[index], true));
+        }
+        if (HasMaskedShadowCasters(view.draws, casters))
+            DUCT_TRY(builder.Read(indexedMaterialRecords_, rhi::ResourceState::ShaderRead,
+                                  frame_graph::FrameAccessStage::FragmentShader,
+                                  frame_graph::FrameQueueIntent::Graphics));
+        DUCT_TRY(builder.SetDepthAttachment(view.refractedShadowMap, rhi::LoadOp::Clear,
+                                            rhi::StoreOp::Store));
     }
 
     view.shadowMetadataBuffer = frame_graph::kInvalidResourceHandle;
@@ -432,7 +497,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             for (auto resource : view.shadowMaps)
                 DUCT_TRY(read(resource));
         }
-        if (!view.csmEnabled || !view.localShadowsEnabled)
+        if (view.refractedShadowMap != frame_graph::kInvalidResourceHandle)
+            DUCT_TRY(read(view.refractedShadowMap));
+        if (!view.csmEnabled || !view.localShadowsEnabled ||
+            view.refractedShadowMap == frame_graph::kInvalidResourceHandle)
             DUCT_TRY(read(shadowFallbacks_.depth));
         if (view.localShadowsEnabled) {
             DUCT_TRY(read(view.localShadowWorld->atlas));
@@ -861,9 +929,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 DUCT_TRY(builder.Read(ocean->patches, rhi::ResourceState::ShaderRead, VertexShader,
                                       graphics));
             if (ocean->count != 0 && view.csmEnabled)
-                for (const auto cascade : view.shadowMaps)
-                    DUCT_TRY(builder.Read(cascade, rhi::ResourceState::ShaderRead, FragmentShader,
-                                          graphics));
+                DUCT_TRY(readShadows());
             DUCT_TRY(skyReads.Declare(builder, true));
             DUCT_TRY(view.medium.frame.ReadAerial(builder, FragmentShader));
             if (HasFrameUploads())
@@ -918,6 +984,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                  view.frameUniforms.inverseViewProjection,
                  light.hasDirectionalLight && light.intensity > 0.0F ? 0.5F * light.angularDiameter
                                                                      : 0.0F}));
+        // Shadow uniforms upload after assembly; opaque receivers read the same spread.
+        view.shadowUniforms.underwater.z = ocean.waveSlope;
         view.oceanReceivers = ocean.receivers;
         view.drawsOcean = ocean.count != 0 || ocean.horizon;
         if (view.drawsOcean)

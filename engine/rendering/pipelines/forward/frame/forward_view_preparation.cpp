@@ -719,12 +719,32 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             }
         }
         const bool prepareCasters = view.csmEnabled || local;
+        view.oceanEligible =
+            std::holds_alternative<ViewLitShading>(settings.shading) &&
+            settings.indirectLightingView != render::IndirectLightingView::AOOnly &&
+            frame.scene.ocean.hasOcean && view.camera.hasActiveCamera &&
+            !settings.captureReflectionRadiance;
+        view.refractedShadow.reset();
+        if (view.oceanEligible && view.csmEnabled &&
+            frame.scene.ocean.settings.causticsStrength > 0.0F)
+            view.refractedShadow =
+                BuildRefractedShadow(view.camera.cameraPosition, frame.scene.ocean.seaLevel,
+                                     frame.scene.lighting.directionTowardLight);
+        // The ocean draw adds the wave slope once its spectrum is current.
+        view.shadowUniforms.refractedShadow =
+            view.refractedShadow ? view.refractedShadow->clipFromWorld
+                                 : std::array<math::float4x4, kRefractedShadowLevels>{};
+        view.shadowUniforms.underwater = {frame.scene.ocean.seaLevel, kRefractedShadowPath, 0.0F,
+                                          view.refractedShadow ? 1.0F : 0.0F};
         CullShadowCasters(view.draws,
                           prepareCasters ? frame.visibility.items.GetShadowCasterBounds()
                                          : std::span<const math::AABB>{},
                           view.csmEnabled ? std::span<const CascadeData>{view.shadows.Cascades()}
                                           : std::span<const CascadeData>{},
-                          local ? &local->plan : nullptr);
+                          local ? &local->plan : nullptr,
+                          view.refractedShadow
+                              ? std::span<const math::float4x4>{view.refractedShadow->clipFromWorld}
+                              : std::span<const math::float4x4>{});
         if (local) {
             auto& stats = local->plan.stats;
             for (const auto& face : view.draws.localShadowFaceCasters) {
