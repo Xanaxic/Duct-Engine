@@ -24,7 +24,8 @@ enum class OceanDebugView : std::uint8_t {
     ActiveFoam,
     ResidualFoam,
     LightPath,
-    SkyVisibility
+    SkyVisibility,
+    FoamCoverage
 };
 
 // The horizontal surface takes its elevation from the entity's world transform.
@@ -56,19 +57,21 @@ struct OceanComponent {
     float viewScatterStrength = 0.75F;
     float lightScatterStrength = 2.0F;
     float transmissionStrength = 1.0F;
-    math::float3 bubbleColor{0.8F, 0.9F, 1.0F};
+    math::float3 bubbleColor{0.16F, 0.66F, 0.58F};
 
     bool foamEnabled = true;
     float foamStrength = 1.35F;
     float foamJacobianThreshold = 0.88F;
     float foamCurvFull = 0.35F;
-    float foamFreshDecay = 4.0F;
-    float foamOldDecay = 0.4F;
-    float foamAgingTransfer = 1.25F;
-    float foamDiffusion = 0.04F;
-    math::float3 foamColor{0.65F, 0.65F, 0.63F};
-    float foamOldColorScale = 0.68F;
+    float foamFreshDecay = 1.5F;
+    float foamOldDecay = 0.16F;
+    float foamAgingTransfer = 0.55F;
+    float foamDiffusion = 0.10F;
+    math::float3 foamColor{0.82F, 0.84F, 0.85F};
+    float foamOldColorScale = 0.88F;
     float foamNormalStrength = 0.25F;
+    float langmuirStrength = 1.0F;
+    float spindriftStrength = 1.0F;
 
     OceanQuality quality = OceanQuality::High;
     float timeScale = 1.0F;

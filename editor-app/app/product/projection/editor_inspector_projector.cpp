@@ -1055,7 +1055,9 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 auto& parent = name.starts_with("swell") || name == "spreadBlend" ||
                                        name == "shortWaveFade" || name == "waterDepth"
                                    ? swell
-                               : name.starts_with("foam") ? foam
+                               : name.starts_with("foam") || name == "langmuirStrength" ||
+                                       name == "spindriftStrength"
+                                   ? foam
                                : name == "quality" || name == "timeScale" || name == "repeatTime" ||
                                        name == "seed" || name == "fadeDistanceScale" ||
                                        name == "lodDistanceFactor" || name == "lodAltitudeBlend" ||

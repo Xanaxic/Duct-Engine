@@ -119,13 +119,7 @@ float FoamNoise(float2 p, out float2 grad, out float2x2 hessian) {
     return lerp(lerp(h00, h10, u.x), lerp(h01, h11, u.x), u.y);
 }
 
-// Sample nested foam histories in material space, not on the displaced crest.
-void SampleFoam(float2 restXZ, float2 restDx, float2 restDy,
-                out float foam, out float foamOld, out float foamAge) {
-    foam  = 0.0;
-    foamOld = 0.0;
-    foamAge = 0.0;
-    if (ocean.whitecap.w == 0.0) return;
+float4 SampleFoamMaterial(float2 restXZ, float2 restDx, float2 restDy) {
     // Each level contains the combined surface, not a separate wave band.
     // Blend nested world-space histories; summing them would count foam four times.
     float4 material = float4(0.0, 0.0, 0.0, 0.0);
@@ -138,10 +132,16 @@ void SampleFoam(float2 restXZ, float2 restDx, float2 restDy,
                                 restDx / ocean.foamGrid[level].z, restDy / ocean.foamGrid[level].z);
         material = lerp(material, state, blend);
     }
+    return material;
+}
+
+// Sample nested foam histories in material space, not on the displaced crest.
+void SampleFoam(float2 restXZ, float2 restDx, float2 restDy,
+                out float foam, out float foamOld, out float foamAge) {
+    const float4 material = SampleFoamMaterial(restXZ, restDx, restDy);
     foam = material.r;
     foamOld = material.a;
-    foamAge = material.b;
-    foamAge /= max(foamOld, 1e-5);
+    foamAge = material.b / max(foamOld, 1e-5);
     // Broad, stable variation changes patch strength. This does not remove
     // the FFT field's periodicity; stochastic sampling below removes the
     // separate, much shorter repeat of the photographic detail texture.
@@ -276,7 +276,8 @@ void DisplacedSurfaceTangents(float2 rest, float2 restDx, float2 restDy, float d
         const float3 uv = float3(rest / wavelength, c);
         const float2 dx = restDx / wavelength, dy = restDy / wavelength;
         const float2 slope = slopeData.SampleGrad(slopeSampler, uv, dx, dy);
-        const float3 jacobian = foamDerivatives.SampleGrad(foamDerivativesSampler, uv, dx, dy).xyz;
+        const float4 differential = foamDerivatives.SampleGrad(foamDerivativesSampler, uv, dx, dy);
+        const float3 jacobian = differential.xyz;
         tx += float3(dWeight * jacobian.x, weight * slope.x, dWeight * jacobian.z);
         tz += float3(dWeight * jacobian.z, weight * slope.y, dWeight * jacobian.y);
     }
@@ -381,8 +382,7 @@ float WaterExitDistance(float3 position, float3 direction, float2 gradient, floa
     return lerp(80.0, distance, confidence);
 }
 
-float WaterPhase(float cosine) {
-    const float g = 0.5;
+float HenyeyGreenstein(float cosine, float g) {
     float denominator = 1.0 + g * g - 2.0 * g * clamp(cosine, -1.0, 1.0);
     return (1.0 - g * g) / (4.0 * kPi * denominator * sqrt(denominator));
 }
@@ -399,6 +399,7 @@ float LocalWaterExitDistance(float3 position, float3 direction, WaterSurface sur
 }
 
 float3 WaterScattering(WaterSurface surface, float3 V, float3 L, float3 sun, float3 sky,
+                     float bubbleCoverage,
                      out float lightPath, out float3 directScatter) {
     float3 sigmaS = max((ocean.water.rgb), float3(0.0, 0.0, 0.0));
     float3 sigmaT = max((ocean.absorption.rgb) + sigmaS, 1e-4);
@@ -412,6 +413,9 @@ float3 WaterScattering(WaterSurface surface, float3 V, float3 L, float3 sun, flo
     float3 scatter = float3(0.0, 0.0, 0.0);
     directScatter = float3(0.0, 0.0, 0.0);
     lightPath = 0.0;
+    float3 viewTransmittance = 1.0;
+    const float bubbleSurfaceExtinction = 0.52 * bubbleCoverage; // inverse metres
+    const float bubbleHeight = 0.55;
     // Quadratic spacing resolves thin near-surface paths. View attenuation
     // is integrated exactly per segment; incident light is sampled at its midpoint.
     for (int i = 0; i < 6; ++i) {
@@ -427,14 +431,28 @@ float3 WaterScattering(WaterSurface surface, float3 V, float3 L, float3 sun, flo
         float3 toLight = -refract(-L, entryNormal, 1.0 / kWaterEta);
         float distance = LocalWaterExitDistance(position, toLight, surface);
         if (i == 1) lightPath = distance;
-        float3 weight = sigmaS / sigmaT * (exp(-sigmaT * begin) - exp(-sigmaT * end));
-        float phase = WaterPhase(dot(viewRay, toLight));
-        // The transfer is already inside the volume integral: no separate
-        // height-masked emissive crest is added over the surface.
-        float3 direct = sun * (1.0 - FresnelWater(incidence)) * phase * exp(-sigmaT * distance);
-        directScatter += weight * direct * (ocean.lighting.y);
-        float skyDepth = max(dot(-position, macroNormal), 0.0);
-        scatter += weight * sky * exp(-sigmaT * skyDepth) * (ocean.water.w) * 0.5;
+        const float depth = max(dot(-position, macroNormal), 0.0);
+        const float relativeDepth = depth / bubbleHeight;
+        const float profile = exp(-relativeDepth);
+        const float bubbleExtinction = bubbleSurfaceExtinction * profile;
+        const float3 segmentExtinction = sigmaT + bubbleExtinction;
+        const float3 transmission = exp(-segmentExtinction * (end - begin));
+        const float3 weight = viewTransmittance * (1.0 - transmission) / segmentExtinction;
+        viewTransmittance *= transmission;
+        const float phase = HenyeyGreenstein(dot(viewRay, toLight), 0.5);
+        const float3 bubbleScatter = 0.99 * bubbleExtinction * ocean.bubbles.rgb;
+        // Integrate the exponential bubble profile along the path to the boundary.
+        const float layerIntegral = relativeDepth > 1e-4 ? (1.0 - profile) / relativeDepth : 1.0;
+        const float bubbleAverage = bubbleSurfaceExtinction * layerIntegral;
+        // Preserve full extinction on the view path. Multiple scattering
+        // restores light into the bubble plume on the incident path.
+        const float3 transport = sigmaT + 0.25 * bubbleAverage;
+        const float3 directPhase = sigmaS * phase + bubbleScatter / (4.0 * kPi);
+        const float3 direct = sun * (1.0 - FresnelWater(incidence))
+                            * exp(-transport * distance);
+        directScatter += weight * direct * directPhase * ocean.lighting.y;
+        scatter += weight * (sigmaS + bubbleScatter) * sky * exp(-transport * depth)
+                 * ocean.water.w * 0.5;
     }
     return scatter + directScatter * (ocean.shading.y);
 }
@@ -447,19 +465,27 @@ float3 FoamHash(float2 p) {
     return frac((q.xxy + q.yzz) * q.zyx);
 }
 
+static const float kFoamDetailMean = 0.411;
+
 float FoamTile(float2 p, float2 cell, float2 dx, float2 dy, float seed) {
     float3 random = FoamHash(cell + seed);
     float angle = random.z * 6.2831853;
     float2x2 rotation = float2x2(cos(angle), -sin(angle), sin(angle), cos(angle));
-    return foamDetail.SampleGrad(foamDetailSampler, mul(rotation, p) + random.xy * 11.7,
-                       mul(rotation, dx), mul(rotation, dy)).r;
+    const float2 tileUv = mul(rotation, p) + random.xy * 11.7;
+    const float2 tileDx = mul(rotation, dx), tileDy = mul(rotation, dy);
+    const float raw = foamDetail.SampleGrad(foamDetailSampler, tileUv, tileDx, tileDy).r;
+    // Mip 7 is the 4x4 local mean of the 512x512 foam photograph.
+    const float low = foamDetail.SampleLevel(foamDetailSampler, tileUv, 7.0).r;
+    const float lod = 0.5 * log2(max(dot(tileDx, tileDx), dot(tileDy, tileDy)) * (512.0 * 512.0) + 1e-8);
+    const float fade = 1.0 - smoothstep(5.0, 7.0, lod);
+    return saturate(raw - 0.75 * (low - kFoamDetailMean) * fade);
 }
 
 float FoamTexture(float2 position, float2 positionDx, float2 positionDy,
-                  float scale, float seed, float blur) {
+                  float scale, float seed) {
     float2 p = position / scale;
-    float2 dx = positionDx * (blur / scale), dy = positionDy * (blur / scale);
-    float2 grid = float2(p.x - 0.57735027 * p.y, 1.15470054 * p.y) * 0.45;
+    float2 dx = positionDx / scale, dy = positionDy / scale;
+    float2 grid = float2(p.x - 0.57735027 * p.y, 1.15470054 * p.y) * 0.85;
     float2 cell = floor(grid), f = frac(grid);
     float2 c0, c1, c2;
     float3 w;
@@ -475,9 +501,14 @@ float FoamTexture(float2 position, float2 positionDx, float2 positionDy,
     float3 samples = float3(FoamTile(p, c0, dx, dy, seed),
                         FoamTile(p, c1, dx, dy, seed),
                         FoamTile(p, c2, dx, dy, seed));
-    // Preserve variance through the blend instead of creating faint triangle
-    // boundaries. The source texture's measured red-channel mean is 0.411.
-    return clamp(0.411 + dot(w, samples - 0.411) / sqrt(dot(w, w)), 0.0, 1.0);
+    // Preserve variance around the detrended mean across triangle boundaries.
+    return saturate(kFoamDetailMean + dot(w, samples - kFoamDetailMean) * rsqrt(dot(w, w)));
+}
+
+float FoamLace(float2 p, float2 dx, float2 dy, float coarseWeight, float seed) {
+    const float fine = FoamTexture(p, dx, dy, 3.6, seed);
+    const float coarse = FoamTexture(p, dx, dy, 9.2, seed + 36.0);
+    return lerp(fine, coarse, coarseWeight);
 }
 
 float FreshFoamCoverage(float amount, float detail) {
@@ -485,47 +516,72 @@ float FreshFoamCoverage(float amount, float detail) {
     // Keep thin foam unchanged. As fresh foam packs into a dense crest,
     // lower the texture's black position until the small water gaps close.
     // Opacity still follows core; the texture continues to shape the normal.
-    float packing = smoothstep(1.0, 5.0, amount);
-    float blackPoint = 0.30 * core + 0.42 * packing;
+    float packing = smoothstep(0.40, 2.10, amount);
+    float blackPoint = 0.32 * core + 0.52 * packing;
     return core * smoothstep(0.26 - blackPoint, 0.72 - blackPoint, detail);
 }
 
-float AgedFoamTexture(float2 p, float2 dx, float2 dy, float ageBlend, float2 driftScaleGradient) {
-    const float noiseScale = 0.18;
-    float2 gradient;
-    float2x2 hessian;
-    FoamNoise(p * noiseScale, gradient, hessian);
-    // A rotated noise gradient is a divergence-free drift. Its Jacobian
-    // gives stable SampleGrad footprints inside the per-pixel foam branch.
-    const float2 flow = float2(-gradient.y, gradient.x) * 0.13;
-    const float2x2 flowJacobian = float2x2(-hessian[1], hessian[0]) * (0.13 * noiseScale);
-    const float scale = lerp(0.4, 1.8, ageBlend);
-    const float2 distortion = flow * scale;
-    const float2 distortionDx = mul(flowJacobian, dx) * scale + flow * driftScaleGradient.x;
-    const float2 distortionDy = mul(flowJacobian, dy) * scale + flow * driftScaleGradient.y;
-    const float phase = frac(ocean.projection.z / 6.0), phase2 = frac(ocean.projection.z / 6.0 + 0.5);
-    const float blend = abs(2.0 * phase - 1.0);
-    const float blur = 1.0 + 3.0 * ageBlend;
-    return lerp(
-        FoamTexture(p - distortion * (phase * 6.0), dx - distortionDx * (phase * 6.0),
-                    dy - distortionDy * (phase * 6.0), 5.0, 17.0, blur),
-        FoamTexture(p - distortion * (phase2 * 6.0), dx - distortionDx * (phase2 * 6.0),
-                    dy - distortionDy * (phase2 * 6.0), 5.0, 17.0, blur), blend);
+float2 FoamDownwind() {
+    float2 wind;
+    sincos(ocean.foamTransport.x, wind.y, wind.x);
+    return wind;
+}
+
+float AgedFoamTexture(float2 p, float2 dx, float2 dy, float ageBlend, float2 driftScaleGradient,
+                      float coarseWeight) {
+    const float2 wind = FoamDownwind();
+    const float2 crosswind = float2(-wind.y, wind.x);
+    // Sum curls of two independent stream functions in unscaled rest metres.
+    // Their Hessians give the warp differential without screen derivatives in this branch.
+    const float t = ocean.projection.z;
+    float2 g14, g65;
+    float2x2 h14, h65;
+    FoamNoise((p - 0.16 * t * wind) / 14.0, g14, h14);
+    FoamNoise((p - 0.09 * t * wind) / 6.5 + float2(17.3, 41.7), g65, h65);
+    const float2 gradient = 2.1 * g14 + 0.95 * g65;
+    const float2x2 hessian = (2.1 / 14.0) * h14 + (0.95 / 6.5) * h65;
+    const float2x2 curlJacobian = float2x2(-hessian[1], hessian[0]);
+    p += float2(-gradient.y, gradient.x);
+    dx += mul(curlJacobian, dx);
+    dy += mul(curlJacobian, dy);
+
+    float2 unusedGradient;
+    float2x2 unusedHessian;
+    const float pools = lerp(FoamNoise(p / 12.0, unusedGradient, unusedHessian),
+                             FoamNoise(p / 26.0 + 31.7, unusedGradient, unusedHessian), coarseWeight);
+    const float macroMask = smoothstep(0.38, 0.68, pools);
+
+    const float2x2 grain = float2x2(0.72 * wind, crosswind);
+    const float2 fineP = mul(grain, p) - float2(1.4 * ageBlend, 0.0);
+    const float2 fineDx = mul(grain, dx) - float2(driftScaleGradient.x, 0.0);
+    const float2 fineDy = mul(grain, dy) - float2(driftScaleGradient.y, 0.0);
+    const float lace = FoamLace(fineP, fineDx, fineDy, coarseWeight, 17.0);
+    return macroMask * (0.35 + 0.65 * lace);
 }
 
 void FoamCoverage(float2 p, float2 dx, float2 dy, float activeAmount, float residualAmount,
-                  float ageBlend, float2 driftScaleGradient, out float activeCoverage,
-                  out float residualCoverage, out float submergedCoverage, out float relief) {
-    const float freshTexture = activeAmount > 0.0 ? FoamTexture(p, dx, dy, 2.8, 0.0, 1.0) : 0.0;
+                  float ageBlend, float2 driftScaleGradient, float coarseWeight, out float activeCoverage,
+                  out float residualCoverage, out float relief, out float plumeDetail) {
+    float freshTexture = 0.0;
+    [branch] if (activeAmount > 0.0) {
+        float2 grad;
+        float2x2 hessian;
+        FoamNoise(p / 6.9 + float2(19.7, 3.1), grad, hessian);
+        const float2 bend = 0.83 * float2(-grad.y, grad.x);
+        const float2x2 jacobian = (0.83 / 6.9) * float2x2(-hessian[1], hessian[0]);
+        freshTexture = FoamLace(p + bend, dx + mul(jacobian, dx), dy + mul(jacobian, dy), coarseWeight, 0.0);
+    }
     float oldTexture = 0.0;
     [branch] if (residualAmount > 0.0)
-        oldTexture = AgedFoamTexture(p, dx, dy, ageBlend, driftScaleGradient);
+        oldTexture = AgedFoamTexture(p, dx, dy, ageBlend, driftScaleGradient, coarseWeight);
     activeCoverage = FreshFoamCoverage(activeAmount, freshTexture);
-    float sheet = residualAmount / (residualAmount + 3.0);
-    float breakup = smoothstep(0.24 + 0.16 * ageBlend, 0.78, oldTexture);
-    residualCoverage = sheet * breakup * lerp(0.75, 0.35, ageBlend);
-    submergedCoverage = (1.0 - exp(-0.3 * residualAmount)) * ageBlend;
-    relief = (freshTexture * activeCoverage + oldTexture * residualCoverage) * 0.014;
+    const float sheet = 1.0 - exp(-residualAmount / 3.8);
+    // Dilute residual sheets open holes instead of tinting all the intervening water.
+    const float holeEdge = lerp(0.76, 0.10, sheet * (1.0 - 0.24 * ageBlend));
+    const float filaments = smoothstep(holeEdge, holeEdge + 0.23, oldTexture);
+    residualCoverage = filaments * lerp(0.92, 0.72, ageBlend) * smoothstep(0.0, 0.14, sheet);
+    relief = (freshTexture * activeCoverage + 0.25 * oldTexture * residualCoverage) * 0.014;
+    plumeDetail = smoothstep(0.12, 0.76, freshTexture);
 }
 
 float3 FoamNormal(float3 normal, float2 heightGradient, float3 px, float3 py) {
@@ -571,10 +627,11 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
     const float ageBlend = smoothstep(0.25, 3.5, foamAge);
     const float2 driftScaleGradient = 1.4 * float2(ddx(ageBlend), ddy(ageBlend));
     const bool hasFoam = activeFoam + residualFoam > 1e-4;
-    float activeCoverage = 0.0, residualCoverage = 0.0, submergedCoverage = 0.0, foamRelief = 0.0;
+    float activeCoverage = 0.0, residualCoverage = 0.0, foamRelief = 0.0, plumeDetail = 0.0;
     [branch] if (hasFoam) {
-        FoamCoverage(rest, restDx, restDy, activeFoam, residualFoam, ageBlend, driftScaleGradient,
-                     activeCoverage, residualCoverage, submergedCoverage, foamRelief);
+        const float coarseWeight = lerp(0.25, 0.55, smoothstep(12.0, 55.0, distanceToEye));
+        FoamCoverage(rest, restDx, restDy, activeFoam, residualFoam, ageBlend, driftScaleGradient, coarseWeight,
+                     activeCoverage, residualCoverage, foamRelief, plumeDetail);
     }
     const float relief = foamRelief * (1.0 - smoothstep(20.0, 80.0, distanceToEye));
     const float2 reliefGradient = float2(ddx(relief), ddy(relief));
@@ -586,6 +643,8 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
     const float3 sun = lightColorAmbient.xyz * lightDirectionIntensity.w
                        * smoothstep(-0.015, 0.035, L.y) * macroVisibility.x;
     const float foam = 1.0 - (1.0 - activeCoverage) * (1.0 - residualCoverage);
+    if (uint(ocean.foamOptics.w) == 13u)
+        return float4(activeCoverage, (1.0 - activeCoverage) * residualCoverage, foam, 1.0);
     const float agedRatio = residualCoverage / max(activeCoverage + residualCoverage, 1e-4);
 
     const float3 extraSpread = ApplyCapillary(rest, restDx, restDy, distanceToEye, foam, tx, tz, V, N);
@@ -610,24 +669,88 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
     }
     float lightPath;
     float3 directScatter;
-    float3 scatter = WaterScattering(surface, V, L, sun, skyIrradiance * macroVisibility.y, lightPath, directScatter);
+    // Surface lace survives transport; submerged bubbles do not live that long.
+    const float youngTrail = residualFoam * (1.0 - smoothstep(1.0, 4.5, foamAge));
+    const float breakingCore = smoothstep(0.12, 0.72, 1.0 - exp(-1.2 * activeFoam));
+    const float bubbleCoverage = plumeDetail * breakingCore
+                               * (0.9 + 0.1 * (1.0 - exp(-0.6 * youngTrail)));
+    float3 scatter = WaterScattering(surface, V, L, sun, skyIrradiance * macroVisibility.y,
+                                     bubbleCoverage, lightPath, directScatter);
     const float3 horizon = HorizonRadiance(ray.direction.xz, 0.0);
     const float skyVisibility = smoothstep(-0.16, 0.18, R.y);
     float3 reflectedWater = scatter * 0.55 + horizon * 0.25;
     [branch] if (skyVisibility > 0.0)
         reflectedWater = lerp(reflectedWater, EnvironmentRadiance(R, reflectionMip), skyVisibility);
     const float3 reflection = F * reflectedWater * ocean.lighting.x;
-    const float bubbleCoverage = submergedCoverage + 0.15 * (1.0 - exp(-activeFoam));
-    scatter += (sun * 0.15 + skyIrradiance * (0.3 * macroVisibility.y)) * (bubbleCoverage * 0.32) * ocean.bubbles.rgb;
     float3 color = (1.0 - F) * scatter + specular + reflection;
 
     [branch] if (hasFoam && foam > 0.0) {
         const float3 Nfoam = FoamNormal(N, reliefGradient, worldDx, worldDy);
-        const float ageTint = lerp(0.85, ocean.foamOptics.y, smoothstep(0.0, 3.0, foamAge));
+        const float ageTint = lerp(1.0, ocean.foamOptics.y, smoothstep(0.0, 3.0, foamAge));
         const float3 foamAlbedo = ocean.whitecap.rgb * lerp(1.0, ageTint, agedRatio);
         const float3 foamSky = irradianceCubemap.SampleLevel(irradianceCubemapSampler, Nfoam, 0).rgb;
         const float3 foamLit = foamAlbedo * (foamSky * (ocean.lighting.x * macroVisibility.y) + sun * max(dot(Nfoam, L), 0.0) / kPi);
         color = lerp(color, foamLit, foam);
+    }
+
+    // March the air immediately in front of the water hit. Back-project the
+    // sample toward its windward foot; the visible mist need not be directly
+    // above the foam sampled by this fragment.
+    const float U = ocean.foamTransport.z;
+    [branch] if (ocean.foamTransport.w > 0.0 && U > 9.0) {
+        const float2 wind = FoamDownwind();
+        const float relativeWind = ocean.foamTransport.y;
+        const float windGate = smoothstep(9.0, 15.0, U);
+        const float2x2 mistAxes = float2x2(wind, float2(-wind.y, wind.x));
+        const float2 mistDx = mul(mistAxes, restDx), mistDy = mul(mistAxes, restDy);
+        const float2 broadFreq = float2(0.18, 0.85), fineFreq = float2(0.41, 1.9);
+        const float broadKeep = 1.0 - smoothstep(0.4, 1.0, max(length(mistDx * broadFreq), length(mistDy * broadFreq)));
+        const float fineKeep = 1.0 - smoothstep(0.4, 1.0, max(length(mistDx * fineFreq), length(mistDy * fineFreq)));
+        // Round the abs/max cusps in a narrow grazing band, including the path cap.
+        const float grazingBand = 0.025;
+        const float d = max(grazingBand - abs(V.y), 0.0);
+        const float absElevation = abs(V.y) + d * d / (2.0 * grazingBand);
+        const float rise = 0.5 * (V.y + absElevation) + 0.20;
+        const float path = 0.9 / (absElevation + 0.25);
+        const float capBlend = max(0.08 - abs(path - 3.5), 0.0);
+        const float stepLength = (min(path, 3.5) - capBlend * capBlend / 0.32) / 3.0;
+        float integratedDensity = 0.0;
+        [unroll] for (uint j = 0; j < 3; ++j) {
+            const float t = (float(j) + 0.5) * stepLength;
+            const float height = rise * t;
+            const float2 foot = rest + V.xz * t - wind * (3.0 * height);
+            const float fresh = SampleFoamMaterial(foot, restDx, restDy).r;
+            // Active load was born from convergent, convex breaking water.
+            // Use it at the upwind foot to estimate the water tongue scale.
+            const float breaking = smoothstep(0.38, 0.92, 1.0 - exp(-max(fresh * ocean.foamOptics.x, 0.0)));
+            const float tongue = lerp(0.00025, 0.003, breaking);
+            const float weber = (1.225 / 0.074) * relativeWind * relativeWind * tongue;
+            [branch] if (breaking > 0.0) {
+                const float2 uvMist = mul(mistAxes, foot - wind * (0.75 * U * ocean.projection.z));
+                float2 unusedGradient;
+                float2x2 unusedHessian;
+                const float broad = FoamNoise(uvMist * broadFreq, unusedGradient, unusedHessian);
+                const float fine = FoamNoise(uvMist * fineFreq + float2(23.1, 7.9), unusedGradient, unusedHessian);
+                const float grain = 0.5 + 0.62 * broadKeep * (broad - 0.5)
+                                        + 0.38 * fineKeep * (fine - 0.5);
+                const float wisps = smoothstep(0.22, 0.66, grain);
+                integratedDensity += breaking * smoothstep(1.0, 4.0, weber) * wisps * exp(-height / 0.55);
+            }
+        }
+        [branch] if (integratedDensity > 0.0) {
+            const float opticalDepth =
+                1.6 * windGate * ocean.foamTransport.w * integratedDensity * stepLength;
+            const float maxOpticalDepth = 0.14;
+            const float transmittance =
+                exp(-maxOpticalDepth * (1.0 - exp(-opticalDepth / maxOpticalDepth)));
+            // The solar direction points toward the light; the incident ray points away from it.
+            const float cosine = -dot(V, L);
+            const float phase = 0.70 * HenyeyGreenstein(cosine, 0.82)
+                              + 0.30 * HenyeyGreenstein(cosine, -0.15);
+            const float3 incident = 0.99 * (sun * phase +
+                skyIrradiance * (ocean.lighting.x * macroVisibility.y));
+            color = transmittance * color + (1.0 - transmittance) * incident;
+        }
     }
 
     const float horizontalDistance = length(vWorldPos.xz - cameraPosition.xz);

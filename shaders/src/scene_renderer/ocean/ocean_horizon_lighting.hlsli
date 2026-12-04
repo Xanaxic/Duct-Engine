@@ -13,7 +13,7 @@ HorizonSample main(float2 uv : TEXCOORD0) {
     HorizonSample output;
     // Rays that miss the sea fail the existing Less test against the clear
     // depth. This keeps the shader portable without helper demotion.
-    if (ray.direction.y * height <= 0.0) {
+    if (height >= 0.0 || ray.direction.y >= 0.0) {
         output.color = 0.0;
         output.depth = 1.0;
     } else {

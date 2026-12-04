@@ -31,6 +31,7 @@ DUCT_ENUM_VALUE(duct::scene::OceanDebugView, ActiveFoam)
 DUCT_ENUM_VALUE(duct::scene::OceanDebugView, ResidualFoam)
 DUCT_ENUM_VALUE(duct::scene::OceanDebugView, LightPath)
 DUCT_ENUM_VALUE(duct::scene::OceanDebugView, SkyVisibility)
+DUCT_ENUM_VALUE(duct::scene::OceanDebugView, FoamCoverage)
 DUCT_REGISTER_ENUM_END(registry);
 DUCT_PROPERTY(isActive, "Active")
 DUCT_ENUM_PROPERTY(preset, "Preset", "duct::scene::OceanPreset")
@@ -78,6 +79,9 @@ DUCT_ENUM_PROPERTY(debugView, "Shading Debug", "duct::scene::OceanDebugView")
 DUCT_VERSION(2)
 DUCT_PROPERTY(capillaryStrength, "Capillary Strength")
 DUCT_PROPERTY(waveOcclusionStrength, "Wave Occlusion")
+DUCT_VERSION(3)
+DUCT_PROPERTY(langmuirStrength, "Langmuir Strength")
+DUCT_PROPERTY(spindriftStrength, "Spindrift Strength")
 DUCT_REFLECT_END()
 
 namespace duct::scene {
@@ -120,8 +124,12 @@ constexpr std::array kScalarFields{
     OceanScalarField{&OceanComponent::foamJacobianThreshold, "foamJacobianThreshold", "Band Width",
                      0.5F, 1},
     OceanScalarField{&OceanComponent::foamCurvFull, "foamCurvFull", "Crest Focus", 0.05F, 0.6F},
-    OceanScalarField{&OceanComponent::foamFreshDecay, "foamFreshDecay", "Fresh Decay", 2, 10},
-    OceanScalarField{&OceanComponent::foamOldDecay, "foamOldDecay", "Old Decay", 0.1F, 3},
+    OceanScalarField{&OceanComponent::foamFreshDecay, "foamFreshDecay", "Fresh Decay", 0.5F, 10},
+    OceanScalarField{&OceanComponent::foamOldDecay, "foamOldDecay", "Old Decay", 0.02F, 3},
+    OceanScalarField{&OceanComponent::langmuirStrength, "langmuirStrength", "Langmuir Strength", 0,
+                     2},
+    OceanScalarField{&OceanComponent::spindriftStrength, "spindriftStrength", "Spindrift Strength",
+                     0, 2},
     OceanScalarField{&OceanComponent::foamAgingTransfer, "foamAgingTransfer", "Aging Transfer",
                      0.1F, 2},
     OceanScalarField{&OceanComponent::foamDiffusion, "foamDiffusion", "Diffusion", 0, 0.2F},
@@ -165,7 +173,7 @@ void ApplyOceanPreset(OceanComponent& ocean, OceanPreset preset) noexcept {
 auto ValidateOceanFields(const OceanComponent& ocean) noexcept -> OceanFieldIssue {
     if (ocean.preset > OceanPreset::Custom)
         return OceanFieldIssue::Preset;
-    if (ocean.debugView > OceanDebugView::SkyVisibility)
+    if (ocean.debugView > OceanDebugView::FoamCoverage)
         return OceanFieldIssue::DebugView;
     if (OceanResolution(ocean.quality) == 0)
         return OceanFieldIssue::Quality;

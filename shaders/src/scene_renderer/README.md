@@ -68,6 +68,22 @@ that exhaust the budget use only proven triangle heights. Views bilinearly
 sample the two fields and apply their own distance fade. Wave occlusion affects
 direct sun and diffuse sky light, not the horizon reflection compensation.
 
+Residual foam transports area-weighted load and age with the same upwind
+face flux, including at a convergent Langmuir streak. The flow is evaluated in
+world space and pulled back through the displaced surface Jacobian. Existing
+cells rebase by integer offsets; newly covered cells inherit the enclosing
+layer. Quadratic loss damps both transported moments by the same fraction.
+The foam grid tops out at 512 cells per side (12.5 cm in its finest layer),
+independent of the wave FFT resolution.
+The default 7 m mixed layer gives a 14 m windrow spacing, independent of
+bathymetry. Residual decay defaults to 0.16/s before wavelength-dependent lifetime
+scaling. Bubble extinction is integrated in the water column; spindrift
+integrates back along the wind to the emitting breaking water rather than
+testing the receiving pixel for a crest.
+The Foam Coverage diagnostic shows active, residual-only and total coverage
+in the red, green and blue channels. Langmuir and Spindrift stay in the Foam
+Inspector group because they tune a sea state rather than a per-frame action.
+
 The displaced surface and the infinite continuation share the observer's Physical Sky
 View LUT (or HDRI base cube) and the same horizon color and medium path. The horizon uses
 the plane intersection up to 25 km, not the camera's geometry far plane; Physical Sky's

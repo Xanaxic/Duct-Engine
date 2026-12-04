@@ -5,6 +5,7 @@
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/constants.h"
+#include "engine/core/math/vec2.h"
 #include "engine/core/math/vec4.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/forward_shader_layout.h"
@@ -76,6 +77,7 @@ enum FieldId {
     Birth,
     FoamA,
     FoamB,
+    FoamVelocity,
     CapillarySpectrum,
     CapillaryA,
     CapillaryB,
@@ -88,6 +90,8 @@ enum FieldId {
     FieldCount
 };
 constexpr std::array<float, 4> kFoamLengths{4096, 1024, 256, 64};
+constexpr float kMixedLayerDepth = 7.0F;
+constexpr float kLangmuirSpacing = 2.0F * kMixedLayerDepth;
 
 struct Simulation {
     unsigned size, logSize, axis;
@@ -101,14 +105,14 @@ struct Simulation {
 };
 struct FoamSourceConstants {
     std::array<math::float4, 4> origins;
-    math::float4 camera, wave, birth;
+    math::float4 camera, wave, birth, transport;
 };
 struct FoamStepConstants {
     std::array<math::float4, 4> origins;
     math::float4 rates, step;
 };
 static_assert(sizeof(Simulation) == 80);
-static_assert(sizeof(FoamSourceConstants) == 112);
+static_assert(sizeof(FoamSourceConstants) == 128);
 static_assert(sizeof(FoamStepConstants) == 96);
 
 auto SpectrumParameters(const scene::OceanComponent& ocean, unsigned n, double time) -> Simulation {
@@ -141,6 +145,81 @@ auto SpectrumParameters(const scene::OceanComponent& ocean, unsigned n, double t
             ocean.spreadBlend,
             ocean.shortWaveFade,
             ocean.seed};
+}
+
+// Integrate the first angular moment of the directional branch spectrum.
+auto StokesDrift(const Simulation& sim) -> math::float2 {
+    constexpr double g = 9.81;
+    constexpr double pi = 3.14159265358979323846;
+    constexpr std::array lengths{2048., 256., 64., 16., 0.5};
+    constexpr std::array offset{-0.1396, 0.0873, -0.2618, 0.3491};
+    constexpr std::array scale{1.0, 0.9, 1.1, 1.4};
+    constexpr unsigned bins = 256;
+    double x = 0.0, z = 0.0;
+    for (const bool swell : {false, true}) {
+        const double speed = swell ? 5.0 : sim.windSpeed;
+        const double fetch = swell ? sim.swellFetch : sim.fetch;
+        const double peak = 22.0 * std::pow(speed * fetch / (g * g), -0.33);
+        const double alpha = 0.076 * std::pow(g * fetch / (speed * speed), -0.22);
+        const double gamma = swell ? sim.swellGamma : 5.0;
+        const double focus = swell ? 0.8 : 0.4;
+        const double angularBlend = swell ? 0.4 : sim.spreadBlend;
+        for (unsigned band = 0; band < scale.size(); ++band) {
+            const double low = 2.0 * pi / lengths[band], high = 2.0 * pi / lengths[band + 1];
+            const double start = std::log(0.9 * low), step = (std::log(high) - start) / bins;
+            const double amplitude = sim.scale * scale[band] * (swell ? sim.swellIntensity : 1.0);
+            double magnitude = 0.0;
+            for (unsigned i = 0; i < bins; ++i) {
+                const double k = std::exp(start + (i + 0.5) * step);
+                const double kh = k * sim.depth;
+                const double t = std::tanh(std::min(kh, 20.0));
+                const double omega = std::sqrt(g * k * t);
+                const double derivative = g * (t + kh * (1.0 - t * t)) / (2.0 * omega);
+                const double ratio = omega / peak;
+                const double rms = (ratio - 1.0) / (ratio <= 1.0 ? 0.07 : 0.09);
+                const double beta = 1.0 / ratio;
+                const double power = alpha * g * g / std::pow(omega, 5.0) *
+                                     std::exp(-1.25 * std::pow(beta, 4.0)) *
+                                     std::pow(gamma, std::exp(-0.5 * rms * rms));
+                const double depthOmega = omega * std::sqrt(sim.depth / g);
+                const double tma = depthOmega <= 1.0 ? 0.5 * depthOmega * depthOmega
+                                   : depthOmega < 2.0
+                                       ? 1.0 - 0.5 * (2.0 - depthOmega) * (2.0 - depthOmega)
+                                       : 1.0;
+                const double cutoff = k < low          ? (k - 0.9 * low) / (0.1 * low)
+                                      : k > 0.9 * high ? (high - k) / (0.1 * high)
+                                                       : 1.0;
+                const double window = 0.5 - 0.5 * std::cos(pi * cutoff);
+                const double e =
+                    (ratio > 1.0 ? 9.77 * std::pow(ratio, -2.5) : 6.97 * std::pow(ratio, 5.0)) +
+                    16.0 * std::tanh(std::min(ratio, 20.0)) * focus * focus;
+                const double normalization =
+                    e < 5.0 ? (((-0.000564 * e + 0.00776) * e - 0.044) * e + 0.192) * e + 0.163
+                            : (((-4.80e-08 * e + 1.07e-05) * e - 9.53e-04) * e + 0.059) * e + 0.393;
+                // The even cosine-squared term has zero first angular moment.
+                const double moment = 2.0 * std::sqrt(pi) *
+                                      std::exp(std::lgamma(e + 0.5) - std::lgamma(e + 1.0)) *
+                                      normalization * (e / (e + 1.0)) * angularBlend;
+                const double fade = k * sim.shortWaveFade;
+                const double sinhKh = std::sinh(std::min(kh, 20.0));
+                const double depthFactor = 1.0 + 0.5 / (sinhKh * sinhKh);
+                // Both conjugates of a traveling branch contribute to its height variance.
+                const double branch = 8.0 * amplitude * amplitude * power * tma * derivative / k;
+                magnitude += 2.0 * omega * k * k * k * step * branch * moment * window *
+                             std::exp(-fade * fade) * depthFactor;
+            }
+            const double heading =
+                sim.windDirection + offset[band] + (swell ? sim.swellDirection : 0.0);
+            // Positive inverse FFT with exp(+i wt) moves a crest toward -k.
+            x -= magnitude * std::cos(heading);
+            z -= magnitude * std::sin(heading);
+        }
+    }
+    return {static_cast<float>(x), static_cast<float>(z)};
+}
+
+auto SurfaceWind(float seaState) -> float {
+    return std::max(0.0F, 2.5F + 1.6F * seaState);
 }
 
 struct SpectrumKey {
@@ -179,6 +258,7 @@ struct WorldOcean {
     unsigned size = 0;
     double time = 0.0, acceptedTime = 0.0;
     math::float3 capillaryTail{};
+    math::float2 stokes{};
     MacroConstants macro{};
     bool initialized = false, recorded = false;
 };
@@ -196,8 +276,9 @@ struct DrawConstants {
     std::array<math::float4, 4> foamGrid;
     math::float4 skyIrradianceHeight, skySunAndMediumRange, background, capillary;
     MacroConstants macro;
+    math::float4 foamTransport;
 };
-static_assert(sizeof(DrawConstants) == 320);
+static_assert(sizeof(DrawConstants) == 336);
 
 struct DetailCopy {
     std::uint64_t offset;
@@ -229,6 +310,13 @@ auto Storage(BindGroupHandle group, unsigned binding, TextureHandle texture, uns
 // C4 uses a four-metre period independently of the macro FFT size.
 auto FieldSide(unsigned field, unsigned n) -> unsigned {
     switch (field) {
+    case Birth:
+    case FoamVelocity:
+    case FoamA:
+    case FoamB:
+        // At 512 cells the finest 64 m foam domain still resolves 12.5 cm.
+        // The wave FFT can refine independently without tightening the foam CFL.
+        return std::min(n, 512U);
     case MacroGrid:
     case MacroSun:
         return 256;
@@ -286,7 +374,7 @@ auto FieldFormat(unsigned field) -> Format {
         return Format::R32G32B32A32_SFloat;
     if (field == MacroSun || field == MacroSky)
         return Format::R16_SFloat;
-    if (field == Slope || field == CapillarySlope)
+    if (field == Slope || field == CapillarySlope || field == FoamVelocity)
         return Format::R16G16_SFloat;
     return field <= FieldB || field == FoamA || field == FoamB ||
                    (field >= CapillarySpectrum && field <= CapillaryB)
@@ -433,6 +521,7 @@ struct OceanPass::State {
             Sample(g[FoamSource], 0, t[Displacement], linear),
             Sample(g[FoamSource], 1, t[Derivatives], linear),
             Storage(g[FoamSource], 2, t[Birth]),
+            Storage(g[FoamSource], 4, t[FoamVelocity]),
             Sample(g[FoamSource], 3, t[Slope], linear),
             Storage(g[CapillaryInit], 0, t[CapillarySpectrum]),
             Sample(g[CapillaryEvolve], 0, t[CapillarySpectrum], point),
@@ -459,9 +548,9 @@ struct OceanPass::State {
         for (unsigned i = 0; i < 2; ++i) {
             DUCT_TRY_ASSIGN(world.foamGroups[i], allocate(FoamStep));
             const auto group = world.foamGroups[i];
-            const std::array step{Sample(group, 0, t[Birth], point),
-                                  Sample(group, 1, t[FoamA + i], point),
-                                  Storage(group, 2, t[FoamA + (i ^ 1)])};
+            const std::array step{
+                Sample(group, 0, t[Birth], point), Sample(group, 1, t[FoamA + i], point),
+                Sample(group, 3, t[FoamVelocity], point), Storage(group, 2, t[FoamA + (i ^ 1)])};
             DUCT_TRY(gpu->UpdateBindGroup(step));
         }
         for (const auto field : {Displacement, Slope, Derivatives, FoamA, FoamB, CapillarySlope,
@@ -621,11 +710,43 @@ struct OceanPass::State {
         const unsigned n = world.size;
         const float size = static_cast<float>(n);
         const float elapsed = std::max(dt, 0.0F) * ocean.timeScale;
-        const float minTexel = kFoamLengths.back() / size;
+        world.spectrum = {ocean.seaState,        ocean.windDirectionDeg,
+                          ocean.swellIntensity,  ocean.swellDirectionOffsetDeg,
+                          ocean.swellWavelength, ocean.swellGamma,
+                          ocean.spreadBlend,     ocean.shortWaveFade,
+                          ocean.waterDepth,      ocean.seed};
+        world.time = world.acceptedTime + elapsed;
+        const auto simulation = SpectrumParameters(ocean, n, world.time);
+        const bool spectrumChanged = !world.initialized || world.spectrum != world.acceptedSpectrum;
+        if (spectrumChanged)
+            world.stokes = StokesDrift(simulation);
+        const float surfaceWind = SurfaceWind(ocean.seaState);
+        // Authored heading points into the O1 spectral lobe; physical downwind is -k.
+        const float downstream = simulation.windDirection + math::kPi;
+        const math::float2 wind{std::cos(downstream), std::sin(downstream)};
+        const auto stokes = world.stokes * (ocean.waveScale * ocean.waveScale);
+        const auto drift = stokes + wind * (0.015F * surfaceWind);
+        const float waterFriction =
+            surfaceWind * std::sqrt(0.001F * (0.8F + 0.065F * surfaceWind) * (1.225F / 1025.0F));
+        // Wind-dependent observational fit; the closure still vanishes with Stokes drift.
+        const float lightWindGain = std::clamp((surfaceWind - 3.3F) / 2.4F, 0.0F, 1.0F);
+        const float strongWindGain = std::clamp((surfaceWind - 5.7F) / 8.0F, 0.0F, 1.0F);
+        const float langmuirGain = 5.4F + 4.75F * lightWindGain - 2.15F * strongWindGain;
+        const float convergence = langmuirGain * ocean.langmuirStrength *
+                                  std::cbrt(waterFriction * waterFriction * math::Length(stokes));
+        const unsigned foamSide = FieldSide(Birth, n);
+        const float foamSize = static_cast<float>(foamSide);
+        const float minTexel = kFoamLengths.back() / foamSize;
+        // max(smoothstep(.15,.30,sigma) / sigma) < 3.5. The four averaged
+        // faces contribute at most (sqrt(2) + 4)/2 times that velocity bound.
+        const float maxVelocity = 3.51F * (math::Length(drift) + convergence);
+        const float rate =
+            3.0F * maxVelocity / minTexel + 4.0F * ocean.foamDiffusion / (minTexel * minTexel);
+        constexpr unsigned maxFoamSteps = 8;
+        const float foamTime = std::min({elapsed, 0.1F, 0.9F * maxFoamSteps / rate});
         const unsigned steps =
-            std::max(1U, static_cast<unsigned>(std::ceil(ocean.foamDiffusion * elapsed /
-                                                         (0.24F * minTexel * minTexel))));
-        const float stepTime = elapsed / static_cast<float>(steps);
+            std::clamp(static_cast<unsigned>(std::ceil(foamTime * rate / 0.9F)), 1U, maxFoamSteps);
+        const float stepTime = foamTime / steps;
         auto& r = world.resources;
         for (unsigned i = 0; i < FieldCount; ++i) {
             if (!world.initialized && steps == 1 && i == FoamA)
@@ -651,13 +772,6 @@ struct OceanPass::State {
                  .initialShaderReadStages = kSampleStages,
                  .finalShaderReadStages = kSampleStages});
         }
-        world.spectrum = {ocean.seaState,        ocean.windDirectionDeg,
-                          ocean.swellIntensity,  ocean.swellDirectionOffsetDeg,
-                          ocean.swellWavelength, ocean.swellGamma,
-                          ocean.spreadBlend,     ocean.shortWaveFade,
-                          ocean.waterDepth,      ocean.seed};
-        world.time = world.acceptedTime + elapsed;
-        const auto simulation = SpectrumParameters(ocean, n, world.time);
         const std::string suffix = "/" + std::to_string(id.value);
         const auto pass = [&](ProgramId index, BindGroupHandle group, std::string name,
                               auto constants, unsigned x, unsigned y, unsigned z) -> Result<void> {
@@ -681,7 +795,7 @@ struct OceanPass::State {
         const auto write = [&](FieldId image) {
             return graph.Write(r[image], ResourceState::ShaderWrite, kCompute, kGraphics);
         };
-        if (!world.initialized || world.spectrum != world.acceptedSpectrum) {
+        if (spectrumChanged) {
             DUCT_TRY(grid(Init, "ocean_spectrum_init"));
             DUCT_TRY(write(Spectrum));
         }
@@ -712,8 +826,8 @@ struct OceanPass::State {
         auto capillary = SpectrumParameters(ocean, micro, world.time);
         capillary.time = static_cast<float>(std::fmod(world.time, 200.0));
         // The macro spectrum's wind is tuned jointly with its significant-height scale.
-        capillary.capillaryWindSpeed = std::max(0.0F, 2.5F + 1.6F * ocean.seaState);
-        if (!world.initialized || world.spectrum != world.acceptedSpectrum) {
+        capillary.capillaryWindSpeed = surfaceWind;
+        if (spectrumChanged) {
             world.capillaryTail = CapillaryTail(capillary);
             DUCT_TRY(pass(CapillaryInit, world.groups[CapillaryInit], "ocean_capillary_init",
                           capillary, micro / 8, micro / 8, 1));
@@ -776,25 +890,39 @@ struct OceanPass::State {
         world.foamMask = world.acceptedFoamMask;
         for (unsigned i = 0; i < world.foamOrigins.size(); ++i) {
             const float length = kFoamLengths[i];
-            const float snap = 16.0F * length / size;
+            const float snap = 16.0F * length / foamSize;
             world.foamOrigins[i] = {std::floor(camera.x / snap) * snap - length * 0.5F,
                                     std::floor(camera.z / snap) * snap - length * 0.5F, length, 0};
         }
+        // Keep breaking crests dense; the residual sheet has its own area response.
+        const float birthRate = ocean.foamEnabled ? 7.5F : 0.0F;
         const FoamSourceConstants source{
             world.foamOrigins,
             {camera.x, (camera.y - seaLevel) * ocean.lodAltitudeBlend, camera.z,
              ocean.fadeDistanceScale},
             {size, ocean.waveScale, ocean.choppiness, ocean.foamCurvFull},
-            {ocean.foamJacobianThreshold, 0.03F, ocean.foamEnabled ? 20.0F : 0.0F, 0.025F}};
-        DUCT_TRY(pass(FoamSource, world.groups[FoamSource], "ocean_foam_source", source, n / 8,
-                      n / 8, 4));
+            {ocean.foamJacobianThreshold, convergence, birthRate, kLangmuirSpacing},
+            {drift.x, drift.y, downstream, static_cast<float>(world.time)}};
+        DUCT_TRY(pass(FoamSource, world.groups[FoamSource], "ocean_foam_source", source,
+                      foamSide / 8, foamSide / 8, 4));
         DUCT_TRY(read(Displacement));
         DUCT_TRY(read(Derivatives));
         DUCT_TRY(read(Slope));
         DUCT_TRY(write(Birth));
+        DUCT_TRY(write(FoamVelocity));
+        // Set the reaction strength from the maximum birth/transfer rate and
+        // convergence scale at a finite residual load, not a post-update cap.
+        // Include the crosswind derivatives of both band-limited phase offsets.
+        constexpr float phaseDerivativeBound = 1.17F;
+        const float convergenceRate =
+            convergence * phaseDerivativeBound * (2.0F * math::kPi / kLangmuirSpacing);
+        constexpr float targetLoad = 6.0F;
+        const float sourceBound = 2.0F * birthRate * ocean.foamAgingTransfer / ocean.foamFreshDecay;
+        const float rupture =
+            (sourceBound + convergenceRate * targetLoad) / (targetLoad * targetLoad);
         FoamStepConstants step{
-            .rates = {size, stepTime, ocean.foamFreshDecay, ocean.foamOldDecay},
-            .step = {ocean.foamDiffusion * stepTime, ocean.foamAgingTransfer, 0, 0}};
+            .rates = {foamSize, stepTime, ocean.foamFreshDecay, ocean.foamOldDecay},
+            .step = {ocean.foamDiffusion, ocean.foamAgingTransfer, rupture, 0}};
         for (unsigned i = 0; i < steps; ++i) {
             for (unsigned band = 0; band < step.origins.size(); ++band) {
                 const auto current = world.foamOrigins[band];
@@ -805,11 +933,13 @@ struct OceanPass::State {
             const auto program = first ? FoamInitialize : FoamStep;
             const auto group =
                 first ? world.groups[FoamInitialize] : world.foamGroups[world.foamIndex];
-            DUCT_TRY(pass(program, group, "ocean_foam_step_" + std::to_string(i), step, n / 8,
-                          n / 8, 4));
+            DUCT_TRY(pass(program, group, "ocean_foam_step_" + std::to_string(i), step,
+                          foamSide / 8, foamSide / 8, 4));
             DUCT_TRY(read(Birth));
-            if (!first)
+            if (!first) {
                 DUCT_TRY(read(static_cast<FieldId>(FoamA + world.foamIndex)));
+                DUCT_TRY(read(FoamVelocity));
+            }
             world.foamIndex ^= 1;
             world.foamMask |= 1U << world.foamIndex;
             DUCT_TRY(write(static_cast<FieldId>(FoamA + world.foamIndex)));
@@ -1107,6 +1237,11 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
     }
     const auto& o = ocean.settings;
     const float fov = std::abs(camera.projectionMatrix.m[1][1]);
+    const float downstream = o.windDirectionDeg * math::kPi / 180.0F + math::kPi;
+    const math::float2 wind{std::cos(downstream), std::sin(downstream)};
+    const float surfaceWind = SurfaceWind(o.seaState);
+    const float relativeWind =
+        math::Length(wind * (0.985F * surfaceWind) - world.stokes * (o.waveScale * o.waveScale));
     const DrawConstants constants{
         {ocean.seaLevel, o.waveScale, o.roughness, o.normalStrength},
         {o.waterScatterColor.x, o.waterScatterColor.y, o.waterScatterColor.z,
@@ -1126,7 +1261,8 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
          kOceanHorizonMediumRangeMetres},
         {clearColor.r, clearColor.g, clearColor.b, drawSkybox ? 1.0F : 0.0F},
         {world.capillaryTail.x, world.capillaryTail.y, world.capillaryTail.z, o.capillaryStrength},
-        world.macro};
+        world.macro,
+        {downstream, relativeWind, surfaceWind, o.spindriftStrength}};
     DUCT_TRY(
         s.gpu->GetDevice().WriteBuffer(slot.uniform, 0, std::as_bytes(std::span{&constants, 1})));
     OceanDrawBatch batch{.displacement = world.resources[Displacement],

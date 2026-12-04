@@ -22,6 +22,14 @@ Texture2DArray<float4> history : register(t1, space0);
 [[vk::binding(1, 0), vk::combinedImageSampler]]
 #endif
 SamplerState historySampler : register(s1, space0);
+#ifdef __spirv__
+[[vk::binding(3, 0), vk::combinedImageSampler]]
+#endif
+Texture2DArray<float2> foamVelocity : register(t3, space0);
+#ifdef __spirv__
+[[vk::binding(3, 0), vk::combinedImageSampler]]
+#endif
+SamplerState foamVelocitySampler : register(s3, space0);
 #endif
 #ifdef __spirv__
 [[vk::binding(2, 0), vk::image_format("rgba32f")]]
@@ -43,23 +51,25 @@ float4 PreviousState(int2 p, uint cascade) {
     for (int level = int(cascade) - 1; level >= 0; --level) {
         float2 uv = (world - foam.origins[level].zw) / kFoamLengths[level];
         if (any(uv < 0.0) || any(uv >= 1.0)) continue;
-        float2 pixel = uv * float((uint(foam.rates.x))) - 0.5;
-        int2 base = int2(floor(pixel));
-        float2 f = frac(pixel);
-        int2 hi = ((int2)((uint(foam.rates.x)) - 1));
-        return lerp(lerp(history.Load(int4(clamp(base, 0, hi), level, 0)),
-                       history.Load(int4(clamp(base + int2(1, 0), 0, hi), level, 0)), f.x),
-                   lerp(history.Load(int4(clamp(base + int2(0, 1), 0, hi), level, 0)),
-                       history.Load(int4(clamp(base + int2(1, 1), 0, hi), level, 0)), f.x), f.y);
+        // Uncovered cells inherit their enclosing coarse control volume.
+        // Already-covered cells above take the exact integer-rebased value.
+        return history.Load(int4(int2(uv * foam.rates.x), level, 0));
     }
     return float4(0, 1, 0, 0);
 #endif
 }
 
-float2 ResidualMass(int2 p, uint cascade) {
-    float4 state = PreviousState(p, cascade);
-    return state.ab * state.g;
+#ifndef DUCT_INITIAL_FOAM_HISTORY
+float2 OutwardFlux(int2 neighbour, uint layer, int axis, float side, float velocity,
+                   float2 centre, float spacing) {
+    if (any(neighbour < 0) || any(neighbour >= int(foam.rates.x))) return 0.0;
+    const float4 state = PreviousState(neighbour, layer);
+    const float2 adjacent = state.ab * state.g;
+    const float face = side * (0.5 * (velocity + foamVelocity.Load(int4(neighbour, layer, 0))[axis]));
+    return max(face, 0.0) * centre + min(face, 0.0) * adjacent
+         + (foam.step.x / spacing) * (centre - adjacent);
 }
+#endif
 
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
@@ -69,14 +79,18 @@ void main(uint3 id : SV_DispatchThreadID) {
     float area = max(sourceArea.g, 0.05);
     float activeMass = state.r * state.g;
     float2 oldMass = state.ab * state.g;
-    // Clamped neighbours give zero diffusive boundary flux. The visible
-    // border blends into the enclosing, coarser grid.
-    const float spacing = kFoamLengths[id.z] / float((uint(foam.rates.x)));
-    oldMass += foam.step.x / (spacing * spacing) * (ResidualMass(p + int2(1, 0), id.z)
-        + ResidualMass(p - int2(1, 0), id.z) + ResidualMass(p + int2(0, 1), id.z)
-        + ResidualMass(p - int2(0, 1), id.z) - 4.0 * oldMass);
+#ifndef DUCT_INITIAL_FOAM_HISTORY
+    const float spacing = kFoamLengths[id.z] / foam.rates.x;
+    const float2 velocity = foamVelocity.Load(int4(id, 0));
+    const float2 flux =
+        OutwardFlux(p + int2(1, 0), id.z, 0, 1.0, velocity.x, oldMass, spacing) +
+        OutwardFlux(p - int2(1, 0), id.z, 0, -1.0, velocity.x, oldMass, spacing) +
+        OutwardFlux(p + int2(0, 1), id.z, 1, 1.0, velocity.y, oldMass, spacing) +
+        OutwardFlux(p - int2(0, 1), id.z, 1, -1.0, velocity.y, oldMass, spacing);
+    oldMass -= (foam.rates.y / spacing) * flux;
+#endif
     float a0 = activeMass / area;
-    float2 residualState = max(oldMass, 0.0) / area;
+    float2 residualState = oldMass / area;
     float r0 = residualState.x;
     float lifetime = max(sourceArea.b, 0.1);
     float k = max((foam.rates.z) / lifetime, 1e-4), d = max((foam.rates.w) / lifetime, 1e-4);
@@ -94,5 +108,6 @@ void main(uint3 id : SV_DispatchThreadID) {
     // M' = R - d*M. New deposits enter with age zero. The trapezoidal source
     // integral is second order; source-free aging is exact.
     float ageMoment = residualState.y * er + 0.5 * (foam.rates.y) * (r0 * er + r1);
-    solution[id] = float4(a1, area, ageMoment, r1);
+    const float survival = rcp(1.0 + foam.step.z * r1 * foam.rates.y);
+    solution[id] = float4(a1, area, ageMoment * survival, r1 * survival);
 }

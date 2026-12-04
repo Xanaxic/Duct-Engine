@@ -35,6 +35,7 @@ struct OceanDraw {
     float4 background;  // Linear clear RGB, skybox drawn
     float4 capillary;    // Unresolved spectral tail covariance, slope strength
     float4 macroAnchor, macroObserver, macroSettings;
+    float4 foamTransport; // downwind heading, relative air speed, surface wind, spindrift strength
 };
 
 #ifdef __spirv__

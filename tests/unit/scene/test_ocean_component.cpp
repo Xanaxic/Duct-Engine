@@ -8,11 +8,142 @@
 #include <complex>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <utility>
 
 namespace {
 
 namespace scene = duct::scene;
+
+TEST(OceanComponent, FoamDefaultsAndPresetEditsPreserveAuthoredOptics) {
+    scene::OceanComponent ocean;
+    EXPECT_FLOAT_EQ(ocean.foamFreshDecay, 1.5F);
+    EXPECT_FLOAT_EQ(ocean.foamOldDecay, 0.16F);
+    EXPECT_FLOAT_EQ(ocean.foamAgingTransfer, 0.55F);
+    EXPECT_FLOAT_EQ(ocean.foamDiffusion, 0.10F);
+    EXPECT_EQ(ocean.bubbleColor, (duct::math::float3{0.16F, 0.66F, 0.58F}));
+    EXPECT_EQ(ocean.foamColor, (duct::math::float3{0.82F, 0.84F, 0.85F}));
+    EXPECT_FLOAT_EQ(ocean.foamOldColorScale, 0.88F);
+    EXPECT_FLOAT_EQ(ocean.langmuirStrength, 1.0F);
+    EXPECT_FLOAT_EQ(ocean.spindriftStrength, 1.0F);
+    ocean.foamOldDecay = 0.02F;
+    ocean.foamFreshDecay = 0.5F;
+    ocean.foamOldColorScale = 0.68F;
+    ocean.langmuirStrength = 0.0F;
+    ocean.spindriftStrength = 0.4F;
+    scene::ApplyOceanPreset(ocean, scene::OceanPreset::Storm);
+    EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::None);
+    EXPECT_FLOAT_EQ(ocean.foamOldDecay, 0.02F);
+    EXPECT_FLOAT_EQ(ocean.foamFreshDecay, 0.5F);
+    EXPECT_FLOAT_EQ(ocean.foamOldColorScale, 0.68F);
+    EXPECT_FLOAT_EQ(ocean.langmuirStrength, 0.0F);
+    EXPECT_FLOAT_EQ(ocean.spindriftStrength, 0.4F);
+    ocean.foamFreshDecay = std::nextafter(0.5F, 0.0F);
+    EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::ScalarRange);
+    ocean.foamFreshDecay = 0.5F;
+    ocean.foamOldDecay = std::nextafter(0.02F, 0.0F);
+    EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::ScalarRange);
+}
+
+TEST(OceanFoamTransport, SpectrumBranchAndWindSeaStokesFollowTheCrest) {
+    constexpr double k = 1.0;
+    const double omega = std::sqrt(9.81 * k);
+    constexpr double dt = 0.15;
+    const double crest = -omega * dt / k;
+    EXPECT_NEAR(std::cos(k * crest + omega * dt), 1.0, 1e-12);
+    EXPECT_LT(std::cos(k * -crest + omega * dt), 0.8);
+    constexpr double branchVariance = 0.015;
+    const double stokes = 2.0 * omega * -k * branchVariance;
+    EXPECT_LT(stokes, 0.0);
+    EXPECT_GT(stokes * crest, 0.0);
+}
+
+TEST(OceanFoamTransport, CommonFacesConserveMassAndAgeOnPeriodicConvergence) {
+    constexpr int n = 24;
+    constexpr double spacing = 14.0 / n;
+    const double diffusion = scene::OceanComponent{}.foamDiffusion;
+    constexpr double dt = 0.25;
+    ASSERT_LE(dt * ((0.25 + 0.26) / spacing + 4.0 * diffusion / (spacing * spacing)), 0.9);
+    using Field = std::array<double, n * n>;
+    Field mass{}, moment{};
+    mass.fill(1.0);
+    moment.fill(7.0);
+    const auto check = [&](const Field& field) {
+        return std::accumulate(field.begin(), field.end(), 0.0) * spacing * spacing;
+    };
+    const double initialMass = check(mass), initialMoment = check(moment);
+    const auto move = [&](Field& field) {
+        auto next = field;
+        const auto face = [&](int a, int b, double v) {
+            const double donor = v > 0 ? field[a] : field[b];
+            const double transfer =
+                (v * donor + diffusion * (field[a] - field[b]) / spacing) * dt / spacing;
+            next[a] -= transfer;
+            next[b] += transfer;
+        };
+        for (int y = 0; y < n; ++y) {
+            const double theta = (y + 1.0) * (2 * std::numbers::pi / n);
+            const double crosswind = -0.26 * std::sin(theta);
+            for (int x = 0; x < n; ++x) {
+                const int centre = y * n + x;
+                face(centre, y * n + (x + 1) % n, 0.25);
+                face(centre, ((y + 1) % n) * n + x, crosswind);
+            }
+        }
+        field = next;
+    };
+    for (int iteration = 0; iteration < 400; ++iteration) {
+        move(mass);
+        move(moment);
+        EXPECT_GE(*std::min_element(mass.begin(), mass.end()), 0.0);
+    }
+    EXPECT_GT(*std::max_element(mass.begin(), mass.end()), 2.0); // A real convergence line.
+    EXPECT_NEAR(check(mass), initialMass, 1e-10);
+    EXPECT_NEAR(check(moment), initialMoment, 1e-9);
+    for (int i = 0; i < n * n; ++i)
+        EXPECT_NEAR(moment[i], 7.0 * mass[i], 1e-12) << i;
+}
+
+TEST(OceanFoamTransport, QuadraticRuptureConvergesAndDoesNotResetAge) {
+    constexpr double convergence = 2.0 * std::numbers::pi * 0.26 / 14.0, source = 0.28, beta = 0.15;
+    const double decay = scene::OceanComponent{}.foamOldDecay;
+    constexpr double dt = 0.001;
+    const double net = convergence - decay;
+    const double steady = (net + std::sqrt(net * net + 4.0 * beta * source)) / (2.0 * beta);
+    double r = 0.0;
+    for (int i = 0; i < 60000; ++i) {
+        r = r * std::exp(net * dt) + source * std::expm1(net * dt) / net;
+        r /= 1.0 + beta * r * dt;
+    }
+    EXPECT_NEAR(r, steady, 0.0006);
+    for (double rupture : {0.0, beta}) {
+        double load = 2.0, moment = 10.0;
+        constexpr double step = 0.1;
+        for (int i = 0; i < 10; ++i) {
+            const double agedLoad = load * std::exp(-decay * step);
+            const double survival = 1.0 / (1.0 + rupture * agedLoad * step);
+            moment = (moment * std::exp(-decay * step) + step * agedLoad) * survival;
+            load = agedLoad * survival;
+        }
+        EXPECT_NEAR(moment / load, 6.0, 1e-12);
+    }
+}
+
+TEST(OceanFoamTransport, IntegerRebasePreservesOverlappingCellMassAndAge) {
+    constexpr int n = 32, shift = 16;
+    using State = std::array<double, 4>;
+    std::array<State, n> grid{}, rebased{};
+    for (int i = 0; i < n; ++i)
+        grid[i] = {0.0, 1.0 + i * 0.1, i * 0.7, i * 0.13};
+    for (int i = 0; i < n; ++i)
+        rebased[i] = i + shift < n ? grid[i + shift] : State{0.0, 1.0, 0.0, 0.0};
+    for (int i = 0; i + shift < n; ++i) {
+        const auto& a = grid[i + shift];
+        const auto& b = rebased[i];
+        EXPECT_DOUBLE_EQ(a[1] * a[3], b[1] * b[3]);
+        EXPECT_DOUBLE_EQ(a[1] * a[2], b[1] * b[2]);
+    }
+}
 
 TEST(OceanComponent, PresetsOnlyChangeSeaState) {
 

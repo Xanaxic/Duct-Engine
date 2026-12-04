@@ -929,11 +929,28 @@ TEST_F(ForwardProductTest, OceanGraphAndResourcesFollowTheActiveScene) {
         if (device.GetTextureDebugName(handle) == "ocean_fft_image")
             oceanImages.push_back(handle.index);
     }
-    ASSERT_EQ(oceanImages.size(), 10);
+    ASSERT_EQ(oceanImages.size(), 11);
     frame_graph::Graph stable;
     ASSERT_NO_FATAL_FAILURE(renderFrame(stable));
     EXPECT_EQ(oceanDeclarations(stable), oceanDeclarations(wet) - 3);
     ASSERT_NE(find("ocean_foam_source/"), passes.end());
+    const auto& steady = stable.GetBuilder().GetDeclarations();
+    const auto steadySource = std::ranges::find_if(
+        steady, [](const auto& p) { return p.name.starts_with("ocean_foam_source/"); });
+    const auto steadyFoam = std::ranges::find_if(
+        steady, [](const auto& p) { return p.name.starts_with("ocean_foam_step_0/"); });
+    ASSERT_NE(steadySource, steady.end());
+    ASSERT_NE(steadyFoam, steady.end());
+    unsigned sharedFoamInputs = 0;
+    for (const auto& use : steadySource->uses) {
+        if (use.state == rhi::ResourceState::ShaderWrite &&
+            std::ranges::any_of(steadyFoam->uses, [&](const auto& read) {
+                return use.resource == read.resource &&
+                       read.state == rhi::ResourceState::ShaderRead;
+            }))
+            ++sharedFoamInputs;
+    }
+    EXPECT_EQ(sharedFoamInputs, 2U); // Birth and the co-produced transport velocity.
     ASSERT_NE(find("ocean_foam_step_0/"), passes.end());
     ASSERT_NE(find("ocean_foam_mips/"), passes.end());
     ASSERT_NE(find("ocean_surface/"), passes.end());
@@ -1101,7 +1118,7 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
     const auto ocean = scene.CreateEntity().Unwrap();
     ASSERT_TRUE(world
                     .AddComponent<scene::OceanComponent>(
-                        ocean, scene::OceanComponent{.quality = scene::OceanQuality::Low})
+                        ocean, scene::OceanComponent{.quality = scene::OceanQuality::Ultra})
                     .IsOk());
     const auto light = scene.CreateEntity().Unwrap();
     ASSERT_TRUE(
@@ -1166,6 +1183,12 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
             const auto displacement = std::ranges::find(writes, 1U, &rhi::BindGroupWrite::binding);
             ASSERT_NE(displacement, writes.end());
             EXPECT_FLOAT_EQ(device.GetSamplerDesc(displacement->image.sampler).maxAnisotropy, 8.0F);
+            EXPECT_EQ(device.GetTextureDesc(displacement->image.texture).width, 1024U);
+            const auto foam = std::ranges::find(writes, 3U, &rhi::BindGroupWrite::binding);
+            ASSERT_NE(foam, writes.end());
+            const auto foamDesc = device.GetTextureDesc(foam->image.texture);
+            EXPECT_EQ(foamDesc.width, 512U);
+            EXPECT_EQ(foamDesc.height, 512U);
             for (const auto& [slotIndex, size] : {std::pair{10U, 256U}, std::pair{11U, 128U}}) {
                 const auto field =
                     std::ranges::find(writes, slotIndex, &rhi::BindGroupWrite::binding);

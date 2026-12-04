@@ -978,6 +978,15 @@ TEST(SceneSerializer, OceanPersistsAndSurvivesSubtreeSnapshots) {
     authored.waterScatterColor = {.02F, .08F, .12F};
     authored.capillaryStrength = 0.25F;
     authored.waveOcclusionStrength = 0.75F;
+    authored.langmuirStrength = 0.35F;
+    authored.spindriftStrength = 0.6F;
+    authored.foamFreshDecay = 0.5F;
+    authored.foamOldDecay = 0.03F;
+    authored.foamAgingTransfer = 0.7F;
+    authored.foamDiffusion = 0.2F;
+    authored.bubbleColor = {0.2F, 0.65F, 0.5F};
+    authored.foamOldColorScale = 0.91F;
+    authored.debugView = scene::OceanDebugView::FoamCoverage;
     ASSERT_TRUE(ecs.AddComponent<scene::OceanComponent>(entity, authored).IsOk());
 
     const auto saved = serializer.Save(world);
@@ -986,7 +995,7 @@ TEST(SceneSerializer, OceanPersistsAndSurvivesSubtreeSnapshots) {
     const auto record = std::ranges::find(records, scene::OceanComponent::StaticTypeHash(),
                                           &SceneRecordView::typeHash);
     ASSERT_NE(record, records.end());
-    EXPECT_EQ(record->schemaVersion, 2U);
+    EXPECT_EQ(record->schemaVersion, 3U);
     duct::ecs::World decodedEcs, clonedEcs;
     scene::World decoded(decodedEcs), clone(clonedEcs);
     ASSERT_TRUE(serializer.Load(decoded, saved.Unwrap()).IsOk());
@@ -1004,10 +1013,19 @@ TEST(SceneSerializer, OceanPersistsAndSurvivesSubtreeSnapshots) {
         EXPECT_FLOAT_EQ(ocean->foamJacobianThreshold, authored.foamJacobianThreshold);
         EXPECT_FLOAT_EQ(ocean->capillaryStrength, authored.capillaryStrength);
         EXPECT_FLOAT_EQ(ocean->waveOcclusionStrength, authored.waveOcclusionStrength);
+        EXPECT_FLOAT_EQ(ocean->langmuirStrength, authored.langmuirStrength);
+        EXPECT_FLOAT_EQ(ocean->spindriftStrength, authored.spindriftStrength);
+        EXPECT_FLOAT_EQ(ocean->foamFreshDecay, authored.foamFreshDecay);
+        EXPECT_FLOAT_EQ(ocean->foamOldDecay, authored.foamOldDecay);
+        EXPECT_FLOAT_EQ(ocean->foamAgingTransfer, authored.foamAgingTransfer);
+        EXPECT_FLOAT_EQ(ocean->foamDiffusion, authored.foamDiffusion);
+        EXPECT_EQ(ocean->bubbleColor, authored.bubbleColor);
+        EXPECT_FLOAT_EQ(ocean->foamOldColorScale, authored.foamOldColorScale);
+        EXPECT_EQ(ocean->debugView, scene::OceanDebugView::FoamCoverage);
     }
 }
 
-TEST(SceneSerializer, OceanSchema1KeepsAuthoredWavesAndDefaultsNewOptics) {
+TEST(SceneSerializer, OceanEarlierSchemasPreserveAuthoredDecayAndDefaultFoamControls) {
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     ecs::World originalEcs;
@@ -1018,41 +1036,61 @@ TEST(SceneSerializer, OceanSchema1KeepsAuthoredWavesAndDefaultsNewOptics) {
     ASSERT_TRUE(saved.IsOk());
 
     const auto hash = scene::OceanComponent::StaticTypeHash();
-    auto schema = types.GetComponentType(hash).Unwrap().get();
-    schema.schemaVersion = 1;
-    std::erase_if(schema.properties, [](const auto& property) { return property.version > 1; });
-    core::TypeRegistry payloadTypes;
-    ASSERT_TRUE(
-        payloadTypes.RegisterEnum(types.GetEnumType("duct::scene::OceanPreset").Unwrap().get())
-            .IsOk());
-    ASSERT_TRUE(
-        payloadTypes.RegisterEnum(types.GetEnumType("duct::scene::OceanQuality").Unwrap().get())
-            .IsOk());
-    ASSERT_TRUE(
-        payloadTypes.RegisterEnum(types.GetEnumType("duct::scene::OceanDebugView").Unwrap().get())
-            .IsOk());
-    ASSERT_TRUE(payloadTypes.RegisterComponent(std::move(schema)).IsOk());
+    for (const std::uint32_t version : {1U, 2U}) {
+        SCOPED_TRACE(version);
+        auto schema = types.GetComponentType(hash).Unwrap().get();
+        schema.schemaVersion = version;
+        std::erase_if(schema.properties,
+                      [version](const auto& property) { return property.version > version; });
+        core::TypeRegistry payloadTypes;
+        ASSERT_TRUE(
+            payloadTypes.RegisterEnum(types.GetEnumType("duct::scene::OceanPreset").Unwrap().get())
+                .IsOk());
+        ASSERT_TRUE(
+            payloadTypes.RegisterEnum(types.GetEnumType("duct::scene::OceanQuality").Unwrap().get())
+                .IsOk());
+        ASSERT_TRUE(
+            payloadTypes
+                .RegisterEnum(types.GetEnumType("duct::scene::OceanDebugView").Unwrap().get())
+                .IsOk());
+        ASSERT_TRUE(payloadTypes.RegisterComponent(std::move(schema)).IsOk());
 
-    const scene::OceanComponent authored{.shortWaveFade = 0.42F};
-    serial::BinaryWriter writer(payloadTypes);
-    writer.BeginDocument();
-    ASSERT_TRUE(writer.WriteObject(&authored, hash).IsOk());
-    const auto payload = writer.EndDocument();
-    ASSERT_TRUE(payload.IsOk());
-    const auto data = AppendRecord(std::move(saved).Unwrap(), id, hash, 1, payload.Unwrap());
+        const scene::OceanComponent authored{.capillaryStrength = 0.25F,
+                                             .shortWaveFade = 0.42F,
+                                             .bubbleColor = {0.8F, 0.9F, 1.0F},
+                                             .foamFreshDecay = 4.0F,
+                                             .foamOldDecay = 0.4F,
+                                             .foamAgingTransfer = 1.25F,
+                                             .foamDiffusion = 0.04F,
+                                             .foamOldColorScale = 0.68F};
+        serial::BinaryWriter writer(payloadTypes);
+        writer.BeginDocument();
+        ASSERT_TRUE(writer.WriteObject(&authored, hash).IsOk());
+        const auto payload = writer.EndDocument();
+        ASSERT_TRUE(payload.IsOk());
+        const auto data = AppendRecord(saved.Unwrap(), id, hash, version, payload.Unwrap());
 
-    ecs::World restoredEcs;
-    scene::World restored(restoredEcs);
-    const auto loaded = serializer.LoadForEditing(restored, data);
-    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
-    EXPECT_TRUE(loaded.Unwrap().unknownComponents.empty());
-    const auto found = restored.FindBySceneId(id);
-    ASSERT_TRUE(found);
-    const auto* ocean = restoredEcs.TryGetComponent<scene::OceanComponent>(*found);
-    ASSERT_NE(ocean, nullptr);
-    EXPECT_FLOAT_EQ(ocean->shortWaveFade, authored.shortWaveFade);
-    EXPECT_FLOAT_EQ(ocean->capillaryStrength, 0.40F);
-    EXPECT_FLOAT_EQ(ocean->waveOcclusionStrength, 1.0F);
+        ecs::World restoredEcs;
+        scene::World restored(restoredEcs);
+        const auto loaded = serializer.LoadForEditing(restored, data);
+        ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+        EXPECT_TRUE(loaded.Unwrap().unknownComponents.empty());
+        const auto found = restored.FindBySceneId(id);
+        ASSERT_TRUE(found);
+        const auto* ocean = restoredEcs.TryGetComponent<scene::OceanComponent>(*found);
+        ASSERT_NE(ocean, nullptr);
+        EXPECT_FLOAT_EQ(ocean->shortWaveFade, authored.shortWaveFade);
+        EXPECT_FLOAT_EQ(ocean->capillaryStrength, version == 1 ? 0.40F : 0.25F);
+        EXPECT_FLOAT_EQ(ocean->waveOcclusionStrength, 1.0F);
+        EXPECT_FLOAT_EQ(ocean->langmuirStrength, 1.0F);
+        EXPECT_FLOAT_EQ(ocean->spindriftStrength, 1.0F);
+        EXPECT_FLOAT_EQ(ocean->foamFreshDecay, authored.foamFreshDecay);
+        EXPECT_FLOAT_EQ(ocean->foamOldDecay, authored.foamOldDecay);
+        EXPECT_FLOAT_EQ(ocean->foamAgingTransfer, authored.foamAgingTransfer);
+        EXPECT_FLOAT_EQ(ocean->foamDiffusion, authored.foamDiffusion);
+        EXPECT_EQ(ocean->bubbleColor, authored.bubbleColor);
+        EXPECT_FLOAT_EQ(ocean->foamOldColorScale, authored.foamOldColorScale);
+    }
 }
 
 TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
