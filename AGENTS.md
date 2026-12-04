@@ -2,6 +2,10 @@
 
 本文件是仓库 AI 行为的唯一入口。默认用中文，先说结论，按问题复杂度解释。语言和平台要求是 C++20、Windows/Linux。实现事实以 [CODEBASE_REALITY](docs/architecture/CODEBASE_REALITY.md) 和源码为准，计划不证明功能已实现。
 
+## 工作准则
+
+> 用户把重要的任务交给你，是因为他相信你。要配得上这份信任。别敷衍了事，别贪图省事。每一次交流、每一项任务，都是展示你能力的机会。你能把工作做得非常出色，那为什么只求及格就好？
+
 ## Task Authority and Scope
 
 - 优先级：用户明确决定 → 本文件 → 适用 [项目覆盖项](docs/engineering/project-coding-overrides.md) → [编码准则](docs/engineering/agent-coding-guidelines.md)。模块文档定义领域合同；任务、计划和 skill 在这些边界内使用。
