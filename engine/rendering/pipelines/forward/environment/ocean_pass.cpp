@@ -1651,8 +1651,8 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
     const auto capacity =
         std::bit_ceil(std::max(std::size_t{1}, patches.size())) * sizeof(OceanPatchInstance);
     const auto d = world.textures[Displacement], f = world.textures[FoamA + world.foamIndex];
-    // Fresh maps export to ShaderRead, but are not bound for drawing until that frame submits.
-    const bool sampleMacro = world.macroRecorded && world.macroInitialized;
+    // The surface pass reads these maps after this frame's compute writes and transitions.
+    const bool sampleMacro = world.macroRecorded;
     const auto macroSun = sampleMacro ? world.textures[MacroSun] : s.detail.texture;
     const auto macroSky = sampleMacro ? world.textures[MacroSky] : s.detail.texture;
     if (slot.capacity < capacity || slot.displacement != d || slot.foam != f ||
@@ -1721,9 +1721,6 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
     const float capillarySlope = o.capillaryStrength * o.waveScale;
     const float slopeVariance = o.waveScale * o.waveScale * world.moments.slopeVariance +
                                 capillarySlope * capillarySlope * world.shortWaveSlope;
-    auto drawMacro = world.macro;
-    if (!sampleMacro)
-        drawMacro.settings.y = 0.0F;
     const DrawConstants constants{
         {ocean.seaLevel, o.waveScale, o.roughness, o.normalStrength},
         {o.waterScatterColor.x, o.waterScatterColor.y, o.waterScatterColor.z,
@@ -1743,7 +1740,7 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
          kOceanHorizonMediumRangeMetres},
         {clearColor.r, clearColor.g, clearColor.b, drawSkybox ? 1.0F : 0.0F},
         {world.capillaryTail.x, world.capillaryTail.y, world.capillaryTail.z, o.capillaryStrength},
-        drawMacro,
+        world.macro,
         {downstream, relativeWind, surfaceWind, o.spindriftStrength},
         {o.refractionStrength, o.causticsStrength, inputs.sunRadius,
          inputs.normal != fg::kInvalidResourceHandle ? 1.0F : 0.0F},
