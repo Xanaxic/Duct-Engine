@@ -24,6 +24,7 @@ TEST(OceanComponent, SceneInteractionControlsHaveIndependentDefaultsAndRanges) {
         float maximum;
     };
     constexpr std::array controls{
+        Control{"Screen-Space Reflections", &Ocean::ssrStrength, 1.0F, 1.0F},
         Control{"Refraction Strength", &Ocean::refractionStrength, 1.0F, 1.0F},
         Control{"Caustics Strength", &Ocean::causticsStrength, 1.0F, 2.0F},
         Control{"Contact Foam Width", &Ocean::contactFoamWidth, 0.65F, 3.0F},
@@ -41,6 +42,18 @@ TEST(OceanComponent, SceneInteractionControlsHaveIndependentDefaultsAndRanges) {
         ocean.*member = std::nextafter(maximum, std::numeric_limits<float>::infinity());
         EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::ScalarRange);
     }
+}
+
+TEST(OceanComponent, ReflectionDebugModesFollowFoamCoverage) {
+    scene::OceanComponent ocean;
+    for (const auto mode : {scene::OceanDebugView::FoamCoverage, scene::OceanDebugView::SsrHit,
+                            scene::OceanDebugView::SsrConfidence}) {
+        ocean.debugView = mode;
+        EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::None);
+    }
+    ocean.debugView = static_cast<scene::OceanDebugView>(
+        static_cast<unsigned>(scene::OceanDebugView::SsrConfidence) + 1);
+    EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::DebugView);
 }
 
 TEST(OceanComponent, FoamDefaultsAndPresetEditsPreserveAuthoredOptics) {

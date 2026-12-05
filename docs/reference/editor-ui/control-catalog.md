@@ -182,6 +182,9 @@ Preset 一起撤销；不覆盖 Wave Scale、Swell、Optics 或 Foam。四个谱
 Swell Wavelength 范围 150–1500 m。透视视图在浪面网格之外接续到地平线，不改变场景相机的裁剪距离。
 多于一个激活 Ocean 时停用海面渲染并显示警告。完整海况、
 光学与质量设置留在 Inspector，不进入 Scene Context Bar。
+在 Optics 中把 `Screen-Space Reflections` 从 1 降到 0，可直接对比场景倒影与环境反射；
+0 会跳过该视口的反射 Pass。Simulation & LOD → Shading Debug 中，`SsrHit` 用命中 UV 着色，
+未命中为暗蓝色；`SsrConfidence` 显示逐像素的最终置信度。
 
 Exposure 先显示 Mode（文字分段选择）与 Compensation；Manual 显示
 Manual EV，Auto 显示 EV 范围、亮度分位与适应速度；两档共用 Compensation，

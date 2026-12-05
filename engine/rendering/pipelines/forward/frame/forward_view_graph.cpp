@@ -920,7 +920,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                           FragmentShader, graphics));
             if (ocean->count != 0) {
                 const auto& receivers = ocean->receivers;
-                for (const auto input : {receivers.color, receivers.depth, receivers.normal})
+                for (const auto input :
+                     {receivers.color, receivers.depth, receivers.normal, receivers.ssrResolved})
                     if (input != frame_graph::kInvalidResourceHandle)
                         DUCT_TRY(builder.Read(input, rhi::ResourceState::ShaderRead, FragmentShader,
                                               graphics));
@@ -983,7 +984,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                  composedResource, renderWidth, renderHeight, sceneColorFormat,
                  view.frameUniforms.inverseViewProjection,
                  light.hasDirectionalLight && light.intensity > 0.0F ? 0.5F * light.angularDiameter
-                                                                     : 0.0F}));
+                                                                     : 0.0F,
+                 view.frameUniforms.viewProjection, view.oceanFrameBindGroup,
+                 view.sceneViewNormalFallback}));
         // Shadow uniforms upload after assembly; opaque receivers read the same spread.
         view.shadowUniforms.underwater.z = ocean.waveSlope;
         view.oceanReceivers = ocean.receivers;

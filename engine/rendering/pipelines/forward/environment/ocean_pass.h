@@ -34,10 +34,15 @@ struct OceanReceiverInputs {
     rhi::Format format;
     const math::float4x4& inverseViewProjection;
     float sunRadius;
+    const math::float4x4& viewProjection;
+    const rhi::BindGroupHandle& frameBindings;
+    rhi::TextureHandle neutral;
 };
 struct OceanReceiverFrame {
     using Resource = frame_graph::ResourceHandle;
     Resource color{}, sourceDepth{}, depth{}, normal{};
+    Resource ssrResolved = frame_graph::kInvalidResourceHandle;
+    rhi::TextureHandle neutral{};
     rhi::BindGroupHandle surface{}, copy{};
 };
 // Opaque meshes that cross the still-water plane. The caller declares the current pass's reads

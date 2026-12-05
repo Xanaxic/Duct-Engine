@@ -16,5 +16,8 @@ struct OceanDraw {
     float4 macroAnchor, macroObserver, macroSettings;
     float4 foamTransport; // downwind heading, relative air speed, surface wind, spindrift strength
     float4 interaction;   // refraction, caustics, sun angular radius (rad), published normal
-    float4x4 view, inverseVp;
+    float4 ssr; // strength, step budget, wave height envelope, maximum ray length (m)
+    float4 ssrExtent; // scene and SSR output extents, pixels
+    float4 depthProjection; // clip z,w coefficients for view-space Z
+    float4x4 view, inverseVp, vp;
 };

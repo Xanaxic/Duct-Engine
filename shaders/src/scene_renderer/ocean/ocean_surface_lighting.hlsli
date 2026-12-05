@@ -291,47 +291,7 @@ WaterSurface FitWaterSurface(float2 rest, float radius, float distanceToEye) {
     return surface;
 }
 
-void DisplacedSurfaceTangents(float2 rest, float2 restDx, float2 restDy, float distance,
-                              out float3 tx, out float3 tz) {
-    tx = float3(1, 0, 0);
-    tz = float3(0, 0, 1);
-    [unroll] for (uint c = 0; c < 4; ++c) {
-        const float fade = CascadeFade(c, distance, ocean.shading.z);
-        if (fade <= 1e-3) continue;
-        const float weight = fade * ocean.optics.y;
-        const float dWeight = weight * CascadeChoppiness(c, ocean.bubbles.w);
-        const float wavelength = kLengths[c];
-        const float3 uv = float3(rest / wavelength, c);
-        const float2 dx = restDx / wavelength, dy = restDy / wavelength;
-        const float2 slope = slopeData.SampleGrad(slopeSampler, uv, dx, dy);
-        const float4 differential = foamDerivatives.SampleGrad(foamDerivativesSampler, uv, dx, dy);
-        const float3 jacobian = differential.xyz;
-        tx += float3(dWeight * jacobian.x, weight * slope.x, dWeight * jacobian.z);
-        tz += float3(dWeight * jacobian.z, weight * slope.y, dWeight * jacobian.y);
-    }
-}
-
-float3 GeometricWaterNormal(float3 normal) {
-    return dot(normal, normal) > 1e-12 ? normalize(normal) : float3(0, 1, 0);
-}
-
-float3 VisibleWaterNormal(float3 normal, float3 view) {
-    const float cosine = dot(normal, view);
-    const float minimum = 0.02;
-    if (cosine >= 2.0 * minimum) return normal;
-    const float t = saturate(cosine / (2.0 * minimum));
-    const float target = minimum * (1.0 + t * t);
-    const float3 tangent = normal - view * cosine;
-    // Preserve the tangent direction through grazing, instead of flipping
-    // it. The floor on tangent length keeps the antipode continuous too.
-    return normalize(tangent * sqrt(saturate(1.0 - target * target))
-                     + view * (target * max(length(tangent), minimum)));
-}
-
-float3 WaterShadingNormal(float3 geometric, float3 view) {
-    const float3 n = GeometricWaterNormal(geometric);
-    return VisibleWaterNormal(normalize(float3(n.x * ocean.optics.w, n.y, n.z * ocean.optics.w)), view);
-}
+#include "ocean_surface_normal.hlsli"
 
 float3 PositiveCovariance(float3 m) {
     const float mid = 0.5 * (m.x + m.z);
@@ -627,6 +587,8 @@ float3 FoamNormal(float3 normal, float2 heightGradient, float3 px, float3 py) {
 #include "ocean_caustic_optics.hlsli"
 #include "ocean_waterline.hlsli"
 
+#include "ocean_surface_reflection.hlsli"
+
 float4 main(SurfaceVaryings input) : SV_Target0 {
     const float3 vWorldPos = input.world;
     const float2 rest = input.rest;
@@ -724,10 +686,10 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
                                      bubbleCoverage, waterLimit, waterRay, lightPath, directScatter);
     const float3 horizon = HorizonRadiance(ray.direction.xz, 0.0);
     const float skyVisibility = smoothstep(-0.16, 0.18, R.y);
-    float3 reflectedWater = scatter * 0.55 + horizon * 0.25;
-    [branch] if (skyVisibility > 0.0)
-        reflectedWater = lerp(reflectedWater, EnvironmentRadiance(R, reflectionMip), skyVisibility);
-    const float3 reflection = F * reflectedWater * ocean.lighting.x;
+    const float3 fallback = EvaluateReflectionFallback(scatter, horizon, R, reflectionMip,
+                                                        skyVisibility, macroVisibility.y);
+    float4 ssr = SampleWaterReflection(uint2(input.position.xy));
+    const float3 reflection = F * lerp(fallback, ssr.rgb, ssr.a * ocean.ssr.x);
     float3 transmitted = 0;
     if (waterline.solid) {
         float3 hdr = waterline.opaqueHdr;
@@ -845,6 +807,8 @@ float4 main(SurfaceVaryings input) : SV_Target0 {
     case 9: return float4(rawFoam, rawFoam, rawFoam, 1);
     case 10: return float4(rawFoamOld, rawFoamOld, rawFoamOld, 1);
     case 11: return float4(lightPath / 12.0, lightPath / 12.0, lightPath / 12.0, 1);
+    case 14: return float4(ssr.a > 0 ? ssr.rgb : float3(0.01,0.02,0.12), 1);
+    case 15: return float4(saturate(2*ssr.a-1), 1-abs(2*ssr.a-1), 1-ssr.a, 1);
     case 12: return float4(skyVisibility, skyVisibility, skyVisibility, 1);
     }
     color = ApplyCameraMedium(max(color, 0.0), uv, ray, clamp(rayDistance, 0.0, ray.farDistance), false);

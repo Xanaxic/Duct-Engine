@@ -8,11 +8,24 @@
 #include <cstdint>
 #include <string_view>
 
+namespace duct::shader {
+class Library;
+}
+
 namespace duct::rhi {
 class Device;
 }
 
 namespace duct::render_pipeline_forward {
+
+struct ForwardComputeProgram {
+    rhi::ShaderHandle shader{};
+    rhi::BindGroupLayoutHandle bindings{};
+    rhi::PipelineHandle layout{}, pipeline{};
+    [[nodiscard]] auto Ensure(rhi::Device& device, const shader::Library& shaders, const char* name)
+        -> Result<void>;
+    void Destroy(rhi::Device& device) noexcept;
+};
 
 struct ForwardShaderVariants {
     const char* vertex;

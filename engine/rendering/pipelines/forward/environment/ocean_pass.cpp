@@ -1,6 +1,7 @@
 #include "ocean_pass.h"
 
 #include "ocean_quadtree.h"
+#include "ocean_ssr_pass.h"
 #include "physical_sky_pass.h"
 
 #include "engine/core/error/result_macros.h"
@@ -324,6 +325,7 @@ struct WorldOcean {
 };
 
 struct DrawSlot {
+    OceanSSRSlot reflections;
     BufferHandle staging{}, storage{}, uniform{};
     BindGroupHandle group{}, depthCopy{};
     std::uint64_t capacity = 0;
@@ -336,10 +338,10 @@ struct DrawConstants {
     std::array<math::float4, 4> foamGrid;
     math::float4 skyIrradianceHeight, skySunAndMediumRange, background, capillary;
     MacroConstants macro;
-    math::float4 foamTransport, interaction;
-    math::float4x4 view, inverseVp;
+    math::float4 foamTransport, interaction, ssr, ssrExtent, depthProjection;
+    math::float4x4 view, inverseVp, vp;
 };
-static_assert(sizeof(DrawConstants) == 480);
+static_assert(sizeof(DrawConstants) == 592);
 
 struct FoamMipCopy {
     std::uint64_t offset;
@@ -542,6 +544,9 @@ auto MakeOceanSurface(Device& device, ShaderHandle vertex, ShaderHandle fragment
 
 struct OceanPass::State {
     gpu_runtime::Runtime* gpu{};
+    const shader::Library* shaderLibrary{};
+    BindGroupLayoutHandle frameLayout{};
+    OceanSSRPass reflections;
     std::map<std::uint64_t, WorldOcean> worlds;
     std::map<std::string, std::vector<DrawSlot>, std::less<>> views;
     std::array<Program, ProgramCount> programs{};
@@ -627,6 +632,7 @@ struct OceanPass::State {
     }
 
     auto Retire(DrawSlot& slot, GpuRetirementToken token) -> Result<void> {
+        DUCT_TRY(slot.reflections.Retire(*gpu, token));
         for (auto* group : {&slot.group, &slot.depthCopy}) {
             if (group->IsValid())
                 DUCT_TRY(gpu->RetireBindGroup(*group, token));
@@ -1406,6 +1412,8 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
     state_ = std::make_unique<State>();
     auto& s = *state_;
     s.gpu = &gpu;
+    s.shaderLibrary = &shaders;
+    s.frameLayout = frame;
     auto& device = gpu.GetDevice();
     const auto create = [&]() -> Result<void> {
         DUCT_TRY(s.MakeFoamTile(resources, s.detail));
@@ -1701,7 +1709,8 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
             Sample(slot.group, 11, macroSky, s.visibilitySampler),
             Sample(slot.group, 12, s.detail.texture, s.point),
             Sample(slot.group, 13, s.detail.texture, s.point),
-            Sample(slot.group, 14, s.detail.texture, s.point)};
+            Sample(slot.group, 14, s.detail.texture, s.point),
+            Sample(slot.group, 15, inputs.neutral, s.point)};
         DUCT_TRY(s.gpu->UpdateBindGroup(writes));
         slot.capacity = capacity;
         slot.displacement = d;
@@ -1744,8 +1753,14 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
         {downstream, relativeWind, surfaceWind, o.spindriftStrength},
         {o.refractionStrength, o.causticsStrength, inputs.sunRadius,
          inputs.normal != fg::kInvalidResourceHandle ? 1.0F : 0.0F},
+        {o.ssrStrength, o.quality == scene::OceanQuality::Ultra ? 48.0F : 32.0F,
+         std::max(0.25F, 4.0F * std::sqrt(world.moments.heightVariance) * o.waveScale), 350.0F},
+        {float(inputs.width), float(inputs.height), float(inputs.width), float(inputs.height)},
+        {camera.projectionMatrix.m[2][2], camera.projectionMatrix.m[3][2],
+         camera.projectionMatrix.m[2][3], camera.projectionMatrix.m[3][3]},
         camera.viewMatrix,
-        inputs.inverseViewProjection};
+        inputs.inverseViewProjection,
+        inputs.viewProjection};
     DUCT_TRY(
         s.gpu->GetDevice().WriteBuffer(slot.uniform, 0, std::as_bytes(std::span{&constants, 1})));
     OceanDrawBatch batch{
@@ -1798,6 +1813,7 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
     r.sourceDepth = inputs.depth;
     r.normal = inputs.normal;
     r.surface = slot.group;
+    r.neutral = inputs.neutral;
     if (inputs.color == inputs.output) {
         DUCT_TRY_ASSIGN(r.color, graph.CreateTexture(
                                      {.width = w,
@@ -1840,6 +1856,24 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
     r.copy = slot.depthCopy;
     DUCT_TRY(graph.Read(inputs.depth, ResourceState::ShaderRead, kCompute, kGraphics));
     DUCT_TRY(graph.Write(r.depth, ResourceState::ShaderWrite, kCompute, kGraphics, true));
+    if (o.ssrStrength > 0) {
+        const OceanSSRDraw draw{s.frameLayout,
+                                inputs.frameBindings,
+                                s.vertex,
+                                s.vertices,
+                                s.indices,
+                                slot.storage,
+                                slot.uniform,
+                                slot.capacity,
+                                AlignUniformBindingRange(s.gpu->GetDevice(), sizeof(DrawConstants)),
+                                sizeof(OceanPatchInstance),
+                                kIndexCount,
+                                s.point,
+                                s.linear,
+                                s.detail.texture};
+        DUCT_TRY(s.reflections.Append(graph, *s.gpu, *s.shaderLibrary, slot.reflections, batch,
+                                      draw, w, h, output));
+    }
     return Result<OceanDrawBatch>::Ok(batch);
 }
 
@@ -1858,9 +1892,16 @@ auto OceanPass::BindReceivers(const OceanReceiverFrame& r, const fg::Physicaliza
     DUCT_TRY_ASSIGN(auto depth, resolve(r.depth));
     DUCT_TRY_ASSIGN(auto hdr, resolve(r.color));
     const auto n = r.normal != fg::kInvalidResourceHandle ? normal : s.detail.texture;
-    const std::array reads{Sample(r.surface, 12, hdr, s.visibilitySampler),
-                           Sample(r.surface, 13, depth, s.point), Sample(r.surface, 14, n, s.point),
-                           Sample(r.copy, 0, src, s.point), Storage(r.copy, 1, depth)};
+    auto hdrReflection = r.neutral;
+    if (r.ssrResolved != fg::kInvalidResourceHandle) {
+        DUCT_TRY_ASSIGN(hdrReflection, resolve(r.ssrResolved));
+    }
+    const std::array reads{Sample(r.surface, 15, hdrReflection, s.point),
+                           Sample(r.surface, 12, hdr, s.visibilitySampler),
+                           Sample(r.surface, 13, depth, s.point),
+                           Sample(r.surface, 14, n, s.point),
+                           Sample(r.copy, 0, src, s.point),
+                           Storage(r.copy, 1, depth)};
     return s.gpu->UpdateBindGroup(reads);
 }
 
@@ -1967,6 +2008,7 @@ auto OceanPass::Destroy(GpuRetirementToken token) -> Result<void> {
     for (auto& [id, slots] : s.views)
         for (auto& slot : slots)
             DUCT_TRY(s.Retire(slot, token));
+    DUCT_TRY(s.reflections.Destroy(*s.gpu, token));
     for (auto& [id, world] : s.worlds)
         DUCT_TRY(s.Retire(world, token));
     if (s.detail.texture.IsValid())

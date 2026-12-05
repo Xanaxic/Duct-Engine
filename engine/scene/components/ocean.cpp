@@ -32,6 +32,8 @@ DUCT_ENUM_VALUE(duct::scene::OceanDebugView, ResidualFoam)
 DUCT_ENUM_VALUE(duct::scene::OceanDebugView, LightPath)
 DUCT_ENUM_VALUE(duct::scene::OceanDebugView, SkyVisibility)
 DUCT_ENUM_VALUE(duct::scene::OceanDebugView, FoamCoverage)
+DUCT_ENUM_VALUE(duct::scene::OceanDebugView, SsrHit)
+DUCT_ENUM_VALUE(duct::scene::OceanDebugView, SsrConfidence)
 DUCT_REGISTER_ENUM_END(registry);
 DUCT_PROPERTY(isActive, "Active")
 DUCT_ENUM_PROPERTY(preset, "Preset", "duct::scene::OceanPreset")
@@ -86,6 +88,8 @@ DUCT_VERSION(4)
 DUCT_PROPERTY(refractionStrength, "Refraction Strength")
 DUCT_PROPERTY(causticsStrength, "Caustics Strength")
 DUCT_PROPERTY(contactFoamWidth, "Contact Foam Width")
+DUCT_VERSION(5)
+DUCT_PROPERTY(ssrStrength, "Screen-Space Reflections")
 DUCT_REFLECT_END()
 
 namespace duct::scene {
@@ -113,6 +117,7 @@ constexpr std::array kScalarFields{
     OceanScalarField{&OceanComponent::waterDepth, "waterDepth", "Water Depth", 5, 500},
     OceanScalarField{&OceanComponent::scatteringReach, "scatteringReach", "Scattering Reach", 1,
                      40},
+    OceanScalarField{&OceanComponent::ssrStrength, "ssrStrength", "Screen-Space Reflections", 0, 1},
     OceanScalarField{&OceanComponent::refractionStrength, "refractionStrength",
                      "Refraction Strength", 0, 1},
     OceanScalarField{&OceanComponent::causticsStrength, "causticsStrength", "Caustics Strength", 0,
@@ -183,7 +188,7 @@ void ApplyOceanPreset(OceanComponent& ocean, OceanPreset preset) noexcept {
 auto ValidateOceanFields(const OceanComponent& ocean) noexcept -> OceanFieldIssue {
     if (ocean.preset > OceanPreset::Custom)
         return OceanFieldIssue::Preset;
-    if (ocean.debugView > OceanDebugView::FoamCoverage)
+    if (ocean.debugView > OceanDebugView::SsrConfidence)
         return OceanFieldIssue::DebugView;
     if (OceanResolution(ocean.quality) == 0)
         return OceanFieldIssue::Quality;

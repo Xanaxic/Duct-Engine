@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/rendering/pipelines/forward/forward_shader_layout.h"
+
 #include "engine/core/identity/entity_handle.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec2.h"
@@ -137,14 +139,6 @@ class TemporalPass final {
         -> Result<void>;
 
   private:
-    struct ComputeProgram {
-        rhi::ShaderHandle shader{};
-        rhi::BindGroupLayoutHandle bindings{};
-        rhi::PipelineHandle layout{}, pipeline{};
-        [[nodiscard]] auto Ensure(rhi::Device& device, const shader::Library& shaders,
-                                  const char* name) -> Result<void>;
-        void Destroy(rhi::Device& device) noexcept;
-    };
     [[nodiscard]] auto EnsureSamplers(gpu_runtime::Runtime& gpu, bool linear) -> Result<void>;
     [[nodiscard]] auto PrepareDraws(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
                                     TemporalView& view, rhi::Format depth,
@@ -154,7 +148,7 @@ class TemporalPass final {
                                     bool lightmapped, rhi::BindGroupHandle materials,
                                     rhi::BufferHandle selector) const -> Result<void>;
 
-    ComputeProgram camera_, ao_;
+    ForwardComputeProgram camera_, ao_;
     rhi::SamplerHandle point_{}, linear_{};
     rhi::BindGroupLayoutHandle motionBindings_{};
     rhi::PipelineHandle motionLayout_{};

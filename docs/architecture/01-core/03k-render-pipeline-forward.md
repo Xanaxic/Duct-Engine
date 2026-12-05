@@ -201,6 +201,20 @@ image is also the water render target, Forward snapshots it before drawing water
 reads the original directly. The ocean samples an immutable R32F copy of opaque depth and writes
 the actual scene depth attachment. These per-view images are not requested by ocean-free views.
 
+With positive `ssrStrength`, a visible water mesh also requests a power-of-two R32F min-depth
+pyramid. Mip zero covers 2×2 opaque pixels; padding is far depth. A separate premultiplied RGB /
+solid-coverage pyramid excludes sky and leaves receiver alpha untouched. Prepare rasterizes the
+same displaced instances at scene resolution. The trace normal low-passes the four slope bands;
+the discarded slope energy contributes bounded anisotropic variance. Surface lighting retains
+its full-band normal. Trace refines intersections in jittered screen space, fades near-horizontal
+rays and waterline hits, and continues past rejected candidates. Resolve estimates hit coverage
+from depth- and normal-compatible water pixels, using a wider footprint on distant rough water.
+It filters opaque radiance around one representative hit, never treating a miss as black radiance.
+The surface reads its resolved texel before Fresnel; unsupported areas use the environment.
+The textures are transient and descriptors belong to the in-flight view
+slot; an aborted frame has no reflection history to publish. With reflections disabled the surface
+binds resident zero radiance and needs none of those passes.
+
 For views with caustics, bit 3 of `environmentFlags.w` lets opaque and alpha-tested materials
 pack their unshadowed diffuse reflectance and the sun visibility they applied in the half-float
 HDR alpha channel after coverage testing. Water point-loads both at the validated receiver,

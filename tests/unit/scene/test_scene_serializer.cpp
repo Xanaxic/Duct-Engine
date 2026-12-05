@@ -986,13 +986,14 @@ TEST(SceneSerializer, OceanPersistsAndSurvivesSubtreeSnapshots) {
     authored.refractionStrength = 0.4F;
     authored.causticsStrength = 1.5F;
     authored.contactFoamWidth = 1.2F;
+    authored.ssrStrength = 0.375F;
     authored.foamFreshDecay = 0.5F;
     authored.foamOldDecay = 0.03F;
     authored.foamAgingTransfer = 0.7F;
     authored.foamDiffusion = 0.2F;
     authored.bubbleColor = {0.2F, 0.65F, 0.5F};
     authored.foamOldColorScale = 0.91F;
-    authored.debugView = scene::OceanDebugView::FoamCoverage;
+    authored.debugView = scene::OceanDebugView::SsrConfidence;
     ASSERT_TRUE(ecs.AddComponent<scene::OceanComponent>(entity, authored).IsOk());
 
     const auto saved = serializer.Save(world);
@@ -1001,7 +1002,7 @@ TEST(SceneSerializer, OceanPersistsAndSurvivesSubtreeSnapshots) {
     const auto record = std::ranges::find(records, scene::OceanComponent::StaticTypeHash(),
                                           &SceneRecordView::typeHash);
     ASSERT_NE(record, records.end());
-    EXPECT_EQ(record->schemaVersion, 4U);
+    EXPECT_EQ(record->schemaVersion, 5U);
     duct::ecs::World decodedEcs, clonedEcs, restoredEcs;
     scene::World decoded(decodedEcs), clone(clonedEcs), restored(restoredEcs);
     ASSERT_TRUE(serializer.Load(decoded, saved.Unwrap()).IsOk());
@@ -1032,13 +1033,14 @@ TEST(SceneSerializer, OceanPersistsAndSurvivesSubtreeSnapshots) {
         EXPECT_FLOAT_EQ(ocean->refractionStrength, authored.refractionStrength);
         EXPECT_FLOAT_EQ(ocean->causticsStrength, authored.causticsStrength);
         EXPECT_FLOAT_EQ(ocean->contactFoamWidth, authored.contactFoamWidth);
+        EXPECT_FLOAT_EQ(ocean->ssrStrength, authored.ssrStrength);
         EXPECT_FLOAT_EQ(ocean->foamFreshDecay, authored.foamFreshDecay);
         EXPECT_FLOAT_EQ(ocean->foamOldDecay, authored.foamOldDecay);
         EXPECT_FLOAT_EQ(ocean->foamAgingTransfer, authored.foamAgingTransfer);
         EXPECT_FLOAT_EQ(ocean->foamDiffusion, authored.foamDiffusion);
         EXPECT_EQ(ocean->bubbleColor, authored.bubbleColor);
         EXPECT_FLOAT_EQ(ocean->foamOldColorScale, authored.foamOldColorScale);
-        EXPECT_EQ(ocean->debugView, scene::OceanDebugView::FoamCoverage);
+        EXPECT_EQ(ocean->debugView, scene::OceanDebugView::SsrConfidence);
     }
 }
 
@@ -1053,7 +1055,7 @@ TEST(SceneSerializer, OceanEarlierSchemasPreserveAuthoredValuesAndDefaultMissing
     ASSERT_TRUE(saved.IsOk());
 
     const auto hash = scene::OceanComponent::StaticTypeHash();
-    for (const std::uint32_t version : {1U, 2U, 3U}) {
+    for (const std::uint32_t version : {1U, 2U, 3U, 4U}) {
         SCOPED_TRACE(version);
         auto schema = types.GetComponentType(hash).Unwrap().get();
         schema.schemaVersion = version;
@@ -1075,6 +1077,7 @@ TEST(SceneSerializer, OceanEarlierSchemasPreserveAuthoredValuesAndDefaultMissing
         const scene::OceanComponent authored{.capillaryStrength = 0.25F,
                                              .waveOcclusionStrength = 0.75F,
                                              .shortWaveFade = 0.42F,
+                                             .causticsStrength = 1.75F,
                                              .bubbleColor = {0.8F, 0.9F, 1.0F},
                                              .foamFreshDecay = 4.0F,
                                              .foamOldDecay = 0.4F,
@@ -1107,7 +1110,8 @@ TEST(SceneSerializer, OceanEarlierSchemasPreserveAuthoredValuesAndDefaultMissing
         EXPECT_FLOAT_EQ(ocean->langmuirStrength, version >= 3 ? authored.langmuirStrength : 1.0F);
         EXPECT_FLOAT_EQ(ocean->spindriftStrength, version >= 3 ? authored.spindriftStrength : 1.0F);
         EXPECT_FLOAT_EQ(ocean->refractionStrength, 1.0F);
-        EXPECT_FLOAT_EQ(ocean->causticsStrength, 1.0F);
+        EXPECT_FLOAT_EQ(ocean->causticsStrength, version >= 4 ? 1.75F : 1.0F);
+        EXPECT_FLOAT_EQ(ocean->ssrStrength, 1.0F);
         EXPECT_FLOAT_EQ(ocean->contactFoamWidth, 0.65F);
         EXPECT_FLOAT_EQ(ocean->foamFreshDecay, authored.foamFreshDecay);
         EXPECT_FLOAT_EQ(ocean->foamOldDecay, authored.foamOldDecay);
@@ -1115,6 +1119,19 @@ TEST(SceneSerializer, OceanEarlierSchemasPreserveAuthoredValuesAndDefaultMissing
         EXPECT_FLOAT_EQ(ocean->foamDiffusion, authored.foamDiffusion);
         EXPECT_EQ(ocean->bubbleColor, authored.bubbleColor);
         EXPECT_FLOAT_EQ(ocean->foamOldColorScale, authored.foamOldColorScale);
+        const auto upgraded = serializer.Save(restored);
+        ASSERT_TRUE(upgraded.IsOk()) << FormatError(upgraded.GetError());
+        const auto records = ParseRecords(upgraded.Unwrap());
+        const auto current = std::ranges::find(records, hash, &SceneRecordView::typeHash);
+        ASSERT_NE(current, records.end());
+        EXPECT_EQ(current->schemaVersion, 5U);
+        ecs::World roundTripEcs;
+        scene::World roundTrip(roundTripEcs);
+        const auto reloaded = serializer.Load(roundTrip, upgraded.Unwrap());
+        ASSERT_TRUE(reloaded.IsOk()) << FormatError(reloaded.GetError());
+        const auto encodedAgain = serializer.Save(roundTrip);
+        ASSERT_TRUE(encodedAgain.IsOk()) << FormatError(encodedAgain.GetError());
+        EXPECT_EQ(upgraded.Unwrap(), encodedAgain.Unwrap());
     }
 }
 

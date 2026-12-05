@@ -25,7 +25,9 @@ enum class OceanDebugView : std::uint8_t {
     ResidualFoam,
     LightPath,
     SkyVisibility,
-    FoamCoverage
+    FoamCoverage,
+    SsrHit,
+    SsrConfidence
 };
 
 // The horizontal surface takes its elevation from the entity's world transform.
@@ -50,6 +52,7 @@ struct OceanComponent {
 
     math::float3 absorption{0.35F, 0.055F, 0.025F};
     math::float3 waterScatterColor{0.008F, 0.060F, 0.035F};
+    float ssrStrength = 1.0F;
     float refractionStrength = 1.0F;
     float causticsStrength = 1.0F;
     float contactFoamWidth = 0.65F;

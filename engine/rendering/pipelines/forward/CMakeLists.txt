@@ -31,6 +31,10 @@ set(DUCT_FORWARD_PIPELINE_SOURCES
     environment/physical_sky_pass.cpp
     environment/ocean_pass.h
     environment/ocean_pass.cpp
+    environment/ocean_ssr_pass.h
+    environment/ocean_ssr_pass.cpp
+    lighting/forward_hiz_pass.h
+    lighting/forward_hiz_pass.cpp
     environment/ocean_quadtree.h
     environment/ocean_quadtree.cpp
     environment/physical_sky_pass.h

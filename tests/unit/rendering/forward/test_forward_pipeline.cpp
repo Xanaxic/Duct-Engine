@@ -1195,6 +1195,102 @@ TEST_F(ForwardProductTest, OceanGraphAndResourcesFollowTheActiveScene) {
         EXPECT_TRUE(device.GetPipelineDestroyed(static_cast<std::uint32_t>(i)));
 }
 
+TEST_F(ForwardProductTest, OceanReflectionBindingsSurviveToggleAbortResizeAndPrepareRetry) {
+    using namespace duct;
+    const auto entity = scene.CreateEntity().Unwrap();
+    auto added = world.AddComponent<scene::OceanComponent>(
+        entity, scene::OceanComponent{.ssrStrength = 0, .quality = scene::OceanQuality::Low});
+    ASSERT_TRUE(added.IsOk()) << FormatError(added.GetError());
+    auto& sea = added.Unwrap().get();
+    unsigned w = 1437, h = 813;
+    const auto frame = [&](bool submit, bool fail = false) {
+        device.SetPrimaryPresentationTarget(w, h, rhi::Format::B8G8R8A8_UNorm);
+        auto captured = source->Capture(
+            {scene_renderer::RenderSceneCaptureRequest{.serial = kForwardTestSerial,
+                                                       .worldId = source->MainWorldId(),
+                                                       .outputId = {"test.swapchain"},
+                                                       .extent = {w, h}}});
+        ASSERT_TRUE(captured.IsOk()) << FormatError(captured.GetError());
+        auto begun = pipeline->BeginFrame({.snapshot = snapshot, .frameToken = token});
+        ASSERT_TRUE(begun.IsOk()) << FormatError(begun.GetError());
+        auto settings = pipeline->SetFrameSettings(
+            {.serial = kForwardTestSerial, .views = {{.outputId = {"test.swapchain"}}}});
+        ASSERT_TRUE(settings.IsOk()) << FormatError(settings.GetError());
+        auto extracted = pipeline->Extract({.snapshot = snapshot, .frameContext = frameContext});
+        ASSERT_TRUE(extracted.IsOk()) << FormatError(extracted.GetError());
+        frame_graph::Graph graph;
+        const auto first = device.RecordedCommands().recordedBindGroups.size();
+        auto run = RunPreparedMockFrame(*pipeline, device, snapshot, frameContext, &graph, submit);
+        auto ended =
+            pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = submit && run.IsOk()});
+        ASSERT_TRUE(ended.IsOk()) << FormatError(ended.GetError());
+        if (fail) {
+            ASSERT_TRUE(run.IsErr());
+            EXPECT_EQ(run.GetError().Code(), ErrorCode::BackendFailure);
+            return;
+        }
+        ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
+        const bool active = sea.isActive && sea.ssrStrength > 0;
+        const auto& passes = graph.GetBuilder().GetDeclarations();
+        for (const auto* prefix : {"forward_hiz/", "ocean_ssr_color_pyramid/", "ocean_ssr_prepare/",
+                                   "ocean_ssr_trace/", "ocean_ssr_resolve/"})
+            EXPECT_EQ(std::ranges::count_if(
+                          passes, [&](const auto& p) { return p.name.starts_with(prefix); }),
+                      active ? 1 : 0)
+                << prefix;
+        const auto& resources = graph.GetBuilder().GetResourceDeclarations();
+        for (const auto name : {"ocean_ssr_geom", "ocean_ssr_depth", "ocean_ssr_hit",
+                                "ocean_ssr_resolved", "OceanSSRColorPyramid"}) {
+            const auto target = std::ranges::find(resources, name,
+                                                  &frame_graph::Builder::ResourceDeclaration::name);
+            ASSERT_EQ(target != resources.end(), active) << name;
+            if (!active)
+                continue;
+            const bool pyramid = std::string_view{name} == "OceanSSRColorPyramid";
+            EXPECT_EQ(target->desc.width, pyramid ? (w + 1) / 2 : w) << name;
+            EXPECT_EQ(target->desc.height, pyramid ? (h + 1) / 2 : h) << name;
+            EXPECT_EQ(target->desc.mipLevels, pyramid ? 5U : 1U) << name;
+        }
+        const auto& cmd = device.RecordedCommands();
+        bool sawSurface = false;
+        for (auto i = first; i < cmd.recordedBindGroups.size(); ++i) {
+            if (cmd.recordedBindGroupSlots[i] != 1 ||
+                !device.RecordedPipeline(cmd.recordedBindGroupLayouts[i])
+                     .name.starts_with("ocean_surface"))
+                continue;
+            sawSurface = true;
+            const auto& writes = device.GetBindGroupWrites(cmd.recordedBindGroups[i]);
+            const auto reflection =
+                std::find_if(writes.rbegin(), writes.rend(),
+                             [](const auto& entry) { return entry.binding == 15; });
+            ASSERT_NE(reflection, writes.rend());
+            ASSERT_TRUE(reflection->image.texture.IsValid());
+            EXPECT_EQ(device.GetTextureDesc(reflection->image.texture).width, active ? w : 1U);
+            EXPECT_EQ(std::ranges::count(writes, 16U, &rhi::BindGroupWrite::binding), 0U);
+        }
+        EXPECT_EQ(sawSurface, sea.isActive);
+    };
+    ASSERT_NO_FATAL_FAILURE(frame(true));
+    sea.ssrStrength = 1;
+    const auto firstPipeline = device.GetPipelineCount(), firstShader = device.GetShaderCount();
+    device.SetFailGraphicsPipelineCreateOnCall(device.GetGraphicsPipelineFormats().size() + 1);
+    ASSERT_NO_FATAL_FAILURE(frame(false, true));
+    ASSERT_NO_FATAL_FAILURE(frame(false));
+    w = 1439;
+    h = 811;
+    ASSERT_NO_FATAL_FAILURE(frame(true));
+    sea.ssrStrength = 0;
+    ASSERT_NO_FATAL_FAILURE(frame(true));
+    sea.isActive = false;
+    ASSERT_NO_FATAL_FAILURE(frame(true));
+    pipeline->Shutdown();
+    pipeline.reset();
+    for (auto i = firstPipeline + 1; i <= device.GetPipelineCount(); ++i)
+        EXPECT_EQ(device.GetPipelineDestroyCount(static_cast<unsigned>(i)), 1U) << i;
+    for (auto i = firstShader + 1; i <= device.GetShaderCount(); ++i)
+        EXPECT_EQ(device.GetShaderDestroyCount(static_cast<unsigned>(i)), 1U) << i;
+}
+
 class OceanMacroOcclusionTest : public ForwardProductTest,
                                 public ::testing::WithParamInterface<bool> {};
 
@@ -1566,7 +1662,9 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
         requests.push_back({.serial = kForwardTestSerial,
                             .worldId = source->MainWorldId(),
                             .outputId = {name},
-                            .extent = {320, 240}});
+                            .extent = std::string_view{name} == "lit.back"
+                                          ? render::Extent2D{513, 257}
+                                          : render::Extent2D{321, 241}});
         views.push_back({.outputId = {name}, .clearColor = clear});
     }
     views[1].shading = ViewWireframeShading{};
@@ -1595,6 +1693,7 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
     const auto& commands = device.RecordedCommands();
     unsigned checkedFrames = 0;
     unsigned checkedColors = 0;
+    std::vector<unsigned> reflectionWidths;
     for (std::size_t i = 0; i < commands.recordedBindGroups.size(); ++i) {
         const auto& layout = device.RecordedPipeline(commands.recordedBindGroupLayouts[i]);
         if (layout.name != "ocean_surface")
@@ -1607,6 +1706,11 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
         }
         if (slot == 1) {
             const auto& writes = device.GetBindGroupWrites(group);
+            const auto reflection =
+                std::find_if(writes.rbegin(), writes.rend(),
+                             [](const auto& write) { return write.binding == 15; });
+            ASSERT_NE(reflection, writes.rend());
+            reflectionWidths.push_back(device.GetTextureDesc(reflection->image.texture).width);
             const auto mean = std::ranges::find(writes, 8U, &rhi::BindGroupWrite::binding);
             const auto moments = std::ranges::find(writes, 9U, &rhi::BindGroupWrite::binding);
             ASSERT_NE(mean, writes.end());
@@ -1646,6 +1750,10 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
     }
     EXPECT_GE(checkedFrames, 2U);
     EXPECT_GE(checkedColors, 2U);
+    std::ranges::sort(reflectionWidths);
+    const auto distinct = std::ranges::unique(reflectionWidths);
+    reflectionWidths.erase(distinct.begin(), distinct.end());
+    EXPECT_EQ(reflectionWidths, (std::vector<unsigned>{321, 513}));
     ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
 }
 

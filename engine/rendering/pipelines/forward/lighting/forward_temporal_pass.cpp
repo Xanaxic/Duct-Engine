@@ -149,44 +149,6 @@ auto PipelineIndex(const TemporalView::MovingDraw& draw, bool lightmapped) -> st
 }
 } // namespace
 
-auto TemporalPass::ComputeProgram::Ensure(rhi::Device& device, const shader::Library& shaders,
-                                          const char* name) -> Result<void> {
-    if (pipeline.IsValid())
-        return Result<void>::Ok();
-    DUCT_TRY_ASSIGN(
-        const auto package,
-        shaders.FindVariantStage({.shader = {name}, .variant = "default", .entryPoint = {"main"}},
-                                 shader::Stage::Compute, device.GetBackend()));
-    const auto descriptor = shader::BuildPipelineLayoutDescriptor(package.reflection);
-    DUCT_TRY_ASSIGN(const auto group, FindLayoutGroup(descriptor, "PostprocessInput"));
-    if (!bindings.IsValid()) {
-        DUCT_TRY_ASSIGN(bindings, CreateBindGroupLayout(device, *group, name));
-    }
-    if (!layout.IsValid()) {
-        DUCT_TRY_ASSIGN(layout, device.CreatePipelineLayout(
-                                    {.bindGroupLayouts = {&bindings, 1}, .debugName = name}));
-    }
-    if (!shader.IsValid()) {
-        DUCT_TRY_ASSIGN(shader, LoadShaderModule(device, package, name));
-    }
-    DUCT_TRY_ASSIGN(pipeline,
-                    device.CreateComputePipeline(
-                        {.computeShader = shader, .pipelineLayout = layout, .debugName = name}));
-    return Result<void>::Ok();
-}
-
-void TemporalPass::ComputeProgram::Destroy(rhi::Device& device) noexcept {
-    if (pipeline.IsValid())
-        device.DestroyComputePipeline(pipeline);
-    if (layout.IsValid())
-        device.DestroyPipelineLayout(layout);
-    if (bindings.IsValid())
-        device.DestroyBindGroupLayout(bindings);
-    if (shader.IsValid())
-        device.DestroyShaderModule(shader);
-    *this = {};
-}
-
 auto TemporalPass::EnsureSamplers(gpu_runtime::Runtime& gpu, bool linear) -> Result<void> {
     rhi::SamplerDesc desc{.addressU = rhi::AddressMode::ClampToEdge,
                           .addressV = rhi::AddressMode::ClampToEdge,

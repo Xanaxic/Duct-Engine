@@ -724,6 +724,14 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             settings.indirectLightingView != render::IndirectLightingView::AOOnly &&
             frame.scene.ocean.hasOcean && view.camera.hasActiveCamera &&
             !settings.captureReflectionRadiance;
+        if (view.oceanEligible && !view.sceneViewNormalFallback.IsValid()) {
+            if (!inertEnergy.IsValid()) {
+                DUCT_TRY_ASSIGN(auto zero,
+                                residency_->GetIrradianceFallbackTexture(false, &upload));
+                inertEnergy = zero.get().texture;
+            }
+            view.sceneViewNormalFallback = inertEnergy;
+        }
         view.refractedShadow.reset();
         if (view.oceanEligible && view.csmEnabled &&
             frame.scene.ocean.settings.causticsStrength > 0.0F)

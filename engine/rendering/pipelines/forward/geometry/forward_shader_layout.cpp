@@ -1,4 +1,6 @@
 #include "engine/rendering/pipelines/forward/forward_shader_layout.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/rendering/shader_system/shader_library.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
@@ -101,6 +103,44 @@ auto CreateBindGroupLayout(rhi::Device& device, const shader::PipelineLayoutGrou
     desc.bindings = entries;
     desc.debugName = debugName;
     return device.CreateBindGroupLayout(desc);
+}
+
+auto ForwardComputeProgram::Ensure(rhi::Device& device, const shader::Library& shaders,
+                                   const char* name) -> Result<void> {
+    if (pipeline.IsValid())
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(
+        const auto package,
+        shaders.FindVariantStage({.shader = {name}, .variant = "default", .entryPoint = {"main"}},
+                                 shader::Stage::Compute, device.GetBackend()));
+    const auto descriptor = shader::BuildPipelineLayoutDescriptor(package.reflection);
+    DUCT_TRY_ASSIGN(const auto group, FindLayoutGroup(descriptor, "PostprocessInput"));
+    if (!bindings.IsValid()) {
+        DUCT_TRY_ASSIGN(bindings, CreateBindGroupLayout(device, *group, name));
+    }
+    if (!layout.IsValid()) {
+        DUCT_TRY_ASSIGN(layout, device.CreatePipelineLayout(
+                                    {.bindGroupLayouts = {&bindings, 1}, .debugName = name}));
+    }
+    if (!shader.IsValid()) {
+        DUCT_TRY_ASSIGN(shader, LoadShaderModule(device, package, name));
+    }
+    DUCT_TRY_ASSIGN(pipeline,
+                    device.CreateComputePipeline(
+                        {.computeShader = shader, .pipelineLayout = layout, .debugName = name}));
+    return Result<void>::Ok();
+}
+
+void ForwardComputeProgram::Destroy(rhi::Device& device) noexcept {
+    if (pipeline.IsValid())
+        device.DestroyComputePipeline(pipeline);
+    if (layout.IsValid())
+        device.DestroyPipelineLayout(layout);
+    if (bindings.IsValid())
+        device.DestroyBindGroupLayout(bindings);
+    if (shader.IsValid())
+        device.DestroyShaderModule(shader);
+    *this = {};
 }
 
 } // namespace duct::render_pipeline_forward
