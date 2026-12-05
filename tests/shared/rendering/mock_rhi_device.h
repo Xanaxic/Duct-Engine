@@ -69,11 +69,11 @@ struct MockSampler {
 };
 
 struct MockShader {
-    bool destroyed = false;
+    std::uint32_t destroyCount = 0;
 };
 
 struct MockPipeline {
-    bool destroyed = false;
+    std::uint32_t destroyCount = 0;
     std::vector<duct::rhi::BindGroupLayoutHandle> groupLayouts;
     std::string name;
 };
@@ -162,6 +162,7 @@ class MockCommandList final : public duct::rhi::CommandList {
     std::vector<duct::rhi::PipelineHandle> recordedBindGroupLayouts;
     std::vector<duct::rhi::BindGroupHandle> recordedBindGroups;
     std::vector<std::uint32_t> recordedBindGroupSlots;
+    std::vector<duct::rhi::PipelineHandle> recordedPushConstantLayouts;
     std::vector<std::vector<std::byte>> recordedPushConstants;
     struct RecordedTextureCopy {
         duct::rhi::RenderingAttachmentTarget source{};
@@ -615,11 +616,19 @@ class MockDevice final : public duct::rhi::Device {
     }
 
     [[nodiscard]] auto GetShaderDestroyed(std::uint32_t index) const -> bool {
-        return index < shaders_.size() && shaders_[index].destroyed;
+        return GetShaderDestroyCount(index) != 0;
     }
 
     [[nodiscard]] auto GetPipelineDestroyed(std::uint32_t index) const -> bool {
-        return index < pipelines_.size() && pipelines_[index].destroyed;
+        return GetPipelineDestroyCount(index) != 0;
+    }
+
+    [[nodiscard]] auto GetShaderDestroyCount(std::uint32_t index) const -> std::uint32_t {
+        return index < shaders_.size() ? shaders_[index].destroyCount : 0U;
+    }
+
+    [[nodiscard]] auto GetPipelineDestroyCount(std::uint32_t index) const -> std::uint32_t {
+        return index < pipelines_.size() ? pipelines_[index].destroyCount : 0U;
     }
 
     // Created handles occupy slots [1, count]; slot 0 is the never-created default.
@@ -651,6 +660,9 @@ class MockDevice final : public duct::rhi::Device {
         failingCopyBatch_ = value ? copyBatchSubmissionCount_ + 1 : 0;
     }
     void SetFailCopyBatchNumber(std::size_t number) noexcept { failingCopyBatch_ = number; }
+    void SetFailGraphicsPipelineCreateOnCall(std::size_t number) noexcept {
+        failingGraphicsPipelineCreate_ = number;
+    }
     void SetFailNextReadBuffer(bool value) { failNextReadBuffer_ = value; }
     void SetFailNextCopyTextureToBuffer(bool value) { failNextCopyTextureToBuffer_ = value; }
     void SetFailNextWaitForFrameCompletion(bool value) { failNextWaitForFrameCompletion_ = value; }
@@ -839,6 +851,7 @@ class MockDevice final : public duct::rhi::Device {
     std::uint32_t nextBackingBlockIndex_ = 1;
 
     bool failNextCreateBuffer_ = false;
+    std::size_t failingGraphicsPipelineCreate_ = 0;
     bool failNextWriteBuffer_ = false;
     bool failNextCopyBuffer_ = false;
     bool failNextCreateTexture_ = false;

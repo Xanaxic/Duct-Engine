@@ -22,6 +22,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <string>
@@ -305,7 +306,7 @@ struct WorldOcean {
     std::array<TextureHandle, FieldCount> textures{};
     std::array<BindGroupHandle, ProgramCount> groups{};
     std::array<fg::ResourceHandle, FieldCount> resources{};
-    SpectrumKey spectrum{}, acceptedSpectrum{};
+    SpectrumKey spectrum{}, acceptedSpectrum{}, derivedSpectrum{};
     std::array<std::vector<BindGroupHandle>, FieldCount> mipGroups;
     std::array<BindGroupHandle, 2> foamGroups{};
     std::array<math::float4, 4> foamOrigins{}, acceptedFoamOrigins{};
@@ -318,7 +319,7 @@ struct WorldOcean {
     SpectrumMoments moments{};
     MacroConstants macro{};
     ContactField contact{};
-    bool initialized = false, recorded = false;
+    bool initialized = false, recorded = false, derivedValid = false;
 };
 
 struct DrawSlot {
@@ -561,23 +562,30 @@ struct OceanPass::State {
     auto MakeShadowed(const shader::Library& shaders, BindGroupLayoutHandle frame,
                       BindGroupLayoutHandle environment, BindGroupLayoutHandle shadow, Format color,
                       Format depth) -> Result<void> {
-        if (!shadow.IsValid() || shadowed[1].IsValid())
+        if (!shadow.IsValid() || (shadowed[0].IsValid() && shadowed[1].IsValid()))
             return Result<void>::Ok();
         auto& device = gpu->GetDevice();
-        const std::array layouts{frame, surfaceGroup, environment, shadow};
-        DUCT_TRY_ASSIGN(shadowedLayout,
-                        device.CreatePipelineLayout(
-                            {.bindGroupLayouts = layouts, .debugName = "ocean_surface_shadowed"}));
+        if (!shadowedLayout.IsValid()) {
+            const std::array layouts{frame, surfaceGroup, environment, shadow};
+            DUCT_TRY_ASSIGN(shadowedLayout,
+                            device.CreatePipelineLayout({.bindGroupLayouts = layouts,
+                                                         .debugName = "ocean_surface_shadowed"}));
+        }
         for (unsigned i = 0; i < 2; ++i) {
-            DUCT_TRY_ASSIGN(const auto packageFragment,
-                            shaders.FindVariantStage({.shader = {"scene_renderer.ocean_surface"},
-                                                      .variant = i ? "shadowed_froxel" : "shadowed",
-                                                      .entryPoint = {"main"}},
-                                                     shader::Stage::Fragment, device.GetBackend()));
-            DUCT_TRY_ASSIGN(shadowedFragments[i],
-                            LoadShaderModule(device, packageFragment, "ocean_shadowed_ps"));
-            DUCT_TRY_ASSIGN(shadowed[i], MakeOceanSurface(device, vertex, shadowedFragments[i],
-                                                          shadowedLayout, color, depth));
+            if (!shadowedFragments[i].IsValid()) {
+                DUCT_TRY_ASSIGN(
+                    const auto packageFragment,
+                    shaders.FindVariantStage({.shader = {"scene_renderer.ocean_surface"},
+                                              .variant = i ? "shadowed_froxel" : "shadowed",
+                                              .entryPoint = {"main"}},
+                                             shader::Stage::Fragment, device.GetBackend()));
+                DUCT_TRY_ASSIGN(shadowedFragments[i],
+                                LoadShaderModule(device, packageFragment, "ocean_shadowed_ps"));
+            }
+            if (!shadowed[i].IsValid()) {
+                DUCT_TRY_ASSIGN(shadowed[i], MakeOceanSurface(device, vertex, shadowedFragments[i],
+                                                              shadowedLayout, color, depth));
+            }
         }
         return Result<void>::Ok();
     }
@@ -789,13 +797,18 @@ struct OceanPass::State {
         auto setup = [&]() -> Result<void> {
             DUCT_TRY_ASSIGN(const auto loaded, resources.Get(handle));
             const auto& source = loaded.get();
-            DUCT_TRY_ASSIGN(tile.texture, gpu->CreateTexture({.width = source.GetWidth(),
-                                                              .height = source.GetHeight(),
-                                                              .mipLevels = source.GetMipLevels(),
-                                                              .format = Format::R8G8B8A8_UNorm,
-                                                              .usage = TextureUsage::Sampled |
-                                                                       TextureUsage::TransferDst,
-                                                              .debugName = tile.name}));
+            const std::string asset = std::string("Ocean foam tile '") + tile.asset + "': ";
+            if (source.GetFormat() != resource::TextureFormat::R8G8B8A8_UNorm ||
+                source.GetWidth() == 0 || source.GetHeight() == 0 || source.GetMipLevels() == 0) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    asset + "expected non-empty R8G8B8A8_UNorm, got DTEX format id " +
+                        std::to_string(resource::TextureFormatStorageId(source.GetFormat())) +
+                        " (" + std::to_string(source.GetWidth()) + "x" +
+                        std::to_string(source.GetHeight()) + ", " +
+                        std::to_string(source.GetMipLevels()) + " mips)",
+                    ErrorSubsystem::Rendering);
+            }
             const auto& limits = gpu->GetDevice().GetFeatureProfile().limits;
             const auto align = [](std::uint64_t v, std::uint64_t a) {
                 return ((v + a - 1) / a) * a;
@@ -805,18 +818,41 @@ struct OceanPass::State {
             const auto offsetAlignment =
                 std::lcm<std::uint64_t>(4, limits.bufferCopyOffsetAlignment);
             std::vector<std::byte> pixels;
+            auto remaining = source.GetData();
             for (unsigned mip = 0; mip < source.GetMipLevels(); ++mip) {
                 const unsigned width = std::max(1U, source.GetWidth() >> mip);
                 const unsigned height = std::max(1U, source.GetHeight() >> mip);
+                const std::uint64_t rowBytes = std::uint64_t{width} * 4;
+                if (remaining.size() / height < rowBytes) {
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             asset + "not enough RGBA8 data for mip " +
+                                                 std::to_string(mip),
+                                             ErrorSubsystem::Rendering);
+                }
                 const auto offset = align(pixels.size(), offsetAlignment);
-                const auto pitch = static_cast<unsigned>(align(width * 4, rowAlignment));
-                tile.copies.push_back({offset, pitch, width, height});
-                pixels.resize(offset + static_cast<std::uint64_t>(pitch) * height);
-                const auto bytes = source.GetMipData(mip);
+                const auto pitch = align(rowBytes, rowAlignment);
+                if (pitch > (std::numeric_limits<std::uint32_t>::max)() ||
+                    offset > pixels.max_size() || height > (pixels.max_size() - offset) / pitch) {
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             asset +
+                                                 "upload layout exceeds supported size for mip " +
+                                                 std::to_string(mip),
+                                             ErrorSubsystem::Rendering);
+                }
+                tile.copies.push_back({offset, static_cast<std::uint32_t>(pitch), width, height});
+                pixels.resize(offset + pitch * height);
                 for (unsigned row = 0; row < height; ++row)
                     std::memcpy(pixels.data() + offset + row * pitch,
-                                bytes.data() + row * width * 4, width * 4);
+                                remaining.data() + row * rowBytes, rowBytes);
+                remaining = remaining.subspan(static_cast<std::size_t>(rowBytes) * height);
             }
+            DUCT_TRY_ASSIGN(tile.texture, gpu->CreateTexture({.width = source.GetWidth(),
+                                                              .height = source.GetHeight(),
+                                                              .mipLevels = source.GetMipLevels(),
+                                                              .format = Format::R8G8B8A8_UNorm,
+                                                              .usage = TextureUsage::Sampled |
+                                                                       TextureUsage::TransferDst,
+                                                              .debugName = tile.name}));
             tile.bytes = pixels.size();
             DUCT_TRY_ASSIGN(tile.staging, gpu->CreateBuffer({.size = tile.bytes,
                                                              .usage = BufferUsage::TransferSrc,
@@ -1093,10 +1129,24 @@ struct OceanPass::State {
                           ocean.waterDepth,      ocean.seed};
         world.time = world.acceptedTime + elapsed;
         const auto simulation = SpectrumParameters(ocean, n, world.time);
-        const bool spectrumChanged = !world.initialized || world.spectrum != world.acceptedSpectrum;
-        if (spectrumChanged)
-            world.moments = IntegrateSpectrum(simulation);
+        const bool gpuSpectrumChanged =
+            !world.initialized || world.spectrum != world.acceptedSpectrum;
         const float surfaceWind = SurfaceWind(ocean.seaState);
+        const unsigned micro = FieldSide(CapillarySpectrum, n);
+        auto capillary = SpectrumParameters(ocean, micro, world.time);
+        capillary.time = static_cast<float>(std::fmod(world.time, 200.0));
+        // The macro spectrum's wind is tuned jointly with its significant-height scale.
+        capillary.capillaryWindSpeed = surfaceWind;
+        // These CPU integrals depend on the spectrum, not on time or the submission outcome.
+        const bool cpuSpectrumChanged =
+            !world.derivedValid || world.spectrum != world.derivedSpectrum;
+        if (cpuSpectrumChanged) {
+            world.moments = IntegrateSpectrum(simulation);
+            world.capillaryTail = CapillaryTail(capillary);
+            world.shortWaveSlope = ShortWaveSlopeVariance(capillary);
+            world.derivedSpectrum = world.spectrum;
+            world.derivedValid = true;
+        }
         // Authored heading points into the O1 spectral lobe; physical downwind is -k.
         const float downstream = simulation.windDirection + math::kPi;
         const math::float2 wind{std::cos(downstream), std::sin(downstream)};
@@ -1160,7 +1210,7 @@ struct OceanPass::State {
         const auto write = [&](FieldId image) {
             return graph.Write(r[image], ResourceState::ShaderWrite, kCompute, kGraphics);
         };
-        if (spectrumChanged) {
+        if (gpuSpectrumChanged) {
             DUCT_TRY(grid(Init, "ocean_spectrum_init"));
             DUCT_TRY(write(Spectrum));
         }
@@ -1187,14 +1237,7 @@ struct OceanPass::State {
         DUCT_TRY(Downsample(graph, world, Slope, "ocean_slope_mips" + suffix));
         DUCT_TRY(Downsample(graph, world, Derivatives, "ocean_derivative_mips" + suffix));
 
-        const unsigned micro = FieldSide(CapillarySpectrum, n);
-        auto capillary = SpectrumParameters(ocean, micro, world.time);
-        capillary.time = static_cast<float>(std::fmod(world.time, 200.0));
-        // The macro spectrum's wind is tuned jointly with its significant-height scale.
-        capillary.capillaryWindSpeed = surfaceWind;
-        if (spectrumChanged) {
-            world.capillaryTail = CapillaryTail(capillary);
-            world.shortWaveSlope = ShortWaveSlopeVariance(capillary);
+        if (gpuSpectrumChanged) {
             DUCT_TRY(pass(CapillaryInit, world.groups[CapillaryInit], "ocean_capillary_init",
                           capillary, micro / 8, micro / 8, 1));
             DUCT_TRY(write(CapillarySpectrum));
@@ -1354,6 +1397,7 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
     s.gpu = &gpu;
     auto& device = gpu.GetDevice();
     const auto create = [&]() -> Result<void> {
+        DUCT_TRY(s.MakeFoamTile(resources, s.detail));
         constexpr std::array names{"scene_renderer.ocean_spectrum_init",
                                    "scene_renderer.ocean_spectrum_evolve",
                                    "scene_renderer.ocean_pack_displacement",
@@ -1545,7 +1589,7 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
                                                      .memoryUsage = MemoryUsage::CpuToGpu,
                                                      .debugName = "ocean_static_grid"}));
         DUCT_TRY(device.WriteBuffer(s.indices, 0, std::as_bytes(std::span{indices})));
-        return s.MakeFoamTile(resources, s.detail);
+        return Result<void>::Ok();
     };
     auto result = create();
     s.unused = result.IsErr();

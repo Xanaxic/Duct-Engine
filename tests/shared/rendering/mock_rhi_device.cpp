@@ -176,9 +176,10 @@ auto MockCommandList::DrawIndexed(std::uint32_t indexCount, std::uint32_t instan
     return duct::rhi::ValidateDrawIndexedArgs(indexCount, instanceCount);
 }
 
-auto MockCommandList::PushConstants(duct::rhi::PipelineHandle, duct::rhi::ShaderStageMask,
+auto MockCommandList::PushConstants(duct::rhi::PipelineHandle layout, duct::rhi::ShaderStageMask,
                                     std::uint32_t, std::span<const std::byte> bytes)
     -> duct::Result<void> {
+    recordedPushConstantLayouts.push_back(layout);
     recordedPushConstants.emplace_back(bytes.begin(), bytes.end());
     return duct::Result<void>::Ok();
 }
@@ -1899,7 +1900,7 @@ void MockDevice::FreeBindGroup(duct::rhi::BindGroupHandle set) noexcept {
 
 void MockDevice::DestroyShaderModule(duct::rhi::ShaderHandle handle) noexcept {
     if (handle.IsValid() && handle.index < shaders_.size()) {
-        shaders_[handle.index].destroyed = true;
+        ++shaders_[handle.index].destroyCount;
     }
 }
 
@@ -1917,12 +1918,18 @@ void MockDevice::DestroyShaderModule(duct::rhi::ShaderHandle handle) noexcept {
 
 void MockDevice::DestroyPipelineLayout(duct::rhi::PipelineHandle handle) noexcept {
     if (handle.IsValid() && handle.index < pipelines_.size()) {
-        pipelines_[handle.index].destroyed = true;
+        ++pipelines_[handle.index].destroyCount;
     }
 }
 
 [[nodiscard]] auto MockDevice::CreateGraphicsPipeline(const duct::rhi::GraphicsPipelineDesc& desc)
     -> duct::Result<duct::rhi::PipelineHandle> {
+    if (graphicsPipelineFormats_.size() + 1 == failingGraphicsPipelineCreate_) {
+        failingGraphicsPipelineCreate_ = 0;
+        return duct::Result<duct::rhi::PipelineHandle>::Err(
+            duct::ErrorCode::BackendFailure, "mock graphics pipeline creation failed",
+            duct::ErrorSubsystem::Rendering);
+    }
     graphicsPipelineFormats_.push_back(desc.colorAttachmentFormat);
     const std::uint32_t index = nextPipelineIndex_++;
     if (index >= pipelines_.size()) {
@@ -1934,7 +1941,7 @@ void MockDevice::DestroyPipelineLayout(duct::rhi::PipelineHandle handle) noexcep
 
 void MockDevice::DestroyGraphicsPipeline(duct::rhi::PipelineHandle handle) noexcept {
     if (handle.IsValid() && handle.index < pipelines_.size()) {
-        pipelines_[handle.index].destroyed = true;
+        ++pipelines_[handle.index].destroyCount;
     }
 }
 

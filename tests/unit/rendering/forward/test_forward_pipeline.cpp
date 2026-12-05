@@ -1,3 +1,4 @@
+#include "engine/rendering/pipelines/forward/environment/ocean_pass.h"
 #include "engine/rendering/pipelines/forward/environment/ocean_quadtree.h"
 #include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
 #include "engine/rendering/pipelines/forward/forward_material_support.h"
@@ -204,12 +205,12 @@ TEST(ForwardRenderPipeline, EditorCaptureAllowsIncompleteEnvironmentWithoutFallb
     EXPECT_TRUE(jobs.Shutdown().IsOk());
 }
 
-[[nodiscard]] auto
-SubmitPreparedMockFrame(duct::render_pipeline_forward::PipelineInstance& instance,
-                        duct::tests::rendering::MockDevice& device,
-                        const duct::render::FrameSnapshot& snapshot,
-                        duct::render::FrameContext& frameContext,
-                        duct::frame_graph::Graph* observed = nullptr) -> duct::Result<void> {
+[[nodiscard]] auto RunPreparedMockFrame(duct::render_pipeline_forward::PipelineInstance& instance,
+                                        duct::tests::rendering::MockDevice& device,
+                                        const duct::render::FrameSnapshot& snapshot,
+                                        duct::render::FrameContext& frameContext,
+                                        duct::frame_graph::Graph* observed = nullptr,
+                                        bool submit = true) -> duct::Result<void> {
     using namespace duct;
     DUCT_TRY_ASSIGN(const auto rollback,
                     device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
@@ -236,10 +237,16 @@ SubmitPreparedMockFrame(duct::render_pipeline_forward::PipelineInstance& instanc
         return Result<rhi::CommandList*>::Ok(commands);
     };
     auto commands = record();
-    if (commands.IsErr()) {
-        EXPECT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
-        if (needsSettlement)
-            EXPECT_TRUE(instance.AbortPhysicalizedFrame(active.frame, rollback).IsOk());
+    if (commands.IsErr() || !submit) {
+        auto aborted = device.AbortPresentationBatch(std::move(active.batch));
+        auto settled = needsSettlement ? instance.AbortPhysicalizedFrame(active.frame, rollback)
+                                       : Result<void>::Ok();
+        if (commands.IsOk()) {
+            DUCT_TRY(aborted);
+            return settled;
+        }
+        EXPECT_TRUE(aborted.IsOk()) << FormatError(aborted.GetError());
+        EXPECT_TRUE(settled.IsOk()) << FormatError(settled.GetError());
         return Result<void>::Err(std::move(commands).TakeError());
     }
     DUCT_TRY_ASSIGN(auto submission,
@@ -295,7 +302,7 @@ SubmitPreparedMockFrame(duct::render_pipeline_forward::PipelineInstance& instanc
     });
     auto submit = duct::Result<void>::Ok();
     if (extract.IsOk() && submitDevice != nullptr) {
-        submit = SubmitPreparedMockFrame(instance, *submitDevice, snapshot, frameContext);
+        submit = RunPreparedMockFrame(instance, *submitDevice, snapshot, frameContext);
     }
     auto end = instance.EndFrame(duct::render::FrameEndContext{
         .serial = kForwardTestSerial,
@@ -843,7 +850,7 @@ class ForwardProductTest : public ::testing::Test {
     }
 
     void Submit() {
-        const auto submitted = SubmitPreparedMockFrame(*pipeline, device, snapshot, frameContext);
+        const auto submitted = RunPreparedMockFrame(*pipeline, device, snapshot, frameContext);
         ASSERT_TRUE(submitted.IsOk()) << duct::FormatError(submitted.GetError());
         ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
     }
@@ -867,12 +874,208 @@ class ForwardProductTest : public ::testing::Test {
     duct::render::FrameContext frameContext;
 };
 
+class OceanPassTest : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        using namespace duct;
+        const auto mount =
+            vfs.Mount({.virtualRoot = "/engine", .physicalRoot = DUCT_ENGINE_RESOURCE_DIR});
+        ASSERT_TRUE(mount.IsOk()) << FormatError(mount.GetError());
+        auto runtime = gpu_runtime::Runtime::Create({.device = &device});
+        ASSERT_TRUE(runtime.IsOk()) << FormatError(runtime.GetError());
+        gpu.emplace(std::move(runtime).Unwrap());
+        auto shaders = shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+        ASSERT_TRUE(shaders.IsOk()) << FormatError(shaders.GetError());
+        library.emplace(std::move(shaders).Unwrap());
+        const rhi::BindGroupLayoutEntry binding{.binding = 0,
+                                                .type = rhi::BindingType::UniformBuffer,
+                                                .stages = rhi::ShaderStageMask::Fragment};
+        for (auto& layout : layouts) {
+            const auto created = device.CreateBindGroupLayout({.bindings = std::span{&binding, 1}});
+            ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+            layout = created.Unwrap();
+        }
+    }
+
+    void TearDown() override {
+        const auto destroyed = pass.Destroy({});
+        EXPECT_TRUE(destroyed.IsOk()) << duct::FormatError(destroyed.GetError());
+        for (const auto layout : layouts) {
+            if (layout.IsValid())
+                device.DestroyBindGroupLayout(layout);
+        }
+    }
+
+    auto Ensure(duct::rhi::BindGroupLayoutHandle shadow = {}) -> duct::Result<void> {
+        using duct::rhi::Format;
+        return pass.Ensure(*gpu, *library, resources, layouts[0], layouts[1], shadow,
+                           Format::R16G16B16A16_SFloat, Format::D32_SFloat);
+    }
+
+    duct::tests::rendering::MockDevice device;
+    duct::io::VFS vfs;
+    duct::resource::Registry resources{vfs};
+    std::optional<duct::gpu_runtime::Runtime> gpu;
+    std::optional<duct::shader::Library> library;
+    std::array<duct::rhi::BindGroupLayoutHandle, 3> layouts{};
+    duct::render_pipeline_forward::OceanPass pass;
+};
+
+TEST_F(OceanPassTest, RejectsBlockCompressedFoamBeforeTextureOrBufferAllocation) {
+    using namespace duct;
+    auto temporary = tests::TempDir::Create("compressed_ocean_foam");
+    ASSERT_TRUE(temporary.IsOk()) << FormatError(temporary.GetError());
+    const auto& root = temporary.Unwrap().Path();
+    const auto directory = root / "textures" / "ocean";
+    ASSERT_TRUE(std::filesystem::create_directories(directory));
+    // One BC7 block is larger than the mistaken RGBA row for this mip, so the
+    // broken implementation rejects the assertion rather than reading out of bounds.
+    const resource::TextureResource compressed(1, 1, resource::TextureFormat::BC7_UNorm,
+                                               std::vector<std::byte>(16));
+    const auto encoded = resource::WriteTextureToBytes(compressed);
+    ASSERT_TRUE(encoded.IsOk()) << FormatError(encoded.GetError());
+    {
+        const auto& bytes = encoded.Unwrap();
+        std::ofstream output(directory / "foam_detail.ducttex", std::ios::binary);
+        ASSERT_TRUE(output.write(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+    }
+    const auto mount = vfs.Mount({.virtualRoot = "/engine", .physicalRoot = root, .priority = 1});
+    ASSERT_TRUE(mount.IsOk()) << FormatError(mount.GetError());
+
+    const auto textures = device.GetTextureCreateCount();
+    const auto buffers = device.GetMockBufferCount();
+    const auto result = Ensure();
+    ASSERT_TRUE(result.IsErr()) << "Ocean accepted a BC7 foam asset as RGBA8";
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("/engine/textures/ocean/foam_detail.ducttex"),
+              std::string::npos);
+    EXPECT_EQ(device.GetTextureCreateCount(), textures);
+    EXPECT_EQ(device.GetMockBufferCount(), buffers);
+}
+
+TEST_F(OceanPassTest, ShadowedPipelineRetryKeepsEveryCreatedHandleOwned) {
+    using namespace duct;
+    const auto base = Ensure();
+    ASSERT_TRUE(base.IsOk()) << FormatError(base.GetError());
+    const auto pipelineCount = device.GetPipelineCount();
+    const auto graphicsCount = device.GetGraphicsPipelineFormats().size();
+    const auto shaderCount = device.GetShaderCount();
+    device.SetFailGraphicsPipelineCreateOnCall(graphicsCount + 2);
+
+    const auto failed = Ensure(layouts[2]);
+    ASSERT_TRUE(failed.IsErr());
+    EXPECT_EQ(failed.GetError().Code(), ErrorCode::BackendFailure);
+    EXPECT_EQ(device.GetPipelineCount(), pipelineCount + 2); // Layout and first graphics PSO.
+    EXPECT_EQ(device.GetShaderCount(), shaderCount + 2);
+    const auto retried = Ensure(layouts[2]);
+    ASSERT_TRUE(retried.IsOk()) << FormatError(retried.GetError());
+    EXPECT_EQ(device.GetPipelineCount(), pipelineCount + 3); // Only the missing PSO was added.
+    EXPECT_EQ(device.GetGraphicsPipelineFormats().size(), graphicsCount + 2);
+    EXPECT_EQ(device.GetShaderCount(), shaderCount + 2);
+
+    const auto destroyed = pass.Destroy({});
+    ASSERT_TRUE(destroyed.IsOk()) << FormatError(destroyed.GetError());
+    for (auto i = pipelineCount + 1; i <= device.GetPipelineCount(); ++i)
+        EXPECT_EQ(device.GetPipelineDestroyCount(static_cast<std::uint32_t>(i)), 1U) << i;
+    for (auto i = shaderCount + 1; i <= device.GetShaderCount(); ++i)
+        EXPECT_EQ(device.GetShaderDestroyCount(static_cast<std::uint32_t>(i)), 1U) << i;
+}
+
+TEST_F(ForwardProductTest, AbortedOceanSpectrumRestoresCpuConstantsWithoutResettingGpuHistory) {
+    using namespace duct;
+    const auto created = scene.CreateEntity();
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    const auto entity = created.Unwrap();
+    ASSERT_TRUE(scene.SetTransform(entity, {}).IsOk());
+    const scene::OceanComponent seaA{.quality = scene::OceanQuality::Low};
+    ASSERT_TRUE(world.AddComponent<scene::OceanComponent>(entity, seaA).IsOk());
+    auto* ocean = world.TryGetComponent<scene::OceanComponent>(entity);
+    ASSERT_NE(ocean, nullptr);
+
+    struct Observation {
+        std::array<float, 4> capillary{}, foamTransport{};
+        std::array<float, 2> foamDrift{};
+        bool spectrumInit = false, capillaryInit = false, foamInit = false;
+    };
+    const auto frame = [&](bool submit, Observation& observed) {
+        const auto& commands = device.RecordedCommands();
+        const auto firstBinding = commands.recordedBindGroups.size();
+        const auto firstPush = commands.recordedPushConstants.size();
+        ASSERT_NO_FATAL_FAILURE(Prepare());
+        const auto run =
+            RunPreparedMockFrame(*pipeline, device, snapshot, frameContext, nullptr, submit);
+        ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
+        const auto ended = pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = submit});
+        ASSERT_TRUE(ended.IsOk()) << FormatError(ended.GetError());
+
+        bool sawSurface = false;
+        for (std::size_t i = firstBinding; i < commands.recordedBindGroups.size(); ++i) {
+            const auto& layout = device.RecordedPipeline(commands.recordedBindGroupLayouts[i]);
+            if (!layout.name.starts_with("ocean_surface") ||
+                commands.recordedBindGroupSlots[i] != 1)
+                continue;
+            const auto& writes = device.GetBindGroupWrites(commands.recordedBindGroups[i]);
+            const auto ubo = std::ranges::find(writes, 5U, &rhi::BindGroupWrite::binding);
+            ASSERT_NE(ubo, writes.end());
+            const auto& bytes = device.GetMockBuffer(ubo->buffer.buffer).storage;
+            constexpr std::size_t kCapillaryOffset = 256;
+            constexpr std::size_t kFoamTransportOffset = 320;
+            ASSERT_GE(bytes.size(), kFoamTransportOffset + sizeof(observed.foamTransport));
+            std::memcpy(observed.capillary.data(), bytes.data() + kCapillaryOffset,
+                        sizeof(observed.capillary));
+            std::memcpy(observed.foamTransport.data(), bytes.data() + kFoamTransportOffset,
+                        sizeof(observed.foamTransport));
+            sawSurface = true;
+        }
+        ASSERT_TRUE(sawSurface);
+
+        bool sawFoamSource = false;
+        for (std::size_t i = firstPush; i < commands.recordedPushConstants.size(); ++i) {
+            const auto& layout = device.RecordedPipeline(commands.recordedPushConstantLayouts[i]);
+            observed.spectrumInit |= layout.name == "scene_renderer.ocean_spectrum_init";
+            observed.capillaryInit |= layout.name == "scene_renderer.ocean_capillary_init";
+            observed.foamInit |= layout.name == "scene_renderer.ocean_foam_initialize";
+            if (layout.name != "scene_renderer.ocean_foam_source")
+                continue;
+            const auto& bytes = commands.recordedPushConstants[i];
+            constexpr std::size_t kFoamDriftOffset = 80;
+            ASSERT_GE(bytes.size(), kFoamDriftOffset + sizeof(observed.foamDrift));
+            std::memcpy(observed.foamDrift.data(), bytes.data() + kFoamDriftOffset,
+                        sizeof(observed.foamDrift));
+            sawFoamSource = true;
+        }
+        ASSERT_TRUE(sawFoamSource);
+    };
+
+    Observation first, steady, aborted, recovered;
+    ASSERT_NO_FATAL_FAILURE(frame(true, first));
+    EXPECT_TRUE(first.spectrumInit);
+    EXPECT_TRUE(first.capillaryInit);
+    EXPECT_TRUE(first.foamInit);
+    ASSERT_NO_FATAL_FAILURE(frame(true, steady));
+    ocean->seaState = 5.0F;
+    ocean->windDirectionDeg = 90.0F;
+    ASSERT_NO_FATAL_FAILURE(frame(false, aborted));
+    EXPECT_TRUE(aborted.spectrumInit);
+    EXPECT_TRUE(aborted.capillaryInit);
+    EXPECT_NE(aborted.capillary, steady.capillary);
+    EXPECT_NE(aborted.foamDrift, steady.foamDrift);
+    *ocean = seaA;
+    ASSERT_NO_FATAL_FAILURE(frame(true, recovered));
+    EXPECT_EQ(recovered.capillary, steady.capillary);
+    EXPECT_EQ(recovered.foamTransport, steady.foamTransport);
+    EXPECT_EQ(recovered.foamDrift, steady.foamDrift);
+    EXPECT_FALSE(recovered.spectrumInit);
+    EXPECT_FALSE(recovered.capillaryInit);
+    EXPECT_FALSE(recovered.foamInit);
+}
+
 TEST_F(ForwardProductTest, OceanGraphAndResourcesFollowTheActiveScene) {
     using namespace duct;
     const auto renderFrame = [&](frame_graph::Graph& observed) {
         ASSERT_NO_FATAL_FAILURE(Prepare());
         const auto submitted =
-            SubmitPreparedMockFrame(*pipeline, device, snapshot, frameContext, &observed);
+            RunPreparedMockFrame(*pipeline, device, snapshot, frameContext, &observed);
         ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
         ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
     };
@@ -1006,7 +1209,7 @@ TEST_F(ForwardProductTest, OceanContactFieldFeedsFoamOnlyFromMeshesCrossingStill
         ASSERT_TRUE(scene.SetTransform(mesh, {.position = {0, height, 0}}).IsOk());
         ASSERT_NO_FATAL_FAILURE(Prepare());
         const auto submitted =
-            SubmitPreparedMockFrame(*pipeline, device, snapshot, frameContext, &observed);
+            RunPreparedMockFrame(*pipeline, device, snapshot, frameContext, &observed);
         ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
         ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
     };
@@ -1076,7 +1279,7 @@ TEST_F(ForwardProductTest, OceanCausticsMapSunlightRefractedBelowStillWater) {
     const auto render = [&](frame_graph::Graph& observed) {
         ASSERT_NO_FATAL_FAILURE(Prepare());
         const auto submitted =
-            SubmitPreparedMockFrame(*pipeline, device, snapshot, frameContext, &observed);
+            RunPreparedMockFrame(*pipeline, device, snapshot, frameContext, &observed);
         ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
         ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
     };
@@ -1135,8 +1338,7 @@ TEST_F(ForwardProductTest, OceanReadsTheSameObserverSkyViewAsTheSkyDraw) {
     });
     ASSERT_NO_FATAL_FAILURE(Prepare());
     frame_graph::Graph graph;
-    const auto submitted =
-        SubmitPreparedMockFrame(*pipeline, device, snapshot, frameContext, &graph);
+    const auto submitted = RunPreparedMockFrame(*pipeline, device, snapshot, frameContext, &graph);
     ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
     ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
 
@@ -1261,8 +1463,7 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
     const auto extracted = pipeline->Extract({.snapshot = snapshot, .frameContext = frameContext});
     ASSERT_TRUE(extracted.IsOk()) << FormatError(extracted.GetError());
     frame_graph::Graph graph;
-    const auto submitted =
-        SubmitPreparedMockFrame(*pipeline, device, snapshot, frameContext, &graph);
+    const auto submitted = RunPreparedMockFrame(*pipeline, device, snapshot, frameContext, &graph);
     ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
 
     const auto& passes = graph.GetBuilder().GetDeclarations();
