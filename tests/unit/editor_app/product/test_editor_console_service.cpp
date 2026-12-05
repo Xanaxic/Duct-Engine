@@ -1,9 +1,11 @@
 #include "editor-app/app/product/diagnostics/editor_console_service.h"
+#include "editor-app/app/product/diagnostics/editor_console_session.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error.h"
+#include "engine/core/log/log.h"
 #include "engine/core/log/recent_log.h"
 #include "engine/core/math/angle.h"
 #include "engine/ecs/world.h"
@@ -151,9 +153,41 @@ TEST(EditorConsoleService, CompletionAndSpellingKeepUntouchedBytes) {
     ASSERT_EQ(range.last - range.first, 2U);
     const auto& typo = service.Transcript()[1];
     EXPECT_EQ(typo.suggestedCommand, "cam.fov");
-    EXPECT_EQ(typo.suggestedLine, "echo ok; cam.fov  75 ; echo done");
+    EXPECT_EQ(typo.suggestedLine, "cam.fov  75");
     (void)service.Execute("reset cam.bosot", {});
     EXPECT_EQ(service.Transcript().back().suggestedLine, "reset cam.boost");
+    (void)service.Execute(R"(echo ok;  help "echp"  ; echo done)", {});
+    ASSERT_EQ(service.Transcript().size(), 7U);
+    EXPECT_EQ(service.Transcript()[5].suggestedLine, "help echo");
+}
+
+TEST(EditorConsoleService, LogCvarReadsAndUpdatesTheGlobalLoggerThreshold) {
+    struct RestoreLogLevel {
+        log::Level level;
+        ~RestoreLogLevel() { log::SetLevel(level); }
+    };
+    const RestoreLogLevel restore{log::GetLevel()};
+    ConsoleService service;
+    const auto run = [&](std::string_view input) -> const ConsoleTranscriptEntry& {
+        (void)service.Execute(input, {});
+        return service.Transcript().back();
+    };
+    ASSERT_TRUE(log::Init({.enableConsoleSink = false, .enableFileSink = false}).IsOk());
+    log::SetLevel(log::Level::Debug);
+    EXPECT_EQ(run("log.level").output, "log.level = debug (default info)");
+    log::SetLevel(log::Level::Warn);
+    EXPECT_EQ(run("log.level").output, "log.level = warn (default info)");
+    EXPECT_EQ(run("log.level error").level, Level::Success);
+    EXPECT_EQ(log::GetLevel(), log::Level::Error);
+    EXPECT_EQ(run("log.level").output, "log.level = error (default info)");
+    const auto before = log::SnapshotRecentEntries().nextSequence;
+    log::Write(log::Level::Info, {"ConsoleTest"}, "suppressed");
+    EXPECT_EQ(log::SnapshotRecentEntries().nextSequence, before);
+    EXPECT_EQ(run("reset log.level").level, Level::Success);
+    EXPECT_EQ(log::GetLevel(), log::Level::Info);
+    log::Write(log::Level::Info, {"ConsoleTest"}, "visible");
+    EXPECT_GT(log::SnapshotRecentEntries().nextSequence, before);
+    EXPECT_TRUE(log::Shutdown().IsOk());
 }
 
 class RealConsole : public ::testing::Test {
@@ -190,11 +224,23 @@ class RealConsole : public ::testing::Test {
     }
 
     auto Run(std::string_view input) -> const ConsoleTranscriptEntry& {
-        (void)console_.Execute(input, {.domain = &domain_,
-                                       .rhiDevice = &device_,
-                                       .services = &services_,
-                                       .statsOverlay = &overlay_});
+        (void)console_.Execute(input, Context());
         return console_.Transcript().back();
+    }
+
+    auto Context() -> ConsoleExecutionContext {
+        return {.domain = &domain_,
+                .rhiDevice = &device_,
+                .services = &services_,
+                .statsOverlay = &overlay_};
+    }
+
+    void RetrySuggestion(std::uint64_t id) {
+        ConsoleUiState ui;
+        const std::array<ConsoleIntent, 2> intents{
+            ConsoleEntryActionIntent{.id = id, .action = ConsoleRowAction::Suggest},
+            ConsoleKeyIntent{ConsoleKey::Enter}};
+        ApplyConsoleIntents(ui, console_, Context(), nullptr, intents);
     }
 
     auto Create(std::string name) -> ecs::EntityHandle {
@@ -268,7 +314,7 @@ TEST_F(RealConsole, SceneQueriesAndEntityCommandsUseAuthoredOrderAndEffectiveSta
     EXPECT_FALSE(domain_.SceneEdit().FindLockSource(id));
 }
 
-TEST_F(RealConsole, CvarsReadAndWriteLiveViewportCameraAndLogger) {
+TEST_F(RealConsole, CvarsReadAndWriteLiveViewportAndCamera) {
     auto& view = domain_.Viewport();
     const auto slot = view.DisplayActiveSlot();
     using Getter = bool (ViewportController::*)(std::size_t) const noexcept;
@@ -313,16 +359,6 @@ TEST_F(RealConsole, CvarsReadAndWriteLiveViewportCameraAndLogger) {
     EXPECT_NEAR(math::RadiansToDegrees(view.ActiveCamera().horizontalFovRadians), 90.0F, .001F);
     EXPECT_EQ(domain_.CameraTuning().moveSpeed, 5);
     EXPECT_EQ(domain_.CameraTuning().boostMultiplier, 4);
-    ASSERT_TRUE(log::Init({.enableConsoleSink = false, .enableFileSink = false}).IsOk());
-    EXPECT_EQ(Run("log.level error").level, Level::Success);
-    EXPECT_EQ(Run("log.level").output, "log.level = error (default info)");
-    const auto before = log::SnapshotRecentEntries().nextSequence;
-    log::Write(log::Level::Info, {"ConsoleTest"}, "suppressed");
-    EXPECT_EQ(log::SnapshotRecentEntries().nextSequence, before);
-    EXPECT_EQ(Run("reset log.level").level, Level::Success);
-    log::Write(log::Level::Info, {"ConsoleTest"}, "visible");
-    EXPECT_GT(log::SnapshotRecentEntries().nextSequence, before);
-    EXPECT_TRUE(log::Shutdown().IsOk());
     EXPECT_NE(Run("help cam.fov").output.find("20..120"), std::string::npos);
     EXPECT_NE(Run("cvar.list cam.").output.find("cam.boost"), std::string::npos);
 }
@@ -344,6 +380,44 @@ TEST_F(RealConsole, RouterCommandsUseAvailabilityAndRealDocumentHistory) {
     EXPECT_EQ(Run("editor.save").level, Level::Success);
     EXPECT_TRUE(std::filesystem::is_regular_file(project_.contentRoot / project_.defaultScene));
     EXPECT_EQ(Run("editor.save").output, "No unsaved changes");
+}
+
+TEST_F(RealConsole, RetryingAnUnknownCommandDoesNotRepeatNeighboringCommands) {
+    ASSERT_TRUE(domain_.SceneEdit().CreateEmpty().IsOk());
+    ASSERT_TRUE(domain_.SceneEdit().CreateEmpty().IsOk());
+    ASSERT_EQ(world_.EntityCount(), 2U);
+
+    constexpr auto input = R"(editor.undo;   echp  "hello; world"  ; echo done)";
+    EXPECT_EQ(Run(input).output, "done");
+    ASSERT_EQ(world_.EntityCount(), 1U);
+    ASSERT_EQ(console_.Transcript().size(), 3U);
+    EXPECT_EQ(console_.History().back(), input);
+    const auto& failed = console_.Transcript()[1];
+    ASSERT_EQ(failed.level, Level::Error);
+    RetrySuggestion(failed.id);
+
+    EXPECT_EQ(world_.EntityCount(), 1U);
+    ASSERT_EQ(console_.Transcript().size(), 4U);
+    EXPECT_EQ(console_.Transcript().back().output, "hello; world");
+}
+
+TEST_F(RealConsole, RetryingResetWithACorrectedCvarDoesNotRepeatUndo) {
+    ASSERT_TRUE(domain_.SceneEdit().CreateEmpty().IsOk());
+    ASSERT_TRUE(domain_.SceneEdit().CreateEmpty().IsOk());
+    ASSERT_EQ(world_.EntityCount(), 2U);
+    ASSERT_EQ(Run("cam.fov 82.5").level, Level::Success);
+
+    constexpr auto input = "editor.undo; \t reset   cam.fvo  ";
+    const auto& failed = Run(input);
+    ASSERT_EQ(failed.level, Level::Error);
+    ASSERT_EQ(world_.EntityCount(), 1U);
+    EXPECT_EQ(console_.History().back(), input);
+    RetrySuggestion(failed.id);
+
+    EXPECT_EQ(world_.EntityCount(), 1U);
+    EXPECT_EQ(console_.Transcript().back().level, Level::Success);
+    EXPECT_NEAR(math::RadiansToDegrees(domain_.Viewport().ActiveCamera().horizontalFovRadians),
+                90.0F, .001F);
 }
 
 TEST_F(RealConsole, RendererReportsDeviceAndChecksWireframeCapability) {

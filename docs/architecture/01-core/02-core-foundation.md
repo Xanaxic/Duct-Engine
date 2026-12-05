@@ -291,6 +291,9 @@ content root and reject traversal/root escapes before callers write files.
 
 ## Logging Failure Model
 
+`duct::log::GetLevel()` reads the process-wide threshold set by `SetLevel()`. It does not
+include any per-category filtering.
+
 Core logging no longer treats initialization failure as an implicit console-only fallback:
 
 - `duct::log::Init(const Config&)`, `AddSink`, `Flush`, `EmergencyFlush`, and `Shutdown`

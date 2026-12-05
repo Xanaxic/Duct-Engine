@@ -59,6 +59,7 @@ void WriteErrorAt(Level level, const Category& category, const char* file, int l
 [[nodiscard]] Result<void> Init(const Config& config = {});
 [[nodiscard]] Result<void> Shutdown();
 void SetLevel(Level level);
+[[nodiscard]] auto GetLevel() -> Level;
 void SetCategoryLevel(const char* categoryName, Level level);
 [[nodiscard]] Result<void> AddSink(std::unique_ptr<Sink> sink);
 [[nodiscard]] Result<void> Flush();

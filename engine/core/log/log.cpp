@@ -317,6 +317,11 @@ void SetLevel(Level level) {
     gGlobalLevel = level;
 }
 
+auto GetLevel() -> Level {
+    std::scoped_lock lock(gLoggerMutex);
+    return gGlobalLevel;
+}
+
 void SetCategoryLevel(const char* categoryName, Level level) {
     std::scoped_lock lock(gLoggerMutex);
     gCategoryLevels[categoryName] = level;

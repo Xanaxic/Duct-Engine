@@ -270,22 +270,16 @@ constexpr std::array<std::string_view, 6> kLogLevels{"verbose", "debug", "info",
                                                      "warn",    "error", "fatal"};
 constexpr std::array<std::string_view, 2> kViewModes{"lit", "wireframe"};
 
-// The logger exposes a setter, not a getter. Start with its build-specific startup
-// threshold and track the process-wide setting through this console binding.
-std::size_t logLevel =
-#if defined(DUCT_RELEASE)
-    3;
-#elif defined(DUCT_DEVELOPMENT)
-    2;
-#else
-    1;
-#endif
-
 struct Feedback {
+    struct Correction {
+        std::size_t start;
+        std::size_t end;
+        std::string_view name;
+    };
+
     std::string output;
     ConsoleEntryLevel level = Level::Info;
-    std::string suggestion;
-    std::string replacement;
+    std::optional<Correction> correction;
 };
 
 auto Warning(std::string output) -> Feedback {
@@ -311,7 +305,7 @@ auto BoolText(bool value) -> std::string {
 auto CvarValue(const CvarSpec& spec, const ConsoleExecutionContext& ctx)
     -> std::optional<std::string> {
     if (spec.kind == Cvar::Log)
-        return std::string(kLogLevels[logLevel]);
+        return Fold(log::ToString(log::GetLevel()));
     if (spec.kind == Cvar::Stats)
         return ctx.statsOverlay ? std::optional{BoolText(*ctx.statsOverlay)} : std::nullopt;
     const auto* domain = LiveDomain(ctx);
@@ -337,8 +331,7 @@ auto SetCvar(const CvarSpec& spec, std::string_view raw, const ConsoleExecutionC
         const auto found = std::ranges::find(kLogLevels, value);
         if (found == kLogLevels.end())
             return Failure("Expected verbose|debug|info|warn|error|fatal.");
-        logLevel = static_cast<std::size_t>(found - kLogLevels.begin());
-        log::SetLevel(static_cast<log::Level>(logLevel));
+        log::SetLevel(static_cast<log::Level>(found - kLogLevels.begin()));
     } else if (spec.type == "bool") {
         if (value != "true" && value != "false" && value != "1" && value != "0")
             return Failure("Expected true or false.");
@@ -414,7 +407,7 @@ auto Distance(std::string_view from, std::string_view to) -> std::size_t {
     return previous.back();
 }
 
-auto Unknown(std::string_view line, const ConsoleToken& token, bool cvarOnly = false) -> Feedback {
+auto Unknown(const ConsoleToken& token, bool cvarOnly = false) -> Feedback {
     const auto key = Fold(token.text);
     std::string_view nearest;
     auto best = (key.size() < 9 ? std::size_t{2} : std::size_t{3}) + 1;
@@ -434,11 +427,9 @@ auto Unknown(std::string_view line, const ConsoleToken& token, bool cvarOnly = f
         consider(cvar.name);
     auto result =
         Failure(std::string(cvarOnly ? "Unknown CVar: " : "Unknown command: ") + token.text);
-    if (!nearest.empty()) {
-        result.suggestion = nearest;
-        result.replacement = std::string(line.substr(0, token.start)) + std::string(nearest) +
-                             std::string(line.substr(token.end));
-    }
+    if (!nearest.empty())
+        result.correction =
+            Feedback::Correction{.start = token.start, .end = token.end, .name = nearest};
     return result;
 }
 
@@ -662,7 +653,7 @@ auto ViewMode(std::string_view raw, const ConsoleExecutionContext& ctx) -> Feedb
         "View mode: " + value);
 }
 
-auto Help(std::string_view input, std::span<const ConsoleToken> args) -> Feedback {
+auto Help(std::span<const ConsoleToken> args) -> Feedback {
     if (args.empty()) {
         std::vector<std::array<std::string, 3>> rows;
         for (const auto& cmd : kCommands)
@@ -684,7 +675,7 @@ auto Help(std::string_view input, std::span<const ConsoleToken> args) -> Feedbac
         return {.output = std::format("{}: {}\nDefault: {}\n{}", name, detail, cvar->defaultValue,
                                       cvar->description)};
     }
-    return Unknown(input, args.front());
+    return Unknown(args.front());
 }
 
 auto CvarList(std::string_view prefix, const ConsoleExecutionContext& ctx) -> Feedback {
@@ -704,9 +695,9 @@ auto CvarList(std::string_view prefix, const ConsoleExecutionContext& ctx) -> Fe
             .level = unavailable ? Level::Warning : Level::Info};
 }
 
-auto ExecuteCommand(const CommandSpec& spec, std::string_view input,
-                    std::span<const ConsoleToken> args, const ConsoleExecutionContext& ctx,
-                    ConsoleService& service) -> std::optional<Feedback> {
+auto ExecuteCommand(const CommandSpec& spec, std::span<const ConsoleToken> args,
+                    const ConsoleExecutionContext& ctx, ConsoleService& service)
+    -> std::optional<Feedback> {
     if (args.size() < spec.minimum || args.size() > spec.maximum)
         return Failure(std::format("Usage: {}{}{}", spec.name, spec.signature.empty() ? "" : " ",
                                    spec.signature));
@@ -715,7 +706,7 @@ auto ExecuteCommand(const CommandSpec& spec, std::string_view input,
     const auto first = args.empty() ? std::string_view{} : std::string_view(args.front().text);
     switch (spec.kind) {
     case Command::Help:
-        return Help(input, args);
+        return Help(args);
     case Command::Clear:
         service.ClearTranscript();
         return std::nullopt;
@@ -735,7 +726,7 @@ auto ExecuteCommand(const CommandSpec& spec, std::string_view input,
     case Command::Reset:
         if (const auto* cvar = FindCvar(Fold(first)))
             return SetCvar(*cvar, cvar->defaultValue, ctx);
-        return Unknown(input, args.front(), true);
+        return Unknown(args.front(), true);
     case Command::History: {
         if (service.History().empty())
             return Warning("No history");
@@ -862,7 +853,7 @@ auto ConsoleService::Execute(std::string_view line, const ConsoleExecutionContex
             std::optional<Feedback> feedback;
             if (const auto* spec = FindCommand(command)) {
                 scope = spec->scope;
-                feedback = ExecuteCommand(*spec, input, args, ctx, *this);
+                feedback = ExecuteCommand(*spec, args, ctx, *this);
             } else if (const auto* cvar = FindCvar(command)) {
                 scope = cvar->scope;
                 if (args.empty()) {
@@ -877,20 +868,30 @@ auto ConsoleService::Execute(std::string_view line, const ConsoleExecutionContex
                     feedback = Failure(std::format("Usage: {} [value]", command));
                 }
             } else {
-                feedback = Unknown(input, token);
+                feedback = Unknown(token);
             }
             if (feedback) {
-                Append({.command = std::string(Trim(std::string_view(input).substr(
-                            segment.start, segment.end - segment.start))),
-                        .scope = scope,
-                        .time = LocalTime(),
-                        .durationMs = std::chrono::duration<double, std::milli>(
-                                          std::chrono::steady_clock::now() - start)
-                                          .count(),
-                        .output = std::move(feedback->output),
-                        .level = feedback->level,
-                        .suggestedCommand = std::move(feedback->suggestion),
-                        .suggestedLine = std::move(feedback->replacement)});
+                const auto text = Trim(
+                    std::string_view(input).substr(segment.start, segment.end - segment.start));
+                ConsoleTranscriptEntry entry{.command = std::string(text),
+                                             .scope = scope,
+                                             .time = LocalTime(),
+                                             .durationMs =
+                                                 std::chrono::duration<double, std::milli>(
+                                                     std::chrono::steady_clock::now() - start)
+                                                     .count(),
+                                             .output = std::move(feedback->output),
+                                             .level = feedback->level};
+                if (const auto& correction = feedback->correction) {
+                    // The token offsets refer to the full input, but retry only the failed row.
+                    const auto rowStart = static_cast<std::size_t>(text.data() - input.data());
+                    entry.suggestedCommand = correction->name;
+                    entry.suggestedLine = entry.command;
+                    entry.suggestedLine.replace(correction->start - rowStart,
+                                                correction->end - correction->start,
+                                                correction->name);
+                }
+                Append(std::move(entry));
             }
         }
     }
