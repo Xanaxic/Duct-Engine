@@ -445,11 +445,69 @@ struct TransientRangeOwner {
     std::uint64_t size = 0;
 };
 
+// Canonical key that identifies a cached pool slot's intended physicalization. Two physicalize
+// calls on the same slot with equal keys may reuse the cached backing block + placed resources;
+// a mismatch may still reuse compatible native backing. The key carries only data that must stay
+// identical for safe reuse — it deliberately excludes lifetime intervals (those bound which slot
+// is used, not whether the cached allocation fits the new plan) and per-frame debug names.
+struct TransientPlanKey {
+    // Identity of the alias group as a sorted member handle set. Two plans with the same members
+    // but different group indices still match — group index is per-plan bookkeeping, not a
+    // physical property.
+    std::vector<ResourceHandle> aliasGroupMembers;
+    // Backing compatibility signature.
+    rhi::PlacedHeapClass heapClass = rhi::PlacedHeapClass::Unspecified;
+    bool dedicated = false;
+    bool sharedScratchWorkspace = false;
+    std::uint64_t mergedBackingSize = 0;
+    std::uint64_t mergedBackingAlignment = 1;
+    std::uint32_t mergedCompatibilityKey = 0;
+    rhi::GpuMemoryBudgetClass budgetClass = rhi::GpuMemoryBudgetClass::Transient;
+    rhi::GpuMemoryDomain domain = rhi::GpuMemoryDomain::TransientFrame;
+    // Per-member placed signature. Ordered by aliasGroupMembers. A resize that changes a
+    // member's size or offset invalidates reuse. The placed requirement's size/alignment
+    // already encode texture dimension/mip/sample differences (those change the allocation
+    // footprint), so we round-trip only the placed requirement + FrameGraph record fields — not
+    // raw RHI texture desc fields that the compile plan does not expose.
+    struct MemberSignature {
+        ResourceKind kind = ResourceKind::TransientTexture;
+        std::uint64_t placedSize = 0;
+        std::uint64_t placedAlignment = 1;
+        std::uint64_t backingOffset = 0;
+        std::uint32_t compatibilityKey = 0;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::uint32_t depth = 1;
+        std::uint32_t mipLevels = 1;
+        std::uint32_t arrayLayers = 1;
+        rhi::TextureDimension dimension = rhi::TextureDimension::Texture2D;
+        rhi::TextureUsage textureUsage = rhi::TextureUsage::None;
+        std::uint32_t samples = 1;
+        rhi::Format format = rhi::Format::Undefined;
+        std::optional<rhi::TextureOptimizedClearValue> optimizedClearValue = std::nullopt;
+        std::uint64_t bufferSize = 0;
+        rhi::BufferUsage bufferUsage = rhi::BufferUsage::None;
+        rhi::MemoryUsage memoryUsage = rhi::MemoryUsage::GpuOnly;
+        auto operator==(const MemberSignature&) const noexcept -> bool = default;
+    };
+    std::vector<MemberSignature> members;
+
+    [[nodiscard]] auto operator==(const TransientPlanKey& other) const noexcept -> bool = default;
+};
+
+struct PhysicalBlockMemberIndices {
+    std::size_t placement = 0;
+    std::size_t requirement = 0;
+};
+
 struct PhysicalBlockPlan {
     std::uint32_t blockIndex = 0;
     std::uint64_t capacity = 0;
     rhi::MergedBackingRequirement requirements;
+    // Sorted by resource handle. Indices and key signatures use the same order.
     std::vector<ResourceHandle> members;
+    std::vector<PhysicalBlockMemberIndices> memberIndices;
+    TransientPlanKey key;
     std::vector<TransientRangeOwner> firstOwners;
     std::vector<TransientRangeOwner> lastOwners;
     const char* rejectionReason = nullptr;
@@ -573,6 +631,7 @@ struct TransientMemoryDiagnostics {
     std::size_t planCacheHitCount = 0;
     std::size_t planRebuildCount = 0;
     std::size_t nativeRequirementQueryCount = 0;
+    std::size_t finalStateBarrierVisits = 0;
 
     [[nodiscard]] auto TimeReusedBytes() const noexcept -> std::uint64_t {
         return logicalRequirementBytes - occupiedUnionBytes;

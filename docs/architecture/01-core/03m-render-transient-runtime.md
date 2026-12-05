@@ -67,7 +67,9 @@ handles consumed by `FrameGraph::Execute()`. A cached placed resource also carri
 state reached by its last successfully submitted use. Physicalization exposes that state as the
 resource's physical initial state for the next execution; the logical transient contents remain
 undefined, but FrameGraph replaces the first barrier's `Undefined` source with the cached physical
-state. The pool stages a new final state during physicalization and commits it only after successful
+state. The cached FrameGraph layout supplies each block's member indices and reuse signature.
+Physicalization reduces the current frame's barriers once into a final-state table indexed by
+resource handle. The pool stages these states and commits them only after successful
 submission, so an unsubmitted abort never advances the reusable-state contract. The graph itself
 stores no hidden mutable cross-frame state.
 The strict default still requires explicit slot release; active/submitted entries are never replaced.

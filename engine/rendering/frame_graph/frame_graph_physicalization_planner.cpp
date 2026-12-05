@@ -360,6 +360,50 @@ void AppendOwner(std::vector<TransientRangeOwner>& owners, ResourceHandle resour
     owners.push_back({resource, offset, size});
 }
 
+void DescribeBlockKey(PhysicalBlockPlan& block, const PhysicalizationPlan& plan) {
+    auto& key = block.key;
+    key.mergedBackingSize = block.capacity;
+    key.mergedBackingAlignment = block.requirements.backingBlockAlignment;
+    key.mergedCompatibilityKey = block.requirements.memoryCompatibilityMask;
+    key.budgetClass = block.requirements.budgetClass;
+    key.domain = block.requirements.domain;
+    key.heapClass = block.requirements.heapClass;
+    key.dedicated = block.requirements.requiresDedicatedAllocation;
+    key.sharedScratchWorkspace = block.sharedScratchWorkspace;
+
+    key.aliasGroupMembers = block.members;
+    key.members.reserve(block.members.size());
+    for (const auto indices : block.memberIndices) {
+        const auto& allocation = plan.placements[indices.placement];
+        const auto& requirement = plan.placedResourceRequirements[indices.requirement];
+        TransientPlanKey::MemberSignature signature{
+            .kind = requirement.kind,
+            .placedSize = requirement.requirements.requiredAllocationSize,
+            .placedAlignment = requirement.requirements.requiredAllocationAlignment,
+            .backingOffset = allocation.offset,
+            .compatibilityKey = requirement.requirements.memoryCompatibilityMask,
+        };
+        if (requirement.kind == ResourceKind::TransientTexture) {
+            signature.width = requirement.textureDesc.width;
+            signature.height = requirement.textureDesc.height;
+            signature.depth = requirement.textureDesc.depth;
+            signature.mipLevels = requirement.textureDesc.mipLevels;
+            signature.arrayLayers = requirement.textureDesc.arrayLayers;
+            signature.dimension = requirement.textureDesc.dimension;
+            signature.textureUsage = requirement.textureDesc.usage;
+            signature.samples = requirement.textureDesc.samples;
+            signature.format = requirement.textureDesc.format;
+            signature.optimizedClearValue = requirement.textureDesc.optimizedClearValue;
+        } else if (requirement.kind == ResourceKind::TransientBuffer ||
+                   requirement.kind == ResourceKind::ScratchBuffer) {
+            signature.bufferSize = requirement.bufferDesc.size;
+            signature.bufferUsage = requirement.bufferDesc.usage;
+            signature.memoryUsage = requirement.bufferDesc.memoryUsage;
+        }
+        key.members.push_back(signature);
+    }
+}
+
 void DescribeBlock(PhysicalizationPlan& plan, const WorkingBlock& packed,
                    std::span<const PlannableResource> resources, const QueuePlan& queues) {
     const auto blockIndex = static_cast<std::uint32_t>(plan.blocks.size());
@@ -375,7 +419,7 @@ void DescribeBlock(PhysicalizationPlan& plan, const WorkingBlock& packed,
     std::vector<std::uint64_t> endpoints;
     for (const auto& member : packed.members) {
         const auto& req = resources[member.index];
-        block.members.push_back(req.handle);
+        block.memberIndices.push_back({plan.placements.size(), member.index});
         const bool alias = std::ranges::any_of(packed.members, [&](const auto& other) {
             return member.index != other.index && member.begin < other.end &&
                    other.begin < member.end;
@@ -386,6 +430,14 @@ void DescribeBlock(PhysicalizationPlan& plan, const WorkingBlock& packed,
         endpoints.push_back(member.begin);
         endpoints.push_back(member.end);
     }
+    std::ranges::sort(block.memberIndices, {}, [&](const auto& indices) {
+        return plan.placements[indices.placement].resource;
+    });
+    block.members.reserve(block.memberIndices.size());
+    for (const auto indices : block.memberIndices)
+        block.members.push_back(plan.placements[indices.placement].resource);
+    DescribeBlockKey(block, plan);
+
     std::ranges::sort(endpoints);
     endpoints.erase(std::unique(endpoints.begin(), endpoints.end()), endpoints.end());
     std::vector<const PlannableResource*> users;

@@ -40,112 +40,6 @@ struct PendingBlock {
     std::vector<frame_graph::TransientRangeOwner> previousOwners;
 };
 
-[[nodiscard]] auto FindAllocationForResource(const std::vector<TransientPlacement>& allocations,
-                                             ResourceHandle handle) noexcept
-    -> const TransientPlacement* {
-    for (const auto& alloc : allocations) {
-        if (alloc.resource == handle) {
-            return &alloc;
-        }
-    }
-    return nullptr;
-}
-
-[[nodiscard]] auto
-FindRequirementForResource(const std::vector<PlacedResourceRequirement>& requirements,
-                           ResourceHandle handle) noexcept -> const PlacedResourceRequirement* {
-    for (const auto& requirement : requirements) {
-        if (requirement.resource == handle) {
-            return &requirement;
-        }
-    }
-    return nullptr;
-}
-
-[[nodiscard]] auto FindFinalStateForResource(const frame_graph::CompilePlan& compilePlan,
-                                             ResourceHandle resource)
-    -> Result<rhi::ResourceState> {
-    auto state = rhi::ResourceState::Undefined;
-    if (const auto* record = frame_graph::FindResourceRecord(compilePlan, resource))
-        state = record->initialState;
-    for (const auto& barrier : compilePlan.barriers)
-        if (barrier.resource == resource)
-            state = barrier.dstState;
-    if (state == rhi::ResourceState::Undefined) {
-        return Result<rhi::ResourceState>::Err(ErrorCode::InvalidData,
-                                               "Physicalize: transient resource " +
-                                                   std::to_string(resource) +
-                                                   " has no concrete final state",
-                                               duct::ErrorSubsystem::Rendering);
-    }
-    return Result<rhi::ResourceState>::Ok(state);
-}
-
-[[nodiscard]] auto BuildPlanKey(const PhysicalBlockPlan& group, const PhysicalizationPlan& plan)
-    -> Result<TransientPlanKey> {
-    std::vector<ResourceHandle> members = group.members;
-    std::sort(members.begin(), members.end());
-
-    TransientPlanKey key;
-    key.mergedBackingSize = group.capacity;
-    key.mergedBackingAlignment = group.requirements.backingBlockAlignment;
-    key.mergedCompatibilityKey = group.requirements.memoryCompatibilityMask;
-    key.budgetClass = group.requirements.budgetClass;
-    key.domain = group.requirements.domain;
-    key.heapClass = group.requirements.heapClass;
-    key.dedicated = group.requirements.requiresDedicatedAllocation;
-    key.sharedScratchWorkspace = group.sharedScratchWorkspace;
-
-    key.members.reserve(members.size());
-    for (const auto memberHandle : members) {
-        const auto* allocation = FindAllocationForResource(plan.placements, memberHandle);
-        const auto* requirement =
-            FindRequirementForResource(plan.placedResourceRequirements, memberHandle);
-        if (allocation == nullptr || requirement == nullptr) {
-            return Result<TransientPlanKey>::Err(
-                ErrorCode::InvalidData,
-                "Physicalize: group " + std::to_string(group.blockIndex) + " member " +
-                    std::to_string(memberHandle) +
-                    " is missing allocation or placed requirement data",
-                duct::ErrorSubsystem::Rendering);
-        }
-
-        TransientPlanKey::MemberSignature signature{
-            .kind = requirement->kind,
-            .placedSize = requirement->requirements.requiredAllocationSize,
-            .placedAlignment = requirement->requirements.requiredAllocationAlignment,
-            .backingOffset = allocation->offset,
-            .compatibilityKey = requirement->requirements.memoryCompatibilityMask,
-        };
-        if (requirement->kind == ResourceKind::TransientTexture) {
-            signature.width = requirement->textureDesc.width;
-            signature.height = requirement->textureDesc.height;
-            signature.depth = requirement->textureDesc.depth;
-            signature.mipLevels = requirement->textureDesc.mipLevels;
-            signature.arrayLayers = requirement->textureDesc.arrayLayers;
-            signature.dimension = requirement->textureDesc.dimension;
-            signature.textureUsage = requirement->textureDesc.usage;
-            signature.samples = requirement->textureDesc.samples;
-            signature.format = requirement->textureDesc.format;
-            signature.optimizedClearValue = requirement->textureDesc.optimizedClearValue;
-        } else if (requirement->kind == ResourceKind::TransientBuffer ||
-                   requirement->kind == ResourceKind::ScratchBuffer) {
-            signature.bufferSize = requirement->bufferDesc.size;
-            signature.bufferUsage = requirement->bufferDesc.usage;
-            signature.memoryUsage = requirement->bufferDesc.memoryUsage;
-        } else {
-            return Result<TransientPlanKey>::Err(
-                ErrorCode::InvalidData,
-                "Physicalize: unsupported transient placed kind in plan key for resource " +
-                    std::to_string(memberHandle),
-                duct::ErrorSubsystem::Rendering);
-        }
-        key.members.push_back(signature);
-    }
-    key.aliasGroupMembers = std::move(members);
-    return Result<TransientPlanKey>::Ok(std::move(key));
-}
-
 [[nodiscard]] auto MakeBackingBlockDesc(const PhysicalBlockPlan& group, const char* debugName)
     -> rhi::BackingBlockDesc {
     return rhi::BackingBlockDesc{
@@ -366,9 +260,9 @@ AppendAliasBarriers(const frame_graph::CompilePlan& compilePlan, const Physicali
         previousKey.members[oldId - previousKey.aliasGroupMembers.begin()] !=
             key.members[nextId - key.aliasGroupMembers.begin()])
         return nullptr;
-    const auto found =
-        std::ranges::find(old.placedResources, member, &TransientPlacedResource::resource);
-    return found != old.placedResources.end() ? &*found : nullptr;
+    const auto found = std::ranges::lower_bound(old.placedResources, member, {},
+                                                &TransientPlacedResource::resource);
+    return found != old.placedResources.end() && found->resource == member ? &*found : nullptr;
 }
 
 [[nodiscard]] bool BackingFits(const rhi::BackingBlockDesc& old, const PhysicalBlockPlan& block) {
@@ -396,8 +290,12 @@ AppendAliasBarriers(const frame_graph::CompilePlan& compilePlan, const Physicali
                                        const PhysicalizationPlan& plan,
                                        const TransientPlanKey& key) {
     for (const auto& first : block.firstOwners) {
-        const auto* placement = FindAllocationForResource(plan.placements, first.resource);
-        if (placement->initPolicy != frame_graph::TransientInitializationPolicy::Uninitialized)
+        const auto member = std::ranges::lower_bound(block.members, first.resource);
+        if (member == block.members.end() || *member != first.resource)
+            return false;
+        const auto indices = block.memberIndices[member - block.members.begin()];
+        if (plan.placements[indices.placement].initPolicy !=
+            frame_graph::TransientInitializationPolicy::Uninitialized)
             continue;
         const auto* retained = KeptMember(old, key, first.resource);
         for (const auto& previous : old.committedOwners) {
@@ -452,11 +350,50 @@ static auto PhysicalizeFrameAllocations(
 
     pool.CollectRetiredSlot(slot, device);
     DUCT_TRY_ASSIGN(const auto retired, pool.RetiredEntries(slot));
-    std::vector<TransientPlanKey> keys;
-    keys.reserve(plan.blocks.size());
+    std::vector<rhi::ResourceState> finalStates(compilePlan.resourceIndexByHandle.size(),
+                                                rhi::ResourceState::Undefined);
+    for (const auto& resource : compilePlan.resources) {
+        if (resource.handle < finalStates.size())
+            finalStates[resource.handle] = resource.initialState;
+    }
+    for (const auto& barrier : compilePlan.barriers) {
+        ++stats.finalStateBarrierVisits;
+        if (barrier.resource < finalStates.size())
+            finalStates[barrier.resource] = barrier.dstState;
+    }
     for (const auto& block : plan.blocks) {
-        DUCT_TRY_ASSIGN(auto key, BuildPlanKey(block, plan));
-        keys.push_back(std::move(key));
+        if (block.memberIndices.size() != block.members.size())
+            return Result<PhysicalizeResult>::Err(ErrorCode::InvalidData,
+                                                  "Physicalize: missing block member indices",
+                                                  ErrorSubsystem::Rendering);
+        for (std::size_t i = 0; i < block.members.size(); ++i) {
+            const auto member = block.members[i];
+            const auto indices = block.memberIndices[i];
+            if (indices.placement >= plan.placements.size() ||
+                indices.requirement >= plan.placedResourceRequirements.size() ||
+                plan.placements[indices.placement].resource != member ||
+                plan.placedResourceRequirements[indices.requirement].resource != member)
+                return Result<PhysicalizeResult>::Err(
+                    ErrorCode::InvalidData,
+                    "Physicalize: missing allocation or placed requirement for resource " +
+                        std::to_string(member),
+                    ErrorSubsystem::Rendering);
+            const auto kind = plan.placedResourceRequirements[indices.requirement].kind;
+            if (kind != ResourceKind::TransientTexture && kind != ResourceKind::TransientBuffer &&
+                kind != ResourceKind::ScratchBuffer)
+                return Result<PhysicalizeResult>::Err(
+                    ErrorCode::InvalidData,
+                    "Physicalize: unsupported transient placed kind for resource " +
+                        std::to_string(member),
+                    ErrorSubsystem::Rendering);
+            if (member >= finalStates.size() ||
+                finalStates[member] == rhi::ResourceState::Undefined)
+                return Result<PhysicalizeResult>::Err(ErrorCode::InvalidData,
+                                                      "Physicalize: transient resource " +
+                                                          std::to_string(member) +
+                                                          " has no concrete final state",
+                                                      ErrorSubsystem::Rendering);
+        }
         if (block.capacity > (std::numeric_limits<std::uint64_t>::max)() - stats.plannedBlockBytes)
             return Result<PhysicalizeResult>::Err(ErrorCode::InvalidData,
                                                   "Physicalize: backing byte count overflow",
@@ -465,14 +402,14 @@ static auto PhysicalizeFrameAllocations(
     }
     stats.requiredBackingBytes = stats.plannedBlockBytes;
     const bool matchBlocks = policy.reconcileCachedBlocks && pool.Policy().enableReuse;
-    std::vector<BlockMatch> matches(keys.size());
+    std::vector<BlockMatch> matches(plan.blocks.size());
     std::vector<bool> taken(retired.size(), false);
     // Reserve every exact match before considering repurposing a backing allocation.
-    for (std::size_t i = 0; i < keys.size(); ++i) {
-        if (!pool.Policy().enableReuse && !keys[i].sharedScratchWorkspace)
+    for (std::size_t i = 0; i < plan.blocks.size(); ++i) {
+        if (!pool.Policy().enableReuse && !plan.blocks[i].key.sharedScratchWorkspace)
             continue;
         for (std::size_t j = 0; j < retired.size(); ++j) {
-            if (!taken[j] && retired[j].key == keys[i]) {
+            if (!taken[j] && retired[j].key == plan.blocks[i].key) {
                 matches[i] = {.entry = j, .exact = true};
                 taken[j] = true;
                 break;
@@ -480,19 +417,19 @@ static auto PhysicalizeFrameAllocations(
         }
     }
     if (matchBlocks) {
-        for (std::size_t i = 0; i < keys.size(); ++i) {
-            if (matches[i].exact || keys[i].sharedScratchWorkspace)
+        for (std::size_t i = 0; i < plan.blocks.size(); ++i) {
+            if (matches[i].exact || plan.blocks[i].key.sharedScratchWorkspace)
                 continue;
             std::size_t retainedChildren = 0;
             for (std::size_t j = 0; j < retired.size(); ++j) {
                 const auto& old = retired[j];
                 if (taken[j] || old.scratchWorkspace || !old.backingBlock.IsValid() ||
                     !BackingFits(old.backingDesc, plan.blocks[i]) ||
-                    !RebindIsInitialized(old, plan.blocks[i], plan, keys[i]))
+                    !RebindIsInitialized(old, plan.blocks[i], plan, plan.blocks[i].key))
                     continue;
                 const auto kept = static_cast<std::size_t>(
                     std::ranges::count_if(plan.blocks[i].members, [&](ResourceHandle member) {
-                        return KeptMember(old, keys[i], member);
+                        return KeptMember(old, plan.blocks[i].key, member);
                     }));
                 // Prefer the block already holding these children; smallest capacity only
                 // breaks a tie. Otherwise a shrink can trade compatible shadow blocks.
@@ -512,7 +449,7 @@ static auto PhysicalizeFrameAllocations(
             return Result<PhysicalizeResult>::Err(ErrorCode::InvalidState,
                                                   "Bake scratch workspace layout changed",
                                                   ErrorSubsystem::Rendering);
-    for (std::size_t i = 0; i < keys.size(); ++i) {
+    for (std::size_t i = 0; i < plan.blocks.size(); ++i) {
         if (matches[i].entry == kUnmatched)
             continue;
         const auto& hit = retired[matches[i].entry];
@@ -531,7 +468,7 @@ static auto PhysicalizeFrameAllocations(
                 " sampleRevision=" + std::to_string(stats.sampleRevision),
             ErrorSubsystem::Rendering);
     }
-    if (!policy.reconcileCachedBlocks && !keys.empty() && !retired.empty() &&
+    if (!policy.reconcileCachedBlocks && !plan.blocks.empty() && !retired.empty() &&
         std::ranges::none_of(taken, [](bool used) { return used; })) {
         return Result<PhysicalizeResult>::Err(
             ErrorCode::InvalidData,
@@ -541,7 +478,7 @@ static auto PhysicalizeFrameAllocations(
 
     result.physicalization.aliasBarriers.reserve(plan.handoffs.size());
     result.physicalization.initialStates.reserve(plan.placements.size());
-    std::vector<PendingBlock> pending(keys.size());
+    std::vector<PendingBlock> pending(plan.blocks.size());
     const auto charge = [&](LocalGroupTransaction& local, std::uint64_t capacity) {
         local.capacity = capacity;
         stats.freshBlockBytes += capacity;
@@ -552,7 +489,7 @@ static auto PhysicalizeFrameAllocations(
         }
     };
     const auto prepare = [&]() -> Result<void> {
-        for (std::size_t i = 0; i < keys.size(); ++i) {
+        for (std::size_t i = 0; i < plan.blocks.size(); ++i) {
             const auto& block = plan.blocks[i];
             const auto match = matches[i];
             const auto* old = match.entry == kUnmatched ? nullptr : &retired[match.entry];
@@ -570,41 +507,39 @@ static auto PhysicalizeFrameAllocations(
                 ++result.newlyAllocatedBackingBlocks;
             }
             result.reusedAllFromPool = result.reusedAllFromPool && match.exact;
-            for (const auto member : block.members) {
-                const auto* placement = FindAllocationForResource(plan.placements, member);
-                const auto* requirement =
-                    FindRequirementForResource(plan.placedResourceRequirements, member);
-                if (!placement || !requirement)
-                    return Result<void>::Err(ErrorCode::InvalidData,
-                                             "Physicalize: missing member placement or requirement",
-                                             ErrorSubsystem::Rendering);
-                const auto* kept = old ? KeptMember(*old, keys[i], member) : nullptr;
-                TransientPlacedResource placed{.resource = member, .kind = requirement->kind};
+            for (std::size_t j = 0; j < block.members.size(); ++j) {
+                const auto member = block.members[j];
+                const auto indices = block.memberIndices[j];
+                const auto& placement = plan.placements[indices.placement];
+                const auto& requirement = plan.placedResourceRequirements[indices.requirement];
+                const auto* kept = match.exact ? &old->placedResources[j]
+                                   : old       ? KeptMember(*old, block.key, member)
+                                               : nullptr;
+                TransientPlacedResource placed{.resource = member, .kind = requirement.kind};
                 if (kept)
                     placed = *kept;
-                DUCT_TRY_ASSIGN(placed.pendingState,
-                                FindFinalStateForResource(compilePlan, member));
+                placed.pendingState = finalStates[member];
                 if (!kept) {
-                    if (requirement->kind == ResourceKind::TransientTexture) {
+                    if (requirement.kind == ResourceKind::TransientTexture) {
                         DUCT_TRY_ASSIGN(
                             placed.texture,
                             device.CreatePlacedTexture(MakePlacedTextureDesc(
-                                *requirement, *placement, backing, policy.enablePhysicalAliasing)));
+                                requirement, placement, backing, policy.enablePhysicalAliasing)));
                     } else {
                         DUCT_TRY_ASSIGN(
                             placed.buffer,
                             device.CreatePlacedBuffer(MakePlacedBufferDesc(
-                                *requirement, *placement, backing, policy.enablePhysicalAliasing)));
+                                requirement, placement, backing, policy.enablePhysicalAliasing)));
                     }
                     if (block.requirements.requiresDedicatedAllocation)
                         charge(local, block.capacity);
                     local.placedResources.push_back(placed);
                     ++result.newlyCreatedPlacedResources;
                 }
-                const auto* name = policy.debugNamePrefix ? policy.debugNamePrefix
-                                                          : requirement->debugName.c_str();
+                const auto* name =
+                    policy.debugNamePrefix ? policy.debugNamePrefix : requirement.debugName.c_str();
                 DUCT_TRY_ASSIGN(const auto record,
-                                sink.Track(MakeGpuAllocationDesc(block, *requirement, *placement,
+                                sink.Track(MakeGpuAllocationDesc(block, requirement, placement,
                                                                  backing, name)));
                 local.ledgerRecords.push_back({member, record});
                 destination.members.push_back(placed);
@@ -618,7 +553,7 @@ static auto PhysicalizeFrameAllocations(
                 destination.previousOwners = old->committedOwners;
                 if (!match.exact) {
                     for (auto& previous : destination.previousOwners) {
-                        if (!KeptMember(*old, keys[i], previous.resource))
+                        if (!KeptMember(*old, block.key, previous.resource))
                             previous.resource = frame_graph::kInvalidResourceHandle;
                     }
                 }
@@ -657,29 +592,24 @@ static auto PhysicalizeFrameAllocations(
         return rollback(std::move(prepared).TakeError());
 
     // Do not detach an old child or transfer backing ownership until every new child exists.
-    for (std::size_t i = 0; i < keys.size(); ++i) {
+    for (std::size_t i = 0; i < plan.blocks.size(); ++i) {
         auto& staged = pending[i];
         auto& local = staged.owned;
         const auto& block = plan.blocks[i];
         if (matches[i].exact) {
-            std::vector<TransientResourceFinalState> finalStates;
-            finalStates.reserve(staged.members.size());
-            for (const auto& member : staged.members)
-                finalStates.push_back({member.resource, member.pendingState});
-            auto reused = pool.MarkReused(slot, std::move(keys[i]), std::move(local.ledgerRecords),
-                                          std::move(finalStates), block.lastOwners);
+            auto reused = pool.MarkReused(slot, matches[i].entry, std::move(local.ledgerRecords),
+                                          finalStates, block.lastOwners);
             if (reused.IsErr())
                 return rollback(std::move(reused).TakeError());
         } else if (matches[i].entry != kUnmatched) {
-            pool.Rebind(slot, matches[i].entry, std::move(keys[i]), std::move(staged.members),
+            pool.Rebind(slot, matches[i].entry, block.key, std::move(staged.members),
                         std::move(local.ledgerRecords), std::move(staged.previousOwners),
                         block.lastOwners);
         } else {
-            auto stored =
-                pool.Store(slot, std::move(keys[i]), local.backingBlock, std::move(staged.members),
-                           local.ledgerRecords, local.backingCharge, block.lastOwners,
-                           MakeBackingBlockDesc(block, nullptr),
-                           block.sharedScratchWorkspace ? scratchWorkspace : nullptr);
+            auto stored = pool.Store(slot, block.key, local.backingBlock, std::move(staged.members),
+                                     local.ledgerRecords, local.backingCharge, block.lastOwners,
+                                     MakeBackingBlockDesc(block, nullptr),
+                                     block.sharedScratchWorkspace ? scratchWorkspace : nullptr);
             if (stored.IsErr())
                 return rollback(std::move(stored).TakeError());
         }

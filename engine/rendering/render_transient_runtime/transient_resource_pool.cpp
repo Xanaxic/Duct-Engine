@@ -16,18 +16,6 @@ constexpr log::Category kLogCategory{"TransientResourcePool"};
 
 } // namespace
 
-auto TransientPlanKey::operator==(const TransientPlanKey& other) const noexcept -> bool {
-    if (mergedBackingSize != other.mergedBackingSize ||
-        mergedBackingAlignment != other.mergedBackingAlignment ||
-        mergedCompatibilityKey != other.mergedCompatibilityKey ||
-        budgetClass != other.budgetClass || domain != other.domain ||
-        heapClass != other.heapClass || dedicated != other.dedicated ||
-        sharedScratchWorkspace != other.sharedScratchWorkspace) {
-        return false;
-    }
-    return aliasGroupMembers == other.aliasGroupMembers && members == other.members;
-}
-
 TransientResourcePool::~TransientResourcePool() = default;
 
 auto TransientResourcePool::Initialize(std::uint32_t maxFramesInFlight, TransientPoolPolicy policy)
@@ -285,9 +273,9 @@ void TransientResourcePool::Rebind(render::FrameSlot slot, std::size_t entryInde
     entry.state = TransientSlotState::ActiveReused;
 }
 
-auto TransientResourcePool::MarkReused(render::FrameSlot slot, TransientPlanKey key,
+auto TransientResourcePool::MarkReused(render::FrameSlot slot, std::size_t entryIndex,
                                        std::vector<TransientLedgerRecord>&& ledgerRecords,
-                                       std::vector<TransientResourceFinalState> finalStates,
+                                       std::span<const rhi::ResourceState> finalStates,
                                        std::vector<frame_graph::TransientRangeOwner> finalOwners)
     -> Result<void> {
     if (!ValidateSlot(slot)) {
@@ -296,26 +284,19 @@ auto TransientResourcePool::MarkReused(render::FrameSlot slot, TransientPlanKey 
                                      " out of range",
                                  duct::ErrorSubsystem::Rendering);
     }
-    auto* entry = FindEntry(slot, key);
-    if (entry == nullptr || entry->state != TransientSlotState::CachedRetired) {
+    auto& entries = slots_[slot.value].entries;
+    if (entryIndex >= entries.size() ||
+        entries[entryIndex].state != TransientSlotState::CachedRetired) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: MarkReused requires a retired cached "
                                  "entry for slot " +
                                      std::to_string(slot.value),
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (finalStates.size() != entry->placedResources.size()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "TransientResourcePool: MarkReused requires one final state per placed resource",
-            duct::ErrorSubsystem::Rendering);
-    }
+    auto* entry = &entries[entryIndex];
     for (const auto& placed : entry->placedResources) {
-        const auto finalState =
-            std::find_if(finalStates.begin(), finalStates.end(), [&](const auto& candidate) {
-                return candidate.resource == placed.resource;
-            });
-        if (finalState == finalStates.end() || finalState->state == rhi::ResourceState::Undefined) {
+        if (placed.resource >= finalStates.size() ||
+            finalStates[placed.resource] == rhi::ResourceState::Undefined) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "TransientResourcePool: MarkReused is missing a concrete final state for "
@@ -324,13 +305,8 @@ auto TransientResourcePool::MarkReused(render::FrameSlot slot, TransientPlanKey 
                 duct::ErrorSubsystem::Rendering);
         }
     }
-    for (auto& placed : entry->placedResources) {
-        const auto finalState =
-            std::find_if(finalStates.begin(), finalStates.end(), [&](const auto& candidate) {
-                return candidate.resource == placed.resource;
-            });
-        placed.pendingState = finalState->state;
-    }
+    for (auto& placed : entry->placedResources)
+        placed.pendingState = finalStates[placed.resource];
     entry->activeLedgerRecords.insert(entry->activeLedgerRecords.end(),
                                       std::make_move_iterator(ledgerRecords.begin()),
                                       std::make_move_iterator(ledgerRecords.end()));

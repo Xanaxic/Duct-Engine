@@ -668,7 +668,7 @@ TEST(Physicalize, DeferredBackingReleaseRestoresSameSampleGrowthAcrossSlots) {
     EXPECT_EQ(runtime.RemainingTransientGrowth(sample.revision), bytes);
     ASSERT_TRUE(allocate(replacement, FrameSlot{1}).IsOk());
     EXPECT_EQ(runtime.RemainingTransientGrowth(sample.revision), 0U);
-    pool->Destroy(device, sink, CompletedToken());
+    pool->Destroy(device, sink, device.GraphicsRetirementToken({2}, 2));
     EXPECT_EQ(runtime.RemainingTransientGrowth(sample.revision), 3 * bytes);
 }
 
@@ -870,6 +870,55 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
 
     (void)pool->UnsubscribeFrom(lifecycle);
     (void)pool->Destroy(*device, sink, CompletedToken());
+}
+
+TEST(Physicalize, FinalStateUsesLastBarrierThenFallsBackToInitialState) {
+    namespace rhi = duct::rhi;
+    MockDevice device;
+    FakeLedgerSink sink;
+    auto pool = MakePool(1);
+    auto built = BuildSingleTransientTexturePhysPlan(device, 64, 64);
+    auto& compile = built.compilePlan;
+    const auto handle = built.transient;
+    const auto slot = FrameSlot{0};
+    const auto run = [&] {
+        return Physicalize(compile, built.physPlan, *pool, device, sink, slot, CompletedToken(),
+                           {});
+    };
+
+    ASSERT_FALSE(compile.barriers.empty());
+    auto lastBarrier = compile.barriers.back();
+    ASSERT_EQ(lastBarrier.resource, handle);
+    lastBarrier.dstState = rhi::ResourceState::ShaderRead;
+    compile.barriers.push_back(lastBarrier);
+    ASSERT_TRUE(run().IsOk());
+    RetirePoolSlot(*pool, slot, sink);
+
+    compile.barriers.clear();
+    auto& record = compile.resources[compile.resourceIndexByHandle[handle]];
+    record.initialState = rhi::ResourceState::CopySrc;
+    auto canceled = run();
+    ASSERT_TRUE(canceled.IsOk()) << canceled.GetError().Message();
+    EXPECT_EQ(canceled.Unwrap().physicalization.initialStates.at(handle),
+              rhi::ResourceState::ShaderRead);
+    ASSERT_TRUE(pool->AbortSlotResources(slot, device, sink, CompletedToken()).IsOk());
+    auto submitted = run();
+    ASSERT_TRUE(submitted.IsOk());
+    EXPECT_EQ(submitted.Unwrap().physicalization.initialStates.at(handle),
+              rhi::ResourceState::ShaderRead);
+    RetirePoolSlot(*pool, slot, sink);
+
+    auto next = run();
+    ASSERT_TRUE(next.IsOk());
+    EXPECT_EQ(next.Unwrap().physicalization.initialStates.at(handle), rhi::ResourceState::CopySrc);
+    RetirePoolSlot(*pool, slot, sink);
+    record.initialState = rhi::ResourceState::Undefined;
+    const auto invalid = run();
+    ASSERT_TRUE(invalid.IsErr());
+    EXPECT_EQ(invalid.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(invalid.GetError().Message().find("no concrete final state"), std::string::npos);
+    pool->Destroy(device, sink, CompletedToken());
+    EXPECT_TRUE(sink.AllReleased());
 }
 
 TEST(TransientResourcePool, CancelingNewerPreparedSlotDoesNotRetireOlderGpuSlot) {
@@ -1426,6 +1475,7 @@ TEST(TransientResourcePool, ReusedGroupFailureDoesNotDestroyCachedResources) {
     cachedOnly.policy = fullPlan.policy;
     cachedOnly.policyReason = fullPlan.policyReason;
     cachedOnly.blocks.push_back(fullPlan.blocks[0]);
+    cachedOnly.blocks[0].memberIndices = {{.placement = 0, .requirement = 0}};
     for (const auto& alloc : fullPlan.placements) {
         if (alloc.blockIndex == fullPlan.blocks[0].blockIndex) {
             cachedOnly.placements.push_back(alloc);
@@ -1697,9 +1747,12 @@ TEST(FrameGraphPhysicalize, PacksTwoConcurrentHalvesBetweenFullBlockOwners) {
     ASSERT_TRUE(graph.Compile().IsOk());
     const auto& compile = graph.GetCompilePlan().Unwrap().get();
     MockDevice device;
-    auto planned = fg::BuildPhysicalizationPlan(compile, device, {});
+    fg::PhysicalizationLayoutCache cache;
+    fg::TransientMemoryDiagnostics stats;
+    auto planned = cache.Resolve(compile, device, 1, stats);
     ASSERT_TRUE(planned.IsOk()) << planned.GetError().Message();
-    const auto& plan = planned.Unwrap();
+    EXPECT_EQ(stats.planRebuildCount, 1U);
+    const auto& plan = planned.Unwrap().get();
     EXPECT_EQ(plan.zeroOffsetReferenceBytes, 144 * MiB);
     EXPECT_EQ(plan.backingBytes, 96 * MiB);
     EXPECT_EQ(plan.occupiedBytes, 96 * MiB);
@@ -1722,11 +1775,12 @@ TEST(FrameGraphPhysicalize, PacksTwoConcurrentHalvesBetweenFullBlockOwners) {
     auto pool = MakePool(1);
     FakeLedgerSink sink;
     const PhysicalizePolicy policy{.enablePhysicalAliasing = true};
-    fg::TransientMemoryDiagnostics stats;
     auto fresh = Physicalize(compile, plan, *pool, device, sink, FrameSlot{0}, CompletedToken(),
                              policy, &stats);
     ASSERT_TRUE(fresh.IsOk()) << fresh.GetError().Message();
     EXPECT_EQ(fresh.Unwrap().physicalization.aliasBarriers.size(), 4U);
+    ASSERT_GT(compile.barriers.size(), 1U);
+    EXPECT_EQ(stats.finalStateBarrierVisits, compile.barriers.size());
     EXPECT_EQ(stats.logicalRequirementBytes, 288 * MiB);
     EXPECT_EQ(stats.plannedBlockBytes, 96 * MiB);
     EXPECT_EQ(stats.occupiedUnionBytes, 96 * MiB);
@@ -1736,14 +1790,24 @@ TEST(FrameGraphPhysicalize, PacksTwoConcurrentHalvesBetweenFullBlockOwners) {
     EXPECT_DOUBLE_EQ(*stats.NetSavingsRatio(), 2.0 / 3.0);
     EXPECT_EQ(stats.freshBlockBytes, 96 * MiB);
     RetirePoolSlot(*pool, FrameSlot{0}, sink);
-    auto reused = Physicalize(compile, plan, *pool, device, sink, FrameSlot{0}, CompletedToken(),
-                              policy, &stats);
+    stats = {};
+    auto cached = cache.Resolve(compile, device, 1, stats);
+    ASSERT_TRUE(cached.IsOk());
+    EXPECT_EQ(stats.planCacheHitCount, 1U);
+    EXPECT_EQ(stats.planRebuildCount, 0U);
+    EXPECT_EQ(stats.nativeRequirementQueryCount, 0U);
+    EXPECT_EQ(&cached.Unwrap().get(), &plan);
+    auto reused = Physicalize(compile, cached.Unwrap().get(), *pool, device, sink, FrameSlot{0},
+                              CompletedToken(), policy, &stats);
     ASSERT_TRUE(reused.IsOk()) << reused.GetError().Message();
     EXPECT_TRUE(reused.Unwrap().reusedAllFromPool);
+    EXPECT_EQ(reused.Unwrap().newlyCreatedPlacedResources, 0U);
+    EXPECT_EQ(stats.finalStateBarrierVisits, compile.barriers.size());
     EXPECT_EQ(stats.freshBlockBytes, 0U);
     EXPECT_EQ(stats.reusedBlockBytes, 96 * MiB);
     EXPECT_EQ(stats.aliasHandoffCount, 5U);
     const auto& bound = reused.Unwrap().physicalization;
+    EXPECT_EQ(bound.textureHandles, fresh.Unwrap().physicalization.textureHandles);
     ASSERT_EQ(bound.aliasBarriers.size(), 5U);
     const auto wrap = std::ranges::find_if(
         bound.aliasBarriers, [](const auto& barrier) { return barrier.afterPassIndex == 0; });
