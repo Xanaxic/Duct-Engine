@@ -31,6 +31,8 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace duct::rhi::d3d12 {
@@ -73,7 +75,19 @@ struct Device::Impl {
             -> Result<void> override;
         auto ExpectBatchEntryStates(std::span<const ResourceBarrierDesc> states)
             -> Result<void> override;
-        [[nodiscard]] auto ValidateBatchEntryStates() const -> Result<void>;
+        struct BatchResourceStates {
+            struct HandleHash {
+                auto operator()(const auto& handle) const noexcept -> std::size_t {
+                    return Hash(handle);
+                }
+            };
+            using State = std::pair<ResourceState, D3D12_RESOURCE_STATES>;
+            std::unordered_map<TextureHandle, State, HandleHash> textures;
+            std::unordered_map<BufferHandle, State, HandleHash> buffers;
+        };
+        [[nodiscard]] auto ValidateBatchEntryStates(const BatchResourceStates& prior = {}) const
+            -> Result<void>;
+        void AccumulateBatchExitStates(BatchResourceStates& prior) const;
         auto CopyTextureRegion(const RenderingAttachmentTarget& source, TextureHandle destination,
                                const TextureCopyRegion& region) -> Result<void> override;
         auto CopyBufferToTexture(BufferHandle src, std::uint64_t srcOffset,

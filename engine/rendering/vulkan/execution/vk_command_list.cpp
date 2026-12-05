@@ -127,10 +127,17 @@ auto CommandList::ExpectBatchEntryStates(std::span<const ResourceBarrierDesc> st
     return Result<void>::Ok();
 }
 
-auto CommandList::ValidateBatchEntryStates() const -> Result<void> {
+auto CommandList::ValidateBatchEntryStates(const BatchTextureLayouts& priorLayouts) const
+    -> Result<void> {
     for (const auto& [texture, expected] : entryTextureLayouts_) {
-        DUCT_TRY_ASSIGN(const auto committed, device_.GetTextureLayout(texture));
-        if (committed != expected)
+        auto actual = priorLayouts.find(texture);
+        VkImageLayout layout;
+        if (actual != priorLayouts.end()) {
+            layout = actual->second;
+        } else {
+            DUCT_TRY_ASSIGN(layout, device_.GetTextureLayout(texture));
+        }
+        if (layout != expected)
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "Vulkan producer did not establish the expected image layout",
                                      ErrorSubsystem::Rendering);

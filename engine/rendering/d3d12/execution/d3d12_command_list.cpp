@@ -264,11 +264,19 @@ auto Device::Impl::CommandList::ExpectBatchEntryStates(std::span<const ResourceB
     return Result<void>::Ok();
 }
 
-auto Device::Impl::CommandList::ValidateBatchEntryStates() const -> Result<void> {
-    const auto validate = [](const auto& registry, auto handle, ResourceState state,
-                             D3D12_RESOURCE_STATES native) -> Result<void> {
-        DUCT_TRY_ASSIGN(const auto entry, registry.Lookup(handle, "D3D12 batch entry state"));
-        if (entry.get().currentState != state || entry.get().nativeState != native)
+auto Device::Impl::CommandList::ValidateBatchEntryStates(const BatchResourceStates& prior) const
+    -> Result<void> {
+    const auto validate = [](const auto& states, const auto& registry, auto handle,
+                             BatchResourceStates::State expected) -> Result<void> {
+        const auto found = states.find(handle);
+        BatchResourceStates::State actual;
+        if (found != states.end()) {
+            actual = found->second;
+        } else {
+            DUCT_TRY_ASSIGN(const auto entry, registry.Lookup(handle, "D3D12 batch entry state"));
+            actual = {entry.get().currentState, entry.get().nativeState};
+        }
+        if (actual != expected)
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "D3D12 producer did not establish the expected entry state",
                                      ErrorSubsystem::Rendering);
@@ -276,12 +284,22 @@ auto Device::Impl::CommandList::ValidateBatchEntryStates() const -> Result<void>
     };
     for (const auto& [state, native] : entryStates_) {
         if (state.kind == ResourceBarrierKind::Texture)
-            DUCT_TRY(
-                validate(owner_.registries_.textures, state.texture.texture, state.before, native));
+            DUCT_TRY(validate(prior.textures, owner_.registries_.textures, state.texture.texture,
+                              {state.before, native}));
         else
-            DUCT_TRY(validate(owner_.registries_.buffers, state.buffer, state.before, native));
+            DUCT_TRY(validate(prior.buffers, owner_.registries_.buffers, state.buffer,
+                              {state.before, native}));
     }
     return Result<void>::Ok();
+}
+
+void Device::Impl::CommandList::AccumulateBatchExitStates(BatchResourceStates& prior) const {
+    for (const auto& state : recordedTextureStates_)
+        prior.textures.insert_or_assign(state.handle,
+                                        BatchResourceStates::State{state.state, state.native});
+    for (const auto& state : recordedBufferStates_)
+        prior.buffers.insert_or_assign(state.handle,
+                                       BatchResourceStates::State{state.state, state.native});
 }
 
 template <typename Handle, typename Record>

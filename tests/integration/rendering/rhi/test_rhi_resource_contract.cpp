@@ -49,6 +49,140 @@ constexpr auto kSurface = duct::platform::WindowSurfaceIntent::VulkanSurface;
 
 using duct::tests::rendering::RhiResourceContract;
 
+auto RecordGraphicsQueueList(Device& device, std::span<const ResourceBarrierDesc> entry,
+                             std::span<const ResourceBarrierDesc> transitions)
+    -> duct::Result<CommandList*> {
+    DUCT_TRY_ASSIGN(auto* list, device.AcquireQueueCommandList(GpuQueueClass::Graphics));
+    DUCT_TRY(list->Begin());
+    DUCT_TRY(list->ExpectBatchEntryStates(entry));
+    for (const auto& transition : transitions)
+        DUCT_TRY(list->TransitionResources(std::span{&transition, 1}));
+    DUCT_TRY(list->End());
+    return duct::Result<CommandList*>::Ok(list);
+}
+
+class RhiQueueBatchTexture : public RhiResourceContract {
+  protected:
+    void SetUp() override {
+        RhiResourceContract::SetUp();
+        if (HasFatalFailure())
+            return;
+        const auto texture =
+            device_->CreateTexture({.width = 4,
+                                    .height = 4,
+                                    .format = Format::R8G8B8A8_UNorm,
+                                    .usage = TextureUsage::TransferSrc | TextureUsage::TransferDst |
+                                             TextureUsage::Sampled});
+        ASSERT_TRUE(texture.IsOk()) << duct::FormatError(texture.GetError());
+        textures_.push_back(texture.Unwrap());
+        barrier_.texture = {.kind = RenderingAttachmentTargetKind::Texture,
+                            .texture = texture.Unwrap()};
+        barrier_.before =
+            kBackend == Backend::D3D12 ? ResourceState::Common : ResourceState::Undefined;
+        barrier_.after = ResourceState::CopyDst;
+        auto init = RecordGraphicsQueueList(*device_, {}, std::span{&barrier_, 1});
+        ASSERT_TRUE(init.IsOk()) << duct::FormatError(init.GetError());
+        auto* list = init.Unwrap();
+        const auto submitted =
+            device_->SubmitQueueBatch(GpuQueueClass::Graphics, std::span{&list, 1}, {});
+        ASSERT_TRUE(submitted.IsOk()) << duct::FormatError(submitted.GetError());
+        ASSERT_TRUE(std::holds_alternative<QueuePoint>(submitted.Unwrap()));
+        barrier_.before = ResourceState::CopyDst;
+        barrier_.after = ResourceState::ShaderRead;
+    }
+
+    ResourceBarrierDesc barrier_{};
+};
+
+TEST_F(RhiQueueBatchTexture, StaleSecondListIsRejectedWithoutPublishingFirstList) {
+    auto first = RecordGraphicsQueueList(*device_, {}, std::span{&barrier_, 1});
+    ASSERT_TRUE(first.IsOk()) << duct::FormatError(first.GetError());
+    auto stale = RecordGraphicsQueueList(*device_, std::span{&barrier_, 1}, {});
+    ASSERT_TRUE(stale.IsOk()) << duct::FormatError(stale.GetError());
+    const std::array batch{first.Unwrap(), stale.Unwrap()};
+    const auto rejected = device_->SubmitQueueBatch(GpuQueueClass::Graphics, batch, {});
+    ASSERT_TRUE(rejected.IsErr()) << "Accepted a second list expecting the pre-batch layout";
+    EXPECT_EQ(rejected.GetError().Code(), ErrorCode::InvalidState);
+    ASSERT_TRUE(device_->DiscardQueueCommandList(*first.Unwrap()).IsOk());
+
+    // The same CopyDst expectation is still valid without the producer in front of it.
+    const auto unchanged =
+        device_->SubmitQueueBatch(GpuQueueClass::Graphics, std::span{batch}.subspan(1), {});
+    ASSERT_TRUE(unchanged.IsOk()) << duct::FormatError(unchanged.GetError());
+    ASSERT_TRUE(std::holds_alternative<QueuePoint>(unchanged.Unwrap()));
+}
+
+TEST_F(RhiQueueBatchTexture, SecondListConsumesFirstListFinalLayoutAndPublishesItsOwn) {
+    auto intermediate = barrier_;
+    intermediate.after = ResourceState::CopySrc;
+    auto final = barrier_;
+    final.before = intermediate.after;
+    const std::array producer{intermediate, final};
+    auto first = RecordGraphicsQueueList(*device_, {}, producer);
+    ASSERT_TRUE(first.IsOk()) << duct::FormatError(first.GetError());
+
+    auto consumer = barrier_;
+    consumer.before = ResourceState::ShaderRead;
+    consumer.after = ResourceState::CopySrc;
+    auto second =
+        RecordGraphicsQueueList(*device_, std::span{&consumer, 1}, std::span{&consumer, 1});
+    ASSERT_TRUE(second.IsOk()) << duct::FormatError(second.GetError());
+    const std::array batch{first.Unwrap(), second.Unwrap()};
+    const auto submitted = device_->SubmitQueueBatch(GpuQueueClass::Graphics, batch, {});
+    ASSERT_TRUE(submitted.IsOk()) << duct::FormatError(submitted.GetError());
+    ASSERT_TRUE(std::holds_alternative<QueuePoint>(submitted.Unwrap()));
+
+    consumer.before = consumer.after;
+    auto probe = RecordGraphicsQueueList(*device_, std::span{&consumer, 1}, {});
+    ASSERT_TRUE(probe.IsOk()) << duct::FormatError(probe.GetError());
+    auto* list = probe.Unwrap();
+    const auto committed =
+        device_->SubmitQueueBatch(GpuQueueClass::Graphics, std::span{&list, 1}, {});
+    ASSERT_TRUE(committed.IsOk()) << duct::FormatError(committed.GetError());
+    ASSERT_TRUE(std::holds_alternative<QueuePoint>(committed.Unwrap()));
+}
+
+#if defined(DUCT_RESOURCE_TEST_D3D12)
+TEST_F(RhiResourceContract, QueueBatchChainsD3D12BufferStates) {
+    const auto buffer =
+        Buffer({.size = 64, .usage = BufferUsage::TransferSrc | BufferUsage::TransferDst});
+    ASSERT_TRUE(buffer.IsValid());
+    const ResourceBarrierDesc producer{.kind = ResourceBarrierKind::Buffer,
+                                       .buffer = buffer,
+                                       .before = ResourceState::Common,
+                                       .after = ResourceState::CopyDst};
+    auto first = RecordGraphicsQueueList(*device_, {}, std::span{&producer, 1});
+    ASSERT_TRUE(first.IsOk()) << duct::FormatError(first.GetError());
+    auto stale = RecordGraphicsQueueList(*device_, std::span{&producer, 1}, {});
+    ASSERT_TRUE(stale.IsOk()) << duct::FormatError(stale.GetError());
+    const std::array staleBatch{first.Unwrap(), stale.Unwrap()};
+    const auto rejected = device_->SubmitQueueBatch(GpuQueueClass::Graphics, staleBatch, {});
+    ASSERT_TRUE(rejected.IsErr()) << "Accepted a second list expecting the pre-batch buffer state";
+    EXPECT_EQ(rejected.GetError().Code(), ErrorCode::InvalidState);
+    ASSERT_TRUE(device_->DiscardQueueCommandList(*stale.Unwrap()).IsOk());
+
+    auto consumer = producer;
+    consumer.before = ResourceState::CopyDst;
+    consumer.after = ResourceState::CopySrc;
+    auto second =
+        RecordGraphicsQueueList(*device_, std::span{&consumer, 1}, std::span{&consumer, 1});
+    ASSERT_TRUE(second.IsOk()) << duct::FormatError(second.GetError());
+    const std::array batch{first.Unwrap(), second.Unwrap()};
+    const auto submitted = device_->SubmitQueueBatch(GpuQueueClass::Graphics, batch, {});
+    ASSERT_TRUE(submitted.IsOk()) << duct::FormatError(submitted.GetError());
+    ASSERT_TRUE(std::holds_alternative<QueuePoint>(submitted.Unwrap()));
+
+    consumer.before = consumer.after;
+    auto probe = RecordGraphicsQueueList(*device_, std::span{&consumer, 1}, {});
+    ASSERT_TRUE(probe.IsOk()) << duct::FormatError(probe.GetError());
+    auto* list = probe.Unwrap();
+    const auto committed =
+        device_->SubmitQueueBatch(GpuQueueClass::Graphics, std::span{&list, 1}, {});
+    ASSERT_TRUE(committed.IsOk()) << duct::FormatError(committed.GetError());
+    ASSERT_TRUE(std::holds_alternative<QueuePoint>(committed.Unwrap()));
+}
+#endif
+
 TEST_F(RhiResourceContract, SetupSampledTextureImportsAsShaderReadAndSamplesInFrameGraph) {
     namespace fg = duct::frame_graph;
     constexpr std::uint32_t size = 16;

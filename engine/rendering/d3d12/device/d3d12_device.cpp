@@ -836,8 +836,13 @@ auto Device::SubmitQueueBatch(GpuQueueClass channel, std::span<rhi::CommandList*
         recordings.push_back(&*it);
         native.push_back(it->native.commandList.Get());
     }
-    for (const auto* record : recordings)
-        DUCT_TRY(record->list->ValidateBatchEntryStates());
+    Impl::CommandList::BatchResourceStates priorStates;
+    for (std::size_t i = 0; i < recordings.size(); ++i) {
+        const auto& list = *recordings[i]->list;
+        DUCT_TRY(list.ValidateBatchEntryStates(priorStates));
+        if (i + 1 < recordings.size())
+            list.AccumulateBatchExitStates(priorStates);
+    }
     DUCT_TRY_ASSIGN(auto outcome, impl_->frameExecutor_.SubmitQueueBatch(channel, native, waits,
                                                                          QueueDeviceGeneration()));
     if (const auto* point = std::get_if<QueuePoint>(&outcome)) {
@@ -845,6 +850,8 @@ auto Device::SubmitQueueBatch(GpuQueueClass channel, std::span<rhi::CommandList*
             record->submission = *point;
             record->list->MarkSubmitted();
             record->list->CommitTimestampSubmission(*point);
+        }
+        for (const auto* record : recordings) {
             auto tracked = impl_->TrackCommandListUses(*record->list, FrontierAt(*point));
             if (tracked.IsErr())
                 return R::Ok(UntrackableSubmission(MakeUntrackableSubmissionError(

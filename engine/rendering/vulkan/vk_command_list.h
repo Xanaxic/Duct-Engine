@@ -14,6 +14,7 @@
 #include <cmath>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -267,7 +268,14 @@ class CommandList final : public rhi::CommandList {
     [[nodiscard]] auto TimestampRanges() const noexcept -> std::span<const TimestampQueryRange> {
         return timestampRanges_;
     }
-    auto ValidateBatchEntryStates() const -> Result<void>;
+    struct TextureHandleHash {
+        auto operator()(TextureHandle texture) const noexcept -> std::size_t {
+            return Hash(texture);
+        }
+    };
+    using BatchTextureLayouts = std::unordered_map<TextureHandle, VkImageLayout, TextureHandleHash>;
+    auto ValidateBatchEntryStates(const BatchTextureLayouts& priorLayouts = {}) const
+        -> Result<void>;
     auto ValidateTimestampSubmission() const -> Result<void>;
     void ResetHostTimestamps() noexcept;
     void CommitTimestampSubmission(QueuePoint point) noexcept;

@@ -674,6 +674,7 @@ auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
     auto& queue = workQueues_[ch];
     std::vector<WorkQueue::Recording*> recordings;
     std::vector<VkCommandBufferSubmitInfo> commands;
+    CommandList::BatchTextureLayouts priorLayouts;
     recordings.reserve(lists.size());
     commands.reserve(lists.size());
     for (const auto* list : lists) {
@@ -686,7 +687,7 @@ auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
             std::ranges::find(recordings, &*record) != recordings.end())
             return R::Err(ErrorCode::InvalidState, "Batch contains an invalid Vulkan command list",
                           ErrorSubsystem::Rendering);
-        DUCT_TRY(record->list->ValidateBatchEntryStates());
+        DUCT_TRY(record->list->ValidateBatchEntryStates(priorLayouts));
         DUCT_TRY(record->list->ValidateTimestampSubmission());
         for (const auto* prior : recordings)
             if (TimestampRangesOverlap(prior->list->TimestampRanges(),
@@ -696,6 +697,10 @@ auto FrameExecutor::SubmitQueueBatch(GpuQueueClass channel,
         recordings.push_back(&*record);
         commands.push_back({.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
                             .commandBuffer = record->commands.commandBuffer});
+        if (recordings.size() < lists.size()) {
+            for (const auto& [texture, layout] : record->list->GetPendingTextureLayouts())
+                priorLayouts.insert_or_assign(texture, layout);
+        }
     }
 
     DUCT_TRY_ASSIGN(const auto dependencies, ResolveWaits(channel, waits));

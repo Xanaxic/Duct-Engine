@@ -498,8 +498,9 @@ class CommandList {
     virtual auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)
         -> Result<void> = 0;
 
-    // A producer recorded in another batch will establish these entry states before this list
-    // can execute. State-tracking backends validate them at native submission, not recording.
+    // Declare states established by another list, in this batch or an earlier submission,
+    // before recording operations that depend on them. Without a declaration, recording
+    // uses the committed state. State-tracking backends validate declarations at submission.
     virtual auto ExpectBatchEntryStates(std::span<const ResourceBarrierDesc>) -> Result<void> {
         return Result<void>::Ok();
     }

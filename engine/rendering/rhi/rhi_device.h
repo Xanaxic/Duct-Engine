@@ -322,6 +322,9 @@ class Device {
         return Result<void>::Err(ErrorCode::InvalidState, "List is not a queue recording",
                                  ErrorSubsystem::Rendering);
     }
+    // Lists execute in span order. Declared entry states are checked against prior lists'
+    // final states, or the committed state if no prior list established one. A failed
+    // preflight or native submit does not publish resource state changes.
     [[nodiscard]] virtual auto SubmitQueueBatch(GpuQueueClass, std::span<CommandList* const>,
                                                 std::span<const QueuePoint>)
         -> Result<SubmitQueueBatchOutcome> {

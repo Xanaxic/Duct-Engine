@@ -119,6 +119,9 @@ Frame-local 指针、bind group、mapped slice 和 command list 都不能跨 fra
 
 同一设备代际内，合并前沿时逐通道取最大值；只有每个所需值都已达到，资源才可回收。
 Standalone 列表提交只接受已经提交的 QueuePoint 依赖，异队列等待由 GPU 执行；同一实际通道依靠自身顺序，不等待自己的 timeline。
+跨列表录制依赖用 `ExpectBatchEntryStates` 声明。`SubmitQueueBatch` 按执行顺序校验：同批前序列表
+已建立的终态优先，否则读取已提交状态。两后端均在原生提交成功后发布终态；校验拒绝或原生提交失败
+不改变已提交的资源状态记录。
 提交后无法生成可信回执时，返回终止结果并禁止资源复用。设备丢失不是“全部完成”。
 
 没有独立批次时，FrameGraph 走原 Graphics 列表；有独立批次时按实际通道录制并提交编译后的依赖，
