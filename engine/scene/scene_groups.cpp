@@ -244,6 +244,8 @@ void World::SwapAuthoredSceneState(World& other) noexcept {
     swap(lightmaps_, other.lightmaps_);
     swap(lightmapBakeSettings_, other.lightmapBakeSettings_);
     swap(bakedLightmapAssetId_, other.bakedLightmapAssetId_);
+    ++entityHierarchyRevision_;
+    ++other.entityHierarchyRevision_;
 }
 
 } // namespace duct::scene

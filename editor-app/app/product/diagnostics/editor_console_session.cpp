@@ -1,7 +1,11 @@
 #include "editor-app/app/product/diagnostics/editor_console_session.h"
 
+#include "editor-app/app/product/editor_domain_session.h"
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+
 #include "engine/core/log/log.h"
 #include "engine/platform/platform.h"
+#include "engine/scene/scene_world.h"
 
 #include <algorithm>
 #include <type_traits>
@@ -12,13 +16,48 @@ namespace {
 
 constexpr std::size_t kVisibleCandidates = 8;
 
-auto Completion(const ConsoleUiState& ui, const ConsoleService& service,
-                const ConsoleExecutionContext& context) -> ConsoleCompletionResult {
-    const auto scope = static_cast<ConsoleScope>(ui.scope);
-    auto result = service.Complete(ui.draft, scope, context);
-    if (ui.draft.empty() && scope != ConsoleScope::All)
-        std::erase_if(result.items, [scope](const auto& item) { return item.scope != scope; });
-    return result;
+auto Candidates(ConsoleUiState& ui, const ConsoleService& service,
+                const ConsoleExecutionContext& context, bool presenting = false)
+    -> ConsolePopupCandidates& {
+    auto& cached = ui.popupCandidates;
+    const bool sameInput =
+        cached.mode == ui.popup && cached.scope == ui.scope && cached.draft == ui.draft;
+    // An indexed input intent belongs to the list that was drawn. Observe source changes on
+    // the next projection, not between drawing a candidate and accepting it.
+    if (sameInput && !presenting)
+        return cached;
+
+    const bool reverse = ui.popup == ConsolePopupMode::Reverse;
+    const auto* world = !reverse && context.domain ? context.domain->SceneWorld() : nullptr;
+    const auto revision = world ? world->EntityHierarchyRevision() : 0;
+    const auto document = world ? context.domain->SceneEdit().DocumentGeneration() : 0;
+    const auto history = reverse ? service.History().size() : 0;
+    if (sameInput && cached.world == world && cached.hierarchyRevision == revision &&
+        cached.documentGeneration == document && cached.historySize == history)
+        return cached;
+
+    cached.mode = ui.popup;
+    cached.scope = ui.scope;
+    cached.draft = ui.draft;
+    cached.world = world;
+    cached.hierarchyRevision = revision;
+    cached.documentGeneration = document;
+    cached.historySize = history;
+    ++cached.refreshCount;
+    if (reverse) {
+        cached.reverse = service.ReverseHistory(ui.draft);
+    } else {
+        const auto scope = static_cast<ConsoleScope>(ui.scope);
+        cached.completion = service.Complete(ui.draft, scope, context);
+        if (ui.draft.empty() && scope != ConsoleScope::All) {
+            std::erase_if(cached.completion.items,
+                          [scope](const auto& item) { return item.scope != scope; });
+        }
+    }
+    const auto count = reverse ? cached.reverse.size() : cached.completion.items.size();
+    ui.active = count == 0 ? 0 : (std::min)(ui.active, count - 1);
+    ui.first = (std::min)(ui.first, count > kVisibleCandidates ? count - kVisibleCandidates : 0);
+    return cached;
 }
 
 auto Badge(ConsoleCompletionKind kind) -> std::string_view {
@@ -34,6 +73,8 @@ auto Badge(ConsoleCompletionKind kind) -> std::string_view {
 }
 
 void OpenPopup(ConsoleUiState& ui, ConsolePopupMode mode) {
+    if (ui.popup != mode)
+        ui.popupCandidates.mode = ConsolePopupMode::Closed;
     ui.popup = mode;
     ui.active = ui.first = 0;
     ui.popupNavigated = false;
@@ -49,9 +90,11 @@ void SetDraft(ConsoleUiState& ui, ConsoleService& service, const ConsoleExecutio
               std::string draft, bool complete) {
     service.ResetHistoryWalk();
     ui.draft = std::move(draft);
-    OpenPopup(ui, complete && !ui.draft.empty() && !Completion(ui, service, context).items.empty()
-                      ? ConsolePopupMode::Completion
-                      : ConsolePopupMode::Closed);
+    OpenPopup(ui, complete && !ui.draft.empty() ? ConsolePopupMode::Completion
+                                                : ConsolePopupMode::Closed);
+    if (ui.popup == ConsolePopupMode::Completion &&
+        Candidates(ui, service, context).completion.items.empty())
+        OpenPopup(ui, ConsolePopupMode::Closed);
 }
 
 void Follow(ConsoleUiState& ui) {
@@ -95,16 +138,16 @@ void Run(ConsoleUiState& ui, ConsoleService& service, const ConsoleExecutionCont
 void Accept(ConsoleUiState& ui, ConsoleService& service, const ConsoleExecutionContext& context,
             std::size_t index, bool executeHistory = false) {
     if (ui.popup == ConsolePopupMode::Reverse) {
-        auto matches = service.ReverseHistory(ui.draft);
+        const auto& matches = Candidates(ui, service, context).reverse;
         if (index >= matches.size())
             return;
         if (executeHistory)
             Run(ui, service, context, matches[index].line);
         else
-            SetDraft(ui, service, context, std::move(matches[index].line), false);
+            SetDraft(ui, service, context, matches[index].line, false);
         ui.reverseDraft.clear();
     } else if (ui.popup == ConsolePopupMode::Completion) {
-        auto completion = Completion(ui, service, context);
+        const auto& completion = Candidates(ui, service, context).completion;
         if (index >= completion.items.size())
             return;
         auto draft = ApplyCompletion(ui.draft, completion, index);
@@ -137,7 +180,7 @@ void ApplyKey(ConsoleUiState& ui, ConsoleService& service, const ConsoleExecutio
     switch (key) {
     case ConsoleKey::Reverse:
         if (ui.popup == ConsolePopupMode::Reverse) {
-            MoveCandidate(ui, 1, service.ReverseHistory(ui.draft).size());
+            MoveCandidate(ui, 1, Candidates(ui, service, context).reverse.size());
         } else {
             ui.reverseDraft = std::move(ui.draft);
             ui.draft.clear();
@@ -171,9 +214,10 @@ void ApplyKey(ConsoleUiState& ui, ConsoleService& service, const ConsoleExecutio
                 ui.focusInputRequested = true;
             }
         } else {
+            const auto& cached = Candidates(ui, service, context);
             const auto count = ui.popup == ConsolePopupMode::Reverse
-                                   ? service.ReverseHistory(ui.draft).size()
-                                   : Completion(ui, service, context).items.size();
+                                   ? cached.reverse.size()
+                                   : cached.completion.items.size();
             MoveCandidate(ui, step, count);
         }
         break;
@@ -246,7 +290,7 @@ void ApplyEntry(ConsoleUiState& ui, ConsoleService& service, const ConsoleExecut
 
 } // namespace
 
-auto ConsolePaneProjection::Build(const ConsoleUiState& ui, const ConsoleService& service,
+auto ConsolePaneProjection::Build(ConsoleUiState& ui, const ConsoleService& service,
                                   const ConsoleExecutionContext& context) -> ConsoleModel {
     transcript_.clear();
     candidates_.clear();
@@ -265,15 +309,15 @@ auto ConsolePaneProjection::Build(const ConsoleUiState& ui, const ConsoleService
                                                   ui.searchCollapsed.end()});
     }
     if (ui.popup == ConsolePopupMode::Completion) {
-        completion_ = Completion(ui, service, context);
-        for (const auto& item : completion_.items)
+        auto& completion = Candidates(ui, service, context, true).completion;
+        service.RefreshCompletionValues(completion, context);
+        for (const auto& item : completion.items)
             candidates_.push_back({Badge(item.kind), item.name, item.signatureOrValue,
                                    item.description, item.matchIndices});
         if (ui.active < candidates_.size())
-            ghost_ = ComputeGhostSuffix(ui.draft, completion_, ui.active);
+            ghost_ = ComputeGhostSuffix(ui.draft, completion, ui.active);
     } else if (ui.popup == ConsolePopupMode::Reverse) {
-        reverse_ = service.ReverseHistory(ui.draft);
-        for (const auto& match : reverse_)
+        for (const auto& match : Candidates(ui, service, context, true).reverse)
             candidates_.push_back({{}, match.line, {}, {}, match.matchIndices});
     }
     return {.transcript = transcript_,

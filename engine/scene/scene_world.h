@@ -11,6 +11,7 @@
 #include "engine/scene/scene_subtree_snapshot.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -171,6 +172,11 @@ class World {
     [[nodiscard]] auto GetChildren(duct::ecs::EntityHandle entity) const
         -> std::vector<duct::ecs::EntityHandle>;
 
+    // Changes when the authored entity list, hierarchy order, or names may have changed.
+    [[nodiscard]] auto EntityHierarchyRevision() const noexcept -> std::uint64_t {
+        return entityHierarchyRevision_;
+    }
+
     [[nodiscard]] auto SetName(duct::ecs::EntityHandle entity, std::string name)
         -> duct::Result<void>;
     [[nodiscard]] auto GetName(duct::ecs::EntityHandle entity) const -> std::string;
@@ -204,6 +210,7 @@ class World {
         -> duct::Result<void>;
 
     std::vector<duct::ecs::EntityHandle> rootOrder_;
+    std::uint64_t entityHierarchyRevision_ = 0;
     std::vector<SceneLayer> layers_{{.name = "Default"}};
     std::unordered_map<core::SceneEntityId, SceneLayerId, core::SceneEntityIdHash> entityLayers_;
     std::vector<SelectionSet> selectionSets_;

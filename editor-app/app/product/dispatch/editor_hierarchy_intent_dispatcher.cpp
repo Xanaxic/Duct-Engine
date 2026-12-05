@@ -54,10 +54,10 @@ auto Members(const HierarchyProjection& projection, UiKey group)
 auto ChangeMembership(SceneEditCoordinator& edit, const scene::World& world,
                       const HierarchyGroupId& group,
                       std::span<const core::SceneEntityId> candidates, bool add) -> Result<void> {
-    std::vector<core::SceneEntityId> ids;
     if (const auto* layer = std::get_if<scene::SceneLayerId>(&group)) {
         if (!add && layer->IsNull())
             return Result<void>::Ok();
+        std::vector<core::SceneEntityId> ids;
         for (auto id : candidates) {
             if ((world.GetEntityLayer(id) != *layer) == add)
                 ids.push_back(id);
@@ -66,18 +66,9 @@ auto ChangeMembership(SceneEditCoordinator& edit, const scene::World& world,
                    ? Result<void>::Ok()
                    : edit.AssignEntitiesLayer(ids, add ? *layer : scene::kDefaultSceneLayerId);
     }
-    if (const auto* setId = std::get_if<scene::SelectionSetId>(&group)) {
-        if (const auto* set = world.FindSelectionSet(*setId)) {
-            for (auto id : candidates) {
-                const bool present = std::ranges::find(set->members, id) != set->members.end();
-                if (present != add)
-                    ids.push_back(id);
-            }
-            if (!ids.empty())
-                return add ? edit.AddSelectionSetMembers(*setId, ids)
-                           : edit.RemoveSelectionSetMembers(*setId, ids);
-        }
-    }
+    if (const auto* set = std::get_if<scene::SelectionSetId>(&group))
+        return add ? edit.AddSelectionSetMembers(*set, candidates)
+                   : edit.RemoveSelectionSetMembers(*set, candidates);
     return Result<void>::Ok();
 }
 

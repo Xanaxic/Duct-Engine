@@ -1655,7 +1655,9 @@ auto World::RestoreSubtreeWithIds(const SubtreeSnapshot& snapshot, const Subtree
 }
 
 auto World::DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<void> {
-    return detail::SceneSnapshotOperations::DestroyEntity(*this, entity);
+    DUCT_TRY(detail::SceneSnapshotOperations::DestroyEntity(*this, entity));
+    ++entityHierarchyRevision_;
+    return duct::Result<void>::Ok();
 }
 
 } // namespace duct::scene

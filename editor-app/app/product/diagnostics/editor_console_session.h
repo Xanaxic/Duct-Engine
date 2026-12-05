@@ -7,7 +7,24 @@ namespace duct::platform {
 class Platform;
 }
 
+namespace duct::scene {
+class World;
+}
+
 namespace duct::editor {
+
+struct ConsolePopupCandidates {
+    ConsolePopupMode mode = ConsolePopupMode::Closed;
+    ConsolePaneScope scope = ConsolePaneScope::All;
+    std::string draft;
+    const scene::World* world = nullptr;
+    std::uint64_t hierarchyRevision = 0;
+    std::uint64_t documentGeneration = 0;
+    std::size_t historySize = 0;
+    ConsoleCompletionResult completion;
+    std::vector<ConsoleHistoryMatch> reverse;
+    std::size_t refreshCount = 0;
+};
 
 struct ConsoleUiState {
     ConsolePaneScope scope = ConsolePaneScope::All;
@@ -25,6 +42,7 @@ struct ConsoleUiState {
     float scroll = 0;
     float horizontalScroll = 0;
     ConsolePopupMode popup = ConsolePopupMode::Closed;
+    ConsolePopupCandidates popupCandidates;
     std::size_t active = 0;
     std::size_t first = 0;
     bool popupNavigated = false;
@@ -34,14 +52,12 @@ struct ConsoleUiState {
 
 class ConsolePaneProjection {
   public:
-    [[nodiscard]] auto Build(const ConsoleUiState& ui, const ConsoleService& service,
+    [[nodiscard]] auto Build(ConsoleUiState& ui, const ConsoleService& service,
                              const ConsoleExecutionContext& context) -> ConsoleModel;
 
   private:
     std::vector<ConsoleTranscriptEntryModel> transcript_;
     std::vector<ConsoleCandidateModel> candidates_;
-    ConsoleCompletionResult completion_;
-    std::vector<ConsoleHistoryMatch> reverse_;
     std::string ghost_;
 };
 

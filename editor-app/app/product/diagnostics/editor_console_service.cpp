@@ -321,6 +321,11 @@ auto CvarValue(const CvarSpec& spec, const ConsoleExecutionContext& ctx)
                                                       : domain->CameraTuning().boostMultiplier);
 }
 
+auto CvarCompletionValue(const CvarSpec& spec, const ConsoleExecutionContext& ctx) -> std::string {
+    return std::format("{} (default {})", CvarValue(spec, ctx).value_or("Unavailable"),
+                       spec.defaultValue);
+}
+
 auto SetCvar(const CvarSpec& spec, std::string_view raw, const ConsoleExecutionContext& ctx)
     -> Feedback {
     const auto before = CvarValue(spec, ctx);
@@ -1021,9 +1026,7 @@ auto ConsoleService::Complete(std::string_view input, ConsoleScope preferred,
             command.description, command.scope);
     };
     const auto addCvar = [&](const CvarSpec& cvar) {
-        add(ConsoleCompletionKind::CVar, cvar.name,
-            std::format("{} (default {})", CvarValue(cvar, ctx).value_or("Unavailable"),
-                        cvar.defaultValue),
+        add(ConsoleCompletionKind::CVar, cvar.name, CvarCompletionValue(cvar, ctx),
             cvar.description, cvar.scope);
     };
     const auto head = tokens.empty() ? std::string{} : Fold(tokens.front().text);
@@ -1062,14 +1065,28 @@ auto ConsoleService::Complete(std::string_view input, ConsoleScope preferred,
     }
     std::ranges::sort(ranked, [preferred](const Ranked& a, const Ranked& b) {
         return std::tuple{a.rank != 0, preferred != Scope::All && preferred != a.item.scope, a.rank,
-                          a.item.name} <
+                          std::string_view{a.item.name}} <
                std::tuple{b.rank != 0, preferred != Scope::All && preferred != b.item.scope, b.rank,
-                          b.item.name};
+                          std::string_view{b.item.name}};
     });
     result.items.reserve(ranked.size());
-    for (auto& candidate : ranked)
+    for (auto& candidate : ranked) {
+        result.hasCvarValues |= candidate.item.kind == ConsoleCompletionKind::CVar;
         result.items.push_back(std::move(candidate.item));
+    }
     return result;
+}
+
+void ConsoleService::RefreshCompletionValues(ConsoleCompletionResult& result,
+                                             const ConsoleExecutionContext& ctx) const {
+    if (!result.hasCvarValues)
+        return;
+    for (auto& item : result.items) {
+        if (item.kind == ConsoleCompletionKind::CVar) {
+            if (const auto* cvar = FindCvar(item.name))
+                item.signatureOrValue = CvarCompletionValue(*cvar, ctx);
+        }
+    }
 }
 
 auto ApplyCompletion(std::string_view input, const ConsoleCompletionResult& result,

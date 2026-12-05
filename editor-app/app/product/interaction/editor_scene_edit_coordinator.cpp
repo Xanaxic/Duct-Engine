@@ -35,6 +35,7 @@
 #include <cmath>
 #include <cstddef>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -843,15 +844,46 @@ auto SceneEditCoordinator::RenameSelectionSet(scene::SelectionSetId id, std::str
 auto SceneEditCoordinator::AddSelectionSetMembers(scene::SelectionSetId id,
                                                   std::span<const core::SceneEntityId> members)
     -> Result<void> {
-    return ExecuteGroupCommand(std::make_unique<editor_documents::ModifySelectionSetMembersCommand>(
-        id, members, editor_documents::SelectionSetMemberEdit::Add));
+    return ChangeSelectionSetMembers(id, members, true);
 }
 
 auto SceneEditCoordinator::RemoveSelectionSetMembers(scene::SelectionSetId id,
                                                      std::span<const core::SceneEntityId> members)
     -> Result<void> {
-    return ExecuteGroupCommand(std::make_unique<editor_documents::ModifySelectionSetMembersCommand>(
-        id, members, editor_documents::SelectionSetMemberEdit::Remove));
+    return ChangeSelectionSetMembers(id, members, false);
+}
+
+auto SceneEditCoordinator::ChangeSelectionSetMembers(
+    scene::SelectionSetId id, std::span<const core::SceneEntityId> candidates, bool add)
+    -> Result<void> {
+    if (!CanEditScene()) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Scene groups require an editable scene",
+                                 ErrorSubsystem::Editor);
+    }
+    const auto& world = *editContext_->sceneWorld;
+    const auto* set = world.FindSelectionSet(id);
+    if (!set) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Selection set is missing",
+                                 ErrorSubsystem::Editor);
+    }
+    if (candidates.empty())
+        return Result<void>::Ok();
+
+    std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> present;
+    present.reserve(set->members.size());
+    present.insert(set->members.begin(), set->members.end());
+    std::vector<core::SceneEntityId> delta;
+    for (const auto entity : candidates) {
+        if (!world.FindBySceneId(entity))
+            continue;
+        if (add ? present.insert(entity).second : present.erase(entity) != 0)
+            delta.push_back(entity);
+    }
+    if (delta.empty())
+        return Result<void>::Ok();
+    using Edit = editor_documents::SelectionSetMemberEdit;
+    return ExecuteSceneCommand(std::make_unique<editor_documents::ModifySelectionSetMembersCommand>(
+        id, delta, add ? Edit::Add : Edit::Remove));
 }
 
 auto SceneEditCoordinator::ClearLayerFlag(bool scene::SceneLayer::* flag) -> Result<void> {

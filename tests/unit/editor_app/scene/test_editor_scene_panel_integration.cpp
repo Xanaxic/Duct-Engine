@@ -534,6 +534,46 @@ TEST_F(EditorScenePanelIntegration, GroupActionsAndLockLocationPreserveSceneEnti
     EXPECT_EQ(world.GetLayers()[1].id, layer);
 }
 
+TEST_F(EditorScenePanelIntegration, SelectionSetCommandsOnlyRecordChangedMembers) {
+    ecs::World storage;
+    scene::World world(storage);
+    editContext_.sceneWorld = &world;
+    core::TypeRegistry types;
+    scene::Serializer serializer(types);
+    auto document =
+        SceneDocument::Create(SceneDocumentSource::Unsaved("Membership.ductscene"), world,
+                              serializer, editContext_.commandStack, std::nullopt, 1, false);
+    ASSERT_TRUE(document.IsOk());
+    sceneEdit_.SetActiveDocument(document.Unwrap().get());
+    const auto create = [&] { return world.GetSceneId(world.CreateEntity().Unwrap()).value(); };
+    const auto a = create();
+    const auto b = create();
+    const auto c = create();
+    const auto d = create();
+    const auto absent = core::GenerateSceneEntityIdV4();
+    const auto set = world.CreateSelectionSet("Set", std::array{a, b}).Unwrap();
+    const auto members = [&] { return world.FindSelectionSet(set)->members; };
+    const auto depth = [&] { return editContext_.commandStack.GetUndoCursor(); };
+
+    ASSERT_TRUE(sceneEdit_.AddSelectionSetMembers(set, std::array{c, a, absent, c, d}).IsOk());
+    EXPECT_EQ(members(), (std::vector{a, b, c, d}));
+    EXPECT_EQ(depth(), 1U);
+    ASSERT_TRUE(sceneEdit_.AddSelectionSetMembers(set, std::array{c, absent, a, c}).IsOk());
+    EXPECT_EQ(depth(), 1U);
+
+    ASSERT_TRUE(sceneEdit_.RemoveSelectionSetMembers(set, std::array{b, absent, d, b}).IsOk());
+    EXPECT_EQ(members(), (std::vector{a, c}));
+    EXPECT_EQ(depth(), 2U);
+    ASSERT_TRUE(sceneEdit_.RemoveSelectionSetMembers(set, std::array{b, absent, d, d}).IsOk());
+    EXPECT_EQ(depth(), 2U);
+
+    ASSERT_TRUE(editContext_.commandStack.Undo(document.Unwrap()->CommandContext()).IsOk());
+    EXPECT_EQ(members(), (std::vector{a, b, c, d}));
+    ASSERT_TRUE(editContext_.commandStack.Undo(document.Unwrap()->CommandContext()).IsOk());
+    EXPECT_EQ(members(), (std::vector{a, b}));
+    EXPECT_EQ(depth(), 0U);
+}
+
 TEST_F(EditorScenePanelIntegration, LayerFlagsAreIndependentAndProtectAuthoredSceneEdits) {
     ecs::World world;
     scene::World sceneWorld(world);

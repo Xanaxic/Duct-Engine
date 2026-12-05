@@ -2,15 +2,20 @@
 #include "editor-app/app/product/diagnostics/editor_console_session.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+#include "editor-app/app/workbench/document/editor_scene_document_controller.h"
+#include "editor-app/app/workbench/document/editor_scene_file_io.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/recent_log.h"
 #include "engine/core/math/angle.h"
+#include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
+#include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_framework/editor_viewport_camera_tuning.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
@@ -264,6 +269,108 @@ class RealConsole : public ::testing::Test {
     bool overlay_ = false;
     ConsoleService console_;
 };
+
+TEST_F(RealConsole, ScenePopupReusesTheDrawnCandidatesAndRefreshesAfterSceneEdits) {
+    const auto alpha = Create("Alpha");
+    const auto bravo = Create("Bravo");
+    ConsoleUiState ui;
+    ConsolePaneProjection projection;
+    const auto apply = [&](ConsoleIntent intent) {
+        ApplyConsoleIntents(ui, console_, Context(), nullptr, std::span{&intent, 1});
+    };
+    const auto build = [&] { return projection.Build(ui, console_, Context()); };
+    apply(SetConsoleDraftIntent{"scene.select "});
+    ASSERT_EQ(build().candidates.size(), 2U);
+    ASSERT_EQ(ui.popupCandidates.refreshCount, 1U);
+    for (int frame = 0; frame < 5; ++frame) {
+        EXPECT_EQ(build().candidates.size(), 2U);
+        apply(ConsoleKeyIntent{ConsoleKey::Down});
+        EXPECT_EQ(build().popupActive, 1U);
+        apply(ConsoleKeyIntent{ConsoleKey::Up});
+        EXPECT_EQ(build().popupActive, 0U);
+    }
+    apply(ConsoleKeyIntent{ConsoleKey::Down});
+    ASSERT_EQ(build().candidates[1].name, "Bravo");
+    ASSERT_TRUE(world_.SetName(bravo, "Zulu").IsOk());
+    apply(SelectConsoleCandidateIntent{1});
+    EXPECT_EQ(ui.draft, "scene.select Bravo");
+    EXPECT_EQ(ui.popupCandidates.refreshCount, 1U);
+
+    apply(SetConsoleDraftIntent{"scene.select Z"});
+    ASSERT_EQ(build().candidates.size(), 1U);
+    EXPECT_EQ(build().candidates[0].name, "Zulu");
+    EXPECT_EQ(ui.popupCandidates.refreshCount, 2U);
+    apply(SetConsoleDraftIntent{"scene.select "});
+    ASSERT_EQ(build().candidates.size(), 2U);
+    ASSERT_TRUE(world_.SetName(alpha, "Charlie").IsOk());
+    EXPECT_EQ(build().candidates[0].name, "Charlie");
+    EXPECT_EQ(ui.popupCandidates.refreshCount, 4U);
+
+    const auto added = Create("Delta");
+    ASSERT_EQ(build().candidates.size(), 3U);
+    EXPECT_EQ(build().candidates[1].name, "Delta");
+    EXPECT_EQ(ui.popupCandidates.refreshCount, 5U);
+    ASSERT_TRUE(world_.DestroyEntity(added).IsOk());
+    EXPECT_EQ(build().candidates.size(), 2U);
+    EXPECT_EQ(ui.popupCandidates.refreshCount, 6U);
+
+    ecs::World otherStorage;
+    scene::World other(otherStorage);
+    const auto entity = other.CreateEntity().Unwrap();
+    ASSERT_TRUE(other.SetName(entity, "Other Scene").IsOk());
+    core::TypeRegistry types;
+    scene::Serializer serializer(types);
+    const auto path = project_.contentRoot / "Other.ductscene";
+    const auto bytes = serializer.Save(other);
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
+    ASSERT_TRUE(WriteBinaryFileAtomic(path, bytes.Unwrap()).IsOk());
+    SceneDocumentController controller({.documents = &domain_.Documents(),
+                                        .sceneWorld = &world_,
+                                        .serializer = &serializer,
+                                        .commandStack = &domain_.EditContext().commandStack,
+                                        .sceneEdit = &domain_.SceneEdit(),
+                                        .binding = &domain_.SceneBinding(),
+                                        .projectSession = &domain_.ProjectSession(),
+                                        .projectAssets = &domain_.ProjectAssets()});
+    const auto opened = controller.OpenScene(path, OpenSceneDirtyPolicy::ReplaceDirty);
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    ASSERT_EQ(opened.Unwrap().status, OpenSceneDocumentStatus::Opened);
+    ASSERT_EQ(build().candidates.size(), 1U);
+    EXPECT_EQ(build().candidates[0].name, "Other Scene");
+    EXPECT_EQ(ui.popupCandidates.refreshCount, 7U);
+}
+
+TEST(EditorConsoleService, PopupTracksHistoryAndKeepsCvarValuesLiveWithoutRebuilding) {
+    bool overlay = false;
+    ConsoleExecutionContext context{.statsOverlay = &overlay};
+    ConsoleService service;
+    ConsoleUiState ui;
+    ConsolePaneProjection projection;
+    const auto apply = [&](ConsoleIntent intent) {
+        ApplyConsoleIntents(ui, service, context, nullptr, std::span{&intent, 1});
+    };
+    const auto build = [&] { return projection.Build(ui, service, context); };
+    (void)service.Execute("echo first", context);
+    apply(ConsoleKeyIntent{ConsoleKey::Reverse});
+    ASSERT_EQ(build().candidates.size(), 1U);
+    EXPECT_EQ(build().candidates[0].name, "echo first");
+    EXPECT_EQ(ui.popupCandidates.refreshCount, 1U);
+    (void)service.Execute("echo second", context);
+    ASSERT_EQ(build().candidates.size(), 2U);
+    EXPECT_EQ(build().candidates[0].name, "echo second");
+    EXPECT_EQ(ui.popupCandidates.refreshCount, 2U);
+    apply(ConsoleKeyIntent{ConsoleKey::Down});
+    apply(ConsoleKeyIntent{ConsoleKey::Right});
+    EXPECT_EQ(ui.draft, "echo first");
+    EXPECT_EQ(ui.popupCandidates.refreshCount, 2U);
+
+    apply(SetConsoleDraftIntent{"view.stats"});
+    ASSERT_FALSE(build().candidates.empty());
+    EXPECT_EQ(build().candidates[0].signature, "false (default false)");
+    overlay = true;
+    EXPECT_EQ(build().candidates[0].signature, "true (default false)");
+    EXPECT_EQ(ui.popupCandidates.refreshCount, 3U);
+}
 
 TEST_F(RealConsole, SceneQueriesAndEntityCommandsUseAuthoredOrderAndEffectiveState) {
     const auto root = Create("Z Arch");

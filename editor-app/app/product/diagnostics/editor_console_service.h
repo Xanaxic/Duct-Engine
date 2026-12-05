@@ -94,6 +94,7 @@ struct ConsoleCompletionResult {
     std::size_t replaceStart = 0;
     std::size_t replaceEnd = 0;
     bool isArgument = false;
+    bool hasCvarValues = false;
     std::vector<ConsoleCompletionItem> items;
 };
 
@@ -129,6 +130,8 @@ class ConsoleService final {
     [[nodiscard]] auto Complete(std::string_view input, ConsoleScope preferredScope,
                                 const ConsoleExecutionContext& context) const
         -> ConsoleCompletionResult;
+    void RefreshCompletionValues(ConsoleCompletionResult& result,
+                                 const ConsoleExecutionContext& context) const;
 
   private:
     void Append(ConsoleTranscriptEntry entry);

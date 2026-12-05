@@ -262,6 +262,9 @@ Component Children:
 校验。Editor undo/redo 通过该 owner 原语恢复会话内顺序，不得直接改写 `Parent` / `Children`。
 Serializer v7 只按持久 parent ID 重建层级，不承诺 sibling order 跨 save/load 稳定。
 
+`World::EntityHierarchyRevision()` 供实体列表投影判断是否需要刷新。创建、删除、改名、
+重排和替换场景会使代次变化；普通变换更新不影响该代次。跨场景缓存还应区分 World 实例。
+
 **脏标记**：当 `LocalTransform` 被修改时，设置 `TransformDirty.value = true`。
 `TransformDirty` 是稳定运行时状态组件，不通过 add/remove 表示每帧 dirty 状态。
 `scene::World` 同步维护 runtime-only `TransformDirtyQueue`（vector + sparse set 去重），

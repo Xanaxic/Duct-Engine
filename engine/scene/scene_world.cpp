@@ -161,6 +161,7 @@ auto World::CreateEntity() -> duct::Result<duct::ecs::EntityHandle> {
     // Commit the identity index only once the entity is fully constructed.
     idToEntity_[id] = entity;
     rootOrder_.push_back(entity);
+    ++entityHierarchyRevision_;
 
     return duct::Result<duct::ecs::EntityHandle>::Ok(entity);
 }
@@ -212,6 +213,7 @@ auto World::CreateEntityWithId(duct::core::SceneEntityId id)
 
     idToEntity_[id] = entity;
     rootOrder_.push_back(entity);
+    ++entityHierarchyRevision_;
 
     return duct::Result<duct::ecs::EntityHandle>::Ok(entity);
 }
@@ -407,6 +409,7 @@ auto World::SetParentInternal(duct::ecs::EntityHandle child, duct::ecs::EntityHa
     destinationChildren->entities.insert(
         destinationChildren->entities.begin() + static_cast<std::ptrdiff_t>(insertionIndex), child);
     oldParentComp->entity = parent;
+    ++entityHierarchyRevision_;
 
     return MarkTransformDirty(child);
 }
@@ -445,6 +448,7 @@ auto World::ClearParentAt(duct::ecs::EntityHandle child, std::size_t rootIndex)
     }
     roots.insert(roots.begin() + static_cast<std::ptrdiff_t>(rootIndex), child);
     rootOrder_ = std::move(roots);
+    ++entityHierarchyRevision_;
     return MarkTransformDirty(child);
 }
 
@@ -497,6 +501,8 @@ auto World::SetName(duct::ecs::EntityHandle entity, std::string name) -> duct::R
 
     auto* existing = world_->TryGetComponent<Name>(entity);
     if (existing != nullptr) {
+        if (existing->value == name)
+            return duct::Result<void>::Ok();
         existing->value = std::move(name);
     } else {
         auto added = world_->AddComponent<Name>(entity, std::move(name));
@@ -504,6 +510,7 @@ auto World::SetName(duct::ecs::EntityHandle entity, std::string name) -> duct::R
             return duct::Result<void>::Err(std::move(added).TakeError());
         }
     }
+    ++entityHierarchyRevision_;
     return duct::Result<void>::Ok();
 }
 
@@ -602,6 +609,7 @@ auto World::FindByTag(std::string_view tag) const -> std::optional<duct::ecs::En
 }
 
 auto World::RebuildIndices() -> duct::Result<void> {
+    ++entityHierarchyRevision_;
     tagIndex_.clear();
     idToEntity_.clear();
 

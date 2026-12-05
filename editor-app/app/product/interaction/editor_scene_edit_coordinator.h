@@ -220,6 +220,9 @@ class SceneEditCoordinator final {
     mutable std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> effectiveLocked_;
     [[nodiscard]] auto ExecuteGroupCommand(std::unique_ptr<editor_framework::ICommand> command,
                                            bool changesLayerLock = false) -> Result<void>;
+    [[nodiscard]] auto ChangeSelectionSetMembers(scene::SelectionSetId id,
+                                                 std::span<const core::SceneEntityId> candidates,
+                                                 bool add) -> Result<void>;
     [[nodiscard]] auto ClearLayerFlag(bool scene::SceneLayer::* flag) -> Result<void>;
     std::optional<SceneLockSource> pendingLockPulse_;
     [[nodiscard]] auto Instantiate(editor_documents::InstantiatedEntities entities) -> Result<void>;
