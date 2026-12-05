@@ -989,6 +989,113 @@ TEST(GpuRuntimeContracts, IndexedMaterialVersionsPinRowsAndKeepAbortedRangesDirt
     device.DestroyTexture(texture);
 }
 
+TEST(GpuRuntimeContracts, IndexedMaterialSlotsReuseSubmittedSnapshotsUntilRowsOrSlotsChange) {
+    using namespace duct::gpu_runtime;
+    MockDevice device;
+    device.EnableIndexedMaterials();
+    auto created = Runtime::Create({.device = &device});
+    ASSERT_TRUE(created.IsOk()) << duct::FormatError(created.GetError());
+    auto& runtime = created.Unwrap();
+    const auto initialized = runtime.EnsureIndexedMaterialTable(MaterialRowHandle::kStride,
+                                                                MaterialRowHandle::kCapacity);
+    ASSERT_TRUE(initialized.IsOk()) << duct::FormatError(initialized.GetError());
+    const auto imageA = duct::tests::rendering::CreateMockSampledTexture(device);
+    const auto imageB = duct::tests::rendering::CreateMockSampledTexture(device);
+    const auto slotA = runtime.AllocateBindlessSlot({.kind = BindlessResourceKind::SampledTexture});
+    const auto slotB = runtime.AllocateBindlessSlot({.kind = BindlessResourceKind::SampledTexture});
+    const auto sampler = runtime.AllocateBindlessSlot({.kind = BindlessResourceKind::Sampler});
+    const auto base = runtime.AcquireSampler({});
+    const auto biased = runtime.AcquireSampler({.mipLodBias = 1.0F});
+    ASSERT_TRUE(slotA.IsOk());
+    ASSERT_TRUE(slotB.IsOk());
+    ASSERT_TRUE(sampler.IsOk());
+    ASSERT_TRUE(base.IsOk());
+    ASSERT_TRUE(biased.IsOk());
+    ASSERT_TRUE(runtime.UpdateBindlessSlot(slotA.Unwrap(), {.texture = imageA}).IsOk());
+    ASSERT_TRUE(runtime.UpdateBindlessSlot(slotB.Unwrap(), {.texture = imageB}).IsOk());
+    ASSERT_TRUE(runtime.UpdateSamplerPair(sampler.Unwrap(), base.Unwrap(), base.Unwrap()).IsOk());
+    const std::array dependencies{slotA.Unwrap(), sampler.Unwrap()};
+    std::array<MaterialRowHandle, 3> rows;
+    std::array<std::byte, MaterialRowHandle::kStride> row{std::byte{1}};
+    for (auto& handle : rows) {
+        const auto allocated = runtime.AllocateIndexedRow();
+        ASSERT_TRUE(allocated.IsOk());
+        handle = allocated.Unwrap();
+        ASSERT_TRUE(runtime.WriteIndexedRow(handle, row, dependencies).IsOk());
+    }
+    std::uint64_t serial = 0;
+    const auto record = [&](std::uint32_t slot, std::uint64_t rowCopies, std::uint64_t writes,
+                            bool rebuild, bool submit = true) {
+        SCOPED_TRACE(::testing::Message() << "slot " << slot << ", serial " << (serial + 1));
+        const duct::rhi::FrameResourceContext frame{
+            .frameSlot = slot, .framesInFlight = 2, .frameSerial = ++serial};
+        const auto before = runtime.CaptureLedgerSnapshot();
+        const auto buffers = runtime.GetIndexedVersionBuffers(frame);
+        ASSERT_TRUE(buffers.IsOk());
+        EXPECT_EQ(buffers.Unwrap().hasDirtyRows, rowCopies != 0);
+        auto lease = runtime.PrepareIndexedVersion(frame);
+        ASSERT_TRUE(lease.IsOk()) << duct::FormatError(lease.GetError());
+        duct::tests::rendering::MockCommandList commands;
+        ASSERT_TRUE(runtime.EncodeIndexedCopies(lease.Unwrap(), commands).IsOk());
+        std::uint64_t copied = 0;
+        for (const auto& copy : commands.recordedBufferCopies)
+            copied += copy.size;
+        EXPECT_EQ(copied, rowCopies * row.size());
+        if (submit) {
+            ASSERT_TRUE(runtime
+                            .SubmitIndexedVersion(std::move(lease).Unwrap(),
+                                                  device.GraphicsRetirementToken({serial}, serial))
+                            .IsOk());
+            device.MarkCompletedGpuProgressForTest({serial});
+        } else {
+            runtime.CancelIndexedVersion(std::move(lease).Unwrap());
+        }
+        runtime.CollectRetired();
+        const auto after = runtime.CaptureLedgerSnapshot();
+        EXPECT_EQ(after.indexedMaterialSnapshotBuilds - before.indexedMaterialSnapshotBuilds,
+                  rebuild ? 1U : 0U);
+        EXPECT_EQ(after.indexedMaterialRowCopies - before.indexedMaterialRowCopies,
+                  submit ? rowCopies : 0U);
+        EXPECT_EQ(after.indexedMaterialDescriptorWrites - before.indexedMaterialDescriptorWrites,
+                  writes);
+    };
+    ASSERT_NO_FATAL_FAILURE(record(0, 3, 3, true));
+    ASSERT_NO_FATAL_FAILURE(record(1, 3, 3, true));
+    for (std::uint32_t frame = 0; frame < 6; ++frame)
+        ASSERT_NO_FATAL_FAILURE(record(frame % 2, 0, 0, false));
+
+    row.front() = std::byte{2};
+    ASSERT_TRUE(runtime.WriteIndexedRow(rows[0], row, dependencies).IsOk());
+    ASSERT_NO_FATAL_FAILURE(record(0, 1, 0, true, false));
+    ASSERT_NO_FATAL_FAILURE(record(0, 1, 0, true));
+    ASSERT_NO_FATAL_FAILURE(record(0, 0, 0, false));
+
+    const std::array replacement{slotB.Unwrap(), sampler.Unwrap()};
+    ASSERT_TRUE(runtime.WriteIndexedRow(rows[0], row, replacement).IsOk());
+    ASSERT_NO_FATAL_FAILURE(record(0, 1, 1, true));
+    ASSERT_TRUE(runtime.UpdateBindlessSlot(slotB.Unwrap(), {.texture = imageA}).IsOk());
+    ASSERT_NO_FATAL_FAILURE(record(0, 0, 1, true));
+    ASSERT_TRUE(runtime.UpdateSamplerPair(sampler.Unwrap(), base.Unwrap(), biased.Unwrap()).IsOk());
+    ASSERT_NO_FATAL_FAILURE(record(0, 0, 2, true));
+    ASSERT_TRUE(runtime.FreeIndexedRow(rows[1]).IsOk());
+    ASSERT_TRUE(runtime.FreeIndexedRow(rows[2]).IsOk());
+    ASSERT_NO_FATAL_FAILURE(record(0, 0, 0, true));
+    ASSERT_TRUE(runtime.FreeBindlessSlot(slotA.Unwrap(), {}).IsOk());
+    runtime.CollectRetired();
+    ASSERT_NO_FATAL_FAILURE(record(0, 0, 0, true));
+    ASSERT_NO_FATAL_FAILURE(record(0, 0, 0, false));
+    const auto token =
+        device.IssueCompletedRetirementToken(GpuQueueClass::Graphics, "indexed residency");
+    ASSERT_TRUE(token.IsOk());
+    ASSERT_TRUE(
+        runtime.RetireResidency({.row = rows[0], .slots = replacement}, token.Unwrap()).IsOk());
+    runtime.CollectRetired();
+    ASSERT_NO_FATAL_FAILURE(record(0, 0, 0, true));
+    ASSERT_NO_FATAL_FAILURE(record(0, 0, 0, false));
+    device.DestroyTexture(imageA);
+    device.DestroyTexture(imageB);
+}
+
 TEST(GpuRuntimeContracts, BindGroupWritesBlockConcurrentRetirementUntilCommit) {
     MockDevice device;
     auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});

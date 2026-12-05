@@ -416,7 +416,10 @@ struct Runtime::State {
             rhi::BindGroupHandle group{};
             IndexedVersionBuffers buffers{};
             std::uint64_t serial = 0;
+            std::uint64_t preparedRevision = 0;
+            std::uint64_t submittedRevision = 0;
             std::uint32_t readers = 0;
+            std::uint32_t dirtyRows = 0;
             rhi::GpuRetirementToken lastUse{};
             std::vector<CopyRange> copies;
             std::vector<std::pair<std::uint32_t, std::uint64_t>> stagedRows;
@@ -426,7 +429,15 @@ struct Runtime::State {
             std::vector<BindlessSlotHandle> slots;
             std::vector<rhi::TextureHandle> textures;
             std::vector<rhi::SamplerHandle> samplers;
+
+            void ClearSubmittedCopies() {
+                if (readers == 0 && submittedRevision != 0) {
+                    copies.clear();
+                    stagedRows.clear();
+                }
+            }
         };
+        void RetireRow(Row& row);
         ~IndexedMaterialTable();
         rhi::Device* device = nullptr;
         rhi::BindGroupLayoutHandle layout{};
@@ -437,6 +448,9 @@ struct Runtime::State {
         std::vector<Row> rows;
         std::vector<std::uint32_t> freeRows;
         std::vector<Version> versions;
+        std::vector<rhi::BindGroupWrite> writes;
+        std::array<std::vector<bool>, 4> seen;
+        std::uint64_t snapshotBuilds = 0;
         std::uint64_t submittedRowCopies = 0;
         std::uint64_t descriptorWrites = 0;
     };
@@ -545,7 +559,7 @@ struct Runtime::State {
     std::array<std::vector<std::uint32_t>, 4> freeBindlessSlots;
     std::unique_ptr<IndexedMaterialTable> indexedTable;
     std::uint64_t deviceEpoch = 0;
-    std::uint64_t indexedRevision = 0;
+    std::uint64_t indexedRevision = 1;
     std::vector<BindGroupRecord> bindGroups;
     std::vector<SamplerCacheRecord> samplers;
     std::vector<UploadRecord> uploads;

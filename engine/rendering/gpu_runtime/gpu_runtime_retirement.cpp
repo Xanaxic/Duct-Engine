@@ -119,10 +119,6 @@ void Runtime::CollectRetired() {
             if (version.readers == 0 && (!version.lastUse.IsValid() ||
                                          rhi::Completed(completed, version.lastUse.frontier))) {
                 version.lastUse = {};
-                version.visibleRows.clear();
-                version.slots.clear();
-                version.textures.clear();
-                version.samplers.clear();
             }
         }
         for (auto& row : table.rows) {
@@ -135,6 +131,7 @@ void Runtime::CollectRetired() {
                 if (++row.handle.generation == 0)
                     ++row.handle.generation;
                 table.freeRows.push_back(row.handle.index);
+                ++state_->indexedRevision;
             }
         }
     }
@@ -153,6 +150,7 @@ void Runtime::CollectRetired() {
                 slot.texture.Reset();
                 slot.samplers = {};
                 state_->freeBindlessSlots[kind].push_back(slot.handle.index);
+                ++state_->indexedRevision;
             }
         }
     }

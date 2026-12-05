@@ -42,6 +42,17 @@ auto ValidContext(const auto& table, rhi::FrameResourceContext context) -> bool 
 
 } // namespace
 
+void Runtime::State::IndexedMaterialTable::RetireRow(Row& row) {
+    if (row.state == BindlessRecordState::Resident) {
+        for (auto& version : versions) {
+            if (version.uploadedRows[row.handle.index] != row.revision)
+                --version.dirtyRows;
+        }
+    }
+    row.dependencies.clear();
+    row.state = BindlessRecordState::Retired;
+}
+
 Runtime::State::IndexedMaterialTable::~IndexedMaterialTable() {
     if (device->IsDeviceLost())
         return;
@@ -149,13 +160,9 @@ auto Runtime::GetIndexedVersionBuffers(rhi::FrameResourceContext context) const
     std::lock_guard lock(state_->mutex);
     if (!state_->indexedTable || !ValidContext(*state_->indexedTable, context))
         return InvalidIndexed<IndexedVersionBuffers>("Invalid indexed material frame context");
-    const auto& table = *state_->indexedTable;
-    const auto& version = table.versions[context.frameSlot];
+    const auto& version = state_->indexedTable->versions[context.frameSlot];
     auto result = version.buffers;
-    result.hasDirtyRows = std::ranges::any_of(table.rows, [&](const auto& row) {
-        return row.state == BindlessRecordState::Resident &&
-               version.uploadedRows[row.handle.index] != row.revision;
-    });
+    result.hasDirtyRows = version.dirtyRows != 0;
     return Result<IndexedVersionBuffers>::Ok(result);
 }
 
@@ -185,6 +192,7 @@ auto Runtime::AllocateBindlessSlot(const BindlessSlotDesc& desc) -> Result<Bindl
     auto& slot = table[index];
     slot.state = BindlessRecordState::Allocated;
     slot.debugName = desc.debugName;
+    ++state_->indexedRevision;
     SetBindlessHighWater(state_->bindlessHighWaterMarks, desc.kind,
                          static_cast<std::uint32_t>(table.size() - free.size()));
     return Result<BindlessSlotHandle>::Ok(slot.handle);
@@ -246,6 +254,7 @@ auto Runtime::FreeBindlessSlot(BindlessSlotHandle handle, rhi::GpuRetirementToke
         return MakeInvalidData("Cannot retire a descriptor still referenced by a material row");
     slot->state = BindlessRecordState::Retired;
     slot->retireToken = token;
+    ++state_->indexedRevision;
     return Result<void>::Ok();
 }
 
@@ -307,15 +316,15 @@ auto Runtime::RetireResidency(const ResidencyRetirement& records, rhi::GpuRetire
             return MakeInvalidDataHandle("SamplerHandle");
     }
 
-    if (row) {
-        row->dependencies.clear();
-        row->state = BindlessRecordState::Retired;
-    }
+    if (row)
+        state_->indexedTable->RetireRow(*row);
     for (const auto handle : records.slots) {
         auto* slot = FindSlot(*state_, handle);
         slot->state = BindlessRecordState::Retired;
         slot->retireToken = token;
     }
+    if (row || !records.slots.empty())
+        ++state_->indexedRevision;
     const auto retire = [&](auto& list, auto handles) {
         for (const auto handle : handles) {
             if (!handle.IsValid())
@@ -358,6 +367,7 @@ auto Runtime::AllocateIndexedRow() -> Result<MaterialRowHandle> {
         table.freeRows.pop_back();
     auto& row = table.rows[index];
     row.state = BindlessRecordState::Allocated;
+    ++state_->indexedRevision;
     return Result<MaterialRowHandle>::Ok(row.handle);
 }
 
@@ -373,7 +383,13 @@ auto Runtime::WriteIndexedRow(MaterialRowHandle handle, std::span<const std::byt
         if (!slot || slot->state != BindlessRecordState::Resident)
             return MakeInvalidData("Indexed GPU material row references an unwritten descriptor");
     }
-    auto* dst = state_->indexedTable->bytes.data() + std::size_t{handle.index} * bytes.size();
+    auto& table = *state_->indexedTable;
+    for (auto& version : table.versions) {
+        if (row->state != BindlessRecordState::Resident ||
+            version.uploadedRows[handle.index] == row->revision)
+            ++version.dirtyRows;
+    }
+    auto* dst = table.bytes.data() + std::size_t{handle.index} * bytes.size();
     std::memcpy(dst, bytes.data(), bytes.size());
     row->dependencies.assign(dependencies.begin(), dependencies.end());
     row->revision = ++state_->indexedRevision;
@@ -387,8 +403,8 @@ auto Runtime::FreeIndexedRow(MaterialRowHandle handle) -> Result<void> {
     auto* row = FindRow(*state_, handle);
     if (!row || !IsWritable(row->state))
         return MakeInvalidData("Indexed GPU material row is stale");
-    row->dependencies.clear();
-    row->state = BindlessRecordState::Retired;
+    state_->indexedTable->RetireRow(*row);
+    ++state_->indexedRevision;
     return Result<void>::Ok();
 }
 
@@ -412,24 +428,35 @@ auto Runtime::PrepareIndexedVersion(rhi::FrameResourceContext context)
         (v.lastUse.IsValid() && !state_->device->IsFrontierRetired(v.lastUse.frontier)))
         return InvalidIndexed<IndexedVersionLease>(
             "Indexed material version is still referenced by recorded or submitted work");
+    v.lastUse = {};
+    // Any logical row/slot edit invalidates the validated descriptor and resource references.
+    if (v.submittedRevision == state_->indexedRevision && v.dirtyRows == 0 && v.copies.empty() &&
+        v.stagedRows.empty()) {
+        v.serial = context.frameSerial;
+        v.readers = 1;
+        return Result<IndexedVersionLease>::Ok(std::move(lease));
+    }
+    v.submittedRevision = 0;
     DUCT_TRY(state_->device->SetIndexedBindGroupPublished(v.group, false));
 
-    std::vector<State::IndexedMaterialTable::CopyRange> ranges;
-    std::vector<std::pair<std::uint32_t, std::uint64_t>> staged;
-    std::vector<rhi::BindGroupWrite> writes;
-    std::vector<MaterialRowHandle> visible;
-    std::vector<BindlessSlotHandle> slots;
-    std::vector<rhi::TextureHandle> textures;
-    std::vector<rhi::SamplerHandle> samplers;
-    std::array<std::vector<bool>, 4> seen;
+    ++table.snapshotBuilds;
+    v.copies.clear();
+    v.stagedRows.clear();
+    v.visibleRows.clear();
+    v.slots.clear();
+    v.textures.clear();
+    v.samplers.clear();
+    auto& writes = table.writes;
+    writes.clear();
+    auto& seen = table.seen;
     for (std::size_t i = 0; i < seen.size(); ++i) {
-        seen[i].resize(state_->bindlessSlots[i].size());
+        seen[i].assign(state_->bindlessSlots[i].size(), false);
         v.descriptorRevisions[i].resize(seen[i].size());
     }
     for (const auto& row : table.rows) {
         if (row.state != BindlessRecordState::Resident)
             continue;
-        visible.push_back(row.handle);
+        v.visibleRows.push_back(row.handle);
         for (const auto dependency : row.dependencies) {
             const auto* slot = FindSlot(*state_, dependency);
             if (!slot || slot->state != BindlessRecordState::Resident)
@@ -439,10 +466,10 @@ auto Runtime::PrepareIndexedVersion(rhi::FrameResourceContext context)
             if (seen[kind][dependency.index])
                 continue;
             seen[kind][dependency.index] = true;
-            slots.push_back(dependency);
+            v.slots.push_back(dependency);
             const bool dirty = slot->revision != v.descriptorRevisions[kind][dependency.index];
             if (dependency.kind == BindlessResourceKind::SampledTexture) {
-                textures.push_back(slot->texture);
+                v.textures.push_back(slot->texture);
                 if (dirty)
                     writes.push_back({.bindGroup = v.group,
                                       .binding = 1,
@@ -451,7 +478,7 @@ auto Runtime::PrepareIndexedVersion(rhi::FrameResourceContext context)
                                       .sampledTexture = {slot->texture}});
             } else {
                 for (std::uint32_t bank = 0; bank < 2; ++bank) {
-                    samplers.push_back(slot->samplers[bank]);
+                    v.samplers.push_back(slot->samplers[bank]);
                     if (dirty)
                         writes.push_back(
                             {.bindGroup = v.group,
@@ -465,36 +492,30 @@ auto Runtime::PrepareIndexedVersion(rhi::FrameResourceContext context)
         }
         if (v.uploadedRows[row.handle.index] == row.revision)
             continue;
-        staged.emplace_back(row.handle.index, row.revision);
+        v.stagedRows.emplace_back(row.handle.index, row.revision);
         const std::uint64_t offset = std::uint64_t{table.stride} * row.handle.index;
-        if (!ranges.empty() && ranges.back().offset + ranges.back().size == offset)
-            ranges.back().size += table.stride;
+        if (!v.copies.empty() && v.copies.back().offset + v.copies.back().size == offset)
+            v.copies.back().size += table.stride;
         else
-            ranges.push_back({offset, table.stride});
+            v.copies.push_back({offset, table.stride});
     }
     if (!writes.empty()) {
         DUCT_TRY(state_->device->UpdateBindGroup(writes));
         table.descriptorWrites += writes.size();
     }
-    for (const auto& range : ranges) {
+    for (const auto& range : v.copies) {
         DUCT_TRY(state_->device->WriteBuffer(
             v.buffers.staging, range.offset,
             std::span<const std::byte>{table.bytes}.subspan(static_cast<std::size_t>(range.offset),
                                                             static_cast<std::size_t>(range.size))));
     }
     DUCT_TRY(state_->device->SetIndexedBindGroupPublished(v.group, true));
-    for (auto slot : slots)
+    for (auto slot : v.slots)
         v.descriptorRevisions[static_cast<std::size_t>(slot.kind)][slot.index] =
             FindSlot(*state_, slot)->revision;
     v.serial = context.frameSerial;
-    v.lastUse = {};
+    v.preparedRevision = state_->indexedRevision;
     v.readers = 1;
-    v.copies = std::move(ranges);
-    v.stagedRows = std::move(staged);
-    v.visibleRows = std::move(visible);
-    v.slots = std::move(slots);
-    v.textures = std::move(textures);
-    v.samplers = std::move(samplers);
     return Result<IndexedVersionLease>::Ok(std::move(lease));
 }
 
@@ -530,12 +551,17 @@ auto Runtime::SubmitIndexedVersion(IndexedVersionLease&& lease, rhi::GpuRetireme
     --v.readers;
     v.buffers.recordsInitialized = true;
     // The CPU can edit a logical row after Prepare. Only publish the revision copied by this lease.
-    for (const auto& [row, revision] : v.stagedRows) {
-        if (v.uploadedRows[row] != revision) {
-            v.uploadedRows[row] = revision;
+    for (const auto& [index, revision] : v.stagedRows) {
+        if (v.uploadedRows[index] != revision) {
+            const auto& row = table.rows[index];
+            if (row.state == BindlessRecordState::Resident && row.revision == revision)
+                --v.dirtyRows;
+            v.uploadedRows[index] = revision;
             ++table.submittedRowCopies;
         }
     }
+    v.submittedRevision = v.preparedRevision;
+    v.ClearSubmittedCopies();
     lease.group_.Reset();
     lease.epoch_ = 0;
     return Result<void>::Ok();
@@ -546,8 +572,10 @@ void Runtime::CancelIndexedVersion(IndexedVersionLease&& lease) noexcept {
     if (lease.epoch_ == state_->deviceEpoch && state_->indexedTable &&
         ValidContext(*state_->indexedTable, lease.context_)) {
         auto& v = state_->indexedTable->versions[lease.context_.frameSlot];
-        if (v.serial == lease.context_.frameSerial && v.readers > 0)
+        if (v.serial == lease.context_.frameSerial && v.readers > 0) {
             --v.readers;
+            v.ClearSubmittedCopies();
+        }
     }
     lease.group_.Reset();
     lease.epoch_ = 0;

@@ -27,6 +27,7 @@ auto Runtime::CaptureLedgerSnapshot() const -> LedgerSnapshot {
         snapshot.indexedSelectorUploads = indexed->selector.IsValid() ? 1 : 0;
         snapshot.indexedMaterialRowCopies = indexed->submittedRowCopies;
         snapshot.indexedMaterialDescriptorWrites = indexed->descriptorWrites;
+        snapshot.indexedMaterialSnapshotBuilds = indexed->snapshotBuilds;
     }
     snapshot.stagingRingCapacityBytes = state_->stagingRingCapacityBytes;
     snapshot.stagingRingInFlightBytes = StagingRingInFlightBytes(*state_);

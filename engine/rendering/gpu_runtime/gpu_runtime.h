@@ -551,6 +551,7 @@ struct LedgerSnapshot {
     std::uint32_t indexedSelectorUploads = 0;
     std::uint64_t indexedMaterialRowCopies = 0;
     std::uint64_t indexedMaterialDescriptorWrites = 0;
+    std::uint64_t indexedMaterialSnapshotBuilds = 0;
     BindlessTableCapacities bindlessCapacities{};
     BindlessTableCapacities bindlessHighWaterMarks{};
     std::uint32_t uploadTicketCount = 0;
