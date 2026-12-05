@@ -320,13 +320,14 @@ struct WorldOcean {
     MacroConstants macro{};
     ContactField contact{};
     bool initialized = false, recorded = false, derivedValid = false;
+    bool macroInitialized = false, macroRecorded = false;
 };
 
 struct DrawSlot {
     BufferHandle staging{}, storage{}, uniform{};
     BindGroupHandle group{}, depthCopy{};
     std::uint64_t capacity = 0;
-    TextureHandle displacement{}, foam{}, skyView{};
+    TextureHandle displacement{}, foam{}, skyView{}, macroSun{}, macroSky{};
 };
 
 struct DrawConstants {
@@ -1176,11 +1177,18 @@ struct OceanPass::State {
         const unsigned steps =
             std::clamp(static_cast<unsigned>(std::ceil(foamTime * rate / 0.9F)), 1U, maxFoamSteps);
         const float stepTime = foamTime / steps;
+        const bool macroEnabled = ocean.waveOcclusionStrength > 0.0F;
         auto& r = world.resources;
         for (unsigned i = 0; i < FieldCount; ++i) {
             if (!world.initialized && steps == 1 && i == FoamA)
                 continue;
-            const bool initialized = i != FoamA && i != FoamB
+            const bool macroField = i >= MacroGrid;
+            if (macroField && !macroEnabled) {
+                r[i] = fg::kInvalidResourceHandle;
+                continue;
+            }
+            const bool initialized = macroField ? world.macroInitialized
+                                     : i != FoamA && i != FoamB
                                          ? world.initialized
                                          : (world.acceptedFoamMask & (1U << (i - FoamA))) != 0;
             const unsigned side = FieldSide(i, n);
@@ -1267,33 +1275,36 @@ struct OceanPass::State {
         world.macro = {{std::floor(camera.x / 4.0F) * 4.0F - 512.0F,
                         std::floor(camera.z / 4.0F) * 4.0F - 512.0F, seaLevel, ocean.waveScale},
                        {camera.x, camera.y, camera.z, ocean.lodAltitudeBlend},
-                       {ocean.fadeDistanceScale, ocean.waveOcclusionStrength,
+                       {ocean.fadeDistanceScale, macroEnabled ? ocean.waveOcclusionStrength : 0.0F,
                         ocean.quality == scene::OceanQuality::Ultra ? 16.0F : 8.0F, 0.0F}};
-        DUCT_TRY(pass(MacroClear, world.groups[MacroClear], "ocean_macro_clear", world.macro, 32,
-                      32, 1));
-        DUCT_TRY(write(MacroGrid));
-        constexpr unsigned verticesGroups = (513 + 7) / 8;
-        DUCT_TRY(pass(MacroVerticesBuild, world.groups[MacroVerticesBuild], "ocean_macro_vertices",
-                      world.macro, verticesGroups, verticesGroups, 1));
-        DUCT_TRY(read(Displacement));
-        DUCT_TRY(write(MacroVertices));
-        DUCT_TRY(pass(MacroScatter, world.groups[MacroScatter], "ocean_macro_scatter", world.macro,
-                      64, 64, 1));
-        DUCT_TRY(read(MacroVertices));
-        DUCT_TRY(graph.ReadWriteStorage(r[MacroGrid]));
-        DUCT_TRY(Downsample(graph, world, MacroGrid, "ocean_macro_max_mips" + suffix));
+        if (macroEnabled) {
+            DUCT_TRY(pass(MacroClear, world.groups[MacroClear], "ocean_macro_clear", world.macro,
+                          32, 32, 1));
+            DUCT_TRY(write(MacroGrid));
+            constexpr unsigned verticesGroups = (513 + 7) / 8;
+            DUCT_TRY(pass(MacroVerticesBuild, world.groups[MacroVerticesBuild],
+                          "ocean_macro_vertices", world.macro, verticesGroups, verticesGroups, 1));
+            DUCT_TRY(read(Displacement));
+            DUCT_TRY(write(MacroVertices));
+            DUCT_TRY(pass(MacroScatter, world.groups[MacroScatter], "ocean_macro_scatter",
+                          world.macro, 64, 64, 1));
+            DUCT_TRY(read(MacroVertices));
+            DUCT_TRY(graph.ReadWriteStorage(r[MacroGrid]));
+            DUCT_TRY(Downsample(graph, world, MacroGrid, "ocean_macro_max_mips" + suffix));
 
-        const MacroTraceConstants trace{world.macro, sun};
-        DUCT_TRY(
-            pass(MacroSunTrace, world.groups[MacroSunTrace], "ocean_macro_sun", trace, 32, 32, 1));
-        DUCT_TRY(read(MacroGrid));
-        DUCT_TRY(read(MacroVertices));
-        DUCT_TRY(write(MacroSun));
-        DUCT_TRY(
-            pass(MacroSkyTrace, world.groups[MacroSkyTrace], "ocean_macro_sky", trace, 16, 32, 1));
-        DUCT_TRY(read(MacroGrid));
-        DUCT_TRY(read(MacroVertices));
-        DUCT_TRY(write(MacroSky));
+            const MacroTraceConstants trace{world.macro, sun};
+            DUCT_TRY(pass(MacroSunTrace, world.groups[MacroSunTrace], "ocean_macro_sun", trace, 32,
+                          32, 1));
+            DUCT_TRY(read(MacroGrid));
+            DUCT_TRY(read(MacroVertices));
+            DUCT_TRY(write(MacroSun));
+            DUCT_TRY(pass(MacroSkyTrace, world.groups[MacroSkyTrace], "ocean_macro_sky", trace, 16,
+                          32, 1));
+            DUCT_TRY(read(MacroGrid));
+            DUCT_TRY(read(MacroVertices));
+            DUCT_TRY(write(MacroSky));
+            world.macroRecorded = true;
+        }
 
         world.foamIndex = world.acceptedFoamIndex;
         world.foamMask = world.acceptedFoamMask;
@@ -1640,8 +1651,12 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
     const auto capacity =
         std::bit_ceil(std::max(std::size_t{1}, patches.size())) * sizeof(OceanPatchInstance);
     const auto d = world.textures[Displacement], f = world.textures[FoamA + world.foamIndex];
+    // Fresh maps export to ShaderRead, but are not bound for drawing until that frame submits.
+    const bool sampleMacro = world.macroRecorded && world.macroInitialized;
+    const auto macroSun = sampleMacro ? world.textures[MacroSun] : s.detail.texture;
+    const auto macroSky = sampleMacro ? world.textures[MacroSky] : s.detail.texture;
     if (slot.capacity < capacity || slot.displacement != d || slot.foam != f ||
-        slot.skyView != sky.viewTexture) {
+        slot.skyView != sky.viewTexture || slot.macroSun != macroSun || slot.macroSky != macroSky) {
         DUCT_TRY_ASSIGN(const auto token, Token(s.gpu->GetDevice()));
         DUCT_TRY(s.Retire(slot, token));
         DUCT_TRY_ASSIGN(slot.staging, s.gpu->CreateBuffer({.size = capacity,
@@ -1682,8 +1697,8 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
             Sample(slot.group, 7, world.textures[Derivatives], s.linear),
             Sample(slot.group, 8, world.textures[CapillarySlope], s.capillarySampler),
             Sample(slot.group, 9, world.textures[CapillaryMoments], s.capillarySampler),
-            Sample(slot.group, 10, world.textures[MacroSun], s.visibilitySampler),
-            Sample(slot.group, 11, world.textures[MacroSky], s.visibilitySampler),
+            Sample(slot.group, 10, macroSun, s.visibilitySampler),
+            Sample(slot.group, 11, macroSky, s.visibilitySampler),
             Sample(slot.group, 12, s.detail.texture, s.point),
             Sample(slot.group, 13, s.detail.texture, s.point),
             Sample(slot.group, 14, s.detail.texture, s.point)};
@@ -1692,6 +1707,8 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
         slot.displacement = d;
         slot.foam = f;
         slot.skyView = sky.viewTexture;
+        slot.macroSun = macroSun;
+        slot.macroSky = macroSky;
     }
     const auto& o = ocean.settings;
     const float fov = std::abs(camera.projectionMatrix.m[1][1]);
@@ -1704,6 +1721,9 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
     const float capillarySlope = o.capillaryStrength * o.waveScale;
     const float slopeVariance = o.waveScale * o.waveScale * world.moments.slopeVariance +
                                 capillarySlope * capillarySlope * world.shortWaveSlope;
+    auto drawMacro = world.macro;
+    if (!sampleMacro)
+        drawMacro.settings.y = 0.0F;
     const DrawConstants constants{
         {ocean.seaLevel, o.waveScale, o.roughness, o.normalStrength},
         {o.waterScatterColor.x, o.waterScatterColor.y, o.waterScatterColor.z,
@@ -1723,7 +1743,7 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
          kOceanHorizonMediumRangeMetres},
         {clearColor.r, clearColor.g, clearColor.b, drawSkybox ? 1.0F : 0.0F},
         {world.capillaryTail.x, world.capillaryTail.y, world.capillaryTail.z, o.capillaryStrength},
-        world.macro,
+        drawMacro,
         {downstream, relativeWind, surfaceWind, o.spindriftStrength},
         {o.refractionStrength, o.causticsStrength, inputs.sunRadius,
          inputs.normal != fg::kInvalidResourceHandle ? 1.0F : 0.0F},
@@ -1731,19 +1751,20 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
         inputs.inverseViewProjection};
     DUCT_TRY(
         s.gpu->GetDevice().WriteBuffer(slot.uniform, 0, std::as_bytes(std::span{&constants, 1})));
-    OceanDrawBatch batch{.displacement = world.resources[Displacement],
-                         .slope = world.resources[Slope],
-                         .derivatives = world.resources[Derivatives],
-                         .foam = world.resources[FoamA + world.foamIndex],
-                         .detail = s.detail.resource,
-                         .capillarySlope = world.resources[CapillarySlope],
-                         .capillaryMoments = world.resources[CapillaryMoments],
-                         .macroSun = world.resources[MacroSun],
-                         .macroSky = world.resources[MacroSky],
-                         .group = slot.group,
-                         .count = static_cast<unsigned>(patches.size()),
-                         .horizon = perspective,
-                         .waveSlope = std::sqrt(2.0F * slopeVariance)};
+    OceanDrawBatch batch{
+        .displacement = world.resources[Displacement],
+        .slope = world.resources[Slope],
+        .derivatives = world.resources[Derivatives],
+        .foam = world.resources[FoamA + world.foamIndex],
+        .detail = s.detail.resource,
+        .capillarySlope = world.resources[CapillarySlope],
+        .capillaryMoments = world.resources[CapillaryMoments],
+        .macroSun = sampleMacro ? world.resources[MacroSun] : fg::kInvalidResourceHandle,
+        .macroSky = sampleMacro ? world.resources[MacroSky] : fg::kInvalidResourceHandle,
+        .group = slot.group,
+        .count = static_cast<unsigned>(patches.size()),
+        .horizon = perspective,
+        .waveSlope = std::sqrt(2.0F * slopeVariance)};
     if (patches.empty())
         return Result<OceanDrawBatch>::Ok(batch);
     DUCT_TRY(s.gpu->GetDevice().WriteBuffer(slot.staging, 0, bytes));
@@ -1925,9 +1946,11 @@ void OceanPass::EndFrame(bool submitted) noexcept {
             world.acceptedFoamOrigins = world.foamOrigins;
             world.initialized = true;
             world.contact.initialized |= world.contact.recorded;
+            world.macroInitialized |= world.macroRecorded;
         }
         world.recorded = false;
         world.contact.recorded = false;
+        world.macroRecorded = false;
     }
     if (s.recorded && submitted)
         s.lastUse = s.gpu->GetDevice().LastSubmittedRetirementToken();

@@ -240,16 +240,7 @@ TEST(OceanComponent, OpticalControlsHaveIndependentNeutralSettings) {
     EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::ScalarRange);
 }
 
-TEST(OceanComponent, CapillaryWindowAndFoamDampingPreserveSecondMoments) {
-    constexpr double pi = 3.141592653589793;
-    constexpr double edge = 4 * pi;
-    for (unsigned i = 0; i <= 100; ++i) {
-        const double u = double(i) / 100.0;
-        const double k = edge * (0.9 + 0.1 * u);
-        const double original = std::exp(-0.05 * 0.05 * k * k);
-        const double upper = 0.5 - 0.5 * std::cos(pi * u);
-        EXPECT_NEAR((1.0 - upper) * original + upper * original, original, 1e-12);
-    }
+TEST(OceanComponent, FoamDampingPreservesSecondMomentsAndPositiveSemidefiniteness) {
     constexpr std::array mean{0.24, -0.11};
     constexpr std::array Q{0.21, -0.067, 0.19};
     for (const double foam : {1.0, 0.37}) {

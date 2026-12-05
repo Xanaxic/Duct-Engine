@@ -914,10 +914,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                   FragmentShader, graphics));
             DUCT_TRY(builder.Read(ocean->capillaryMoments, rhi::ResourceState::ShaderRead,
                                   FragmentShader, graphics));
-            DUCT_TRY(builder.Read(ocean->macroSun, rhi::ResourceState::ShaderRead, FragmentShader,
-                                  graphics));
-            DUCT_TRY(builder.Read(ocean->macroSky, rhi::ResourceState::ShaderRead, FragmentShader,
-                                  graphics));
+            for (const auto visibility : {ocean->macroSun, ocean->macroSky})
+                if (visibility != frame_graph::kInvalidResourceHandle)
+                    DUCT_TRY(builder.Read(visibility, rhi::ResourceState::ShaderRead,
+                                          FragmentShader, graphics));
             if (ocean->count != 0) {
                 const auto& receivers = ocean->receivers;
                 for (const auto input : {receivers.color, receivers.depth, receivers.normal})

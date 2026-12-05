@@ -2701,6 +2701,119 @@ class StorageTextureContract : public RhiResourceContract {
     }
 };
 
+TEST_F(StorageTextureContract, OceanCapillaryAssemblePreservesSignedSlopeAndSecondMoments) {
+    // All three formats have tightly packed rows aligned to D3D12's 256-byte copy pitch.
+    constexpr std::uint32_t side = 64;
+    constexpr float sx = 0.30F;
+    constexpr float sz = -0.15F;
+    constexpr auto cs = ShaderStageMask::Compute;
+    constexpr std::array bindings{
+        BindGroupLayoutEntry{.binding = 0, .type = BindingType::CombinedImageSampler, .stages = cs},
+        BindGroupLayoutEntry{.binding = 1, .type = BindingType::StorageTexture, .stages = cs},
+        BindGroupLayoutEntry{.binding = 2, .type = BindingType::StorageTexture, .stages = cs}};
+    // OceanSimulation occupies 80 bytes. Assemble reads only the first word (size).
+    constexpr std::array<std::uint32_t, 20> simulation{side};
+    const PushConstantRange push{.stages = cs, .size = sizeof(simulation)};
+    const auto program =
+        CreateProgram("scene_renderer.ocean_capillary_assemble", bindings, std::span{&push, 1});
+    ASSERT_TRUE(program.IsOk()) << duct::FormatError(program.GetError());
+    const auto p = program.Unwrap();
+    const auto input = Texture({.width = side,
+                                .height = side,
+                                .format = Format::R32G32B32A32_SFloat,
+                                .usage = TextureUsage::Sampled | TextureUsage::TransferDst});
+    ASSERT_TRUE(input.IsOk()) << duct::FormatError(input.GetError());
+    constexpr auto outputUsage = TextureUsage::Storage | TextureUsage::TransferSrc;
+    const auto slope = Texture(
+        {.width = side, .height = side, .format = Format::R16G16_SFloat, .usage = outputUsage});
+    ASSERT_TRUE(slope.IsOk()) << duct::FormatError(slope.GetError());
+    const auto moments = Texture({.width = side,
+                                  .height = side,
+                                  .format = Format::R16G16B16A16_SFloat,
+                                  .usage = outputUsage});
+    ASSERT_TRUE(moments.IsOk()) << duct::FormatError(moments.GetError());
+    const auto sampler = device_->CreateSampler({});
+    ASSERT_TRUE(sampler.IsOk()) << duct::FormatError(sampler.GetError());
+    samplers_.push_back(sampler.Unwrap());
+    const std::array writes{
+        BindGroupWrite{.bindGroup = p.group,
+                       .binding = 0,
+                       .type = BindingType::CombinedImageSampler,
+                       .image = {.texture = input.Unwrap(), .sampler = sampler.Unwrap()}},
+        BindGroupWrite{.bindGroup = p.group,
+                       .binding = 1,
+                       .type = BindingType::StorageTexture,
+                       .storageTexture = {.texture = slope.Unwrap()}},
+        BindGroupWrite{.bindGroup = p.group,
+                       .binding = 2,
+                       .type = BindingType::StorageTexture,
+                       .storageTexture = {.texture = moments.Unwrap()}}};
+    const auto bound = device_->UpdateBindGroup(writes);
+    ASSERT_TRUE(bound.IsOk()) << duct::FormatError(bound.GetError());
+
+    const std::vector samples(side * side, std::array{sx, sz, 0.0F, 0.0F});
+    const auto bytes = std::as_bytes(std::span{samples});
+    const auto upload = Buffer({.size = bytes.size(),
+                                .usage = BufferUsage::TransferSrc,
+                                .memoryUsage = MemoryUsage::CpuToGpu});
+    const auto written = device_->WriteBuffer(upload, 0, bytes);
+    ASSERT_TRUE(written.IsOk()) << duct::FormatError(written.GetError());
+    const BufferTextureCopyRegion region{.width = side, .height = side};
+    const auto uploaded = device_->CopyBufferToTexture(upload, input.Unwrap(), region);
+    ASSERT_TRUE(uploaded.IsOk()) << duct::FormatError(uploaded.GetError());
+
+    auto* cmd = BeginCommands();
+    ASSERT_NE(cmd, nullptr);
+    for (const auto texture : {slope.Unwrap(), moments.Unwrap()}) {
+        const ResourceBarrierDesc transition{
+            .texture = {.kind = RenderingAttachmentTargetKind::Texture, .texture = texture},
+            .before =
+                kBackend == Backend::Vulkan ? ResourceState::Undefined : ResourceState::Common,
+            .after = ResourceState::ShaderWrite};
+        const auto transitioned = cmd->TransitionResources(std::span{&transition, 1});
+        ASSERT_TRUE(transitioned.IsOk()) << duct::FormatError(transitioned.GetError());
+    }
+    const auto compute = [&]() -> duct::Result<void> {
+        DUCT_TRY(cmd->SetComputePipeline(p.pipeline));
+        DUCT_TRY(cmd->SetComputeBindGroup(0, p.layout, p.group));
+        DUCT_TRY(cmd->PushConstants(p.layout, cs, 0, std::as_bytes(std::span{simulation})));
+        DUCT_TRY(cmd->Dispatch(side / 8, side / 8, 1));
+        return Finish(*cmd);
+    }();
+    ASSERT_TRUE(compute.IsOk()) << duct::FormatError(compute.GetError());
+
+    const auto readback = Buffer({.size = side * side * 4 * sizeof(std::uint16_t),
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    const auto read = [&](TextureHandle texture,
+                          std::span<std::uint16_t> output) -> duct::Result<void> {
+        DUCT_TRY(device_->CopyTextureToBuffer(texture, readback, region));
+        return device_->ReadBuffer(readback, 0, std::as_writable_bytes(output));
+    };
+    std::vector<std::uint16_t> slopes(side * side * 2), secondMoments(side * side * 4);
+    const auto slopeRead = read(slope.Unwrap(), slopes);
+    ASSERT_TRUE(slopeRead.IsOk()) << duct::FormatError(slopeRead.GetError());
+    const auto momentsRead = read(moments.Unwrap(), secondMoments);
+    ASSERT_TRUE(momentsRead.IsOk()) << duct::FormatError(momentsRead.GetError());
+
+    constexpr std::array expected{sx * sx, sx * sz, sz * sz, 0.0F};
+    // Storage writes on both backends can truncate; allow one FP16 ULP per channel.
+    constexpr std::array momentUlp{0x1p-14F, 0x1p-15F, 0x1p-16F, 0.0F};
+    for (const auto y : {0U, 1U}) {
+        for (const auto x : {0U, 1U}) {
+            SCOPED_TRACE(::testing::Message() << "texel (" << x << ", " << y << ")");
+            const auto i = y * side + x;
+            const float sign = (x + y) % 2 == 0 ? 1.0F : -1.0F;
+            EXPECT_NEAR(duct::math::HalfBitsToFloat(slopes[2 * i]), sign * sx, 0x1p-12F);
+            EXPECT_NEAR(duct::math::HalfBitsToFloat(slopes[2 * i + 1]), sign * sz, 0x1p-13F);
+            for (std::size_t c = 0; c < expected.size(); ++c)
+                EXPECT_NEAR(duct::math::HalfBitsToFloat(secondMoments[4 * i + c]), expected[c],
+                            momentUlp[c])
+                    << "moment channel " << c;
+        }
+    }
+}
+
 TEST_F(StorageTextureContract, VolumeUploadAndMipStorageSurviveHistoryAndPlacedAbort) {
     namespace fg = duct::frame_graph;
     namespace transient = duct::render_transient_runtime;

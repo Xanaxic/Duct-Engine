@@ -1489,8 +1489,8 @@ resource|scene_renderer.ocean_surface|default|vertex|Ocean|patches|0|read_only_s
 resource|scene_renderer.ocean_surface|default|vertex|Ocean|displacement|1|combined_image_sampler|vertex+fragment
 resource|scene_renderer.ocean_surface|default|vertex|Ocean|ocean|5|uniform|vertex+fragment
 vertex|scene_renderer.ocean_surface|default|vertex|POSITION|0|float2|0|8
-package|scene_renderer.ocean_surface|default|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface.frag.spv|dxc.1.9.2602.24.d355aa836|3f59e371ab3de992bec39a68cbaaa9f47031f8522bcfb580ec03d07718365bec
-package|scene_renderer.ocean_surface|default|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface.frag.dxil|dxc.1.9.2602.24.d355aa836|16f90efc7c6204a6679725c925a9969ae4471646019c62d7c7a193278e2ca9e9
+package|scene_renderer.ocean_surface|default|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface.frag.spv|dxc.1.9.2602.24.d355aa836|e9ef2e4f07c3e0a695551b95d434e004b98cee866d3eb92d38d7a02f9a135130
+package|scene_renderer.ocean_surface|default|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface.frag.dxil|dxc.1.9.2602.24.d355aa836|a20cf1f54e8b7b8ae386f61213625755b28a4123d4ad075d6f4a3d0b1aa4cda5
 resource|scene_renderer.ocean_surface|default|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.ocean_surface|default|fragment|Frame|aerialRadiance|7|combined_image_sampler|fragment
 resource|scene_renderer.ocean_surface|default|fragment|Frame|aerialOpticalDepth|8|combined_image_sampler|fragment
@@ -1518,8 +1518,8 @@ resource|scene_renderer.ocean_surface|froxel|vertex|Ocean|patches|0|read_only_st
 resource|scene_renderer.ocean_surface|froxel|vertex|Ocean|displacement|1|combined_image_sampler|vertex+fragment
 resource|scene_renderer.ocean_surface|froxel|vertex|Ocean|ocean|5|uniform|vertex+fragment
 vertex|scene_renderer.ocean_surface|froxel|vertex|POSITION|0|float2|0|8
-package|scene_renderer.ocean_surface|froxel|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|70a329d18c5210394765e35e7356bdbf9e72b3e5e18c7e460485e2d6f4905601
-package|scene_renderer.ocean_surface|froxel|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|8a3fe78779d086729710689db015c5cf76f6ac9a2625e047f579b7fbed1f64fa
+package|scene_renderer.ocean_surface|froxel|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|d4b47f04cb496f2d21527b27ec11cba138325f8615167a12c4e7052efc7a577a
+package|scene_renderer.ocean_surface|froxel|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|7a58462c2093ca643f55ea4eb47e104306299684f51a08dbf075c3b808556764
 resource|scene_renderer.ocean_surface|froxel|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.ocean_surface|froxel|fragment|Frame|aerialRadiance|7|combined_image_sampler|fragment
 resource|scene_renderer.ocean_surface|froxel|fragment|Frame|integratedFog|8|combined_image_sampler|fragment
@@ -1640,8 +1640,8 @@ package|scene_renderer.ocean_contact_slice|default|1|0|fragment|main|spirv|compi
 package|scene_renderer.ocean_contact_slice|default|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_contact_slice.frag.dxil|dxc.1.9.2602.24.d355aa836|f6db466dfbee54c9c21f3eef0d1c3c376fa17541702f55096007722b7bd9d8e0
 push|scene_renderer.ocean_contact_slice|default|vertex|SlicePush|vertex|0|96
 vertex|scene_renderer.ocean_contact_slice|default|vertex|POSITION|0|float3|0|72
-package|scene_renderer.ocean_surface|shadowed|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface_shadowed.frag.spv|dxc.1.9.2602.24.d355aa836|1a6b7f37b2ca07f2e47aff6782afe1263c41207e228d7276ab01a2b9081dda35
-package|scene_renderer.ocean_surface|shadowed|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface_shadowed.frag.dxil|dxc.1.9.2602.24.d355aa836|e4769e53e72c4073d5ae0c50c213a715311bbb49248e28e0dadde080911f5ac8
+package|scene_renderer.ocean_surface|shadowed|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface_shadowed.frag.spv|dxc.1.9.2602.24.d355aa836|979dc6c0557e1ac4ee8af695280212c6f3963ea2ef8b062f571986c049e11a8d
+package|scene_renderer.ocean_surface|shadowed|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface_shadowed.frag.dxil|dxc.1.9.2602.24.d355aa836|b73f385b107bb68bbd5ec8616226a81c1b21e639393d78615ed3817a2ae5b480
 resource|scene_renderer.ocean_surface|shadowed|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.ocean_surface|shadowed|fragment|Frame|aerialRadiance|7|combined_image_sampler|fragment
 resource|scene_renderer.ocean_surface|shadowed|fragment|Frame|aerialOpticalDepth|8|combined_image_sampler|fragment
@@ -1664,8 +1664,8 @@ resource|scene_renderer.ocean_surface|shadowed|fragment|Environment|irradianceCu
 resource|scene_renderer.ocean_surface|shadowed|fragment|Environment|prefilterCubemap|3|combined_image_sampler|fragment
 resource|scene_renderer.ocean_surface|shadowed|fragment|Shadow|ShadowUniforms|0|uniform|fragment
 resource|scene_renderer.ocean_surface|shadowed|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
-package|scene_renderer.ocean_surface|shadowed_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface_shadowed_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|d5709bc384ae164770ef914bfc667b9bc74caa4944f83d15bc5cc410ef047051
-package|scene_renderer.ocean_surface|shadowed_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface_shadowed_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|6e7e9884fcb38cbbdd6206c80f84c85e16f295fe6915a54354f6ec16a8d934ec
+package|scene_renderer.ocean_surface|shadowed_froxel|1|0|fragment|main|spirv|compiled/scene_renderer/ocean/ocean_surface_shadowed_froxel.frag.spv|dxc.1.9.2602.24.d355aa836|3e004da9601f49aaf5ebb8073d67c1c88a28c88f57e48b7788be47d6b228668f
+package|scene_renderer.ocean_surface|shadowed_froxel|1|0|fragment|main|dxil|compiled/scene_renderer/ocean/ocean_surface_shadowed_froxel.frag.dxil|dxc.1.9.2602.24.d355aa836|d06d212e74580c2f9734731d73e001f2ae614304a8422e9b4383cc8e24324693
 resource|scene_renderer.ocean_surface|shadowed_froxel|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.ocean_surface|shadowed_froxel|fragment|Frame|aerialRadiance|7|combined_image_sampler|fragment
 resource|scene_renderer.ocean_surface|shadowed_froxel|fragment|Frame|integratedFog|8|combined_image_sampler|fragment

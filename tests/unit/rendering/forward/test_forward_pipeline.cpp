@@ -1165,11 +1165,16 @@ TEST_F(ForwardProductTest, OceanGraphAndResourcesFollowTheActiveScene) {
         EXPECT_LT(std::distance(passes.begin(), output),
                   std::distance(passes.begin(), find("ocean_surface/")));
     }
-    const auto surface = find("ocean_surface/");
+    const auto findSteady = [&](std::string_view name) {
+        return std::ranges::find_if(steady,
+                                    [&](const auto& p) { return p.name.starts_with(name); });
+    };
+    const auto surface = findSteady("ocean_surface/");
+    ASSERT_NE(surface, steady.end());
     for (const auto* name : {"ocean_macro_sun/", "ocean_macro_sky/"}) {
-        const auto visibility = find(name);
+        const auto visibility = findSteady(name);
         ASSERT_LT(visibility, surface);
-        ASSERT_LT(find("ocean_macro_max_mips/"), visibility);
+        ASSERT_LT(findSteady("ocean_macro_max_mips/"), visibility);
         EXPECT_TRUE(std::ranges::any_of(visibility->uses, [&](const auto& written) {
             return written.state == rhi::ResourceState::ShaderWrite &&
                    std::ranges::any_of(surface->uses, [&](const auto& read) {
@@ -1194,6 +1199,119 @@ TEST_F(ForwardProductTest, OceanGraphAndResourcesFollowTheActiveScene) {
     for (auto i = beforePipelines + 1; i <= afterPipelines; ++i)
         EXPECT_TRUE(device.GetPipelineDestroyed(static_cast<std::uint32_t>(i)));
 }
+
+class OceanMacroOcclusionTest : public ForwardProductTest,
+                                public ::testing::WithParamInterface<bool> {};
+
+TEST_P(OceanMacroOcclusionTest, DrawUsesOnlyCommittedMapsAndDisabledFramesSkipMacroWork) {
+    using namespace duct;
+    namespace fg = frame_graph;
+    const auto entity = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.SetTransform(entity, {}).IsOk());
+    ASSERT_TRUE(world
+                    .AddComponent<scene::OceanComponent>(
+                        entity, scene::OceanComponent{.waveOcclusionStrength = 0.0F,
+                                                      .quality = scene::OceanQuality::Low})
+                    .IsOk());
+    auto& settings = *world.TryGetComponent<scene::OceanComponent>(entity);
+    std::size_t withoutMacro = 0;
+    const auto render = [&](float strength, bool submit, bool initialized, bool baseline = false) {
+        SCOPED_TRACE(::testing::Message() << "strength=" << strength << ", submit=" << submit
+                                          << ", committed maps=" << initialized);
+        settings.waveOcclusionStrength = strength;
+        const bool enabled = strength > 0.0F;
+        const bool samplesMacro = enabled && initialized;
+        const auto& commands = device.RecordedCommands();
+        const auto firstBinding = commands.recordedBindGroups.size();
+        const auto firstDispatch = commands.recordedDispatches.size();
+        fg::Graph graph;
+        ASSERT_NO_FATAL_FAILURE(Prepare());
+        const auto ran =
+            RunPreparedMockFrame(*pipeline, device, snapshot, frameContext, &graph, submit);
+        ASSERT_TRUE(ran.IsOk()) << FormatError(ran.GetError());
+        const auto ended = pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = submit});
+        ASSERT_TRUE(ended.IsOk()) << FormatError(ended.GetError());
+        const auto dispatches = commands.recordedDispatches.size() - firstDispatch;
+        if (baseline)
+            withoutMacro = dispatches;
+        if (withoutMacro != 0)
+            EXPECT_EQ(dispatches, withoutMacro + (enabled ? 13U : 0U));
+        EXPECT_EQ(graph.GetLastDebugDump().text.find("ocean_macro_") != std::string::npos, enabled);
+
+        const auto& builder = graph.GetBuilder();
+        const auto isVisibilityMap = [](const fg::Builder::ResourceDeclaration& resource) {
+            return resource.name == "ocean_fft_image" &&
+                   resource.desc.format == rhi::Format::R16_SFloat;
+        };
+        const auto& imports = builder.GetResourceDeclarations();
+        EXPECT_EQ(std::ranges::count_if(imports, isVisibilityMap), enabled ? 2 : 0);
+        for (const auto& resource : imports) {
+            if (isVisibilityMap(resource))
+                EXPECT_EQ(resource.desc.initialState, initialized ? rhi::ResourceState::ShaderRead
+                                                                  : rhi::ResourceState::Undefined);
+        }
+        const auto& passes = builder.GetDeclarations();
+        const auto draw = std::ranges::find_if(
+            passes, [](const auto& pass) { return pass.name.starts_with("ocean_surface/"); });
+        ASSERT_NE(draw, passes.end());
+        const auto reads = std::ranges::count_if(draw->uses, [&](const auto& use) {
+            const auto* resource = builder.FindResourceDeclarationFor(use.resource);
+            return resource && isVisibilityMap(*resource) &&
+                   use.state == rhi::ResourceState::ShaderRead;
+        });
+        EXPECT_EQ(reads, samplesMacro ? 2 : 0);
+
+        bool sawSurface = false;
+        for (auto i = firstBinding; i < commands.recordedBindGroups.size(); ++i) {
+            const auto& layout = device.RecordedPipeline(commands.recordedBindGroupLayouts[i]);
+            if (!layout.name.starts_with("ocean_surface") ||
+                commands.recordedBindGroupSlots[i] != 1)
+                continue;
+            sawSurface = true;
+            const auto& writes = device.GetBindGroupWrites(commands.recordedBindGroups[i]);
+            const auto detail = std::ranges::find(writes, 4U, &rhi::BindGroupWrite::binding);
+            const auto ubo = std::ranges::find(writes, 5U, &rhi::BindGroupWrite::binding);
+            ASSERT_NE(detail, writes.end());
+            ASSERT_NE(ubo, writes.end());
+            for (const auto binding : {10U, 11U}) {
+                const auto sampled =
+                    std::ranges::find(writes, binding, &rhi::BindGroupWrite::binding);
+                ASSERT_NE(sampled, writes.end());
+                if (samplesMacro) {
+                    const auto map = std::ranges::find_if(imports, [&](const auto& resource) {
+                        return isVisibilityMap(resource) &&
+                               resource.desc.width == (binding == 10 ? 256U : 128U);
+                    });
+                    ASSERT_NE(map, imports.end());
+                    EXPECT_EQ(sampled->image.texture, map->texture) << binding;
+                } else {
+                    EXPECT_EQ(sampled->image.texture, detail->image.texture) << binding;
+                }
+            }
+            constexpr std::size_t kMacroStrengthOffset = 308; // ocean_draw.hlsli: macroSettings.y
+            const auto& bytes = device.GetMockBuffer(ubo->buffer.buffer).storage;
+            float actual = -1.0F;
+            ASSERT_GE(bytes.size(), kMacroStrengthOffset + sizeof(actual));
+            std::memcpy(&actual, bytes.data() + kMacroStrengthOffset, sizeof(actual));
+            EXPECT_FLOAT_EQ(actual, samplesMacro ? strength : 0.0F);
+        }
+        EXPECT_TRUE(sawSurface);
+    };
+    ASSERT_NO_FATAL_FAILURE(render(0.0F, true, false));
+    ASSERT_NO_FATAL_FAILURE(render(0.0F, true, false, true));
+    if (GetParam())
+        ASSERT_NO_FATAL_FAILURE(render(1.0F, false, false));
+    ASSERT_NO_FATAL_FAILURE(render(1.0F, true, false));
+    ASSERT_NO_FATAL_FAILURE(render(1.0F, true, true));
+    ASSERT_NO_FATAL_FAILURE(render(0.0F, true, true));
+    ASSERT_NO_FATAL_FAILURE(render(1.0F, true, true));
+}
+
+INSTANTIATE_TEST_SUITE_P(Enablement, OceanMacroOcclusionTest, ::testing::Bool(),
+                         [](const ::testing::TestParamInfo<bool>& info) {
+                             return info.param ? "FirstEnablementAborted"
+                                               : "FirstEnablementSubmitted";
+                         });
 
 TEST_F(ForwardProductTest, OceanContactFieldFeedsFoamOnlyFromMeshesCrossingStillWater) {
     using namespace duct;
@@ -1457,14 +1575,25 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
     }
     views[1].shading = ViewWireframeShading{};
     views[3].indirectLightingView = render::IndirectLightingView::AOOnly;
-    ASSERT_TRUE(source->Capture(requests).IsOk());
-    ASSERT_TRUE(pipeline->BeginFrame({.snapshot = snapshot, .frameToken = token}).IsOk());
-    ASSERT_TRUE(pipeline->SetFrameSettings({.serial = kForwardTestSerial, .views = views}).IsOk());
-    const auto extracted = pipeline->Extract({.snapshot = snapshot, .frameContext = frameContext});
-    ASSERT_TRUE(extracted.IsOk()) << FormatError(extracted.GetError());
+    const auto renderViewports = [&](frame_graph::Graph* observed) {
+        ASSERT_TRUE(source->Capture(requests).IsOk());
+        ASSERT_TRUE(pipeline->BeginFrame({.snapshot = snapshot, .frameToken = token}).IsOk());
+        ASSERT_TRUE(
+            pipeline->SetFrameSettings({.serial = kForwardTestSerial, .views = views}).IsOk());
+        const auto extracted =
+            pipeline->Extract({.snapshot = snapshot, .frameContext = frameContext});
+        ASSERT_TRUE(extracted.IsOk()) << FormatError(extracted.GetError());
+        const auto submitted =
+            RunPreparedMockFrame(*pipeline, device, snapshot, frameContext, observed);
+        ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+        ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
+    };
+    // Inspect the real macro descriptors after their first submitted write.
+    ASSERT_NO_FATAL_FAILURE(renderViewports(nullptr));
+    const auto& commands = device.RecordedCommands();
+    const auto firstBinding = commands.recordedBindGroups.size();
     frame_graph::Graph graph;
-    const auto submitted = RunPreparedMockFrame(*pipeline, device, snapshot, frameContext, &graph);
-    ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+    ASSERT_NO_FATAL_FAILURE(renderViewports(&graph));
 
     const auto& passes = graph.GetBuilder().GetDeclarations();
     EXPECT_EQ(std::ranges::count_if(
@@ -1478,10 +1607,9 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
     }
     EXPECT_TRUE(std::ranges::any_of(
         passes, [](const auto& pass) { return pass.name.starts_with("local_light_clusters/"); }));
-    const auto& commands = device.RecordedCommands();
     unsigned checkedFrames = 0;
     unsigned checkedColors = 0;
-    for (std::size_t i = 0; i < commands.recordedBindGroups.size(); ++i) {
+    for (auto i = firstBinding; i < commands.recordedBindGroups.size(); ++i) {
         const auto& layout = device.RecordedPipeline(commands.recordedBindGroupLayouts[i]);
         if (layout.name != "ocean_surface")
             continue;
@@ -1532,7 +1660,6 @@ TEST_F(ForwardProductTest, OceanUsesBaseFrameInMixedViewportsAndReceivesClearCol
     }
     EXPECT_GE(checkedFrames, 2U);
     EXPECT_GE(checkedColors, 2U);
-    ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = true}).IsOk());
 }
 
 TEST_F(ForwardProductTest, LocalShadowLightsRequestOffscreenOpaqueAndMaskCasters) {
