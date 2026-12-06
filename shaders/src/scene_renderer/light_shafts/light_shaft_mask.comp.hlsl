@@ -29,6 +29,9 @@ SamplerState normalSampler : register(s2);
 #endif
 RWTexture2D<float4> shaftMask : register(u3);
 
+#ifdef DUCT_SPLIT_VIEW
+#include "light_shaft_waterline.hlsli"
+#endif
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= parameters.extents.zw))
@@ -42,6 +45,9 @@ void main(uint3 id : SV_DispatchThreadID) {
                 continue;
             uint2 pixel = origin + uint2(x, y);
             float edge = ShaftEdge(pixel);
+#ifdef DUCT_SPLIT_VIEW
+            edge *= 1-nearCoverage.Load(int3(pixel,0));
+#endif
             if (sceneViewNormal.Load(int3(pixel, 0)).a < 0.5)
                 total.rgb += ShaftDonor(inputHdr.Load(int3(pixel, 0)).rgb, pixel, edge);
             else

@@ -49,7 +49,7 @@ auto Dispatch(CommandList& cmd, const ForwardComputeProgram& p, BindGroupHandle 
 auto OceanSSRSlot::Retire(gpu_runtime::Runtime& gpu, GpuRetirementToken token) -> Result<void> {
     DUCT_TRY(depthMips.Retire(gpu, token));
     DUCT_TRY(colorMips.Retire(gpu, token));
-    for (auto* g : {&prepare, &trace, &resolve}) {
+    for (auto* g : {&prepare[0], &prepare[1], &trace, &resolve}) {
         if (g->IsValid())
             DUCT_TRY(gpu.RetireBindGroup(*g, token));
         g->Reset();
@@ -58,7 +58,7 @@ auto OceanSSRSlot::Retire(gpu_runtime::Runtime& gpu, GpuRetirementToken token) -
 }
 
 auto OceanSSRPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
-                          const OceanSSRDraw& draw) -> Result<void> {
+                          const OceanSSRDraw& draw, bool split) -> Result<void> {
     auto& device = gpu.GetDevice();
     DUCT_TRY(color_.base.Ensure(device, shaders, "scene_renderer.ocean_ssr_color_pyramid"));
     DUCT_TRY(color_.reduce.Ensure(device, shaders, "scene_renderer.ocean_ssr_color_pyramid_mip"));
@@ -74,17 +74,17 @@ auto OceanSSRPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shad
                                             .maxLod = 4,
                                             .debugName = "ocean_reflection_pyramid"}));
     }
-    if (prepare_.IsValid())
+    if (prepare_[split].IsValid())
         return Result<void>::Ok();
     DUCT_TRY_ASSIGN(const auto ps,
                     shaders.FindVariantStage({.shader = {"scene_renderer.ocean_ssr_prepare"},
-                                              .variant = "default",
+                                              .variant = split ? "split" : "default",
                                               .entryPoint = {"main"}},
                                              shader::Stage::Fragment, device.GetBackend()));
-    if (!fragment_.IsValid()) {
-        DUCT_TRY_ASSIGN(fragment_, LoadShaderModule(device, ps, "ocean_ssr_prepare"));
+    if (!fragment_[split].IsValid()) {
+        DUCT_TRY_ASSIGN(fragment_[split], LoadShaderModule(device, ps, "ocean_ssr_prepare"));
     }
-    if (!prepareBindings_.IsValid()) {
+    if (!prepareBindings_[split].IsValid()) {
         DUCT_TRY_ASSIGN(const auto vs,
                         shaders.FindVariantStage({.shader = {"scene_renderer.ocean_surface"},
                                                   .variant = "default",
@@ -94,29 +94,31 @@ auto OceanSSRPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shad
         MergeShaderReflection(reflection, ps.reflection);
         const auto descriptor = shader::BuildPipelineLayoutDescriptor(reflection);
         DUCT_TRY_ASSIGN(const auto g, FindLayoutGroup(descriptor, "Ocean"));
-        DUCT_TRY_ASSIGN(prepareBindings_, CreateBindGroupLayout(device, *g, "ocean_ssr_prepare"));
+        DUCT_TRY_ASSIGN(prepareBindings_[split],
+                        CreateBindGroupLayout(device, *g, "ocean_ssr_prepare"));
     }
-    if (!prepareLayout_.IsValid()) {
-        const std::array layouts{draw.frameLayout, prepareBindings_};
-        DUCT_TRY_ASSIGN(prepareLayout_,
+    if (!prepareLayout_[split].IsValid()) {
+        const std::array layouts{draw.frameLayout, prepareBindings_[split]};
+        DUCT_TRY_ASSIGN(prepareLayout_[split],
                         device.CreatePipelineLayout(
                             {.bindGroupLayouts = layouts, .debugName = "ocean_ssr_prepare"}));
     }
     const VertexAttributeDesc position{.format = VertexFormat::Float32x2,
                                        .semanticName = "POSITION"};
     const VertexBufferLayoutDesc grid{.stride = 8, .attributes = {&position, 1}};
-    DUCT_TRY_ASSIGN(prepare_, device.CreateGraphicsPipeline(
-                                  {.vertexShader = draw.vertex,
-                                   .fragmentShader = fragment_,
-                                   .pipelineLayout = prepareLayout_,
-                                   .colorAttachmentFormat = kHdr,
-                                   .vertexBuffers = {&grid, 1},
-                                   .depthStencil = {.depthTestEnable = true,
-                                                    .depthWriteEnable = true,
-                                                    .depthCompareOp = CompareOp::Less,
-                                                    .depthAttachmentFormat = Format::D32_SFloat},
-                                   .cullMode = CullMode::None,
-                                   .debugName = "ocean_ssr_prepare"}));
+    DUCT_TRY_ASSIGN(prepare_[split],
+                    device.CreateGraphicsPipeline(
+                        {.vertexShader = draw.vertex,
+                         .fragmentShader = fragment_[split],
+                         .pipelineLayout = prepareLayout_[split],
+                         .colorAttachmentFormat = kHdr,
+                         .vertexBuffers = {&grid, 1},
+                         .depthStencil = {.depthTestEnable = true,
+                                          .depthWriteEnable = true,
+                                          .depthCompareOp = CompareOp::Less,
+                                          .depthAttachmentFormat = Format::D32_SFloat},
+                         .cullMode = CullMode::None,
+                         .debugName = "ocean_ssr_prepare"}));
     return Result<void>::Ok();
 }
 
@@ -124,12 +126,12 @@ auto OceanSSRPass::Append(fg::Builder& graph, gpu_runtime::Runtime& gpu,
                           const shader::Library& shaders, OceanSSRSlot& slot, OceanDrawBatch& batch,
                           const OceanSSRDraw& draw, unsigned w, unsigned h, std::string_view output)
     -> Result<void> {
-    DUCT_TRY(Ensure(gpu, shaders, draw));
+    const bool split = batch.receivers.medium.IsValid();
+    DUCT_TRY(Ensure(gpu, shaders, draw, split));
     auto& r = batch.receivers;
     const auto colorWidth = (w + 1) / 2, colorHeight = (h + 1) / 2;
     const auto suffix = "/" + std::string(output);
-    DUCT_TRY_ASSIGN(auto hiz, hiz_.Append(graph, gpu, shaders, slot.depthMips, r.depth, w, h,
-                                          draw.point, output));
+    const auto hiz = r.hiz;
     constexpr auto usage = TextureUsage::Sampled | TextureUsage::Storage;
     DUCT_TRY_ASSIGN(
         auto pyramid,
@@ -142,18 +144,22 @@ auto OceanSSRPass::Append(fg::Builder& graph, gpu_runtime::Runtime& gpu,
                        .format = kHdr,
                        .debugName = "OceanSSRColorPyramid"},
                       r.depth, r.color, draw.point, "ocean_ssr_color_pyramid" + suffix));
-    DUCT_TRY_ASSIGN(auto geom, graph.CreateTexture(
-                                   {.width = w,
-                                    .height = h,
-                                    .usage = TextureUsage::Sampled | TextureUsage::ColorAttachment,
-                                    .format = kHdr,
-                                    .debugName = "ocean_ssr_geom"}));
-    DUCT_TRY_ASSIGN(auto depth, graph.CreateTexture({.width = w,
-                                                     .height = h,
-                                                     .usage = TextureUsage::Sampled |
-                                                              TextureUsage::DepthStencilAttachment,
-                                                     .format = Format::D32_SFloat,
-                                                     .debugName = "ocean_ssr_depth"}));
+    DUCT_TRY_ASSIGN(auto geom,
+                    graph.CreateTexture(
+                        {.width = w,
+                         .height = h,
+                         .usage = TextureUsage::Sampled | TextureUsage::ColorAttachment,
+                         .format = kHdr,
+                         .optimizedClearValue = TextureOptimizedClearValue{.color = {0, 0, 0, 0}},
+                         .debugName = "ocean_ssr_geom"}));
+    DUCT_TRY_ASSIGN(
+        auto depth,
+        graph.CreateTexture({.width = w,
+                             .height = h,
+                             .usage = TextureUsage::Sampled | TextureUsage::DepthStencilAttachment,
+                             .format = Format::D32_SFloat,
+                             .optimizedClearValue = TextureOptimizedClearValue{.depth = 1},
+                             .debugName = "ocean_ssr_depth"}));
     DUCT_TRY_ASSIGN(auto hit, graph.CreateTexture({.width = w,
                                                    .height = h,
                                                    .usage = usage,
@@ -164,7 +170,7 @@ auto OceanSSRPass::Append(fg::Builder& graph, gpu_runtime::Runtime& gpu,
                                                         .usage = usage,
                                                         .format = kHdr,
                                                         .debugName = "ocean_ssr_resolved"}));
-    for (auto [group, layout] : {std::pair{&slot.prepare, prepareBindings_},
+    for (auto [group, layout] : {std::pair{&slot.prepare[split], prepareBindings_[split]},
                                  {&slot.trace, trace_.bindings},
                                  {&slot.resolve, resolve_.bindings}}) {
         if (!group->IsValid()) {
@@ -174,7 +180,7 @@ auto OceanSSRPass::Append(fg::Builder& graph, gpu_runtime::Runtime& gpu,
                                                .debugName = "ocean_ssr_view"}));
         }
     }
-    auto prepare = slot.prepare, trace = slot.trace, resolve = slot.resolve;
+    auto prepare = slot.prepare[split], trace = slot.trace, resolve = slot.resolve;
     using enum fg::FrameAccessIntent;
     DUCT_TRY(graph.BeginPass(
         "ocean_ssr_prepare" + suffix, fg::PassType::Graphics,
@@ -195,6 +201,14 @@ auto OceanSSRPass::Append(fg::Builder& graph, gpu_runtime::Runtime& gpu,
                                     Sample(prepare, 7, j, draw.waves),
                                     Sample(prepare, 13, opaque, draw.point)};
             DUCT_TRY(gpu.UpdateBindGroup(writes));
+            if (split) {
+                DUCT_TRY_ASSIGN(auto c, ctx.ResolveTexture(r.boundary.coverage, Read));
+                DUCT_TRY_ASSIGN(auto t, ctx.ResolveTexture(r.boundary.tag, Read));
+                DUCT_TRY_ASSIGN(auto z, ctx.ResolveTexture(r.boundary.depth, Read));
+                DUCT_TRY(gpu.UpdateBindGroup(std::array{Sample(prepare, 16, c, draw.point),
+                                                        Sample(prepare, 17, t, draw.point),
+                                                        Sample(prepare, 18, z, draw.point)}));
+            }
             RenderingInfo info;
             info.renderWidth = w;
             info.renderHeight = h;
@@ -215,9 +229,9 @@ auto OceanSSRPass::Append(fg::Builder& graph, gpu_runtime::Runtime& gpu,
             auto recorded = [&]() -> Result<void> {
                 DUCT_TRY(cmd.SetViewport({0, 0, float(w), float(h), 0, 1}));
                 DUCT_TRY(cmd.SetScissor({0, 0, w, h}));
-                DUCT_TRY(cmd.SetPipeline(prepare_));
-                DUCT_TRY(cmd.SetBindGroup(0, prepareLayout_, draw.frame));
-                DUCT_TRY(cmd.SetBindGroup(1, prepareLayout_, prepare));
+                DUCT_TRY(cmd.SetPipeline(prepare_[split]));
+                DUCT_TRY(cmd.SetBindGroup(0, prepareLayout_[split], draw.frame));
+                DUCT_TRY(cmd.SetBindGroup(1, prepareLayout_[split], prepare));
                 DUCT_TRY(cmd.SetVertexBuffer(draw.vertices));
                 DUCT_TRY(cmd.SetIndexBuffer(draw.indices));
                 return cmd.DrawIndexed(draw.indexCount, batch.count, 0, 0, 0);
@@ -235,6 +249,9 @@ auto OceanSSRPass::Append(fg::Builder& graph, gpu_runtime::Runtime& gpu,
                         fg::FrameAccessStage::VertexShader, kQueue));
     DUCT_TRY(graph.Read(batch.displacement, ResourceState::ShaderRead,
                         fg::FrameAccessStage::VertexShader, kQueue));
+    if (split)
+        for (auto input : {r.boundary.coverage, r.boundary.tag, r.boundary.depth})
+            DUCT_TRY(DeclareRead(graph, input, fg::FrameAccessStage::FragmentShader));
     for (auto id : {r.depth, batch.derivatives, batch.slope})
         DUCT_TRY(graph.Read(id, ResourceState::ShaderRead, fg::FrameAccessStage::FragmentShader,
                             kQueue));
@@ -305,22 +322,23 @@ auto OceanSSRPass::Destroy(gpu_runtime::Runtime& gpu, GpuRetirementToken token) 
         DUCT_TRY(gpu.ReleaseSampler(colorSampler_, token));
         colorSampler_.Reset();
     }
-    hiz_.Destroy(device);
     color_.Destroy(device);
     trace_.Destroy(device);
     resolve_.Destroy(device);
-    if (prepare_.IsValid())
-        device.DestroyGraphicsPipeline(prepare_);
-    if (prepareLayout_.IsValid())
-        device.DestroyPipelineLayout(prepareLayout_);
-    if (prepareBindings_.IsValid())
-        device.DestroyBindGroupLayout(prepareBindings_);
-    if (fragment_.IsValid())
-        device.DestroyShaderModule(fragment_);
-    prepare_.Reset();
-    prepareLayout_.Reset();
-    prepareBindings_.Reset();
-    fragment_.Reset();
+    for (unsigned split = 0; split < 2; ++split) {
+        if (prepare_[split].IsValid())
+            device.DestroyGraphicsPipeline(prepare_[split]);
+        if (prepareLayout_[split].IsValid())
+            device.DestroyPipelineLayout(prepareLayout_[split]);
+        if (prepareBindings_[split].IsValid())
+            device.DestroyBindGroupLayout(prepareBindings_[split]);
+        if (fragment_[split].IsValid())
+            device.DestroyShaderModule(fragment_[split]);
+        prepare_[split].Reset();
+        prepareLayout_[split].Reset();
+        prepareBindings_[split].Reset();
+        fragment_[split].Reset();
+    }
     return Result<void>::Ok();
 }
 } // namespace duct::render_pipeline_forward

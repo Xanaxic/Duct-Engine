@@ -18,6 +18,9 @@
 #include <unordered_map>
 #include <vector>
 
+namespace duct::shader {
+class Library;
+}
 namespace duct::frame_graph {
 class Builder;
 }
@@ -83,6 +86,10 @@ void OfferItemMaterialMips(const PreparedItemMaterial& prepared,
                            const render_residency::MaterialTextureView& view,
                            render_residency::Manager& residency);
 
+struct TransparentWaterInputs {
+    rhi::BufferBinding constants;
+    rhi::CombinedImageSamplerBinding waves, coverage, interfaceDepth;
+};
 class MaterialBindings final {
   public:
     static auto Create(rhi::Device& device, gpu_runtime::Runtime& gpuRuntime,
@@ -114,7 +121,10 @@ class MaterialBindings final {
               rhi::BindGroupHandle* transparentGroup = nullptr,
               const std::array<rhi::CombinedImageSamplerBinding, 2>& aerial = {},
               rhi::BufferBinding* fogIrradianceUniforms = nullptr,
-              rhi::BindGroupHandle* baseMediumGroup = nullptr) -> Result<rhi::BindGroupHandle>;
+              rhi::BindGroupHandle* baseMediumGroup = nullptr,
+              const TransparentWaterInputs* water = nullptr) -> Result<rhi::BindGroupHandle>;
+    auto WaterFrameLayout(const shader::Library& shaders, bool clustered, bool lightmapped)
+        -> Result<rhi::BindGroupLayoutHandle>;
     [[nodiscard]] auto EnsureClusteredFrameLayout(const shader::PipelineLayoutDescriptor& layout,
                                                   bool lightmapped = false)
         -> Result<rhi::BindGroupLayoutHandle>;
@@ -155,6 +165,7 @@ class MaterialBindings final {
     rhi::BindGroupLayoutHandle frameBindGroupLayout_{};
     rhi::BindGroupLayoutHandle clusteredFrameLayout_{};
     rhi::BindGroupLayoutHandle lightmappedFrameLayout_{};
+    std::array<rhi::BindGroupLayoutHandle, 3> waterLayouts_{};
     rhi::BufferHandle emptyLocalLightTable_{};
     rhi::BindGroupLayoutHandle wireframeFrameLayout_{};
     rhi::SamplerHandle atlasSampler_{};
@@ -168,7 +179,7 @@ class MaterialBindings final {
         rhi::BufferHandle frameUbo{}, irradianceUbo{};
         rhi::BindGroupHandle bindGroup{}, clusteredBindGroup{}, lightmappedBindGroup{},
             wireframeBindGroup{};
-        std::array<rhi::BindGroupHandle, 3> transparentGroups{};
+        std::array<rhi::BindGroupHandle, 3> transparentGroups{}, waterGroups{};
         struct FroxelBindings {
             std::array<rhi::CombinedImageSamplerBinding, 6> images;
             rhi::BufferBinding lightTable;

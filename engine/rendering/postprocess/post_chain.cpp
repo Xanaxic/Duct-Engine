@@ -376,14 +376,14 @@ auto PostChain::TaaFrameIndex(const render::OutputId& output, render::Extent2D e
 auto PostChain::AppendTaa(frame_graph::Graph& graph, const render::ColorGraphBinding& color,
                           const render::DepthGraphBinding& depth,
                           frame_graph::ResourceHandle motion, rhi::FrameResourceContext frame,
-                          const render::ExposureHistoryContext& context, float sharpness)
-    -> Result<render::ColorGraphBinding> {
+                          const render::ExposureHistoryContext& context, float sharpness,
+                          TaaBoundary boundary) -> Result<render::ColorGraphBinding> {
     if (!shaders_)
         return Result<render::ColorGraphBinding>::Err(ErrorCode::NotInitialized,
                                                       "TAA requires the postprocess shader library",
                                                       ErrorSubsystem::Rendering);
     DUCT_TRY_ASSIGN(auto resolved, taaPass_.Append(*gpuRuntime_, *shaders_, graph, color, depth,
-                                                   motion, frame, context));
+                                                   motion, frame, context, boundary));
     if (sharpness > 0.F)
         return casPass_.Append(*gpuRuntime_, *shaders_, graph, resolved, frame, sharpness);
     casPass_.ObserveOff(color.texture.identity.outputId);

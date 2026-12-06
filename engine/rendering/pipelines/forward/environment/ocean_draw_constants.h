@@ -13,7 +13,8 @@ struct DrawConstants {
     MacroConstants macro;
     math::float4 foamTransport, interaction, ssr, ssrExtent, depthProjection;
     math::float4x4 view, inverseVp, vp;
+    math::float4 transmittedDisk, viewMedium;
 };
-static_assert(sizeof(DrawConstants) == 592);
+static_assert(sizeof(DrawConstants) == 624);
 
 } // namespace duct::render_pipeline_forward

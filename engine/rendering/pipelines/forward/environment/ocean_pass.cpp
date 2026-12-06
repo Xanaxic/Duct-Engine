@@ -1,5 +1,6 @@
 #include "ocean_pass.h"
 #include "ocean_draw_constants.h"
+#include "ocean_medium_pass.h"
 
 #include "ocean_quadtree.h"
 #include "ocean_ssr_pass.h"
@@ -204,7 +205,7 @@ struct DrawSlot {
     OceanSSRSlot reflections;
     OceanBoundarySlot boundary;
     BufferHandle staging{}, storage{}, uniform{};
-    BindGroupHandle group{}, depthCopy{};
+    BindGroupHandle group{}, depthCopy{}, medium{};
     std::uint64_t capacity = 0;
     TextureHandle displacement{}, foam{}, skyView{}, macroSun{}, macroSky{};
 };
@@ -389,21 +390,24 @@ auto Dispatch(CommandList& cmd, const Program& p, BindGroupHandle group,
 }
 
 auto MakeOceanSurface(Device& device, ShaderHandle vertex, ShaderHandle fragment,
-                      PipelineHandle layout, Format color, Format depth) -> Result<PipelineHandle> {
+                      PipelineHandle layout, Format color, Format depth,
+                      bool preserveBackground = false) -> Result<PipelineHandle> {
     const VertexAttributeDesc position{.format = VertexFormat::Float32x2,
                                        .semanticName = "POSITION"};
     const VertexBufferLayoutDesc grid{.stride = sizeof(math::float2), .attributes = {&position, 1}};
-    return device.CreateGraphicsPipeline({.vertexShader = vertex,
-                                          .fragmentShader = fragment,
-                                          .pipelineLayout = layout,
-                                          .colorAttachmentFormat = color,
-                                          .vertexBuffers = {&grid, 1},
-                                          .depthStencil = {.depthTestEnable = true,
-                                                           .depthWriteEnable = true,
-                                                           .depthCompareOp = CompareOp::Less,
-                                                           .depthAttachmentFormat = depth},
-                                          .cullMode = CullMode::None,
-                                          .debugName = "ocean_surface"});
+    return device.CreateGraphicsPipeline(
+        {.vertexShader = vertex,
+         .fragmentShader = fragment,
+         .pipelineLayout = layout,
+         .colorAttachmentFormat = color,
+         .vertexBuffers = {&grid, 1},
+         .depthStencil = {.depthTestEnable = true,
+                          .depthWriteEnable = true,
+                          .depthCompareOp = CompareOp::Less,
+                          .depthAttachmentFormat = depth},
+         .colorBlend = preserveBackground ? ColorBlendState::AlphaBlend() : ColorBlendState{},
+         .cullMode = CullMode::None,
+         .debugName = "ocean_surface"});
 }
 
 } // namespace
@@ -412,12 +416,16 @@ struct OceanPass::State {
     gpu_runtime::Runtime* gpu{};
     const shader::Library* shaderLibrary{};
     BindGroupLayoutHandle frameLayout{};
+    ForwardHiZPass hiz;
+    OceanMediumPass medium;
+    BindGroupLayoutHandle environmentLayout{};
     OceanSSRPass reflections;
     OceanViewBoundary boundary;
     std::map<std::uint64_t, WorldOcean> worlds;
     std::map<std::string, std::vector<DrawSlot>, std::less<>> views;
     std::array<Program, ProgramCount> programs{};
-    std::array<PipelineHandle, 2> surface{}, horizon{}, shadowed{}, slice{};
+    std::array<PipelineHandle, 2> surface{}, horizon{}, shadowed{}, slice{}, splitSurface{},
+        splitShadowed{};
     PipelineHandle shadowedLayout{}, sliceLayout{};
     std::array<ShaderHandle, 2> shadowedFragments{};
     ShaderHandle sliceVertex{}, sliceFragment{};
@@ -501,7 +509,7 @@ struct OceanPass::State {
     auto Retire(DrawSlot& slot, GpuRetirementToken token) -> Result<void> {
         DUCT_TRY(slot.boundary.Retire(*gpu, token));
         DUCT_TRY(slot.reflections.Retire(*gpu, token));
-        for (auto* group : {&slot.group, &slot.depthCopy}) {
+        for (auto* group : {&slot.group, &slot.depthCopy, &slot.medium}) {
             if (group->IsValid())
                 DUCT_TRY(gpu->RetireBindGroup(*group, token));
             group->Reset();
@@ -1278,6 +1286,7 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
     s.gpu = &gpu;
     s.shaderLibrary = &shaders;
     s.frameLayout = frame;
+    s.environmentLayout = environment;
     auto& device = gpu.GetDevice();
     const auto create = [&]() -> Result<void> {
         DUCT_TRY(s.MakeFoamTile(resources, s.detail));
@@ -1646,7 +1655,13 @@ auto OceanPass::AppendReceivers(const PreparedOceanView& prepared, fg::Builder& 
          camera.projectionMatrix.m[2][3], camera.projectionMatrix.m[3][3]},
         camera.viewMatrix,
         inputs.inverseViewProjection,
-        inputs.viewProjection};
+        inputs.viewProjection,
+        {sky.transmittedDisk[0], sky.transmittedDisk[1], sky.transmittedDisk[2],
+         sky.transmittedDisk[3]},
+        {prepared.nearPlane.medium == OceanViewSubmersion::Dry     ? 0.F
+         : prepared.nearPlane.medium == OceanViewSubmersion::Mixed ? -1.F
+                                                                   : 1.F,
+         sky.airDensity.x, sky.airDensity.y, 0}};
     DUCT_TRY(
         s.gpu->GetDevice().WriteBuffer(slot.uniform, 0, std::as_bytes(std::span{&constants, 1})));
     OceanDrawBatch batch{
@@ -1768,7 +1783,43 @@ auto OceanPass::AppendReceivers(const PreparedOceanView& prepared, fg::Builder& 
         DUCT_TRY(s.boundary.Append(graph, *s.gpu, *s.shaderLibrary, slot.boundary, batch, prepared,
                                    draw, output));
     }
-    if (o.ssrStrength > 0 && !patches.empty()) {
+    const bool underwater = prepared.nearPlane.medium != OceanViewSubmersion::Dry &&
+                            o.debugView == scene::OceanDebugView::Final;
+    const bool reflections = o.ssrStrength > 0 && !patches.empty() &&
+                             (!underwater || prepared.nearPlane.medium != OceanViewSubmersion::Wet);
+    if (underwater || reflections) {
+        DUCT_TRY_ASSIGN(r.hiz,
+                        s.hiz.Append(graph, *s.gpu, *s.shaderLibrary, slot.reflections.depthMips,
+                                     r.depth, w, h, s.point, output));
+    }
+    if (underwater && prepared.nearPlane.medium == OceanViewSubmersion::Mixed) {
+        for (unsigned i = 0; i < 2; ++i) {
+            if (!s.splitSurface[i].IsValid()) {
+                DUCT_TRY_ASSIGN(s.splitSurface[i],
+                                MakeOceanSurface(s.gpu->GetDevice(), s.vertex, s.fragment[i],
+                                                 s.surfaceLayout, inputs.format, Format::D32_SFloat,
+                                                 true));
+            }
+            if (s.shadowedFragments[i].IsValid() && !s.splitShadowed[i].IsValid()) {
+                DUCT_TRY_ASSIGN(s.splitShadowed[i],
+                                MakeOceanSurface(s.gpu->GetDevice(), s.vertex,
+                                                 s.shadowedFragments[i], s.shadowedLayout,
+                                                 inputs.format, Format::D32_SFloat, true));
+            }
+        }
+    }
+    if (underwater) {
+        DUCT_TRY(s.medium.Prepare(*s.gpu, *s.shaderLibrary,
+                                  {s.frameLayout, s.surfaceGroup, s.environmentLayout},
+                                  s.horizonVertex, inputs.format, Format::D32_SFloat, slot.medium));
+        r.medium = slot.medium;
+        r.waterConstants = {
+            .buffer = slot.uniform,
+            .range = AlignUniformBindingRange(s.gpu->GetDevice(), sizeof(DrawConstants))};
+        r.waves = {d, s.linear};
+        r.point = s.point;
+    }
+    if (reflections) {
         const OceanSSRDraw draw{s.frameLayout,
                                 inputs.frameBindings,
                                 s.vertex,
@@ -1789,6 +1840,16 @@ auto OceanPass::AppendReceivers(const PreparedOceanView& prepared, fg::Builder& 
     return Result<OceanDrawBatch>::Ok(batch);
 }
 
+auto OceanPass::AppendHistory(frame_graph::Builder& graph, const render::OutputId& output,
+                              render::Extent2D extent, const render::ExposureHistoryContext& camera,
+                              render::FrameSerial serial, const OceanDrawBatch* water,
+                              const rhi::BindGroupHandle& frame, const rhi::BindGroupHandle& env)
+    -> Result<postprocess::TaaBoundary> {
+    if (!state_)
+        return Result<postprocess::TaaBoundary>::Ok({});
+    return state_->medium.AppendHistory(*state_->gpu, *state_->shaderLibrary, state_->horizonVertex,
+                                        graph, output, extent, camera, serial, water, frame, env);
+}
 auto OceanPass::BindReceivers(const OceanReceiverFrame& r, const fg::Physicalization& physical,
                               TextureHandle normal) -> Result<void> {
     auto& s = *state_;
@@ -1820,6 +1881,8 @@ auto OceanPass::BindReceivers(const OceanReceiverFrame& r, const fg::Physicaliza
             std::array{Sample(g, 1, coverage, s.point), Sample(g, 2, tag, s.point),
                        Sample(g, 3, interfaceDepth, s.point), Sample(g, 4, depth, s.point)}));
     }
+    if (r.medium.IsValid())
+        DUCT_TRY(s.medium.Bind(*s.gpu, physical, r, s.point));
     const std::array reads{Sample(r.surface, 15, hdrReflection, s.point),
                            Sample(r.surface, 12, hdr, s.visibilitySampler),
                            Sample(r.surface, 13, depth, s.point),
@@ -1829,6 +1892,11 @@ auto OceanPass::BindReceivers(const OceanReceiverFrame& r, const fg::Physicaliza
     return s.gpu->UpdateBindGroup(reads);
 }
 
+auto OceanPass::RecordMedium(CommandList& command, const OceanDrawBatch& batch,
+                             BindGroupHandle frame, BindGroupHandle environment) const
+    -> Result<void> {
+    return state_->medium.Record(command, frame, batch.group, environment, batch.receivers.medium);
+}
 auto OceanPass::Record(CommandList& command, const OceanDrawBatch& batch, bool froxel,
                        BindGroupHandle frame, BindGroupHandle environment, BindGroupHandle shadow)
     -> Result<void> {
@@ -1840,11 +1908,13 @@ auto OceanPass::Record(CommandList& command, const OceanDrawBatch& batch, bool f
         return command.SetBindGroup(2, layout, environment);
     };
     if (batch.count != 0) {
+        const bool split = batch.receivers.medium.IsValid() &&
+                           batch.receivers.boundary.coverage != fg::kInvalidResourceHandle;
         if (shadow.IsValid()) {
-            DUCT_TRY(bind(s.shadowed[froxel], s.shadowedLayout));
+            DUCT_TRY(bind(split ? s.splitShadowed[froxel] : s.shadowed[froxel], s.shadowedLayout));
             DUCT_TRY(command.SetBindGroup(3, s.shadowedLayout, shadow));
         } else {
-            DUCT_TRY(bind(s.surface[froxel], s.surfaceLayout));
+            DUCT_TRY(bind(split ? s.splitSurface[froxel] : s.surface[froxel], s.surfaceLayout));
         }
         DUCT_TRY(command.SetVertexBuffer(s.vertices));
         DUCT_TRY(command.SetIndexBuffer(s.indices));
@@ -1873,6 +1943,7 @@ auto OceanPass::Collect(std::span<const render::WorldId> worlds,
         }
         for (auto& slot : it->second)
             DUCT_TRY(s.Retire(slot, token));
+        DUCT_TRY(s.medium.RetireHistory(*s.gpu, it->first, token));
         it = s.views.erase(it);
     }
     for (auto it = s.worlds.begin(); it != s.worlds.end();) {
@@ -1916,6 +1987,7 @@ void OceanPass::EndFrame(bool submitted) noexcept {
         world.contact.recorded = false;
         world.macroRecorded = false;
     }
+    s.medium.EndFrame(submitted);
     if (s.recorded && submitted)
         s.lastUse = s.gpu->GetDevice().LastSubmittedRetirementToken();
     s.recorded = false;
@@ -1931,9 +2003,13 @@ auto OceanPass::Destroy(GpuRetirementToken token) -> Result<void> {
     if (!token.IsValid()) {
         DUCT_TRY_ASSIGN(token, Token(device));
     }
-    for (auto& [id, slots] : s.views)
+    for (auto& [id, slots] : s.views) {
+        DUCT_TRY(s.medium.RetireHistory(*s.gpu, id, token));
         for (auto& slot : slots)
             DUCT_TRY(s.Retire(slot, token));
+    }
+    s.medium.Destroy(s.gpu->GetDevice());
+    s.hiz.Destroy(s.gpu->GetDevice());
     s.boundary.Destroy(s.gpu->GetDevice());
     DUCT_TRY(s.reflections.Destroy(*s.gpu, token));
     for (auto& [id, world] : s.worlds)
@@ -1952,7 +2028,8 @@ auto OceanPass::Destroy(GpuRetirementToken token) -> Result<void> {
     for (auto sampler : {s.point, s.linear, s.capillarySampler, s.visibilitySampler})
         if (sampler.IsValid())
             DUCT_TRY(s.gpu->ReleaseSampler(sampler, token));
-    for (const auto& pipelines : {s.surface, s.horizon, s.shadowed, s.slice})
+    for (const auto& pipelines :
+         {s.surface, s.horizon, s.shadowed, s.slice, s.splitSurface, s.splitShadowed})
         for (auto pipeline : pipelines)
             if (pipeline.IsValid())
                 device.DestroyGraphicsPipeline(pipeline);

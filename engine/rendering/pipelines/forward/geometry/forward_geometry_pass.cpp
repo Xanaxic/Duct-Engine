@@ -443,7 +443,7 @@ auto GeometryPass::PrewarmKnownPipelines() -> Result<void> {
 auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
                                        const math::float4x4& model, bool shadowed,
                                        bool indirectDebug, bool depthPrepassed, bool volumetric,
-                                       rhi::detail::PipelineCreationMode mode)
+                                       rhi::detail::PipelineCreationMode mode, bool water)
     -> Result<rhi::PipelineHandle> {
     const bool reflected = IsReflectedTransform(model);
     const bool transparent = queue == scene_renderer::RenderQueue::Transparent;
@@ -453,8 +453,9 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
                               (transparent ? 4U : 0U) | (doubleSided ? 2U : 0U) |
                               (reflected ? 1U : 0U);
     const bool froxel = volumetric && transparent && !indirectDebug;
-    auto& pipeline = froxel ? froxelPipelines_[shadowed][index & 3U]
-                            : (shadowed ? shadowedPipelines_ : pipelines_)[index];
+    auto& pipeline = water    ? waterShaders_[shadowed][froxel].pipelines[index & 3]
+                     : froxel ? froxelPipelines_[shadowed][index & 3U]
+                              : (shadowed ? shadowedPipelines_ : pipelines_)[index];
     if (pipeline.IsValid())
         return Result<rhi::PipelineHandle>::Ok(pipeline);
     const rhi::VertexBufferLayoutDesc vertices{.binding = 0,
@@ -468,10 +469,11 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
     }
     desc.vertexShader = shadowed ? shadowedVertexShader_ : vertexShader_;
     desc.fragmentShader = shadowed ? shadowedFragmentShader_ : fragmentShader_;
-    if (froxel) {
-        auto& shader = froxelShaders_[shadowed];
+    if (water || froxel) {
+        auto& shader = water ? waterShaders_[shadowed][froxel].shader : froxelShaders_[shadowed];
         if (!shader.IsValid()) {
-            const auto variant = std::string(mediumBaseVariants_[shadowed]) + "_froxel";
+            const auto variant = std::string(mediumBaseVariants_[shadowed]) +
+                                 (froxel ? "_froxel" : "") + (water ? "_water" : "");
             DUCT_TRY_ASSIGN(auto package, shaderLibrary_->FindVariantStage(
                                               {.shader = {"scene_renderer.forward"},
                                                .variant = variant,
@@ -495,7 +497,9 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
         }
         desc.fragmentShader = shader;
     }
-    desc.pipelineLayout = shadowed ? shadowedLayout_ : pipelineLayout_;
+    desc.pipelineLayout = water      ? waterLayouts_[shadowed]
+                          : shadowed ? shadowedLayout_
+                                     : pipelineLayout_;
     std::array layouts{vertices, LightmapRectLayout(), MaterialSelectorInput(7)};
     if (!lightmapped_)
         layouts[1] = layouts[2];
@@ -905,6 +909,17 @@ void GeometryPass::Destroy() noexcept {
     for (const auto& variants : froxelPipelines_)
         for (auto pipeline : variants)
             device_->DestroyGraphicsPipeline(pipeline);
+    for (auto& flags : waterShaders_)
+        for (auto& v : flags) {
+            for (auto h : v.pipelines)
+                if (h.IsValid())
+                    device_->DestroyGraphicsPipeline(h);
+            if (v.shader.IsValid())
+                device_->DestroyShaderModule(v.shader);
+        }
+    for (auto h : waterLayouts_)
+        if (h.IsValid())
+            device_->DestroyPipelineLayout(h);
     for (auto shader : froxelShaders_)
         device_->DestroyShaderModule(shader);
     for (auto& pipeline : shadowedPipelines_)
@@ -1297,11 +1312,35 @@ auto GeometryPass::RecordWireframe(rhi::CommandList& commandList, const Geometry
     return Result<void>::Ok();
 }
 
+auto GeometryPass::PrepareWaterTransparent(GeometryDraws& draws, rhi::BindGroupLayoutHandle frame,
+                                           bool shadowed, bool froxel) -> Result<void> {
+    auto& layout = waterLayouts_[shadowed];
+    if (!layout.IsValid()) {
+        const std::array groups{frame, baseLayouts_[1], baseLayouts_[2], shadowBindGroupLayout_};
+        const rhi::PushConstantRange model{.stages = rhi::ShaderStageMask::Vertex, .size = 64};
+        DUCT_TRY_ASSIGN(layout, device_->CreatePipelineLayout(
+                                    {.bindGroupLayouts = std::span{groups}.first(shadowed ? 4 : 3),
+                                     .pushConstantRanges = {&model, 1},
+                                     .debugName = "water_transparent_layout"}));
+    }
+    for (auto& draw : draws.transparent) {
+        DUCT_TRY_ASSIGN(draw.pipeline,
+                        GetOrCreatePipeline(scene_renderer::RenderQueue::Transparent,
+                                            draw.doubleSided, draw.model, shadowed, false, false,
+                                            froxel, rhi::detail::PipelineCreationMode::Demand,
+                                            true));
+    }
+    return Result<void>::Ok();
+}
 auto GeometryPass::RecordTransparent(rhi::CommandList& commandList, const GeometryDraws& draws,
                                      rhi::BindGroupHandle frameBindGroup,
                                      rhi::BindGroupHandle environmentBindGroup,
-                                     rhi::BindGroupHandle shadowBindGroup) -> Result<void> {
-    return DrawCommands(commandList, shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_,
+                                     rhi::BindGroupHandle shadowBindGroup, bool water)
+    -> Result<void> {
+    return DrawCommands(commandList,
+                        water                       ? waterLayouts_[shadowBindGroup.IsValid()]
+                        : shadowBindGroup.IsValid() ? shadowedLayout_
+                                                    : pipelineLayout_,
                         draws.transparent, ViewLitShading{}, frameBindGroup, environmentBindGroup,
                         shadowBindGroup, lightmapped_ ? &draws.lightmap : nullptr,
                         &draws.transparentColor, draws.indexedMaterials);

@@ -31,9 +31,43 @@ float2 SurfaceSlope(float3 tx, float3 tz) {
     return -ocean.optics.w * n.xz / max(0.15, n.y);
 }
 
-float4 main(SurfaceVaryings input) : SV_Target0 {
+#ifdef DUCT_SPLIT_VIEW
+#include "ocean_boundary_topology.hlsli"
+#ifdef __spirv__
+[[vk::binding(16,1),vk::combinedImageSampler]]
+#endif
+Texture2D<float> nearCoverage : register(t16,space1);
+#ifdef __spirv__
+[[vk::binding(16,1),vk::combinedImageSampler]]
+#endif
+SamplerState nearCoverageSampler : register(s16,space1);
+#ifdef __spirv__
+[[vk::binding(17,1),vk::combinedImageSampler]]
+#endif
+Texture2D<float> interfaceTag : register(t17,space1);
+#ifdef __spirv__
+[[vk::binding(17,1),vk::combinedImageSampler]]
+#endif
+SamplerState interfaceTagSampler : register(s17,space1);
+#ifdef __spirv__
+[[vk::binding(18,1),vk::combinedImageSampler]]
+#endif
+Texture2D<float> interfaceDepth : register(t18,space1);
+#ifdef __spirv__
+[[vk::binding(18,1),vk::combinedImageSampler]]
+#endif
+SamplerState interfaceDepthSampler : register(s18,space1);
+#endif
+float4 main(SurfaceVaryings input, bool front:SV_IsFrontFace) : SV_Target0 {
     float2 dx = ddx(input.rest), dy = ddy(input.rest);
-    if (input.position.z > opaqueDepth.Load(int3(uint2(input.position.xy), 0))) discard;
+    int3 p=int3(uint2(input.position.xy),0);
+    float opaque=opaqueDepth.Load(p);
+    if (input.position.z > opaque) discard;
+#ifdef DUCT_SPLIT_VIEW
+    float z=interfaceDepth.Load(p); uint tag=uint(round(interfaceTag.Load(p)*255));
+    OceanPath path=ClassifyOceanPath(nearCoverage.Load(p),tag,z,opaque);
+    if(!front || tag!=1 || path.topology!=2 || abs(input.position.z-z)>2e-7) discard;
+#endif
 
     const float4 bandGain = float4(1.0, 0.72, 0.28, 0.06);
     float distance = OceanDistance(input.rest);

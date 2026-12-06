@@ -65,12 +65,12 @@ class PostChain final {
     [[nodiscard]] auto TaaFrameIndex(const render::OutputId& output, render::Extent2D extent,
                                      const render::ExposureHistoryContext& context) noexcept
         -> std::uint32_t;
-    [[nodiscard]] auto AppendTaa(frame_graph::Graph& graph, const render::ColorGraphBinding& color,
-                                 const render::DepthGraphBinding& depth,
-                                 frame_graph::ResourceHandle motion,
-                                 rhi::FrameResourceContext frame,
-                                 const render::ExposureHistoryContext& context,
-                                 float sharpness = 0.F) -> Result<render::ColorGraphBinding>;
+    [[nodiscard]] auto
+    AppendTaa(frame_graph::Graph& graph, const render::ColorGraphBinding& color,
+              const render::DepthGraphBinding& depth, frame_graph::ResourceHandle motion,
+              rhi::FrameResourceContext frame, const render::ExposureHistoryContext& context,
+              float sharpness = 0.F, TaaBoundary boundary = {})
+        -> Result<render::ColorGraphBinding>;
     void ObserveTaaOff(const render::OutputId& output) noexcept;
     void ObserveManual(const render::OutputId& outputId);
     void EndFrame(bool submitted, rhi::GpuRetirementToken token) noexcept;

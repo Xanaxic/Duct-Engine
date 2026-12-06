@@ -24,6 +24,14 @@ class Library;
 
 namespace duct::postprocess {
 
+struct TaaBoundary {
+    frame_graph::ResourceHandle current = frame_graph::kInvalidResourceHandle;
+    frame_graph::ResourceHandle previous = frame_graph::kInvalidResourceHandle;
+    bool Active() const noexcept {
+        return current != frame_graph::kInvalidResourceHandle ||
+               previous != frame_graph::kInvalidResourceHandle;
+    }
+};
 // Color history is owned by the post chain, independently of AO or camera state.
 class TaaPass final {
   public:
@@ -34,8 +42,8 @@ class TaaPass final {
                               frame_graph::Graph& graph, const render::ColorGraphBinding& color,
                               const render::DepthGraphBinding& depth,
                               frame_graph::ResourceHandle motion, rhi::FrameResourceContext frame,
-                              const render::ExposureHistoryContext& context)
-        -> Result<render::ColorGraphBinding>;
+                              const render::ExposureHistoryContext& context,
+                              TaaBoundary boundary = {}) -> Result<render::ColorGraphBinding>;
     void ObserveOff(const render::OutputId& output) noexcept;
     [[nodiscard]] auto EndFrame(gpu_runtime::Runtime& gpu, bool submitted,
                                 rhi::GpuRetirementToken token) -> Result<void>;
@@ -43,7 +51,9 @@ class TaaPass final {
                                   rhi::GpuRetirementToken token) -> Result<void>;
     [[nodiscard]] auto Destroy(gpu_runtime::Runtime& gpu, rhi::GpuRetirementToken token)
         -> Result<void>;
-    [[nodiscard]] auto HasResources() const noexcept -> bool { return bindings_.IsValid(); }
+    [[nodiscard]] auto HasResources() const noexcept -> bool {
+        return bindings_.IsValid() || boundaryBindings_.IsValid();
+    }
 
   private:
     friend class PostChain;
@@ -55,8 +65,8 @@ class TaaPass final {
     };
     struct Slot {
         rhi::BufferHandle uniforms{};
-        rhi::BindGroupHandle group{};
-        std::array<rhi::TextureHandle, 6> bound{};
+        rhi::BindGroupHandle group{}, boundaryGroup{};
+        std::array<rhi::TextureHandle, 8> bound[2]{};
     };
     struct Pending {
         render::ExposureHistoryKey key;
@@ -77,17 +87,20 @@ class TaaPass final {
 
     [[nodiscard]] auto
     Prepare(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
-            rhi::detail::PipelineCreationMode mode = rhi::detail::PipelineCreationMode::Demand)
-        -> Result<void>;
+            rhi::detail::PipelineCreationMode mode = rhi::detail::PipelineCreationMode::Demand,
+            bool masked = false) -> Result<void>;
     [[nodiscard]] auto Record(gpu_runtime::Runtime& gpu, Slot& slot,
                               frame_graph::ExecuteContext& execution, render::Extent2D extent,
-                              const std::array<frame_graph::ResourceHandle, 6>& resources) const
-        -> Result<void>;
+                              const std::array<frame_graph::ResourceHandle, 6>& resources,
+                              TaaBoundary boundary) const -> Result<void>;
     [[nodiscard]] static auto RetireImages(gpu_runtime::Runtime& gpu, Images& images,
                                            rhi::GpuRetirementToken token) -> Result<void>;
     [[nodiscard]] static auto Retire(gpu_runtime::Runtime& gpu, View& view,
                                      rhi::GpuRetirementToken token) -> Result<void>;
 
+    rhi::BindGroupLayoutHandle boundaryBindings_{};
+    rhi::PipelineHandle boundaryLayout_{}, boundaryPipeline_{};
+    rhi::ShaderHandle boundaryShader_{};
     rhi::BindGroupLayoutHandle bindings_{};
     rhi::PipelineHandle layout_{}, pipeline_{};
     rhi::ShaderHandle shader_{};

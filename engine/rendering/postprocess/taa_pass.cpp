@@ -41,8 +41,12 @@ auto TaaPass::FrameIndex(const render::OutputId& output, render::Extent2D extent
 }
 
 auto TaaPass::Prepare(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
-                      rhi::detail::PipelineCreationMode mode) -> Result<void> {
-    if (linear_.IsValid())
+                      rhi::detail::PipelineCreationMode mode, bool masked) -> Result<void> {
+    auto& bindings = masked ? boundaryBindings_ : bindings_;
+    auto& layout = masked ? boundaryLayout_ : layout_;
+    auto& pipeline = masked ? boundaryPipeline_ : pipeline_;
+    auto& shader = masked ? boundaryShader_ : shader_;
+    if (linear_.IsValid() && pipeline.IsValid())
         return Result<void>::Ok();
     auto& device = gpu.GetDevice();
     DUCT_TRY(rhi::ValidateTextureFormatSupport({.format = kFormat, .usage = kHistoryUsage},
@@ -51,37 +55,41 @@ auto TaaPass::Prepare(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
         rhi::BindingType::UniformBuffer,        rhi::BindingType::CombinedImageSampler,
         rhi::BindingType::CombinedImageSampler, rhi::BindingType::CombinedImageSampler,
         rhi::BindingType::CombinedImageSampler, rhi::BindingType::StorageTexture,
-        rhi::BindingType::StorageTexture};
-    if (!bindings_.IsValid()) {
+        rhi::BindingType::StorageTexture,       rhi::BindingType::CombinedImageSampler,
+        rhi::BindingType::CombinedImageSampler};
+    if (!bindings.IsValid()) {
         std::array<rhi::BindGroupLayoutEntry, types.size()> entries{};
         for (std::uint32_t i = 0; i < entries.size(); ++i)
             entries[i] = {i, types[i], kComputeMask};
-        DUCT_TRY_ASSIGN(bindings_,
-                        device.CreateBindGroupLayout({.bindings = entries, .debugName = kLabel}));
+        DUCT_TRY_ASSIGN(bindings, device.CreateBindGroupLayout(
+                                      {.bindings = std::span{entries}.first(masked ? 9 : 7),
+                                       .debugName = kLabel}));
     }
-    if (!layout_.IsValid()) {
-        DUCT_TRY_ASSIGN(layout_, device.CreatePipelineLayout(
-                                     {.bindGroupLayouts = {&bindings_, 1}, .debugName = kLabel}));
+    if (!layout.IsValid()) {
+        DUCT_TRY_ASSIGN(layout, device.CreatePipelineLayout(
+                                    {.bindGroupLayouts = {&bindings, 1}, .debugName = kLabel}));
     }
-    if (!shader_.IsValid()) {
+    if (!shader.IsValid()) {
         DUCT_TRY_ASSIGN(auto stage,
                         shaders.FindVariantStage({.shader = {"postprocess.taa_resolve"},
-                                                  .variant = "default",
+                                                  .variant = masked ? "boundary" : "default",
                                                   .entryPoint = {"main"}},
                                                  shader::Stage::Compute, device.GetBackend()));
-        DUCT_TRY_ASSIGN(shader_, device.CreateShaderModule({.format = stage.bytecode.format,
-                                                            .stage = rhi::ShaderStage::Compute,
-                                                            .bytecode = stage.bytecode.bytes,
-                                                            .entryPoint = "main",
-                                                            .debugName = kLabel}));
+        DUCT_TRY_ASSIGN(shader, device.CreateShaderModule({.format = stage.bytecode.format,
+                                                           .stage = rhi::ShaderStage::Compute,
+                                                           .bytecode = stage.bytecode.bytes,
+                                                           .entryPoint = "main",
+                                                           .debugName = kLabel}));
     }
-    if (!pipeline_.IsValid()) {
-        DUCT_TRY_ASSIGN(pipeline_, device.CreateComputePipeline({.computeShader = shader_,
-                                                                 .pipelineLayout = layout_,
-                                                                 .debugName = kLabel,
-                                                                 .creationMode = mode}));
+    if (!pipeline.IsValid()) {
+        DUCT_TRY_ASSIGN(pipeline, device.CreateComputePipeline({.computeShader = shader,
+                                                                .pipelineLayout = layout,
+                                                                .debugName = kLabel,
+                                                                .creationMode = mode}));
     }
     if (mode == rhi::detail::PipelineCreationMode::PrewarmIfSeen)
+        return Result<void>::Ok();
+    if (linear_.IsValid())
         return Result<void>::Ok();
     constexpr std::uint64_t parameterBytes = 16;
     const auto alignment = device.GetFeatureProfile().limits.dynamicUniformBufferOffsetAlignment;
@@ -102,12 +110,12 @@ auto TaaPass::Prepare(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
 auto TaaPass::Append(gpu_runtime::Runtime& gpu, const shader::Library& shaders, fg::Graph& graph,
                      const render::ColorGraphBinding& color, const render::DepthGraphBinding& depth,
                      fg::ResourceHandle motion, rhi::FrameResourceContext frame,
-                     const render::ExposureHistoryContext& context)
+                     const render::ExposureHistoryContext& context, TaaBoundary boundary)
     -> Result<render::ColorGraphBinding> {
     const auto& output = color.texture.identity.outputId;
     const auto extent = color.texture.extent;
     const auto index = FrameIndex(output, extent, context);
-    DUCT_TRY(Prepare(gpu, shaders));
+    DUCT_TRY(Prepare(gpu, shaders, rhi::detail::PipelineCreationMode::Demand, boundary.Active()));
     auto& view = views_[output.value];
     const bool replace = !EqualExtent(view.history.extent, extent);
     auto& images = replace ? view.replacement : view.history;
@@ -175,13 +183,16 @@ auto TaaPass::Append(gpu_runtime::Runtime& gpu, const shader::Library& shaders, 
                                                          .memoryUsage = rhi::MemoryUsage::CpuToGpu,
                                                          .debugName = kLabel}));
     }
-    if (!slot.group.IsValid()) {
-        DUCT_TRY_ASSIGN(slot.group,
-                        gpu.AllocateBindGroup({.layout = bindings_,
-                                               .kind = gpu_runtime::DescriptorKind::StorageTexture,
-                                               .debugName = kLabel}));
+    auto& group = boundary.Active() ? slot.boundaryGroup : slot.group;
+    if (!group.IsValid()) {
+        DUCT_TRY_ASSIGN(group, gpu.AllocateBindGroup(
+                                   {.layout = boundary.Active() ? boundaryBindings_ : bindings_,
+                                    .kind = gpu_runtime::DescriptorKind::StorageTexture,
+                                    .debugName = kLabel}));
     }
-    const std::array parameters{extent.width, extent.height, valid ? 1U : 0U, 0U};
+    const std::array parameters{extent.width, extent.height, valid ? 1U : 0U,
+                                (boundary.current != fg::kInvalidResourceHandle ? 1U : 0U) |
+                                    (boundary.previous != fg::kInvalidResourceHandle ? 2U : 0U)};
     DUCT_TRY(device.WriteBuffer(slot.uniforms, 0, std::as_bytes(std::span{parameters})));
     const std::array resources{color.texture.resource,
                                depth.texture.resource,
@@ -189,13 +200,17 @@ auto TaaPass::Append(gpu_runtime::Runtime& gpu, const shader::Library& shaders, 
                                previous,
                                resolved.texture.resource,
                                next};
-    DUCT_TRY(builder.BeginPass("taa_resolve/" + output.value, fg::PassType::Compute,
-                               [this, &gpu, &slot, extent, resources](fg::ExecuteContext& ctx) {
-                                   return Record(gpu, slot, ctx, extent, resources);
-                               },
-                               {.displayName = "TAA Resolve"}));
+    DUCT_TRY(builder.BeginPass(
+        "taa_resolve/" + output.value, fg::PassType::Compute,
+        [this, &gpu, &slot, extent, resources, boundary](fg::ExecuteContext& ctx) {
+            return Record(gpu, slot, ctx, extent, resources, boundary);
+        },
+        {.displayName = "TAA Resolve"}));
     for (const auto input : {color.texture.resource, depth.texture.resource, motion})
         DUCT_TRY(builder.Read(input, rhi::ResourceState::ShaderRead, kCompute, kQueue));
+    for (auto r : {boundary.current, boundary.previous})
+        if (r != fg::kInvalidResourceHandle)
+            DUCT_TRY(builder.Read(r, rhi::ResourceState::ShaderRead, kCompute, kQueue));
     if (valid)
         DUCT_TRY(builder.Read(previous, rhi::ResourceState::ShaderRead, kCompute, kQueue));
     DUCT_TRY(builder.Write(resolved.texture.resource, rhi::ResourceState::ShaderWrite, kCompute,
@@ -207,36 +222,55 @@ auto TaaPass::Append(gpu_runtime::Runtime& gpu, const shader::Library& shaders, 
 }
 
 auto TaaPass::Record(gpu_runtime::Runtime& gpu, Slot& slot, fg::ExecuteContext& execution,
-                     render::Extent2D extent,
-                     const std::array<fg::ResourceHandle, 6>& resources) const -> Result<void> {
-    std::array<rhi::TextureHandle, 6> handles{};
+                     render::Extent2D extent, const std::array<fg::ResourceHandle, 6>& resources,
+                     TaaBoundary boundary) const -> Result<void> {
+    std::array<rhi::TextureHandle, 8> handles{};
     for (std::size_t i = 0; i < resources.size(); ++i) {
         DUCT_TRY_ASSIGN(handles[i], execution.ResolveTexture(resources[i],
                                                              i < 4 ? fg::FrameAccessIntent::Read
                                                                    : fg::FrameAccessIntent::Write));
     }
-    if (handles != slot.bound) {
-        std::array<rhi::BindGroupWrite, 7> writes{};
-        writes[0] = {.bindGroup = slot.group,
+    const bool masked = boundary.Active();
+    auto group = masked ? slot.boundaryGroup : slot.group;
+    if (masked) {
+        for (unsigned i = 0; i < 2; ++i) {
+            auto r = i == 0 ? boundary.current : boundary.previous;
+            if (r == fg::kInvalidResourceHandle)
+                handles[6 + i] = handles[0]; // branch is constant dry
+            else {
+                DUCT_TRY_ASSIGN(handles[6 + i],
+                                execution.ResolveTexture(r, fg::FrameAccessIntent::Read));
+            }
+        }
+    }
+    if (handles != slot.bound[masked]) {
+        std::array<rhi::BindGroupWrite, 9> writes{};
+        writes[0] = {.bindGroup = group,
                      .binding = 0,
                      .type = rhi::BindingType::UniformBuffer,
                      .buffer = {.buffer = slot.uniforms, .range = uniformBytes_}};
         for (std::uint32_t i = 0; i < 4; ++i)
-            writes[i + 1] = {.bindGroup = slot.group,
+            writes[i + 1] = {.bindGroup = group,
                              .binding = i + 1,
                              .type = rhi::BindingType::CombinedImageSampler,
                              .image = {handles[i], i == 3 ? linear_ : point_}};
-        for (std::uint32_t i = 4; i < handles.size(); ++i)
-            writes[i + 1] = {.bindGroup = slot.group,
+        for (std::uint32_t i = 4; i < 6; ++i)
+            writes[i + 1] = {.bindGroup = group,
                              .binding = i + 1,
                              .type = rhi::BindingType::StorageTexture,
                              .storageTexture = {.texture = handles[i]}};
-        DUCT_TRY(gpu.UpdateBindGroup(writes));
-        slot.bound = handles;
+        if (masked)
+            for (unsigned i = 6; i < 8; ++i)
+                writes[i + 1] = {.bindGroup = group,
+                                 .binding = i + 1,
+                                 .type = rhi::BindingType::CombinedImageSampler,
+                                 .image = {handles[i], point_}};
+        DUCT_TRY(gpu.UpdateBindGroup(std::span{writes}.first(masked ? 9 : 7)));
+        slot.bound[masked] = handles;
     }
     auto& commands = execution.commandList;
-    DUCT_TRY(commands.SetComputePipeline(pipeline_));
-    DUCT_TRY(commands.SetComputeBindGroup(0, layout_, slot.group));
+    DUCT_TRY(commands.SetComputePipeline(masked ? boundaryPipeline_ : pipeline_));
+    DUCT_TRY(commands.SetComputeBindGroup(0, masked ? boundaryLayout_ : layout_, group));
     return commands.Dispatch(Workgroups(extent.width), Workgroups(extent.height), 1);
 }
 
@@ -290,6 +324,10 @@ auto TaaPass::Retire(gpu_runtime::Runtime& gpu, View& view, rhi::GpuRetirementTo
     -> Result<void> {
     if (!gpu.GetDevice().IsDeviceLost()) {
         for (auto& slot : view.slots) {
+            if (slot.boundaryGroup.IsValid()) {
+                DUCT_TRY(gpu.RetireBindGroup(slot.boundaryGroup, token));
+                slot.boundaryGroup.Reset();
+            }
             if (slot.group.IsValid()) {
                 DUCT_TRY(gpu.RetireBindGroup(slot.group, token));
                 slot.group.Reset();
@@ -330,6 +368,14 @@ auto TaaPass::Destroy(gpu_runtime::Runtime& gpu, rhi::GpuRetirementToken token) 
             device.DestroyBindGroupLayout(bindings_);
         if (shader_.IsValid())
             device.DestroyShaderModule(shader_);
+        if (boundaryPipeline_.IsValid())
+            device.DestroyComputePipeline(boundaryPipeline_);
+        if (boundaryLayout_.IsValid())
+            device.DestroyPipelineLayout(boundaryLayout_);
+        if (boundaryBindings_.IsValid())
+            device.DestroyBindGroupLayout(boundaryBindings_);
+        if (boundaryShader_.IsValid())
+            device.DestroyShaderModule(boundaryShader_);
     }
     *this = {};
     return Result<void>::Ok();

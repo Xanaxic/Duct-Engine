@@ -30,6 +30,8 @@ set(DUCT_FORWARD_PIPELINE_SOURCES
     environment/light_shaft_pass.cpp
     environment/physical_sky_pass.cpp
     environment/ocean_pass.h
+    environment/ocean_medium_pass.cpp
+    environment/ocean_medium_pass.h
     environment/ocean_boundary_pass.cpp
     environment/ocean_view_boundary.cpp
     environment/ocean_view_boundary.h

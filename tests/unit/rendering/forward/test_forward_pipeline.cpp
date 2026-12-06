@@ -1232,7 +1232,12 @@ TEST_F(ForwardProductTest, OceanReflectionBindingsSurviveToggleAbortResizeAndPre
         ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
         const bool active = sea.isActive && sea.ssrStrength > 0;
         const auto& passes = graph.GetBuilder().GetDeclarations();
-        for (const auto* prefix : {"forward_hiz/", "ocean_ssr_color_pyramid/", "ocean_ssr_prepare/",
+        // This camera intersects the wave envelope. Refraction keeps its depth pyramid
+        // across an SSR toggle, but its colour pyramid, trace and resolve must disappear.
+        EXPECT_EQ(std::ranges::count_if(
+                      passes, [](const auto& p) { return p.name.starts_with("forward_hiz/"); }),
+                  sea.isActive ? 1 : 0);
+        for (const auto* prefix : {"ocean_ssr_color_pyramid/", "ocean_ssr_prepare/",
                                    "ocean_ssr_trace/", "ocean_ssr_resolve/"})
             EXPECT_EQ(std::ranges::count_if(
                           passes, [&](const auto& p) { return p.name.starts_with(prefix); }),

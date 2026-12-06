@@ -33,7 +33,7 @@ struct LightShaftSun {
 using LightShaftRadialKernel = std::array<float, 4>;
 [[nodiscard]] auto LightShaftRadialKernels() noexcept -> std::array<LightShaftRadialKernel, 2>;
 
-using LightShaftGroups = std::array<rhi::BindGroupHandle, 4>;
+using LightShaftGroups = std::array<rhi::BindGroupHandle, 8>;
 
 struct LightShaftFrame {
     frame_graph::ResourceHandle input = frame_graph::kInvalidResourceHandle;
@@ -43,6 +43,7 @@ struct LightShaftFrame {
     frame_graph::ResourceHandle radialFine = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle radial = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle output = frame_graph::kInvalidResourceHandle;
+    frame_graph::ResourceHandle coverage = frame_graph::kInvalidResourceHandle;
     LightShaftGroups groups{};
 
     [[nodiscard]] bool IsActive() const noexcept {
@@ -53,8 +54,8 @@ struct LightShaftFrame {
 class LightShaftPass final {
   public:
     [[nodiscard]] bool IsPrepared() const noexcept { return sampler_.IsValid(); }
-    [[nodiscard]] auto Ensure(gpu_runtime::Runtime& gpu, const shader::Library& library)
-        -> Result<void>;
+    [[nodiscard]] auto Ensure(gpu_runtime::Runtime& gpu, const shader::Library& library,
+                              bool waterline = false) -> Result<void>;
     [[nodiscard]] auto Append(frame_graph::Builder& graph, LightShaftFrame& frame,
                               const math::float4x4& projection, render::Extent2D extent,
                               const LightShaftSun& sun, math::float3 viewDirection,
@@ -78,7 +79,7 @@ class LightShaftPass final {
         rhi::PipelineHandle pipeline{};
     };
 
-    std::array<Program, 3> programs_{};
+    std::array<Program, 6> programs_{};
     rhi::SamplerHandle sampler_{};
 };
 

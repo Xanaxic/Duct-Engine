@@ -534,28 +534,43 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                                    : std::array<rhi::CombinedImageSamplerBinding, 2>{};
         if (view->medium.frame.Volumetric())
             aerial[1] = fogPass_.Sampled(view->volumetricFog);
+        std::optional<TransparentWaterInputs> water;
+        if (view->oceanReceivers.medium.IsValid() && !view->draws.transparent.empty()) {
+            const auto& r = view->oceanReceivers;
+            const auto& textures = physicalization.textureHandles;
+            water = TransparentWaterInputs{
+                r.waterConstants,
+                r.waves,
+                {textures.at(r.boundary.coverage != frame_graph::kInvalidResourceHandle
+                                 ? r.boundary.coverage
+                                 : r.boundary.depth),
+                 r.point},
+                {textures.at(r.boundary.depth), r.point}};
+        }
         const bool needsAuxiliaryFrame = view->environment.drawSkybox ||
                                          !view->reflectionProbePreviews.empty() ||
                                          view->irradianceProbePreviewCount != 0;
         rhi::BufferBinding localLights;
         if (const auto* slot = view->activeLights)
             localLights = {.buffer = slot->storage, .range = slot->storageBytes, .stride = 4};
-        DUCT_TRY_ASSIGN(
-            view->frameBindGroup,
-            materialBindings_->BindFrame(
-                view->settings.outputId, frameResource, view->frameUniforms,
-                view->irradianceUniforms, view->irradianceEnergy, view->irradianceGeometry,
-                view->irradianceData, localLights, view->draws.lightmap.image,
-                view->draws.lightmap.hasBake,
-                (needsAuxiliaryFrame || (view->drawsOcean && !cameraMedium))
-                    ? &view->auxiliaryFrameBindGroup
-                    : nullptr,
-                sceneViewNormal, normal ? &view->geometryFrameBindGroup : nullptr, screenVisibility,
-                cameraMedium ? &mediumUniforms : nullptr,
-                cameraMedium && !view->draws.transparent.empty() ? &view->transparentFrameBindGroup
-                                                                 : nullptr,
-                aerial, view->medium.frame.Volumetric() ? &fogIrradianceUniforms : nullptr,
-                cameraMedium && view->drawsOcean ? &view->oceanFrameBindGroup : nullptr));
+        DUCT_TRY_ASSIGN(view->frameBindGroup,
+                        materialBindings_->BindFrame(
+                            view->settings.outputId, frameResource, view->frameUniforms,
+                            view->irradianceUniforms, view->irradianceEnergy,
+                            view->irradianceGeometry, view->irradianceData, localLights,
+                            view->draws.lightmap.image, view->draws.lightmap.hasBake,
+                            (needsAuxiliaryFrame || (view->drawsOcean && !cameraMedium))
+                                ? &view->auxiliaryFrameBindGroup
+                                : nullptr,
+                            sceneViewNormal, normal ? &view->geometryFrameBindGroup : nullptr,
+                            screenVisibility, cameraMedium ? &mediumUniforms : nullptr,
+                            (cameraMedium || water) && !view->draws.transparent.empty()
+                                ? &view->transparentFrameBindGroup
+                                : nullptr,
+                            aerial,
+                            view->medium.frame.Volumetric() ? &fogIrradianceUniforms : nullptr,
+                            cameraMedium && view->drawsOcean ? &view->oceanFrameBindGroup : nullptr,
+                            water ? &*water : nullptr));
         if (view->drawsOcean && !cameraMedium)
             view->oceanFrameBindGroup = view->auxiliaryFrameBindGroup;
         if (cameraMedium)

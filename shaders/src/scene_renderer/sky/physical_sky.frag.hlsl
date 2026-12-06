@@ -41,24 +41,7 @@ float4 main(PixelInput input) : SV_Target0 {
     const float3 sun = parameters.directionDiameter.xyz;
     const float height = parameters.irradianceHeight.w;
     const float3 irradiation = parameters.irradianceHeight.xyz;
-    const float2 uv = SkyUv(ray, sun, height);
-    float3 color = skyView.SampleLevel(skyViewSampler, uv, 0).rgb * irradiation;
-    const float a = 0.5 * parameters.directionDiameter.w;
-    if (a > 0.0) {
-        // Chord distance resolves sub-degree disks without the precision loss of acos(dot).
-        const float distance = length(ray - sun);
-        const float radius = 2.0 * sin(0.5 * a);
-        const float horizon = ray.y - AtmosHorizon(height);
-        const float aa = max(fwidth(distance), 1.0e-6);
-        const float horizonAa = max(fwidth(horizon), 1.0e-6);
-        const float horizonCoverage = smoothstep(-0.5 * horizonAa, 0.5 * horizonAa, horizon);
-        const float diskCoverage = 1.0 - smoothstep(radius - 0.5 * aa, radius + 0.5 * aa, distance);
-        const float r = saturate(distance / radius);
-        const float limb = 0.4 + 0.6 * sqrt(saturate(1.0 - r * r));
-        const float projectedRadius = sin(a);
-        const float inverseArea = rcp(max(0.8 * kAtmospherePi * projectedRadius * projectedRadius, 1.0e-20));
-        color += irradiation * parameters.transmission.rgb *
-            (limb * inverseArea * diskCoverage * horizonCoverage);
-    }
-    return float4(LimitSkyRadiance(color), 1.0);
+    float2 footprint = fwidth(float2(length(ray-sun), ray.y));
+    return float4(EvaluatePhysicalSkyDirection(skyView, skyViewSampler, ray, sun, height,
+                  irradiation, parameters.directionDiameter.w, parameters.transmission.rgb, footprint), 1);
 }

@@ -211,8 +211,28 @@ air resolves ambiguous or folded sheets by parity. Cut pixels use four spatial s
 view uses constant coverage one without creating that image. Both views rasterize the first
 mesh interface into a separate R8 tag (bytes 0/1/2: none/front/back) and D32 depth. Neither
 attachment changes scene depth. The topology comparison uses **opaque** depth, not depth after
-the ocean draw. Coverage, side and visibility are geometry diagnostics; Final still uses the
-existing surface optics.
+the ocean draw. Final and the geometry diagnostics consume the same coverage, tag and depth.
+
+A mixed view preserves the air composite on dry rays. Only front interfaces contribute air-side
+water lighting and SSR; the back faces still write surface depth. Air light shafts mask donors,
+stop radial sampling at the waterline and mask receivers. For a wet origin, `OceanMediumPass`
+reads pre-atmosphere HDR, never the camera fog composite. A fully wet view skips camera air
+composition, air shafts and water-surface SSR. Its fresh HDR destination needs no colour copy.
+
+Water transport returns in-scattered radiance and transmittance for world-space endpoints. The
+six integration steps sample local displaced wave height; neighbouring segments compose as
+`J1 + T1*J2, T1*T2`. Surface refraction and direct underwater views use the same submerged
+receiver correction. At a back interface, unpolarized Fresnel splits air-calibrated reduced
+radiance without an exposure multiplier. Only refracting samples query the above-water opaque
+Hi-Z trace or directional sky. Total internal reflection sees directional deep-water scattering;
+subpixel samples straddling the critical angle decide independently. Backlit foam attenuates
+the window and scatters incident light. Outside the mesh, a rising ray can exit at the far
+mean plane; an empty horizontal or downward ray sees deep water.
+
+Same-side transparent draws transport light over the segment ending at the fragment, not the
+opaque receiver. TAA stores optical branch and near-plane coverage in two per-output R8 pages.
+Only submission publishes the new page. A reprojected branch change rejects history locally
+at the boundary, including on the first frame back in air; settled dry views use ordinary TAA.
 
 ### Water receivers
 
@@ -221,7 +241,7 @@ image is also the water render target, Forward snapshots it before drawing water
 reads the original directly. The ocean samples an immutable R32F copy of opaque depth and writes
 the actual scene depth attachment. These per-view images are not requested by ocean-free views.
 
-With positive `ssrStrength`, a visible water mesh also requests a power-of-two R32F min-depth
+With positive `ssrStrength`, a visible air-side water mesh also requests a power-of-two R32F min-depth
 pyramid. Mip zero covers 2×2 opaque pixels; padding is far depth. A separate premultiplied RGB /
 solid-coverage pyramid excludes sky and leaves receiver alpha untouched. Prepare rasterizes the
 same displaced instances at scene resolution. The trace normal low-passes the four slope bands;
@@ -231,6 +251,11 @@ rays and waterline hits, and continues past rejected candidates. Resolve estimat
 from depth- and normal-compatible water pixels, using a wider footprint on distant rough water.
 It filters opaque radiance around one representative hit, never treating a miss as black radiance.
 The surface reads its resolved texel before Fresnel; unsupported areas use the environment.
+The water-to-air transmission trace also requests depth Hi-Z when surface SSR is disabled;
+it does not need the solid-colour pyramid. At 1080p the per-view incremental budgets are
+36 MiB for a mixed view and 32 MiB for a wet view, including both R8 history pages with TAA.
+Report the shared ForwardHiZ allocation separately; both reflection and transmission use
+that same pyramid. Process GPU commitment is a separate measurement.
 The textures are transient and descriptors belong to the in-flight view
 slot; an aborted frame has no reflection history to publish. With reflections disabled the surface
 binds resident zero radiance and needs none of those passes.

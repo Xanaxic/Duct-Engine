@@ -313,6 +313,9 @@ float3 EvaluateDirectLight(float3 normal, float3 viewDir, float3 lightDir, float
 
 #include "../shared/opaque_water_receiver.hlsli"
 
+#ifdef DUCT_OCEAN_TRANSPARENT
+#include "../ocean/ocean_transparent.hlsli"
+#endif
 float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     const MaterialUvGradients gradients = ComputeMaterialUvGradients(input.uv, input.uv1);
     const uint bank = input.materialSelector >> 31u;
@@ -472,8 +475,12 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
 #endif
     float3 color = ComposeIndirectLighting(ambient, indirectOcclusion, aoOnly, direct, emissive,
                                                  environmentFlags.y);
+#ifdef DUCT_OCEAN_TRANSPARENT
+    color=TransparentWaterRadiance(color,input.position,input.worldPosition);
+#else
     if (material.alphaParams.y >= 1.5 && (mediumFlags.x | mediumFlags.y) != 0u)
         color = ApplyTransparentMedium(color, input.position.xy, input.worldPosition);
+#endif
     float outputAlpha=alpha;
     if ((environmentFlags.w & 8u) && material.alphaParams.y<1.5) {
         // Carry diffuse response only: neither specular highlights, emission nor local

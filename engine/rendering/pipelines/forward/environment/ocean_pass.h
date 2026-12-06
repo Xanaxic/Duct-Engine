@@ -6,6 +6,7 @@
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_ocean.h"
 
+#include "engine/rendering/postprocess/taa_pass.h"
 #include "ocean_quadtree.h"
 #include "ocean_view_boundary.h"
 
@@ -45,6 +46,11 @@ struct OceanReceiverFrame {
     using Resource = frame_graph::ResourceHandle;
     OceanBoundaryFrame boundary{};
     Resource color{}, sourceDepth{}, depth{}, normal{};
+    rhi::BufferBinding waterConstants{};
+    rhi::CombinedImageSamplerBinding waves{};
+    rhi::SamplerHandle point{};
+    Resource hiz = frame_graph::kInvalidResourceHandle;
+    rhi::BindGroupHandle medium{};
     Resource ssrResolved = frame_graph::kInvalidResourceHandle;
     rhi::TextureHandle neutral{};
     rhi::BindGroupHandle surface{}, copy{};
@@ -100,8 +106,16 @@ class OceanPass {
                          float maxIblMip, const PhysicalSkyReads& sky, bool drawSkybox,
                          rhi::ClearColor clearColor, const OceanReceiverInputs& inputs)
         -> Result<OceanDrawBatch>;
+    auto AppendHistory(frame_graph::Builder& graph, const render::OutputId& output,
+                       render::Extent2D extent, const render::ExposureHistoryContext& camera,
+                       render::FrameSerial serial, const OceanDrawBatch* water,
+                       const rhi::BindGroupHandle& frame, const rhi::BindGroupHandle& env)
+        -> Result<postprocess::TaaBoundary>;
     auto BindReceivers(const OceanReceiverFrame& frame,
                        const frame_graph::Physicalization& physical, rhi::TextureHandle normal)
+        -> Result<void>;
+    auto RecordMedium(rhi::CommandList& commands, const OceanDrawBatch& batch,
+                      rhi::BindGroupHandle frame, rhi::BindGroupHandle environment) const
         -> Result<void>;
     auto Record(rhi::CommandList& commands, const OceanDrawBatch& batch, bool froxel,
                 rhi::BindGroupHandle frame, rhi::BindGroupHandle environment,

@@ -190,10 +190,13 @@ class GeometryPass final {
                                                 rhi::BindGroupHandle environmentBindGroup,
                                                 rhi::BindGroupHandle shadowBindGroup = {})
         -> Result<void>;
+    auto PrepareWaterTransparent(GeometryDraws& draws, rhi::BindGroupLayoutHandle frame,
+                                 bool shadowed, bool froxel) -> Result<void>;
     [[nodiscard]] auto RecordTransparent(rhi::CommandList& commandList, const GeometryDraws& draws,
                                          rhi::BindGroupHandle frameBindGroup,
                                          rhi::BindGroupHandle environmentBindGroup,
-                                         rhi::BindGroupHandle shadowBindGroup = {}) -> Result<void>;
+                                         rhi::BindGroupHandle shadowBindGroup = {},
+                                         bool water = false) -> Result<void>;
     [[nodiscard]] auto RecordWireframe(rhi::CommandList& commandList, const GeometryDraws& draws,
                                        rhi::BindGroupHandle frameBindGroup,
                                        const math::float4& color) -> Result<void>;
@@ -209,8 +212,8 @@ class GeometryPass final {
     [[nodiscard]] auto GetOrCreatePipeline(
         scene_renderer::RenderQueue queue, bool doubleSided, const math::float4x4& model,
         bool shadowed, bool indirectDebug, bool depthPrepassed, bool volumetric,
-        rhi::detail::PipelineCreationMode mode = rhi::detail::PipelineCreationMode::Demand)
-        -> Result<rhi::PipelineHandle>;
+        rhi::detail::PipelineCreationMode mode = rhi::detail::PipelineCreationMode::Demand,
+        bool water = false) -> Result<rhi::PipelineHandle>;
     [[nodiscard]] auto GetOrCreateDepthNormalPipeline(
         bool masked, bool doubleSided, const math::float4x4& model, bool shadowed,
         rhi::detail::PipelineCreationMode mode = rhi::detail::PipelineCreationMode::Demand)
@@ -276,6 +279,12 @@ class GeometryPass final {
     std::array<rhi::PipelineHandle, 32> pipelines_{};
     std::array<std::array<rhi::PipelineHandle, 4>, 2> froxelPipelines_{};
     std::array<rhi::ShaderHandle, 2> froxelShaders_{};
+    struct WaterTransparent {
+        rhi::ShaderHandle shader{};
+        std::array<rhi::PipelineHandle, 4> pipelines{};
+    };
+    WaterTransparent waterShaders_[2][2]{};
+    rhi::PipelineHandle waterLayouts_[2]{};
     std::array<const char*, 2> mediumBaseVariants_{};
     std::optional<std::array<Result<shader::Package>, 2>> indirectFragmentPackages_;
     std::array<rhi::ShaderHandle, 2> indirectFragmentShaders_{};

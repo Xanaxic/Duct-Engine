@@ -185,9 +185,8 @@ void SampleFoam(float2 restXZ, float2 restDx, float2 restDy,
 }
 
 
-float FresnelWater(float cosine) {
-    return kF0 + (1.0 - kF0) * pow(1.0 - clamp(cosine, 0.0, 1.0), 5.0);
-}
+#include "ocean_scattering_phase.hlsli"
+
 
 float BeckmannLambda(float cosine, float2 tangent, float3 spread) {
     float variance = spread.x * tangent.x * tangent.x
@@ -229,66 +228,6 @@ float SunGlint(float3 N, float3 L, float3 V, float3 nx, float3 ny, float3 extraS
     // share the actual wave normal; no specular-only slope amplification.
     return dot(N, V) > 0.0 && dot(N, L) > 0.0 && dot(N, H) > 0.0
         ? FresnelWater(max(dot(V, H), 0.0)) * D * G / (4.0 * nv) : 0.0;
-}
-
-// A local quadratic surface fitted to the displaced FFT geometry. Metre-
-// scale filtering keeps capillary normals out of the volume boundary.
-// This is a local height-field approximation, not an overhanging wave mesh.
-struct WaterSurface {
-    float2 gradient;
-    float2x2 curvature;
-    float radius;
-};
-
-float3 OpticalSurfacePosition(float2 rest, float footprint, float4 weights) {
-    float3 waveOffset = 0.0;
-    [unroll] for (uint c = 0; c < 4; ++c) {
-        if (weights[c] <= 0.0) continue;
-        const float lod = max(log2(footprint * ocean.lighting.w / kLengths[c]), 0.0);
-        waveOffset += weights[c] * displacement.SampleLevel(displacementSampler,
-            float3(rest / kLengths[c], c), lod).xyz;
-    }
-    return float3(rest.x, 0.0, rest.y) + waveOffset;
-}
-
-WaterSurface FitWaterSurface(float2 rest, float radius, float distanceToEye) {
-    const float footprint = radius * 0.5;
-    float4 weights;
-    [unroll] for (uint c = 0; c < 4; ++c) {
-        const float fade = CascadeFade(c, distanceToEye, ocean.shading.z);
-        weights[c] = fade > 1e-3 ? ocean.optics.y * fade : 0.0;
-    }
-    // Drop the short band when even its longest wave is below the fit's
-    // two-sample wavelength. Taper the band before reaching that limit.
-    weights.w *= 1.0 - smoothstep(0.5 * kMaxWavelength.w, kMaxWavelength.w, 2.0 * radius);
-    float3 p = OpticalSurfacePosition(rest, footprint, weights);
-    float3 xp = OpticalSurfacePosition(rest + float2(radius, 0), footprint, weights) - p;
-    float3 xm = OpticalSurfacePosition(rest - float2(radius, 0), footprint, weights) - p;
-    float3 zp = OpticalSurfacePosition(rest + float2(0, radius), footprint, weights) - p;
-    float3 zm = OpticalSurfacePosition(rest - float2(0, radius), footprint, weights) - p;
-    float3 pp = OpticalSurfacePosition(rest + float2(radius, radius), footprint, weights) - p;
-    float3 mm = OpticalSurfacePosition(rest - float2(radius, radius), footprint, weights) - p;
-    float3 tx = (xp - xm) / (2.0 * radius), tz = (zp - zm) / (2.0 * radius);
-    float2x2 jacobian = transpose(float2x2(tx.xz, tz.xz));
-    // Folding patches are not single-valued height fields. Regularize only
-    // this optical fit; leave displacement, foam and glint normals intact.
-    float validity = smoothstep(0.12, 0.45, determinant(jacobian));
-    jacobian = float2x2(1.0, 0.0, 0.0, 1.0) * (1.0 - validity) + jacobian * validity;
-    float2x2 invJ = Inverse2(jacobian);
-    WaterSurface surface;
-    surface.radius = radius;
-    surface.gradient = mul(transpose(invJ), float2(tx.y, tz.y));
-    surface.gradient /= max(1.0, length(surface.gradient) / 3.0);
-    float3 xx = (xp + xm) / (radius * radius);
-    float3 zz = (zp + zm) / (radius * radius);
-    float3 xz = (pp + mm - xp - xm - zp - zm) / (2.0 * radius * radius);
-    float3 h = float3(xx.y - dot(surface.gradient, xx.xz),
-                  xz.y - dot(surface.gradient, xz.xz),
-                  zz.y - dot(surface.gradient, zz.xz));
-    surface.curvature = mul(mul(transpose(invJ), float2x2(h.x, h.y, h.y, h.z)), invJ);
-    float magnitude = max(length(surface.curvature[0]), length(surface.curvature[1]));
-    surface.curvature *= validity / max(1.0, magnitude / 0.8);
-    return surface;
 }
 
 #include "ocean_surface_normal.hlsli"
@@ -346,104 +285,7 @@ float3 ApplyCapillary(float2 rest, float2 dx, float2 dy, float distance, float f
         dot(mt, mul(missing, mt)), dot(mt, mul(missing, mb)), dot(mb, mul(missing, mb))));
 }
 
-// First exit of a ray through y = gradient.x*x + gradient.y*z + xz'Hxz/2.
-// Distances are measured from a position inside the water, in metres. Stable
-// roots matter at almost-flat crests, where the quadratic term tends to zero.
-float WaterExitDistance(float3 position, float3 direction, float2 gradient, float2x2 curvature) {
-    float a = -0.5 * dot(direction.xz, mul(curvature, direction.xz));
-    float b = direction.y - dot(gradient, direction.xz)
-        - dot(position.xz, mul(curvature, direction.xz));
-    float c = position.y - dot(gradient, position.xz) - 0.5 * dot(position.xz, mul(curvature, position.xz));
-    if (c >= 0.0) return 0.0;
-    if (abs(a) < 1e-5) return b > 1e-5 ? min(-c / b, 80.0) : 80.0;
-    float discriminant = b * b - 4.0 * a * c;
-    if (discriminant <= 0.0) return 80.0;
-    float root = sqrt(discriminant);
-    float q = -0.5 * (b + (b >= 0.0 ? root : -root));
-    float t0 = q / a, t1 = abs(q) > 1e-8 ? c / q : 80.0;
-    float distance = min(t0 > 0.0 ? t0 : 80.0, min(t1 > 0.0 ? t1 : 80.0, 80.0));
-    // A tangential intersection of an extrapolated concave fit is unstable:
-    // tiny wave changes can switch a short path to no exit. Fade that uncertain
-    // root instead of painting a hard moving boundary into the water body.
-    float confidence = a < 0.0
-        ? smoothstep(0.0, 0.2, discriminant / max(b * b + abs(4.0 * a * c), 1e-6)) : 1.0;
-    return lerp(80.0, distance, confidence);
-}
 
-float HenyeyGreenstein(float cosine, float g) {
-    float denominator = 1.0 + g * g - 2.0 * g * clamp(cosine, -1.0, 1.0);
-    return (1.0 - g * g) / (4.0 * kPi * denominator * sqrt(denominator));
-}
-
-float LocalWaterExitDistance(float3 position, float3 direction, WaterSurface surface) {
-    float localPath = WaterExitDistance(position, direction, surface.gradient, surface.curvature);
-    float2 exitPosition = position.xz + direction.xz * localPath;
-    float confidence = 1.0 - smoothstep(surface.radius, surface.radius * 2.0, length(exitPosition));
-    // A local ripple cannot bend the boundary of the entire water column.
-    // Outside the measured patch, use the mean horizontal surface instead
-    // of extrapolating a parabola into an imaginary mountain or bowl.
-    float deepPath = direction.y > 1e-4 ? clamp(-position.y / direction.y, 0.0, 80.0) : 80.0;
-    return lerp(deepPath, localPath, confidence);
-}
-
-float3 WaterScattering(WaterSurface surface, float3 V, float3 L, float3 sun, float3 sky,
-                     float bubbleCoverage, float waterLimit, float3 finiteRay,
-                     out float lightPath, out float3 directScatter) {
-    float3 sigmaS = max((ocean.water.rgb), float3(0.0, 0.0, 0.0));
-    float3 sigmaT = max((ocean.absorption.rgb) + sigmaS, 1e-4);
-    float3 macroNormal = normalize(float3(-surface.gradient.x, 1.0, -surface.gradient.y));
-    // Face the visible water boundary before entering the medium. Detail
-    // normals still drive surface glints; they cannot carve the water volume.
-    if (dot(macroNormal, V) < 0.05) macroNormal = normalize(macroNormal + V * (0.05 - dot(macroNormal, V)));
-    float3 viewRay = waterLimit < 1e8 ? finiteRay : refract(-V, macroNormal, 1.0 / kWaterEta);
-    float viewLimit = LocalWaterExitDistance(-macroNormal * 0.02, viewRay, surface);
-    float reach = min(min(max(ocean.absorption.w, 1.0), viewLimit), waterLimit);
-    float3 scatter = float3(0.0, 0.0, 0.0);
-    directScatter = float3(0.0, 0.0, 0.0);
-    lightPath = 0.0;
-    float3 viewTransmittance = 1.0;
-    const float bubbleSurfaceExtinction = 0.52 * bubbleCoverage; // inverse metres
-    const float bubbleHeight = 0.55;
-    // Quadratic spacing resolves thin near-surface paths. View attenuation
-    // is integrated exactly per segment; incident light is sampled at its midpoint.
-    for (int i = 0; i < 6; ++i) {
-        float a = float(i) / 6.0, b = float(i + 1) / 6.0;
-        float begin = reach * a * a, end = reach * b * b;
-        float3 position = viewRay * (0.5 * (begin + end)) - macroNormal * 0.02;
-        float airEstimate = LocalWaterExitDistance(position, L, surface);
-        float2 entryXZ = position.xz + L.xz * airEstimate;
-        float entryConfidence = 1.0 - smoothstep(surface.radius, surface.radius * 2.0, length(entryXZ));
-        float2 entryGradient = (surface.gradient + mul(surface.curvature, entryXZ)) * entryConfidence;
-        float3 entryNormal = normalize(float3(-entryGradient.x, 1.0, -entryGradient.y));
-        float incidence = max(dot(entryNormal, L), 0.0);
-        float3 toLight = -refract(-L, entryNormal, 1.0 / kWaterEta);
-        float distance = LocalWaterExitDistance(position, toLight, surface);
-        if (i == 1) lightPath = distance;
-        const float depth = max(dot(-position, macroNormal), 0.0);
-        const float relativeDepth = depth / bubbleHeight;
-        const float profile = exp(-relativeDepth);
-        const float bubbleExtinction = bubbleSurfaceExtinction * profile;
-        const float3 segmentExtinction = sigmaT + bubbleExtinction;
-        const float3 transmission = exp(-segmentExtinction * (end - begin));
-        const float3 weight = viewTransmittance * (1.0 - transmission) / segmentExtinction;
-        viewTransmittance *= transmission;
-        const float phase = HenyeyGreenstein(dot(viewRay, toLight), 0.5);
-        const float3 bubbleScatter = 0.99 * bubbleExtinction * ocean.bubbles.rgb;
-        // Integrate the exponential bubble profile along the path to the boundary.
-        const float layerIntegral = relativeDepth > 1e-4 ? (1.0 - profile) / relativeDepth : 1.0;
-        const float bubbleAverage = bubbleSurfaceExtinction * layerIntegral;
-        // Preserve full extinction on the view path. Multiple scattering
-        // restores light into the bubble plume on the incident path.
-        const float3 transport = sigmaT + 0.25 * bubbleAverage;
-        const float3 directPhase = sigmaS * phase + bubbleScatter / (4.0 * kPi);
-        const float3 direct = sun * (1.0 - FresnelWater(incidence))
-                            * exp(-transport * distance);
-        directScatter += weight * direct * directPhase * ocean.lighting.y;
-        scatter += weight * (sigmaS + bubbleScatter) * sky * exp(-transport * depth)
-                 * ocean.water.w * 0.5;
-    }
-    return scatter + directScatter * (ocean.shading.y);
-}
 
 // Stochastic triangular tiling. Each vertex owns a stable offset/rotation;
 // adjacent triangles share those samples, so there are no random tile seams.
@@ -586,15 +428,22 @@ float3 FoamNormal(float3 normal, float2 heightGradient, float3 px, float3 py) {
 #include "../shared/opaque_water_receiver.hlsli"
 #include "ocean_caustic_optics.hlsli"
 #include "ocean_waterline.hlsli"
+#include "ocean_water_transport.hlsli"
+#include "ocean_submerged_receiver.hlsli"
 
 #include "ocean_surface_reflection.hlsli"
 
 #include "ocean_boundary_topology.hlsli"
+#ifndef DUCT_OCEAN_MEDIUM
 float4 main(SurfaceVaryings input, bool front : SV_IsFrontFace) : SV_Target0 {
     if (ocean.foamOptics.w >= 16) {
         uint tag=front?1:2;
         return float4(OceanBoundaryColor(uint(ocean.foamOptics.w),0,tag,ClassifyOceanPath(0,tag,0,1)),1);
     }
+    // Wet views still publish the actual interface depth for subsequent scene passes.
+    // A rasterized back face in a split view supplies depth, not air-side lighting.
+    // Its zero alpha leaves the sky/opaque air sample intact on partially covered pixels.
+    if(ocean.foamOptics.w==0 && (ocean.viewMedium.x>0 || (ocean.viewMedium.x<0 && !front))) return 0;
     const float3 vWorldPos = input.world;
     const float2 rest = input.rest;
     const float2 uv = (input.position.xy - viewportOriginInvExtent.xy) * viewportOriginInvExtent.zw;
@@ -610,7 +459,7 @@ float4 main(SurfaceVaryings input, bool front : SV_IsFrontFace) : SV_Target0 {
     const float cascadeDistance = OceanDistance(rest);
     const float2 restDx = ddx(rest), restDy = ddy(rest);
     const float3 worldDx = ddx(vWorldPos), worldDy = ddy(vWorldPos);
-    const float radius = clamp(2.0 * max(length(restDx), length(restDy)), 1.5, 12.0);
+
 
     float3 tx, tz;
     DisplacedSurfaceTangents(rest, restDx, restDy, cascadeDistance, tx, tz);
@@ -667,16 +516,6 @@ float4 main(SurfaceVaryings input, bool front : SV_IsFrontFace) : SV_Target0 {
     const float3 R = reflect(-V, N);
     const float reflectionMip = pow(alpha2, 0.25) * ocean.projection.w;
     const float3 skyIrradiance = irradianceCubemap.SampleLevel(irradianceCubemapSampler, float3(0, 1, 0), 0).rgb;
-    WaterSurface surface = {float2(0, 0), float2x2(0, 0, 0, 0), radius};
-    const float fitWeight = (1.0 - smoothstep(520.0, 600.0, distanceToEye))
-                          * (1.0 - smoothstep(0.90, 0.98, horizonBlend));
-    [branch] if (fitWeight > 0.0) {
-        surface = FitWaterSurface(rest, radius, cascadeDistance);
-        surface.gradient *= fitWeight;
-        surface.curvature *= fitWeight;
-    }
-    float lightPath;
-    float3 directScatter;
     // Surface lace survives transport; submerged bubbles do not live that long.
     const float youngTrail = residualFoam * (1.0 - smoothstep(1.0, 4.5, foamAge));
     const float breakingCore = smoothstep(0.12, 0.72, 1.0 - exp(-1.2 * activeFoam));
@@ -687,8 +526,11 @@ float4 main(SurfaceVaryings input, bool front : SV_IsFrontFace) : SV_Target0 {
     const float3 waterRay = waterline.solid && waterLimit > 1e-6 ? path / waterLimit : -V;
     // Start at the same rasterized boundary for colour, attenuation and reflection.
     const float waterEdge = waterline.solid ? smoothstep(0, 0.08, waterline.distance) : 1.0;
-    float3 scatter = WaterScattering(surface, V, L, sun, skyIrradiance * macroVisibility.y,
-                                     bubbleCoverage, waterLimit, waterRay, lightPath, directScatter);
+    float3 travel = waterline.solid ? waterRay : refract(-V, geometricN, 1.0/kWaterEta);
+    WaterTransport segment = IntegrateWaterSegment(vWorldPos, waterline.solid ? waterline.position :
+        vWorldPos + WaterOpticalRange()*travel, L, sun, skyIrradiance*macroVisibility.y, bubbleCoverage);
+    float lightPath = segment.lightPath;
+    float3 scatter = segment.J;
     const float3 horizon = HorizonRadiance(ray.direction.xz, 0.0);
     const float skyVisibility = smoothstep(-0.16, 0.18, R.y);
     const float3 fallback = EvaluateReflectionFallback(scatter, horizon, R, reflectionMip,
@@ -697,34 +539,9 @@ float4 main(SurfaceVaryings input, bool front : SV_IsFrontFace) : SV_Target0 {
     const float3 reflection = F * lerp(fallback, ssr.rgb, ssr.a * ocean.ssr.x);
     float3 transmitted = 0;
     if (waterline.solid) {
-        float3 hdr = waterline.opaqueHdr;
-        const float3 sigma = ocean.absorption.rgb + ocean.water.rgb;
-        const float causticEdge = waterEdge * smoothstep(0, 0.08, max(vWorldPos.y - waterline.position.y, 0));
-        if (ocean.interaction.y * causticEdge > 0 && ocean.interaction.z > 0 && L.y > 0 &&
-            lightDirectionIntensity.w > 0) {
-            ReceiverHit receiver;
-            if (ReadReceiver(waterline.uv, receiver)) {
-                // Decode the packed material at a real texel. Filtering this
-                // tag as if it were opacity would mix RGB bitfields.
-                const WaterReceiver material =
-                    UnpackWaterReceiver(opaqueColor.Load(int3(receiver.uv * ReceiverExtent(), 0)).a);
-                [branch] if (material.sunVisibility > 0.0) {
-                    float3 nr = ReceiverNormal(receiver);
-                    if (dot(nr, nr) > 0.5) {
-                        float3 response = material.diffuse * lightColorAmbient.rgb *
-                                          lightDirectionIntensity.w / kPi;
-                        receiver.p = waterline.position;
-                        float3 incoming =
-                            ReceiverSunlight(receiver, nr, L, sigma, material.sunVisibility);
-                        // Remove the sun exactly as the opaque pass shadowed it.
-                        float3 air = min(hdr, response * max(dot(nr, L), 0) * material.sunVisibility);
-                        float strength = ocean.interaction.y * causticEdge;
-                        hdr = max(0, hdr + response * incoming * strength - air * saturate(strength));
-                    }
-                }
-            }
-        }
-        transmitted = hdr * exp(-sigma * waterLimit);
+        float3 hdr = EvaluateSubmergedReceiver(waterline.position, waterline.uv, waterline.opaqueHdr, L);
+        transmitted = lerp(waterline.opaqueHdr, hdr, waterEdge) * segment.T;
+
     }
     float3 color = (1 - waterEdge * F) * (waterEdge * scatter + transmitted)
                  + waterEdge * (specular + reflection);
@@ -821,3 +638,5 @@ float4 main(SurfaceVaryings input, bool front : SV_IsFrontFace) : SV_Target0 {
         color = lerp(color, OceanHorizonColor(uv, ray, pixelAngle), horizonBlend);
     return float4(color, 1.0);
 }
+
+#endif

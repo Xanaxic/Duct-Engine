@@ -483,7 +483,10 @@ auto ForwardDepthNormal::Read(
                     texture == "LightShaftRadialFine")
                     normal.reset(); // The padded/mip extent differs from SceneViewNormal.
                 const auto passName =
-                    std::string(texture == "ocean_near_coverage"      ? "ocean_near_waterline/"
+                    std::string((texture == "OceanMediumColor" || texture == "WaterComposite")
+                                    ? "ocean_medium/"
+                                : texture == "OceanMediumHistory"     ? "ocean_medium_class/"
+                                : texture == "ocean_near_coverage"    ? "ocean_near_waterline/"
                                 : texture == "ocean_interface_tag"    ? "ocean_first_interface/"
                                 : texture == "SharpenedSceneColor"    ? "cas_sharpen/"
                                 : texture == "ResolvedSceneColor"     ? "taa_resolve/"
@@ -509,6 +512,11 @@ auto ForwardDepthNormal::Read(
                                              ErrorSubsystem::Rendering);
                 const auto& resources = builder.GetResourceDeclarations();
                 const auto resource = std::ranges::find_if(resources, [&](const auto& entry) {
+                    if (texture == "WaterComposite")
+                        return std::ranges::any_of(producer->uses, [&](const auto& u) {
+                            return u.resource == entry.handle &&
+                                   u.state == rhi::ResourceState::ColorAttachment;
+                        });
                     return entry.name == texture &&
                            std::ranges::any_of(producer->uses, [&](const auto& use) {
                                return use.resource == entry.handle;

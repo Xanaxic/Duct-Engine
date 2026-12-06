@@ -59,13 +59,19 @@ float3 Upsample(uint2 pixel, bool sky) {
     return value.a > 0.0 ? value.rgb / value.a : 0.0;
 }
 
+#ifdef DUCT_SPLIT_VIEW
+#include "light_shaft_waterline.hlsli"
+#endif
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= parameters.extents.xy))
         return;
     const float4 hdr = inputHdr.Load(int3(id.xy, 0));
     const bool sky = sceneViewNormal.Load(int3(id.xy, 0)).a < 0.5;
-    const float edge = ShaftEdge(id.xy);
+    float edge = ShaftEdge(id.xy);
+#ifdef DUCT_SPLIT_VIEW
+    edge*=1-nearCoverage.Load(int3(id.xy,0));
+#endif
     float3 term;
     if (sky)
         term = -ShaftDonor(hdr.rgb, id.xy, edge);

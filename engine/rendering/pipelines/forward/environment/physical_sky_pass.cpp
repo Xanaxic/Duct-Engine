@@ -648,15 +648,19 @@ auto PhysicalSkyPass::Append(fg::Builder& graph, PhysicalSkyView& view, std::str
         texture = entry.lut;
     }
     const auto& e = w.current.irradiance;
-    return Result<PhysicalSkyReads>::Ok({.cubes = w.cubes,
-                                         .view = resource,
-                                         .opticsResources = {w.tauResource, w.multipleResource},
-                                         .opticsTextures = {w.tau, w.multiple},
-                                         .viewTexture = texture,
-                                         .viewSampler = s.sampler,
-                                         .viewIrradiance = e,
-                                         .viewHeightKm = view.height,
-                                         .sunDirection = w.sun.direction});
+    return Result<PhysicalSkyReads>::Ok(
+        {.cubes = w.cubes,
+         .view = resource,
+         .opticsResources = {w.tauResource, w.multipleResource},
+         .opticsTextures = {w.tau, w.multiple},
+         .viewTexture = texture,
+         .viewSampler = s.sampler,
+         .viewIrradiance = e,
+         .viewHeightKm = view.height,
+         .sunDirection = w.sun.direction,
+         .airDensity = {w.current.medium[0], w.current.medium[1]},
+         .transmittedDisk = {w.sun.transmission.x, w.sun.transmission.y, w.sun.transmission.z,
+                             view.disk ? w.sun.diameter : 0.F}});
 }
 
 auto PhysicalSkyReads::Declare(fg::Builder& graph, bool readView) const -> Result<void> {

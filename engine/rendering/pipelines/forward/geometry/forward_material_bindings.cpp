@@ -17,6 +17,7 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
@@ -352,6 +353,8 @@ void MaterialBindings::Destroy() noexcept {
                           "scene_lightmap_binding_destroy");
             RetireOrFatal(gpuRuntime_, binding.wireframeBindGroup,
                           "wireframe_frame_binding_destroy");
+            for (auto group : binding.waterGroups)
+                RetireOrFatal(gpuRuntime_, group, "ocean_transparent_frame_destroy");
             for (auto group : binding.transparentGroups)
                 RetireOrFatal(gpuRuntime_, group, "camera_medium_transparent_frame_destroy");
             RetireOrFatal(gpuRuntime_, binding.frameUbo, "scene_frame_uniforms_destroy");
@@ -382,6 +385,9 @@ void MaterialBindings::Destroy() noexcept {
         device_->DestroyBindGroupLayout(wireframeFrameLayout_);
     wireframeFrameLayout_.Reset();
     if (!deviceLost) {
+        for (auto h : waterLayouts_)
+            if (h.IsValid())
+                device_->DestroyBindGroupLayout(h);
         if (clusteredFrameLayout_.IsValid())
             device_->DestroyBindGroupLayout(clusteredFrameLayout_);
         if (lightmappedFrameLayout_.IsValid())
@@ -429,6 +435,11 @@ auto MaterialBindings::RetireView(const render::OutputId& outputId, rhi::GpuReti
                     group->Reset();
                 }
             }
+            for (auto& group : binding.waterGroups)
+                if (group.IsValid()) {
+                    DUCT_TRY(gpuRuntime_->RetireBindGroup(group, token));
+                    group.Reset();
+                }
             for (auto& group : binding.transparentGroups) {
                 if (group.IsValid())
                     DUCT_TRY(gpuRuntime_->RetireBindGroup(group, token));
@@ -677,6 +688,24 @@ auto MaterialBindings::EnsureClusteredFrameLayout(const shader::PipelineLayoutDe
     return Result<rhi::BindGroupLayoutHandle>::Ok(handle);
 }
 
+auto MaterialBindings::WaterFrameLayout(const shader::Library& shaders, bool clustered,
+                                        bool lightmapped) -> Result<rhi::BindGroupLayoutHandle> {
+    auto& h = waterLayouts_[lightmapped ? 2 : clustered ? 1 : 0];
+    if (!h.IsValid()) {
+        const auto v = lightmapped ? "lightmapped_water"
+                       : clustered ? "clustered_water"
+                                   : "standard_pbr_water";
+        DUCT_TRY_ASSIGN(
+            auto stage,
+            shaders.FindVariantStage(
+                {.shader = {"scene_renderer.forward"}, .variant = v, .entryPoint = {"main"}},
+                shader::Stage::Fragment, device_->GetBackend()));
+        const auto d = shader::BuildPipelineLayoutDescriptor(stage.reflection);
+        DUCT_TRY_ASSIGN(auto g, FindLayoutGroup(d, "Frame"));
+        DUCT_TRY_ASSIGN(h, CreateBindGroupLayout(*device_, *g, "water_transparent_frame"));
+    }
+    return Result<rhi::BindGroupLayoutHandle>::Ok(h);
+}
 auto MaterialBindings::BindFrame(
     const render::OutputId& output, rhi::FrameResourceContext frame, const FrameUniforms& uniforms,
     const IrradianceSetUniforms& irradianceUniforms, rhi::CombinedImageSamplerBinding irradiance,
@@ -686,8 +715,8 @@ auto MaterialBindings::BindFrame(
     rhi::BindGroupHandle* geometryFrameGroup, rhi::TextureHandle gtao,
     rhi::BufferBinding* mediumUniforms, rhi::BindGroupHandle* transparentGroup,
     const std::array<rhi::CombinedImageSamplerBinding, 2>& aerial,
-    rhi::BufferBinding* fogIrradianceUniforms, rhi::BindGroupHandle* baseMediumGroup)
-    -> Result<rhi::BindGroupHandle> {
+    rhi::BufferBinding* fogIrradianceUniforms, rhi::BindGroupHandle* baseMediumGroup,
+    const TransparentWaterInputs* water) -> Result<rhi::BindGroupHandle> {
     DUCT_ASSERT(frame.frameSlot < frame.framesInFlight, "Invalid acquired frame slot");
     auto& slots = frameBindings_[output.value];
     if (slots.size() < frame.framesInFlight)
@@ -815,8 +844,10 @@ auto MaterialBindings::BindFrame(
         main = binding.clusteredBindGroup;
     }
     if (transparentGroup || baseMediumGroup) {
-        writes[5].image = aerial[0]; // Frame[7] and Frame[8] are not sampled by BLEND for AO.
-        writes[6].image = aerial[1];
+        if (aerial[0].texture.IsValid())
+            writes[5].image = aerial[0]; // Frame[7] and Frame[8] are not sampled by BLEND for AO.
+        if (aerial[1].texture.IsValid())
+            writes[6].image = aerial[1];
         const auto prepare = [&](unsigned index) -> Result<void> {
             const auto layout = index == 2   ? lightmappedFrameLayout_
                                 : index == 1 ? clusteredFrameLayout_
@@ -846,12 +877,34 @@ auto MaterialBindings::BindFrame(
             return Result<void>::Ok();
         };
         const auto index = lightmapped ? 2U : clustered ? 1U : 0U;
-        if (transparentGroup) {
+        if (transparentGroup && water) {
+            auto& g = binding.waterGroups[index];
+            DUCT_TRY(update(g, waterLayouts_[index], kBaseWriteCount + index,
+                            "water_transparent_frame"));
+            DUCT_TRY(gpuRuntime_->UpdateBindGroup(
+                std::array{rhi::BindGroupWrite{.bindGroup = g,
+                                               .binding = 9,
+                                               .type = rhi::BindingType::UniformBuffer,
+                                               .buffer = water->constants},
+                           rhi::BindGroupWrite{.bindGroup = g,
+                                               .binding = 10,
+                                               .type = rhi::BindingType::CombinedImageSampler,
+                                               .image = water->waves},
+                           rhi::BindGroupWrite{.bindGroup = g,
+                                               .binding = 11,
+                                               .type = rhi::BindingType::CombinedImageSampler,
+                                               .image = water->coverage},
+                           rhi::BindGroupWrite{.bindGroup = g,
+                                               .binding = 12,
+                                               .type = rhi::BindingType::CombinedImageSampler,
+                                               .image = water->interfaceDepth}}));
+            *transparentGroup = g;
+        } else if (transparentGroup) {
             DUCT_TRY(prepare(index));
             *transparentGroup = binding.transparentGroups[index];
         }
         if (baseMediumGroup) {
-            if (!transparentGroup || index != 0)
+            if (!transparentGroup || water || index != 0)
                 DUCT_TRY(prepare(0));
             *baseMediumGroup = binding.transparentGroups[0];
         }

@@ -34,6 +34,9 @@ float4 SampleMask(float2 uv) {
     return shaftMask.SampleLevel(maskSampler, uv, 0) * (footprint.x * footprint.y);
 }
 
+#ifdef DUCT_SPLIT_VIEW
+#include "light_shaft_waterline.hlsli"
+#endif
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= parameters.extents.zw))
@@ -49,9 +52,20 @@ void main(uint3 id : SV_DispatchThreadID) {
     float4 redistributed = 0.0;
     // Neither channel may depend on the center mask: the other dispatch can sample
     // this intermediate value from a pixel of the opposite class.
+#ifdef DUCT_SPLIT_VIEW
+    float inOpen=1, outOpen=1;
+#endif
     [loop] for (uint i = 0; i < 12; ++i) {
+#ifdef DUCT_SPLIT_VIEW
+        // Once a radial leg enters water it cannot re-emerge as an air donor.
+        inOpen=min(inOpen,1-nearCoverage.SampleLevel(coverageSampler,sun+inward,0));
+        outOpen=min(outOpen,1-nearCoverage.SampleLevel(coverageSampler,sun+outward,0));
+        redistributed.rgb+=inOpen*influx*SampleMask(sun+inward).rgb;
+        redistributed.a+=outOpen*w*SampleMask(sun+outward).a;
+#else
         redistributed.rgb += influx * SampleMask(sun + inward).rgb;
         redistributed.a += w * SampleMask(sun + outward).a;
+#endif
         inward *= base;
         outward *= rcp(base);
         influx *= decay * base * base;

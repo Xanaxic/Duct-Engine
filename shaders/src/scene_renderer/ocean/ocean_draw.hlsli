@@ -20,4 +20,5 @@ struct OceanDraw {
     float4 ssrExtent; // scene and SSR output extents, pixels
     float4 depthProjection; // clip z,w coefficients for view-space Z
     float4x4 view, inverseVp, vp;
+    float4 transmittedDisk, viewMedium; // disk transmission and diameter; near medium 0 / -1 / 1
 };

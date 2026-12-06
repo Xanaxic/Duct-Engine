@@ -6,7 +6,8 @@ struct OceanDrawBatch;
 
 struct OceanSSRSlot {
     ForwardPyramidSlot depthMips, colorMips;
-    rhi::BindGroupHandle prepare{}, trace{}, resolve{};
+    std::array<rhi::BindGroupHandle, 2> prepare{};
+    rhi::BindGroupHandle trace{}, resolve{};
     auto Retire(gpu_runtime::Runtime& gpu, rhi::GpuRetirementToken token) -> Result<void>;
 };
 
@@ -30,14 +31,13 @@ class OceanSSRPass {
     auto Destroy(gpu_runtime::Runtime& gpu, rhi::GpuRetirementToken token) -> Result<void>;
 
   private:
-    ForwardHiZPass hiz_;
     ForwardPyramidReduction color_;
     ForwardComputeProgram trace_, resolve_;
-    rhi::BindGroupLayoutHandle prepareBindings_{};
-    rhi::PipelineHandle prepareLayout_{}, prepare_{};
-    rhi::ShaderHandle fragment_{};
+    std::array<rhi::BindGroupLayoutHandle, 2> prepareBindings_{};
+    std::array<rhi::PipelineHandle, 2> prepareLayout_{}, prepare_{};
+    std::array<rhi::ShaderHandle, 2> fragment_{};
     rhi::SamplerHandle colorSampler_{};
-    auto Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders, const OceanSSRDraw& draw)
-        -> Result<void>;
+    auto Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders, const OceanSSRDraw& draw,
+                bool split) -> Result<void>;
 };
 } // namespace duct::render_pipeline_forward

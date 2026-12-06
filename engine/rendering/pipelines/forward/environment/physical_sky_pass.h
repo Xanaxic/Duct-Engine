@@ -55,6 +55,9 @@ struct PhysicalSkyReads {
     math::float3 viewIrradiance{};
     float viewHeightKm = 0.0F;
     math::float3 sunDirection{};
+    math::float2 airDensity{};
+    std::array<float, 4>
+        transmittedDisk{}; // RGB transmittance at the observer, angular diameter in radians
 
     auto Declare(frame_graph::Builder& graph, bool readView) const -> Result<void>;
 };

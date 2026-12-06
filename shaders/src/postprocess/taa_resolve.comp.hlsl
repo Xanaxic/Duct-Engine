@@ -52,6 +52,24 @@ float4 SanitizeHdr(float4 c) {
     return clamp(select(finite, c, 0.0), 0.0, 65000.0);
 }
 
+#ifdef DUCT_TAA_BOUNDARY
+#ifdef __spirv__
+[[vk::binding(7,0),vk::combinedImageSampler]]
+#endif
+Texture2D<float> currentBoundary:register(t7);
+#ifdef __spirv__
+[[vk::binding(7,0),vk::combinedImageSampler]]
+#endif
+SamplerState currentBoundarySampler:register(s7);
+#ifdef __spirv__
+[[vk::binding(8,0),vk::combinedImageSampler]]
+#endif
+Texture2D<float> previousBoundary:register(t8);
+#ifdef __spirv__
+[[vk::binding(8,0),vk::combinedImageSampler]]
+#endif
+SamplerState previousBoundarySampler:register(s8);
+#endif
 float Luminance(float3 rgb) {
     return dot(rgb, float3(0.2126, 0.7152, 0.0722));
 }
@@ -131,6 +149,21 @@ float4 Resolve(int2 p, float4 current) {
     if (any((asuint(prevUv) & 0x7f800000u) == 0x7f800000u) ||
         any(prevUv < 0.0) || any(prevUv >= 1.0))
         return current;
+#ifdef DUCT_TAA_BOUNDARY
+    int2 prevPixel=int2(prevUv*extent);
+    uint old=taa.extentFlags.w&2 ? uint(round(255*previousBoundary.Load(int3(prevPixel,0)))) : 0;
+    uint now=taa.extentFlags.w&1 ? uint(round(255*currentBoundary.Load(int3(p,0)))) : 0;
+    // Upper bits identify the optical branch, low nibble is wet coverage.
+    if((old>>4)!=(now>>4) || abs(int(old&15)-int(now&15))>3) {
+        bool edge=((old&15)>0 && (old&15)<15)||((now&15)>0 && (now&15)<15);
+        [unroll] for(uint k=0;k<4;++k) {
+            int2 off=k<2?int2(k?1:-1,0):int2(0,k==2?1:-1);
+            if(taa.extentFlags.w&1) edge|=now!=uint(round(255*currentBoundary.Load(int3(clamp(p+off,0,last),0))));
+            if(taa.extentFlags.w&2) edge|=old!=uint(round(255*previousBoundary.Load(int3(clamp(prevPixel+off,0,last),0))));
+        }
+        if(edge) return current;
+    }
+#endif
     const float motionPx = length(velocity * extent);
     const float gamma = lerp(1.25, 0.75, saturate(motionPx / 8.0));
     const float3 mu = sum / 9.0;

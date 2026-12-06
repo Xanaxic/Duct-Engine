@@ -86,28 +86,30 @@ auto ProjectLightShaftSun(const math::float4x4& renderProjection,
     return LightShaftSun{uv, fade};
 }
 
-auto LightShaftPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& library)
-    -> Result<void> {
-    if (IsPrepared())
+auto LightShaftPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& library,
+                            bool waterline) -> Result<void> {
+    const size_t offset = waterline ? 3 : 0;
+    if (programs_[offset + 2].pipeline.IsValid() && IsPrepared())
         return Result<void>::Ok();
     auto& device = gpu.GetDevice();
     DUCT_TRY(rhi::ValidateTextureFormatSupport(
         {.format = kFormat, .usage = kOutputUsage, .debugName = "Directional light shafts"},
         device.QueryTextureFormatSupport(kFormat)));
     const auto create = [&]() -> Result<void> {
-        for (std::size_t i = 0; i < programs_.size(); ++i) {
+        for (std::size_t i = 0; i < kShaderNames.size(); ++i) {
             const rhi::PushConstantRange push{.stages = rhi::ShaderStageMask::Compute,
                                               .size = i == kProgramForSlot[Fine]
                                                           ? sizeof(RadialParameters)
                                                           : sizeof(ShaftParameters)};
             const auto name = kShaderNames[i];
             DUCT_TRY_ASSIGN(const auto package,
-                            library.FindVariantStage(
-                                {.shader = {name}, .variant = "default", .entryPoint = {"main"}},
-                                shader::Stage::Compute, device.GetBackend()));
+                            library.FindVariantStage({.shader = {name},
+                                                      .variant = waterline ? "split" : "default",
+                                                      .entryPoint = {"main"}},
+                                                     shader::Stage::Compute, device.GetBackend()));
             const auto descriptor = shader::BuildPipelineLayoutDescriptor(package.reflection);
             DUCT_TRY_ASSIGN(const auto group, FindLayoutGroup(descriptor, "PostprocessInput"));
-            auto& p = programs_[i];
+            auto& p = programs_[offset + i];
             DUCT_TRY_ASSIGN(p.groupLayout, CreateBindGroupLayout(device, *group, name));
             DUCT_TRY_ASSIGN(p.layout,
                             device.CreatePipelineLayout({.bindGroupLayouts = {&p.groupLayout, 1},
@@ -118,20 +120,31 @@ auto LightShaftPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& li
                                                                       .pipelineLayout = p.layout,
                                                                       .debugName = name}));
         }
-        DUCT_TRY_ASSIGN(sampler_, gpu.AcquireSampler({.minFilter = rhi::FilterMode::Linear,
-                                                      .magFilter = rhi::FilterMode::Linear,
-                                                      .addressU = rhi::AddressMode::ClampToEdge,
-                                                      .addressV = rhi::AddressMode::ClampToEdge,
-                                                      .debugName = "light_shaft_linear"}));
+        if (!sampler_.IsValid()) {
+            DUCT_TRY_ASSIGN(sampler_, gpu.AcquireSampler({.minFilter = rhi::FilterMode::Linear,
+                                                          .magFilter = rhi::FilterMode::Linear,
+                                                          .addressU = rhi::AddressMode::ClampToEdge,
+                                                          .addressV = rhi::AddressMode::ClampToEdge,
+                                                          .debugName = "light_shaft_linear"}));
+        }
         return Result<void>::Ok();
     };
     auto created = create();
     if (created.IsOk() || device.IsDeviceLost())
         return created;
     auto error = std::move(created).TakeError();
-    auto cleaned = Destroy(gpu, {});
-    if (cleaned.IsErr())
-        error = std::move(error).WithRelated(std::move(cleaned).TakeError());
+    for (unsigned j = 0; j < 3; ++j) {
+        auto& p = programs_[offset + j];
+        if (p.pipeline.IsValid())
+            device.DestroyComputePipeline(p.pipeline);
+        if (p.layout.IsValid())
+            device.DestroyPipelineLayout(p.layout);
+        if (p.groupLayout.IsValid())
+            device.DestroyBindGroupLayout(p.groupLayout);
+        if (p.shader.IsValid())
+            device.DestroyShaderModule(p.shader);
+        p = {};
+    }
     return Result<void>::Err(std::move(error));
 }
 
@@ -168,18 +181,23 @@ auto LightShaftPass::Append(fg::Builder& graph, LightShaftFrame& frame,
     const auto pass = [&](PassSlot slot, const auto& constants, const char* name, const char* label,
                           render::Extent2D size, std::initializer_list<fg::ResourceHandle> inputs,
                           fg::ResourceHandle output) -> Result<void> {
-        const auto p = programs_[kProgramForSlot[slot]];
+        const bool split = frame.coverage != fg::kInvalidResourceHandle;
+        const auto p = programs_[kProgramForSlot[slot] + (split ? 3 : 0)];
         DUCT_TRY(graph.BeginPass(
             std::string(name) + "/" + std::string(outputId), fg::PassType::Compute,
-            [p, constants, slot, size, &frame](fg::ExecuteContext& ctx) -> Result<void> {
+            [p, constants, slot, size, split, &frame](fg::ExecuteContext& ctx) -> Result<void> {
                 auto& commands = ctx.commandList;
                 DUCT_TRY(commands.SetComputePipeline(p.pipeline));
-                DUCT_TRY(commands.SetComputeBindGroup(0, p.layout, frame.groups[slot]));
+                DUCT_TRY(commands.SetComputeBindGroup(0, p.layout,
+                                                      frame.groups[slot + (split ? 4 : 0)]));
                 DUCT_TRY(commands.PushConstants(p.layout, rhi::ShaderStageMask::Compute, 0,
                                                 std::as_bytes(std::span{&constants, 1})));
                 return commands.Dispatch((size.width + 7U) / 8U, (size.height + 7U) / 8U, 1);
             },
             {.displayName = label}));
+        if (split)
+            DUCT_TRY(
+                graph.Read(frame.coverage, rhi::ResourceState::ShaderRead, kCompute, kGraphics));
         for (const auto texture : inputs)
             DUCT_TRY(graph.Read(texture, rhi::ResourceState::ShaderRead, kCompute, kGraphics));
         // The composite can be a later color attachment; a UAV write cannot initialize its
@@ -218,17 +236,22 @@ auto LightShaftPass::BindFrame(gpu_runtime::Runtime& gpu, const fg::Physicalizat
     DUCT_TRY_ASSIGN(const auto radialFine, resolve(frame.radialFine));
     DUCT_TRY_ASSIGN(const auto radial, resolve(frame.radial));
     DUCT_TRY_ASSIGN(const auto output, resolve(frame.output));
+    rhi::TextureHandle coverage{};
+    if (frame.coverage != fg::kInvalidResourceHandle) {
+        DUCT_TRY_ASSIGN(coverage, resolve(frame.coverage));
+    }
     const auto bind = [&](PassSlot slot, std::span<const rhi::TextureHandle> images,
                           rhi::TextureHandle target) -> Result<void> {
         const auto index = kProgramForSlot[slot];
-        auto& group = groups[slot];
+        auto& group = groups[slot + (coverage.IsValid() ? 4 : 0)];
         if (!group.IsValid()) {
             DUCT_TRY_ASSIGN(
-                group, gpu.AllocateBindGroup({.layout = programs_[index].groupLayout,
-                                              .kind = gpu_runtime::DescriptorKind::StorageTexture,
-                                              .debugName = kShaderNames[index]}));
+                group, gpu.AllocateBindGroup(
+                           {.layout = programs_[index + (coverage.IsValid() ? 3 : 0)].groupLayout,
+                            .kind = gpu_runtime::DescriptorKind::StorageTexture,
+                            .debugName = kShaderNames[index]}));
         }
-        std::array<rhi::BindGroupWrite, 5> writes;
+        std::array<rhi::BindGroupWrite, 6> writes;
         std::uint32_t binding = 0;
         for (const auto texture : images) {
             writes[binding] = {.bindGroup = group,
@@ -241,6 +264,13 @@ auto LightShaftPass::BindFrame(gpu_runtime::Runtime& gpu, const fg::Physicalizat
                            .binding = binding,
                            .type = rhi::BindingType::StorageTexture,
                            .storageTexture = {.texture = target}};
+        if (coverage.IsValid()) {
+            ++binding;
+            writes[binding] = {.bindGroup = group,
+                               .binding = 5,
+                               .type = rhi::BindingType::CombinedImageSampler,
+                               .image = {coverage, sampler_}};
+        }
         return gpu.UpdateBindGroup(std::span{writes}.first(binding + 1));
     };
     DUCT_TRY(bind(Mask, std::array{input, depth, normal}, mask));
