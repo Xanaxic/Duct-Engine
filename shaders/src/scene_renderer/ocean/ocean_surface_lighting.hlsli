@@ -589,7 +589,12 @@ float3 FoamNormal(float3 normal, float2 heightGradient, float3 px, float3 py) {
 
 #include "ocean_surface_reflection.hlsli"
 
-float4 main(SurfaceVaryings input) : SV_Target0 {
+#include "ocean_boundary_topology.hlsli"
+float4 main(SurfaceVaryings input, bool front : SV_IsFrontFace) : SV_Target0 {
+    if (ocean.foamOptics.w >= 16) {
+        uint tag=front?1:2;
+        return float4(OceanBoundaryColor(uint(ocean.foamOptics.w),0,tag,ClassifyOceanPath(0,tag,0,1)),1);
+    }
     const float3 vWorldPos = input.world;
     const float2 rest = input.rest;
     const float2 uv = (input.position.xy - viewportOriginInvExtent.xy) * viewportOriginInvExtent.zw;

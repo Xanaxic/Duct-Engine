@@ -239,7 +239,9 @@ auto CameraMediumPass::AppendAerial(fg::Builder& graph, MediumView& view,
 
 auto CameraMediumPass::AppendComposite(fg::Builder& graph, MediumView& view,
                                        FrameResourceContext frame, const render::OutputId& output,
-                                       render::Extent2D extent) -> Result<void> {
+                                       render::Extent2D extent,
+                                       std::optional<rhi::TextureOptimizedClearValue> outputClear)
+    -> Result<void> {
     auto& resources = view.frame;
     DUCT_TRY_ASSIGN(
         resources.composed,
@@ -248,6 +250,7 @@ auto CameraMediumPass::AppendComposite(fg::Builder& graph, MediumView& view,
                              .usage = TextureUsage::Storage | TextureUsage::ColorAttachment |
                                       TextureUsage::Sampled | TextureUsage::TransferSrc,
                              .format = kHdr,
+                             .optimizedClearValue = outputClear,
                              .debugName = "AtmosphereColor"}));
     DUCT_TRY(graph.BeginPass(
         "atmosphere_composite/" + output.value, fg::PassType::Compute,

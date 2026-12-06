@@ -138,8 +138,9 @@ auto LightShaftPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& li
 auto LightShaftPass::Append(fg::Builder& graph, LightShaftFrame& frame,
                             const math::float4x4& projection, render::Extent2D extent,
                             const LightShaftSun& sun, math::float3 viewDirection,
-                            math::float3 irradiance, float intensity,
-                            std::string_view outputId) const -> Result<void> {
+                            math::float3 irradiance, float intensity, std::string_view outputId,
+                            std::optional<rhi::TextureOptimizedClearValue> outputClear) const
+    -> Result<void> {
     DUCT_TRY_ASSIGN(const auto inverse, projection.TryInverse());
     const auto& m = inverse.m;
     const render::Extent2D half{(extent.width + 1) / 2, (extent.height + 1) / 2};
@@ -152,11 +153,13 @@ auto LightShaftPass::Append(fg::Builder& graph, LightShaftFrame& frame,
         .inverseXY = {m[0][0], m[1][1], m[3][0], m[3][1]},
         .inverseDepth = {m[2][2], m[3][2], m[2][3], m[3][3]}};
     const auto create = [&](render::Extent2D size, rhi::TextureUsage usage, const char* name) {
-        return graph.CreateTexture({.width = size.width,
-                                    .height = size.height,
-                                    .usage = usage,
-                                    .format = kFormat,
-                                    .debugName = name});
+        return graph.CreateTexture(
+            {.width = size.width,
+             .height = size.height,
+             .usage = usage,
+             .format = kFormat,
+             .optimizedClearValue = usage == kOutputUsage ? outputClear : std::nullopt,
+             .debugName = name});
     };
     DUCT_TRY_ASSIGN(frame.mask, create(half, kUsage, "LightShaftMask"));
     DUCT_TRY_ASSIGN(frame.radialFine, create(half, kUsage, "LightShaftRadialFine"));

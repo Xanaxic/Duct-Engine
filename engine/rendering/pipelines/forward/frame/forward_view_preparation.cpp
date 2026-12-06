@@ -692,7 +692,6 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             view.shadowUniforms.offsetsBlend = {
                 lighting.shadowDepthBias, lighting.shadowNormalOffset, kShadowBlendFraction, 0.1F};
         }
-        view.targets.SetSceneColorClearValue(settings.clearColor);
         DUCT_TRY(view.targets.UpdateRenderTargets(frame.view.extent.width, frame.view.extent.height,
                                                   targetInfo.width, targetInfo.height,
                                                   targetInfo.colorFormat));

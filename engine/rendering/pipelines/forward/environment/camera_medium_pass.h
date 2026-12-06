@@ -92,7 +92,9 @@ class CameraMediumPass {
         -> Result<void>;
     auto AppendComposite(frame_graph::Builder& graph, MediumView& view,
                          rhi::FrameResourceContext frame, const render::OutputId& output,
-                         render::Extent2D extent) -> Result<void>;
+                         render::Extent2D extent,
+                         std::optional<rhi::TextureOptimizedClearValue> outputClear = {})
+        -> Result<void>;
     auto BindComposite(const frame_graph::Physicalization& graph, MediumView& view,
                        rhi::FrameResourceContext frame, rhi::BufferBinding uniforms,
                        const std::array<rhi::CombinedImageSamplerBinding, 2>& aerial)

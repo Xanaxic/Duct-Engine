@@ -483,7 +483,9 @@ auto ForwardDepthNormal::Read(
                     texture == "LightShaftRadialFine")
                     normal.reset(); // The padded/mip extent differs from SceneViewNormal.
                 const auto passName =
-                    std::string(texture == "SharpenedSceneColor"      ? "cas_sharpen/"
+                    std::string(texture == "ocean_near_coverage"      ? "ocean_near_waterline/"
+                                : texture == "ocean_interface_tag"    ? "ocean_first_interface/"
+                                : texture == "SharpenedSceneColor"    ? "cas_sharpen/"
                                 : texture == "ResolvedSceneColor"     ? "taa_resolve/"
                                 : texture == "IndexedObjectMaskClass" ? "indexed_object_mask/"
                                 : texture == "SceneGTAO"              ? "gtao_temporal/"

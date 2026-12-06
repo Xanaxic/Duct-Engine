@@ -207,6 +207,14 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         .frameSerial = frameSettings_.has_value() ? frameSettings_->serial : render::FrameSerial{},
         .outputId = view.settings.outputId,
     };
+    const bool geometryDebug = view.oceanEligible && frame.scene.ocean.settings.debugView >=
+                                                         scene::OceanDebugView::WaterlineCoverage;
+    const rhi::ClearColor air =
+        frame.scene.ocean.settings.debugView == scene::OceanDebugView::WaterlineCoverage
+            ? rhi::ClearColor{.014F, .035F, .13F, 1.F}
+            : rhi::ClearColor{.58F, .72F, .84F, 1.F};
+    const auto opaqueClear = geometryDebug ? air : view.settings.clearColor;
+    view.targets.SetSceneColorClearValue(opaqueClear);
     auto declarationResult = view.targets.DeclareSceneTargets(
         builder, graphIdentity, view.settings.enableDepthNormalPrepass,
         view.settings.requestSceneDepthReadback);
@@ -266,6 +274,42 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     } else {
         postChain_.ObserveTaaOff(view.settings.outputId);
     }
+    const bool oceanEligible = view.oceanEligible;
+    PreparedOceanView preparedOcean{};
+    const auto appendOceanSimulation = [&]() -> Result<void> {
+        // View masking suppresses lighting in that view, not the world's shared sun field.
+        const auto& light = frame.scene.lighting;
+        const auto& direction = light.directionTowardLight;
+        const math::float4 oceanSun =
+            (light.hasDirectionalLight || light.directionalLightHidden) && light.intensity > 0.0F
+                ? math::float4{direction.x, direction.y, direction.z, 0.0F}
+                : math::float4{};
+        const auto& contactDraws = view.draws.oceanContact;
+        const OceanContactGeometry oceanContact{
+            .draws = contactDraws,
+            .declareReads = [this, &contactDraws](frame_graph::Builder& graph) -> Result<void> {
+                for (const auto& draw : contactDraws)
+                    DUCT_TRY(ReadDrawUploads(graph, draw, true));
+                return Result<void>::Ok();
+            }};
+        return oceanPass_.AppendSimulation(builder, frame.view.worldId, frame.scene.ocean,
+                                           view.camera.cameraPosition, frameSettings_->deltaSeconds,
+                                           oceanSun, oceanContact);
+    };
+    if (oceanEligible) {
+        DUCT_TRY(oceanPass_.Ensure(
+            *device_.gpuRuntime, *localShaderLibrary_, *device_.resourceRegistry,
+            materialBindings_->FrameLayout(), environment_->Layout(),
+            view.csmEnabled ? materialBindings_->ShadowLayout() : rhi::BindGroupLayoutHandle{},
+            sceneColorFormat, sceneDepthFormat));
+        DUCT_TRY_ASSIGN(preparedOcean, oceanPass_.PrepareWorld(
+                                           frame.view.worldId, frame.scene.ocean, view.camera,
+                                           view.frameUniforms.inverseViewProjection,
+                                           taa ? math::float2{2.F / renderWidth, 2.F / renderHeight}
+                                               : math::float2{}));
+        if (preparedOcean.nearPlane.medium != OceanViewSubmersion::Dry)
+            DUCT_TRY(appendOceanSimulation());
+    }
     const bool cameraMedium =
         (view.frameUniforms.mediumFlags[0] | view.frameUniforms.mediumFlags[1]) != 0;
     view.frameUniforms.viewportOriginInvExtent = {0.0F, 0.0F,
@@ -282,7 +326,6 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     }
     const bool hasProbePreviews =
         !view.reflectionProbePreviews.empty() || view.irradianceProbePreviewCount != 0;
-    const bool oceanEligible = view.oceanEligible;
     if (oceanEligible && frame.scene.ocean.settings.causticsStrength > 0.0F)
         view.frameUniforms.environmentFlags[3] |= kOceanDiffuseReceiver;
     const bool hasFollowingScenePass = hasTransparentPass || hasProbePreviews || oceanEligible;
@@ -668,7 +711,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const bool depthPrepassed = sceneViewNormal.has_value();
     auto scenePassResult = builder.BeginPass(
         "scene_color/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
-        [this, &view, hasFollowingScenePass, sceneDepthMustStore, depthPrepassed,
+        [this, &view, opaqueClear, hasFollowingScenePass, sceneDepthMustStore, depthPrepassed,
          sceneColorResource, sceneDepthResource, sceneColorFormat, sceneDepthFormat, renderWidth,
          renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto sceneColor =
@@ -689,7 +732,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             renderingInfo.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
             renderingInfo.colorAttachment.target.texture = sceneColor.Unwrap();
             renderingInfo.colorAttachment.format = sceneColorFormat;
-            renderingInfo.colorAttachment.clearColor = view.settings.clearColor;
+            renderingInfo.colorAttachment.clearColor = opaqueClear;
             if (hasFollowingScenePass) {
                 renderingInfo.colorAttachment.finalState = rhi::ResourceState::ColorAttachment;
             } else {
@@ -812,13 +855,17 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                                                 : rhi::StoreOp::DontCare));
     }
 
+    const auto outputClear =
+        geometryDebug && preparedOcean.nearPlane.medium == OceanViewSubmersion::Dry
+            ? std::optional{rhi::TextureOptimizedClearValue{.color = air}}
+            : std::nullopt;
     auto effectiveSceneColor = *publishedSceneColor;
     if (cameraMedium) {
         view.medium.frame.color = sceneColorResource;
         view.medium.frame.depth = sceneDepthResource;
         view.medium.frame.normal = sceneViewNormal->resource;
         DUCT_TRY(cameraMedium_.AppendComposite(builder, view.medium, frameResource,
-                                               view.settings.outputId, extent));
+                                               view.settings.outputId, extent, outputClear));
         DUCT_TRY(ReadFrameUpload(builder, view.medium.zero,
                                  frame_graph::FrameAccessStage::FragmentShader));
         effectiveSceneColor.texture.resource = view.medium.frame.composed;
@@ -842,7 +889,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY(lightShafts_.Ensure(gpu, shaders));
         DUCT_TRY(lightShafts_.Append(builder, shafts, renderProjection, extent, *shaftSun,
                                      viewDirection, energy, sun.lightShaftIntensity,
-                                     view.settings.outputId.value));
+                                     view.settings.outputId.value, outputClear));
         effectiveSceneColor.texture.resource = shafts.output;
     } else if (!view.lightShaftSlots.empty()) {
         auto token = view.lastSubmission;
@@ -858,10 +905,14 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const auto appendLayer = [&](std::string_view name, std::string_view label, auto record,
                                  bool irradiance = false,
                                  const OceanDrawBatch* ocean = nullptr) -> Result<void> {
+        const bool clearAir = ocean && outputClear.has_value();
+        const auto load = clearAir ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+
         DUCT_TRY(builder.BeginPass(
             std::string(name) + "/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
-            [record, composedResource, sceneDepthResource, sceneColorFormat, sceneDepthFormat,
-             renderWidth, renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
+            [record, load, air, composedResource, sceneDepthResource, sceneColorFormat,
+             sceneDepthFormat, renderWidth,
+             renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
                 DUCT_TRY_ASSIGN(
                     auto color,
                     ctx.ResolveTexture(composedResource, frame_graph::FrameAccessIntent::Write));
@@ -873,7 +924,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 info.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
                 info.colorAttachment.target.texture = color;
                 info.colorAttachment.format = sceneColorFormat;
-                info.colorAttachment.loadOp = rhi::LoadOp::Load;
+                info.colorAttachment.loadOp = load;
+                info.colorAttachment.clearColor = air;
                 info.colorAttachment.storeOp = rhi::StoreOp::Store;
                 info.colorAttachment.finalState = colorFinal;
                 info.renderWidth = renderWidth;
@@ -918,6 +970,15 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 if (visibility != frame_graph::kInvalidResourceHandle)
                     DUCT_TRY(builder.Read(visibility, rhi::ResourceState::ShaderRead,
                                           FragmentShader, graphics));
+            const auto& boundary = ocean->receivers.boundary;
+            if (boundary.display.IsValid()) {
+                for (auto h :
+                     {boundary.coverage, boundary.tag, boundary.depth,
+                      ocean->count ? frame_graph::kInvalidResourceHandle : ocean->receivers.depth})
+                    if (h != frame_graph::kInvalidResourceHandle)
+                        DUCT_TRY(builder.Read(h, rhi::ResourceState::ShaderRead, FragmentShader,
+                                              graphics));
+            }
             if (ocean->count != 0) {
                 const auto& receivers = ocean->receivers;
                 for (const auto input :
@@ -943,8 +1004,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                          frame_graph::FrameAccessStage::FragmentShader));
             }
         }
-        DUCT_TRY(
-            builder.SetColorAttachment(composedResource, rhi::LoadOp::Load, rhi::StoreOp::Store));
+        DUCT_TRY(builder.SetColorAttachment(composedResource, load, rhi::StoreOp::Store));
         DUCT_TRY(
             builder.SetDepthAttachment(sceneDepthResource, rhi::LoadOp::Load, rhi::StoreOp::Store));
         return Result<void>::Ok();
@@ -952,33 +1012,16 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     view.drawsOcean = false;
     view.oceanReceivers = {};
     if (oceanEligible) {
-        DUCT_TRY(oceanPass_.Ensure(
-            *device_.gpuRuntime, *localShaderLibrary_, *device_.resourceRegistry,
-            materialBindings_->FrameLayout(), environment_->Layout(),
-            view.csmEnabled ? materialBindings_->ShadowLayout() : rhi::BindGroupLayoutHandle{},
-            sceneColorFormat, sceneDepthFormat));
-        // View masking suppresses lighting in that view, not the world's shared sun field.
+        if (preparedOcean.nearPlane.medium == OceanViewSubmersion::Dry)
+            DUCT_TRY(appendOceanSimulation());
         const auto& light = frame.scene.lighting;
-        const auto& direction = light.directionTowardLight;
-        const math::float4 oceanSun =
-            (light.hasDirectionalLight || light.directionalLightHidden) && light.intensity > 0.0F
-                ? math::float4{direction.x, direction.y, direction.z, 0.0F}
-                : math::float4{};
-        const auto& contactDraws = view.draws.oceanContact;
-        const OceanContactGeometry oceanContact{
-            .draws = contactDraws,
-            .declareReads = [this, &contactDraws](frame_graph::Builder& graph) -> Result<void> {
-                for (const auto& draw : contactDraws)
-                    DUCT_TRY(ReadDrawUploads(graph, draw, true));
-                return Result<void>::Ok();
-            }};
         DUCT_TRY_ASSIGN(
             const auto ocean,
-            oceanPass_.Append(
-                builder, frame.view.worldId, view.settings.outputId.value, *context.frameResource,
-                frame.scene.ocean, view.camera, renderHeight, view.environment.maxPrefilterLod,
-                frameSettings_->deltaSeconds, skyReads, view.environment.drawSkybox,
-                view.settings.clearColor, oceanSun, oceanContact,
+            oceanPass_.AppendReceivers(
+                preparedOcean, builder, frame.view.worldId, view.settings.outputId.value,
+                *context.frameResource, frame.scene.ocean, view.camera, renderHeight,
+                view.environment.maxPrefilterLod, skyReads, view.environment.drawSkybox,
+                view.settings.clearColor,
                 {sceneColorResource, sceneDepthResource,
                  sceneViewNormal ? sceneViewNormal->resource : frame_graph::kInvalidResourceHandle,
                  composedResource, renderWidth, renderHeight, sceneColorFormat,
@@ -990,7 +1033,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         // Shadow uniforms upload after assembly; opaque receivers read the same spread.
         view.shadowUniforms.underwater.z = ocean.waveSlope;
         view.oceanReceivers = ocean.receivers;
-        view.drawsOcean = ocean.count != 0 || ocean.horizon;
+        view.drawsOcean =
+            ocean.count != 0 || ocean.horizon || ocean.receivers.boundary.display.IsValid();
         if (view.drawsOcean)
             DUCT_TRY(appendLayer(
                 "ocean_surface", "Ocean",

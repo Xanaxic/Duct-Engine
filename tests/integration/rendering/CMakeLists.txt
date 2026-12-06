@@ -6,6 +6,7 @@ set(duct_forward_test_sources
     forward/test_forward_mesh_uploads.cpp
     forward/test_forward_depth_occlusion.cpp
     forward/test_forward_hiz.cpp
+    forward/test_ocean_view_boundary.cpp
     forward/test_forward_motion_taa.cpp
     forward/test_forward_shadow_depth_pcss.cpp
     forward/test_forward_sky_medium.cpp

@@ -8,6 +8,10 @@ struct HorizonSample {
 };
 
 HorizonSample main(HorizonVaryings input) {
+    if (ocean.foamOptics.w >= 16) {
+        // The analytic horizon is not a triangle on the first-interface buffer.
+        HorizonSample empty; empty.color=0; empty.depth=1; return empty;
+    }
     const float2 uv = input.uv;
     const MediumRay ray = MediumPixelRay(uv);
     const float pixelAngle = max(fwidth(ray.direction.y), 1e-6);

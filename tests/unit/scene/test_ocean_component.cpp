@@ -46,13 +46,15 @@ TEST(OceanComponent, SceneInteractionControlsHaveIndependentDefaultsAndRanges) {
 
 TEST(OceanComponent, ReflectionDebugModesFollowFoamCoverage) {
     scene::OceanComponent ocean;
-    for (const auto mode : {scene::OceanDebugView::FoamCoverage, scene::OceanDebugView::SsrHit,
-                            scene::OceanDebugView::SsrConfidence}) {
+    for (const auto mode :
+         {scene::OceanDebugView::FoamCoverage, scene::OceanDebugView::SsrHit,
+          scene::OceanDebugView::SsrConfidence, scene::OceanDebugView::WaterlineCoverage,
+          scene::OceanDebugView::MediumTopology}) {
         ocean.debugView = mode;
         EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::None);
     }
     ocean.debugView = static_cast<scene::OceanDebugView>(
-        static_cast<unsigned>(scene::OceanDebugView::SsrConfidence) + 1);
+        static_cast<unsigned>(scene::OceanDebugView::MediumTopology) + 1);
     EXPECT_EQ(scene::ValidateOceanFields(ocean), scene::OceanFieldIssue::DebugView);
 }
 

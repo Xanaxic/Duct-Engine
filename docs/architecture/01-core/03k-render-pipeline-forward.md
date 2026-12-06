@@ -194,6 +194,26 @@ The final pass transfers capped radiance from sky to geometry, upsamples each te
 same-class prepass coverage and retains source alpha. It does not modify Froxel scattering or
 introduce a second solar contribution.
 
+### Ocean view boundary
+
+Forward classifies the eye and the four corners of the jittered near plane before scheduling
+camera-medium composition. A cached sum over the seeded, band-limited FFT coefficients bounds
+the displaced mesh at all wave phases. The bound is **not** significant wave height: an eye well
+above the current crest can still require the mixed path. A certified dry view keeps the ordinary
+water graph. Mixed and wet views prepare the world's shared simulation early; a second output
+in the same frame consumes the same wave fields.
+
+Only a mixed view produces full-resolution R8 near-plane coverage. The near-waterline compute
+pass first bins displaced triangles from the same morphed patch grid as the vertex shader. The
+horizontal displacement bound expands the rest-space search. For tiles away from a crossing,
+a local inverse and screen-space finite differences identify the medium; a vertical ray from
+air resolves ambiguous or folded sheets by parity. Cut pixels use four spatial samples. A wet
+view uses constant coverage one without creating that image. Both views rasterize the first
+mesh interface into a separate R8 tag (bytes 0/1/2: none/front/back) and D32 depth. Neither
+attachment changes scene depth. The topology comparison uses **opaque** depth, not depth after
+the ocean draw. Coverage, side and visibility are geometry diagnostics; Final still uses the
+existing surface optics.
+
 ### Water receivers
 
 A lit ocean mesh reads opaque linear HDR **before** camera medium and light shafts. When that

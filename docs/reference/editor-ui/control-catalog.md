@@ -185,6 +185,8 @@ Swell Wavelength 范围 150–1500 m。透视视图在浪面网格之外接续�
 在 Optics 中把 `Screen-Space Reflections` 从 1 降到 0，可直接对比场景倒影与环境反射；
 0 会跳过该视口的反射 Pass。Simulation & LOD → Shading Debug 中，`SsrHit` 用命中 UV 着色，
 未命中为暗蓝色；`SsrConfidence` 显示逐像素的最终置信度。
+`WaterlineCoverage` 显示近裁剪面的空气（深蓝）、水体（青绿）和像素覆盖边（白）。
+`MediumTopology` 显示从近面出发的光路：空气直达为灰蓝、空气遇正面为绿、水体直达为深蓝、水体遇背面为橙；洋红是水线，纯红是首界面朝向与起始介质矛盾。
 
 Exposure 先显示 Mode（文字分段选择）与 Compensation；Manual 显示
 Manual EV，Auto 显示 EV 范围、亮度分位与适应速度；两档共用 Compensation，

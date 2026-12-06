@@ -58,8 +58,9 @@ class LightShaftPass final {
     [[nodiscard]] auto Append(frame_graph::Builder& graph, LightShaftFrame& frame,
                               const math::float4x4& projection, render::Extent2D extent,
                               const LightShaftSun& sun, math::float3 viewDirection,
-                              math::float3 irradiance, float intensity,
-                              std::string_view outputId) const -> Result<void>;
+                              math::float3 irradiance, float intensity, std::string_view outputId,
+                              std::optional<rhi::TextureOptimizedClearValue> outputClear = {}) const
+        -> Result<void>;
     [[nodiscard]] auto BindFrame(gpu_runtime::Runtime& gpu,
                                  const frame_graph::Physicalization& physicalization,
                                  LightShaftFrame& frame, LightShaftGroups& groups) const

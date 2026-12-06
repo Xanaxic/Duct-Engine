@@ -27,7 +27,9 @@ enum class OceanDebugView : std::uint8_t {
     SkyVisibility,
     FoamCoverage,
     SsrHit,
-    SsrConfidence
+    SsrConfidence,
+    WaterlineCoverage,
+    MediumTopology
 };
 
 // The horizontal surface takes its elevation from the entity's world transform.

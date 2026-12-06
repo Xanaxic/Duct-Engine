@@ -1,4 +1,5 @@
 #include "ocean_pass.h"
+#include "ocean_draw_constants.h"
 
 #include "ocean_quadtree.h"
 #include "ocean_ssr_pass.h"
@@ -112,16 +113,6 @@ constexpr unsigned kContactFirstJump = 32;
 // Return flow off a fully exposed wall, m/s. The source scales it by exposure and sea energy.
 constexpr float kContactBackwash = 0.3F;
 
-struct Simulation {
-    unsigned size, logSize, axis;
-    float time;
-    float windSpeed, windDirection, fetch, scale;
-    float swellIntensity, swellDirection, swellFetch, swellGamma;
-    float choppiness, depth, repeatTime, spreadBlend;
-    float shortWaveFade;
-    std::int32_t seed;
-    float capillaryWindSpeed = 0, unused = 0;
-};
 struct FoamSourceConstants {
     std::array<math::float4, 2> origins; // world XZ of the four foam domains, two per vector
     math::float4 camera, wave, birth, transport;
@@ -137,133 +128,10 @@ struct ContactSliceConstants {
     math::float4 height;   // object position to world height
     math::float4 sections; // world heights of the cross-sections
 };
-static_assert(sizeof(Simulation) == 80);
+static_assert(sizeof(OceanSimulation) == 80);
 static_assert(sizeof(FoamSourceConstants) == 128);
 static_assert(sizeof(FoamStepConstants) == 96);
 static_assert(sizeof(ContactSliceConstants) == 96);
-
-auto SpectrumParameters(const scene::OceanComponent& ocean, unsigned n, double time) -> Simulation {
-    constexpr float g = 9.81F;
-    const float wind = 10.0F + 1.5F * ocean.seaState;
-    const float fetchKm = std::min(300.0F + 60.0F * ocean.seaState, 450.0F);
-    const float fetch = fetchKm * 1000;
-    const float hs = std::min(0.0163F * wind * std::sqrt(fetchKm), 0.21F * wind * wind / g);
-    const float peak = 22.0F * std::pow(wind * fetch / (g * g), -0.33F);
-    const float alpha = 0.076F * std::pow(g * fetch / (wind * wind), -0.22F);
-    const float m0 = alpha * g * g / (5.0F * std::pow(peak, 4.0F)) * 1.53F;
-    const float scale = 0.22F * (hs / 3.08F) * std::sqrt(1.15F / std::max(m0, 1e-6F));
-    const float swellPeak = std::sqrt(2.0F * math::kPi * g / ocean.swellWavelength);
-    const float swellFetch = (g * g / 5.0F) * std::pow(22.0F / swellPeak, 1.0F / 0.33F);
-    return {n,
-            static_cast<unsigned>(std::countr_zero(n)),
-            0,
-            static_cast<float>(std::fmod(time, ocean.repeatTime)),
-            wind,
-            ocean.windDirectionDeg * math::kPi / 180.0F,
-            fetch,
-            scale,
-            ocean.swellIntensity,
-            ocean.swellDirectionOffsetDeg * math::kPi / 180.0F,
-            swellFetch,
-            ocean.swellGamma,
-            ocean.choppiness,
-            ocean.waterDepth,
-            ocean.repeatTime,
-            ocean.spreadBlend,
-            ocean.shortWaveFade,
-            ocean.seed};
-}
-
-// Unit wave-scale moments of the authored directional spectrum.
-struct SpectrumMoments {
-    math::float2 stokes;          // surface Stokes drift, m/s
-    math::float2 energyDirection; // energy-weighted mean propagation, unnormalised
-    float heightVariance = 0;     // m²
-    float slopeVariance = 0;      // σ² of both slope components together
-};
-
-// Integrate the zeroth and first angular moments of the directional branch spectrum.
-auto IntegrateSpectrum(const Simulation& sim) -> SpectrumMoments {
-    constexpr double g = 9.81;
-    constexpr double pi = 3.14159265358979323846;
-    constexpr std::array lengths{2048., 256., 64., 16., 0.5};
-    constexpr std::array offset{-0.1396, 0.0873, -0.2618, 0.3491};
-    constexpr std::array scale{1.0, 0.9, 1.1, 1.4};
-    constexpr unsigned bins = 256;
-    double x = 0.0, z = 0.0, energyX = 0.0, energyZ = 0.0, variance = 0.0, slope = 0.0;
-    for (const bool swell : {false, true}) {
-        const double speed = swell ? 5.0 : sim.windSpeed;
-        const double fetch = swell ? sim.swellFetch : sim.fetch;
-        const double peak = 22.0 * std::pow(speed * fetch / (g * g), -0.33);
-        const double alpha = 0.076 * std::pow(g * fetch / (speed * speed), -0.22);
-        const double gamma = swell ? sim.swellGamma : 5.0;
-        const double focus = swell ? 0.8 : 0.4;
-        const double angularBlend = swell ? 0.4 : sim.spreadBlend;
-        for (unsigned band = 0; band < scale.size(); ++band) {
-            const double low = 2.0 * pi / lengths[band], high = 2.0 * pi / lengths[band + 1];
-            const double start = std::log(0.9 * low), step = (std::log(high) - start) / bins;
-            const double amplitude = sim.scale * scale[band] * (swell ? sim.swellIntensity : 1.0);
-            double magnitude = 0.0, bandVariance = 0.0, bandMoment = 0.0;
-            for (unsigned i = 0; i < bins; ++i) {
-                const double k = std::exp(start + (i + 0.5) * step);
-                const double kh = k * sim.depth;
-                const double t = std::tanh(std::min(kh, 20.0));
-                const double omega = std::sqrt(g * k * t);
-                const double derivative = g * (t + kh * (1.0 - t * t)) / (2.0 * omega);
-                const double ratio = omega / peak;
-                const double rms = (ratio - 1.0) / (ratio <= 1.0 ? 0.07 : 0.09);
-                const double beta = 1.0 / ratio;
-                const double power = alpha * g * g / std::pow(omega, 5.0) *
-                                     std::exp(-1.25 * std::pow(beta, 4.0)) *
-                                     std::pow(gamma, std::exp(-0.5 * rms * rms));
-                const double depthOmega = omega * std::sqrt(sim.depth / g);
-                const double tma = depthOmega <= 1.0 ? 0.5 * depthOmega * depthOmega
-                                   : depthOmega < 2.0
-                                       ? 1.0 - 0.5 * (2.0 - depthOmega) * (2.0 - depthOmega)
-                                       : 1.0;
-                const double cutoff = k < low          ? (k - 0.9 * low) / (0.1 * low)
-                                      : k > 0.9 * high ? (high - k) / (0.1 * high)
-                                                       : 1.0;
-                const double window = 0.5 - 0.5 * std::cos(pi * cutoff);
-                const double e =
-                    (ratio > 1.0 ? 9.77 * std::pow(ratio, -2.5) : 6.97 * std::pow(ratio, 5.0)) +
-                    16.0 * std::tanh(std::min(ratio, 20.0)) * focus * focus;
-                const double normalization =
-                    e < 5.0 ? (((-0.000564 * e + 0.00776) * e - 0.044) * e + 0.192) * e + 0.163
-                            : (((-4.80e-08 * e + 1.07e-05) * e - 9.53e-04) * e + 0.059) * e + 0.393;
-                // The even cosine-squared term has zero first angular moment.
-                const double moment = 2.0 * std::sqrt(pi) *
-                                      std::exp(std::lgamma(e + 0.5) - std::lgamma(e + 1.0)) *
-                                      normalization * (e / (e + 1.0)) * angularBlend;
-                const double fade = k * sim.shortWaveFade;
-                const double sinhKh = std::sinh(std::min(kh, 20.0));
-                const double depthFactor = 1.0 + 0.5 / (sinhKh * sinhKh);
-                // Both conjugates of a traveling branch contribute to its height variance.
-                const double branch = 8.0 * amplitude * amplitude * power * tma * derivative / k;
-                const double spread = window * std::exp(-fade * fade);
-                magnitude +=
-                    2.0 * omega * k * k * k * step * branch * moment * spread * depthFactor;
-                // The spreading function integrates to one over direction.
-                const double cell = k * k * step * branch * spread;
-                bandVariance += cell;
-                bandMoment += cell * moment;
-                slope += k * k * cell;
-            }
-            const double heading =
-                sim.windDirection + offset[band] + (swell ? sim.swellDirection : 0.0);
-            // Positive inverse FFT with exp(+i wt) moves a crest toward -k.
-            x -= magnitude * std::cos(heading);
-            z -= magnitude * std::sin(heading);
-            energyX -= bandMoment * std::cos(heading);
-            energyZ -= bandMoment * std::sin(heading);
-            variance += bandVariance;
-        }
-    }
-    return {.stokes = {static_cast<float>(x), static_cast<float>(z)},
-            .energyDirection = {static_cast<float>(energyX), static_cast<float>(energyZ)},
-            .heightVariance = static_cast<float>(variance),
-            .slopeVariance = static_cast<float>(slope)};
-}
 
 auto SurfaceWind(float seaState) -> float {
     return std::max(0.0F, 2.5F + 1.6F * seaState);
@@ -276,15 +144,20 @@ struct SpectrumKey {
     bool operator==(const SpectrumKey&) const = default;
 };
 
+auto Key(const scene::OceanComponent& o) -> SpectrumKey {
+    return {o.seaState,        o.windDirectionDeg,
+            o.swellIntensity,  o.swellDirectionOffsetDeg,
+            o.swellWavelength, o.swellGamma,
+            o.spreadBlend,     o.shortWaveFade,
+            o.waterDepth,      o.seed};
+}
+
 struct Program {
     BindGroupLayoutHandle group{};
     PipelineHandle layout{}, pipeline{};
     ShaderHandle shader{};
 };
 
-struct MacroConstants {
-    math::float4 anchor, observer, settings;
-};
 static_assert(sizeof(MacroConstants) == 48);
 struct MacroTraceConstants {
     MacroConstants surface;
@@ -307,6 +180,9 @@ struct WorldOcean {
     std::array<TextureHandle, FieldCount> textures{};
     std::array<BindGroupHandle, ProgramCount> groups{};
     std::array<fg::ResourceHandle, FieldCount> resources{};
+    std::optional<SpectrumKey> boundSpectrum;
+    float boundScale{}, boundChop{};
+    OceanDisplacementBounds bounds{};
     SpectrumKey spectrum{}, acceptedSpectrum{}, derivedSpectrum{};
     std::array<std::vector<BindGroupHandle>, FieldCount> mipGroups;
     std::array<BindGroupHandle, 2> foamGroups{};
@@ -326,22 +202,12 @@ struct WorldOcean {
 
 struct DrawSlot {
     OceanSSRSlot reflections;
+    OceanBoundarySlot boundary;
     BufferHandle staging{}, storage{}, uniform{};
     BindGroupHandle group{}, depthCopy{};
     std::uint64_t capacity = 0;
     TextureHandle displacement{}, foam{}, skyView{}, macroSun{}, macroSky{};
 };
-
-struct DrawConstants {
-    math::float4 optics, water, bubbles, whitecap, lighting, projection, absorption, shading,
-        foamOptics;
-    std::array<math::float4, 4> foamGrid;
-    math::float4 skyIrradianceHeight, skySunAndMediumRange, background, capillary;
-    MacroConstants macro;
-    math::float4 foamTransport, interaction, ssr, ssrExtent, depthProjection;
-    math::float4x4 view, inverseVp, vp;
-};
-static_assert(sizeof(DrawConstants) == 592);
 
 struct FoamMipCopy {
     std::uint64_t offset;
@@ -408,7 +274,7 @@ auto FieldSide(unsigned field, unsigned n) -> unsigned {
 struct ShortWaves {
     double km, cm, alpha, cp, r;
 
-    explicit ShortWaves(const Simulation& sim) {
+    explicit ShortWaves(const OceanSimulation& sim) {
         km = std::sqrt(1025.0 * 9.81 / 0.074);
         cm = std::sqrt(2.0 * 9.81 / km);
         const double wind = sim.capillaryWindSpeed;
@@ -428,7 +294,7 @@ struct ShortWaves {
     }
 };
 
-auto CapillaryTail(const Simulation& sim) -> math::float3 {
+auto CapillaryTail(const OceanSimulation& sim) -> math::float3 {
     if (sim.capillaryWindSpeed <= 0.0F)
         return {};
     const ShortWaves waves(sim);
@@ -452,7 +318,7 @@ auto CapillaryTail(const Simulation& sim) -> math::float3 {
 }
 
 // Total slope variance of the short-wave branch, which the capillary cascade joins at 4π rad/m.
-auto ShortWaveSlopeVariance(const Simulation& sim) -> float {
+auto ShortWaveSlopeVariance(const OceanSimulation& sim) -> float {
     if (sim.capillaryWindSpeed <= 0.0F)
         return 0.0F;
     const ShortWaves waves(sim);
@@ -547,6 +413,7 @@ struct OceanPass::State {
     const shader::Library* shaderLibrary{};
     BindGroupLayoutHandle frameLayout{};
     OceanSSRPass reflections;
+    OceanViewBoundary boundary;
     std::map<std::uint64_t, WorldOcean> worlds;
     std::map<std::string, std::vector<DrawSlot>, std::less<>> views;
     std::array<Program, ProgramCount> programs{};
@@ -632,6 +499,7 @@ struct OceanPass::State {
     }
 
     auto Retire(DrawSlot& slot, GpuRetirementToken token) -> Result<void> {
+        DUCT_TRY(slot.boundary.Retire(*gpu, token));
         DUCT_TRY(slot.reflections.Retire(*gpu, token));
         for (auto* group : {&slot.group, &slot.depthCopy}) {
             if (group->IsValid())
@@ -1129,11 +997,7 @@ struct OceanPass::State {
         const unsigned n = world.size;
         const float size = static_cast<float>(n);
         const float elapsed = std::max(dt, 0.0F) * ocean.timeScale;
-        world.spectrum = {ocean.seaState,        ocean.windDirectionDeg,
-                          ocean.swellIntensity,  ocean.swellDirectionOffsetDeg,
-                          ocean.swellWavelength, ocean.swellGamma,
-                          ocean.spreadBlend,     ocean.shortWaveFade,
-                          ocean.waterDepth,      ocean.seed};
+        world.spectrum = Key(ocean);
         world.time = world.acceptedTime + elapsed;
         const auto simulation = SpectrumParameters(ocean, n, world.time);
         const bool gpuSpectrumChanged =
@@ -1463,7 +1327,7 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
                 : i == MacroScatter || i == MacroVerticesBuild ? sizeof(MacroConstants)
                 : i == MacroSunTrace || i == MacroSkyTrace     ? sizeof(MacroTraceConstants)
                 : i <= Assemble || (i >= CapillaryInit && i <= CapillaryAssemble)
-                    ? sizeof(Simulation)
+                    ? sizeof(OceanSimulation)
                 : i == FoamSource                        ? sizeof(FoamSourceConstants)
                 : (i == FoamStep || i == FoamInitialize) ? sizeof(FoamStepConstants)
                                                          : 0;
@@ -1615,21 +1479,11 @@ auto OceanPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& shaders
     return result;
 }
 
-auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view output,
-                       FrameResourceContext frame, const scene_renderer::RenderOceanData& ocean,
-                       const scene_renderer::RenderViewData& camera, unsigned height,
-                       float maxIblMip, float deltaSeconds, const PhysicalSkyReads& sky,
-                       bool drawSkybox, ClearColor clearColor, math::float4 sun,
-                       const OceanContactGeometry& contact, const OceanReceiverInputs& inputs)
-    -> Result<OceanDrawBatch> {
+auto OceanPass::PrepareWorld(render::WorldId id, const scene_renderer::RenderOceanData& ocean,
+                             const scene_renderer::RenderViewData& camera,
+                             const math::float4x4& inverseVp, math::float2 jitterEnvelope)
+    -> Result<PreparedOceanView> {
     auto& s = *state_;
-    const bool perspective = camera.projectionMatrix.m[3][3] == 0.0F;
-    auto frustum = math::BuildFrustumFromViewProjection(camera.viewProjectionMatrix);
-    if (perspective)
-        frustum.planes[5] = {{0.0F, 0.0F, 0.0F}, 1.0F};
-    auto patches = BuildOceanPatches(
-        camera.cameraPosition, frustum, 8192.0F, ocean.seaLevel, 16 * ocean.settings.waveScale,
-        ocean.settings.lodDistanceFactor, ocean.settings.lodAltitudeBlend);
     const auto wanted = scene::OceanResolution(ocean.settings.quality);
     auto& world = s.worlds[id.value];
     if (world.size != wanted) {
@@ -1642,13 +1496,45 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
             auto cleaned = s.Retire(world, token);
             if (cleaned.IsErr())
                 error = std::move(error).WithRelated(std::move(cleaned).TakeError());
-            return Result<OceanDrawBatch>::Err(std::move(error));
+            return Result<PreparedOceanView>::Err(std::move(error));
         }
         world.acceptedTime = time;
     }
-    DUCT_TRY(s.Simulate(graph, world, id, ocean.settings, camera.cameraPosition, ocean.seaLevel,
-                        deltaSeconds, sun, contact));
-    if (patches.empty() && !perspective)
+    const auto key = Key(ocean.settings);
+    if (world.boundSpectrum != key || world.boundScale != ocean.settings.waveScale ||
+        world.boundChop != ocean.settings.choppiness) {
+        world.bounds = BoundOceanDisplacement(SpectrumParameters(ocean.settings, wanted, 0),
+                                              ocean.settings.waveScale);
+        world.boundSpectrum = key;
+        world.boundScale = ocean.settings.waveScale;
+        world.boundChop = ocean.settings.choppiness;
+    }
+    return Result<PreparedOceanView>::Ok(
+        PrepareOceanView(ocean, camera, inverseVp, jitterEnvelope, world.bounds));
+}
+
+auto OceanPass::AppendSimulation(fg::Builder& graph, render::WorldId id,
+                                 const scene_renderer::RenderOceanData& ocean, math::float3 camera,
+                                 float dt, math::float4 sun, const OceanContactGeometry& contact)
+    -> Result<void> {
+    return state_->Simulate(graph, state_->worlds.at(id.value), id, ocean.settings, camera,
+                            ocean.seaLevel, dt, sun, contact);
+}
+
+auto OceanPass::AppendReceivers(const PreparedOceanView& prepared, fg::Builder& graph,
+                                render::WorldId id, std::string_view output,
+                                FrameResourceContext frame,
+                                const scene_renderer::RenderOceanData& ocean,
+                                const scene_renderer::RenderViewData& camera, unsigned height,
+                                float maxIblMip, const PhysicalSkyReads& sky, bool drawSkybox,
+                                ClearColor clearColor, const OceanReceiverInputs& inputs)
+    -> Result<OceanDrawBatch> {
+    auto& s = *state_;
+    const bool perspective = camera.projectionMatrix.m[3][3] == 0.0F;
+    auto& world = s.worlds.at(id.value);
+    const auto wanted = world.size;
+    const auto& patches = prepared.patches;
+    if (patches.empty() && !perspective && prepared.nearPlane.medium == OceanViewSubmersion::Dry)
         return Result<OceanDrawBatch>::Ok({});
     DUCT_TRY(s.RecordFoamTile(graph, s.detail));
     auto& slots = s.views[std::string(output)];
@@ -1777,36 +1663,38 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
         .count = static_cast<unsigned>(patches.size()),
         .horizon = perspective,
         .waveSlope = std::sqrt(2.0F * slopeVariance)};
-    if (patches.empty())
+    if (patches.empty() && prepared.nearPlane.medium == OceanViewSubmersion::Dry)
         return Result<OceanDrawBatch>::Ok(batch);
-    DUCT_TRY(s.gpu->GetDevice().WriteBuffer(slot.staging, 0, bytes));
-    const auto staging =
-        graph.ImportBuffer("ocean_patch_staging", slot.staging,
-                           {.sizeBytes = slot.capacity,
-                            .usage = BufferUsage::TransferSrc,
-                            .memoryUsage = MemoryUsage::CpuToGpu,
-                            .initialState = ResourceState::CopySrc,
-                            .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
-                            .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
-    const auto storage =
-        graph.ImportBuffer("ocean_patch_instances", slot.storage,
-                           {.sizeBytes = slot.capacity,
-                            .usage = kPatchUsage,
-                            .initialState = ResourceState::Common,
-                            .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
-                            .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
-                            .finalState = ResourceState::Common});
-    DUCT_TRY(graph.BeginPass(
-        "ocean_patches/" + std::string(output), fg::PassType::Copy,
-        [src = slot.staging, dst = slot.storage, count = bytes.size()](auto& context) {
-            return context.commandList.CopyBufferRegion(src, 0, dst, 0, count);
-        },
-        {.displayName = "Ocean patch upload", .preferredQueue = GpuQueueClass::Graphics}));
-    DUCT_TRY(
-        graph.Read(staging, ResourceState::CopySrc, fg::FrameAccessStage::Transfer, kGraphics));
-    DUCT_TRY(
-        graph.Write(storage, ResourceState::CopyDst, fg::FrameAccessStage::Transfer, kGraphics));
-    batch.patches = storage;
+    if (!patches.empty()) {
+        DUCT_TRY(s.gpu->GetDevice().WriteBuffer(slot.staging, 0, bytes));
+        const auto staging =
+            graph.ImportBuffer("ocean_patch_staging", slot.staging,
+                               {.sizeBytes = slot.capacity,
+                                .usage = BufferUsage::TransferSrc,
+                                .memoryUsage = MemoryUsage::CpuToGpu,
+                                .initialState = ResourceState::CopySrc,
+                                .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                                .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+        const auto storage =
+            graph.ImportBuffer("ocean_patch_instances", slot.storage,
+                               {.sizeBytes = slot.capacity,
+                                .usage = kPatchUsage,
+                                .initialState = ResourceState::Common,
+                                .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                                .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                                .finalState = ResourceState::Common});
+        DUCT_TRY(graph.BeginPass(
+            "ocean_patches/" + std::string(output), fg::PassType::Copy,
+            [src = slot.staging, dst = slot.storage, count = bytes.size()](auto& context) {
+                return context.commandList.CopyBufferRegion(src, 0, dst, 0, count);
+            },
+            {.displayName = "Ocean patch upload", .preferredQueue = GpuQueueClass::Graphics}));
+        DUCT_TRY(
+            graph.Read(staging, ResourceState::CopySrc, fg::FrameAccessStage::Transfer, kGraphics));
+        DUCT_TRY(graph.Write(storage, ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
+                             kGraphics));
+        batch.patches = storage;
+    }
     auto& r = batch.receivers;
     const unsigned w = inputs.width, h = inputs.height;
     r.color = inputs.color;
@@ -1856,7 +1744,31 @@ auto OceanPass::Append(fg::Builder& graph, render::WorldId id, std::string_view 
     r.copy = slot.depthCopy;
     DUCT_TRY(graph.Read(inputs.depth, ResourceState::ShaderRead, kCompute, kGraphics));
     DUCT_TRY(graph.Write(r.depth, ResourceState::ShaderWrite, kCompute, kGraphics, true));
-    if (o.ssrStrength > 0) {
+    if (prepared.nearPlane.medium != OceanViewSubmersion::Dry) {
+        const OceanBoundaryDraw draw{
+            s.frameLayout,
+            s.vertex,
+            s.horizonVertex,
+            &inputs.frameBindings,
+            s.vertices,
+            s.indices,
+            slot.storage,
+            slot.uniform,
+            slot.capacity,
+            AlignUniformBindingRange(s.gpu->GetDevice(), sizeof(DrawConstants)),
+            kIndexCount,
+            s.linear,
+            s.point,
+            camera.cameraPosition,
+            w,
+            h,
+            inputs.format,
+            Format::D32_SFloat,
+            o.debugView};
+        DUCT_TRY(s.boundary.Append(graph, *s.gpu, *s.shaderLibrary, slot.boundary, batch, prepared,
+                                   draw, output));
+    }
+    if (o.ssrStrength > 0 && !patches.empty()) {
         const OceanSSRDraw draw{s.frameLayout,
                                 inputs.frameBindings,
                                 s.vertex,
@@ -1896,6 +1808,18 @@ auto OceanPass::BindReceivers(const OceanReceiverFrame& r, const fg::Physicaliza
     if (r.ssrResolved != fg::kInvalidResourceHandle) {
         DUCT_TRY_ASSIGN(hdrReflection, resolve(r.ssrResolved));
     }
+    if (r.boundary.display.IsValid()) {
+        DUCT_TRY_ASSIGN(const auto tag, resolve(r.boundary.tag));
+        DUCT_TRY_ASSIGN(const auto interfaceDepth, resolve(r.boundary.depth));
+        auto coverage = tag;
+        if (r.boundary.coverage != fg::kInvalidResourceHandle) {
+            DUCT_TRY_ASSIGN(coverage, resolve(r.boundary.coverage));
+        }
+        const auto g = r.boundary.display;
+        DUCT_TRY(s.gpu->UpdateBindGroup(
+            std::array{Sample(g, 1, coverage, s.point), Sample(g, 2, tag, s.point),
+                       Sample(g, 3, interfaceDepth, s.point), Sample(g, 4, depth, s.point)}));
+    }
     const std::array reads{Sample(r.surface, 15, hdrReflection, s.point),
                            Sample(r.surface, 12, hdr, s.visibilitySampler),
                            Sample(r.surface, 13, depth, s.point),
@@ -1930,6 +1854,8 @@ auto OceanPass::Record(CommandList& command, const OceanDrawBatch& batch, bool f
         DUCT_TRY(bind(s.horizon[froxel], s.surfaceLayout));
         DUCT_TRY(command.Draw(3));
     }
+    if (batch.receivers.boundary.display.IsValid())
+        return s.boundary.RecordDebug(command, batch.receivers.boundary.display);
     return Result<void>::Ok();
 }
 
@@ -2008,6 +1934,7 @@ auto OceanPass::Destroy(GpuRetirementToken token) -> Result<void> {
     for (auto& [id, slots] : s.views)
         for (auto& slot : slots)
             DUCT_TRY(s.Retire(slot, token));
+    s.boundary.Destroy(s.gpu->GetDevice());
     DUCT_TRY(s.reflections.Destroy(*s.gpu, token));
     for (auto& [id, world] : s.worlds)
         DUCT_TRY(s.Retire(world, token));

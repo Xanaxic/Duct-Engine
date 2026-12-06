@@ -6,6 +6,9 @@
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_ocean.h"
 
+#include "ocean_quadtree.h"
+#include "ocean_view_boundary.h"
+
 #include <functional>
 #include <memory>
 #include <span>
@@ -40,6 +43,7 @@ struct OceanReceiverInputs {
 };
 struct OceanReceiverFrame {
     using Resource = frame_graph::ResourceHandle;
+    OceanBoundaryFrame boundary{};
     Resource color{}, sourceDepth{}, depth{}, normal{};
     Resource ssrResolved = frame_graph::kInvalidResourceHandle;
     rhi::TextureHandle neutral{};
@@ -81,12 +85,21 @@ class OceanPass {
                 resource::Registry& resources, rhi::BindGroupLayoutHandle frame,
                 rhi::BindGroupLayoutHandle environment, rhi::BindGroupLayoutHandle shadow,
                 rhi::Format color, rhi::Format depth) -> Result<void>;
-    auto Append(frame_graph::Builder& graph, render::WorldId world, std::string_view output,
-                rhi::FrameResourceContext frame, const scene_renderer::RenderOceanData& ocean,
-                const scene_renderer::RenderViewData& camera, unsigned height, float maxIblMip,
-                float deltaSeconds, const PhysicalSkyReads& sky, bool drawSkybox,
-                rhi::ClearColor clearColor, math::float4 sun, const OceanContactGeometry& contact,
-                const OceanReceiverInputs& inputs) -> Result<OceanDrawBatch>;
+    auto PrepareWorld(render::WorldId id, const scene_renderer::RenderOceanData& ocean,
+                      const scene_renderer::RenderViewData& camera, const math::float4x4& inverseVp,
+                      math::float2 jitterEnvelope) -> Result<PreparedOceanView>;
+    auto AppendSimulation(frame_graph::Builder& graph, render::WorldId id,
+                          const scene_renderer::RenderOceanData& ocean, math::float3 camera,
+                          float dt, math::float4 sun, const OceanContactGeometry& contact)
+        -> Result<void>;
+    auto AppendReceivers(const PreparedOceanView& prepared, frame_graph::Builder& graph,
+                         render::WorldId world, std::string_view output,
+                         rhi::FrameResourceContext frame,
+                         const scene_renderer::RenderOceanData& ocean,
+                         const scene_renderer::RenderViewData& camera, unsigned height,
+                         float maxIblMip, const PhysicalSkyReads& sky, bool drawSkybox,
+                         rhi::ClearColor clearColor, const OceanReceiverInputs& inputs)
+        -> Result<OceanDrawBatch>;
     auto BindReceivers(const OceanReceiverFrame& frame,
                        const frame_graph::Physicalization& physical, rhi::TextureHandle normal)
         -> Result<void>;

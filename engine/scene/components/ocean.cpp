@@ -34,6 +34,8 @@ DUCT_ENUM_VALUE(duct::scene::OceanDebugView, SkyVisibility)
 DUCT_ENUM_VALUE(duct::scene::OceanDebugView, FoamCoverage)
 DUCT_ENUM_VALUE(duct::scene::OceanDebugView, SsrHit)
 DUCT_ENUM_VALUE(duct::scene::OceanDebugView, SsrConfidence)
+DUCT_ENUM_VALUE(duct::scene::OceanDebugView, WaterlineCoverage)
+DUCT_ENUM_VALUE(duct::scene::OceanDebugView, MediumTopology)
 DUCT_REGISTER_ENUM_END(registry);
 DUCT_PROPERTY(isActive, "Active")
 DUCT_ENUM_PROPERTY(preset, "Preset", "duct::scene::OceanPreset")
@@ -188,7 +190,7 @@ void ApplyOceanPreset(OceanComponent& ocean, OceanPreset preset) noexcept {
 auto ValidateOceanFields(const OceanComponent& ocean) noexcept -> OceanFieldIssue {
     if (ocean.preset > OceanPreset::Custom)
         return OceanFieldIssue::Preset;
-    if (ocean.debugView > OceanDebugView::SsrConfidence)
+    if (ocean.debugView > OceanDebugView::MediumTopology)
         return OceanFieldIssue::DebugView;
     if (OceanResolution(ocean.quality) == 0)
         return OceanFieldIssue::Quality;
